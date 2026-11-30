@@ -19,6 +19,7 @@ import SchedMode from "./schedMode";   // v627: the scheduling pill reads Simpro
 import ReportMd from "./reportMd";   // v616: the Claude tab's reports, drawn as text (never HTML)
 import inspAtt from "./inspAttempts";
 import MeetingModel from "./meetingModel";   // v648: the Weekly Scramble on /dashboard › Meetings (Koy, 2026-11-17)
+import ScrambleToLead from "./scrambleToLead";   // v693: Add to lead meeting, on the Weekly Scramble (Koy, 2026-11-30)
 import CrewBriefsIndex from "./crewBriefsIndex.json";   // v666: crew briefs (prebuild), for the Lead Meeting's app training ideas
 import ScrambleCal from "./scrambleCal";   // v651: the Scramble calendar (all crews, Simpro bookings, forecasts, not-yet-booked list)
 import JobsiteDay from "./jobsiteDay";   // v653: the My jobsite card on My Day (Louis Hoffman via Koy, 2026-11-19)
@@ -54774,6 +54775,109 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
     ? { sec: c.sec || "nextsteps", text: c.title, who: c.who || "", due: "", by: me, at: nowIso(), carriedFrom: c.from || prevDate }
     : deleteField() } });
 
+  // v693 (Koy 2026-11-30: "is there a section for add to lead meeting? ... that just instantly goes to the lead
+  // meeting"): Add to lead meeting, on the Weekly Scramble. Writes ONE key on the dated lead record
+  // meetings/lead_<Wed> (added.<id> or actions.<id>), never scramble__prefs (a Scramble add sticks to every week).
+  // Read and write in one transaction so the duplicate check sees what's really there. src/scrambleToLead.js.
+  const SL = ScrambleToLead;
+  const ltlTarget = kind === "scramble" ? SL.targetLead(week, M.ymd(new Date())) : "";
+  const leadPeople = Array.from(new Set(["Koy Wilkinson", ...(users || []).filter(u => u && u.active !== false && /^(foreman|jrforeman|lead)$/.test(String(u.title || "")) && u.access !== "contractor").map(u => u.name).filter(Boolean)]));
+  const [ltlOpen, setLtlOpen] = useState(true);
+  const [ltl, setLtl] = useState({ sec: "notes", text: "", job: "", who: "", due: "" });
+  const [ltlErr, setLtlErr] = useState("");
+  const [ltlBusy, setLtlBusy] = useState(false);
+  const [ltlDoc, setLtlDoc] = useState(undefined);     // the lead record, live (undefined = loading, null = none yet)
+  useEffect(() => {
+    setLtlDoc(undefined);
+    if (!ltlTarget) return undefined;
+    return onSnapshot(doc(db, "meetings", "lead_" + ltlTarget), s => setLtlDoc(s.exists() ? (s.data() || {}) : null), () => setLtlDoc(null));
+  }, [ltlTarget]);
+  const ltlJob = (t) => {
+    const s = String(t || "").trim(); if (!s) return null;
+    const no = s.replace(/^#/, "").split(" ")[0];
+    return (jobs || []).find(x => x && !x.deleted && ((no && String(x.simproNo || "") === no) || String(x.name || "").toLowerCase() === s.toLowerCase())) || null;
+  };
+  const addToLead = async () => {
+    if (ltlBusy || !ltlTarget) return;
+    const j = ltlJob(ltl.job);
+    if (String(ltl.job || "").trim() && !j) { setLtlErr("Pick the job from the list, or clear the job box."); return; }
+    const c = SL.check({ ...ltl, job: j }, me);
+    if (c.refused) { setLtlErr(c.refused); return; }
+    const target = ltlTarget, lref = doc(db, "meetings", "lead_" + target), iid = id();
+    setLtlBusy(true); setLtlErr("");
+    try {
+      const p = await runTransaction(db, async tx => {
+        const s = await tx.get(lref);
+        const pl = SL.plan(c, s.exists() ? s.data() : null, { me, nowIso: nowIso(), leadYmd: target, scrambleYmd: week }, iid);
+        if (!pl.refused) tx.set(lref, pl.write, { merge: true });
+        return pl;
+      });
+      if (p.refused) setLtlErr(p.refused);
+      else { setLtl(f => ({ ...f, text: "", job: "", due: "" })); say(`On the Lead Meeting ${SL.shortDay(target)}.`); }
+    } catch (e) { setLtlErr("Didn't add: " + ((e && e.message) || "check the connection")); }
+    setLtlBusy(false);
+  };
+  const undoToLead = async (row) => {
+    if (!ltlTarget) return;
+    const lref = doc(db, "meetings", "lead_" + ltlTarget);
+    try {
+      const r = await runTransaction(db, async tx => {
+        const s = await tx.get(lref);
+        const u = SL.undoPatch(row, s.exists() ? s.data() : null, me, nowIso(), deleteField());
+        if (!u.refused) tx.set(lref, u.write, { merge: true });
+        return u;
+      });
+      say(r.refused || "Taken back off the Lead Meeting.");
+    } catch (e) { say("Couldn't undo: " + ((e && e.message) || "check the connection")); }
+  };
+  const openLead = () => { setKind("lead"); setWeek(ltlTarget); };
+  const ltlView = () => {
+    const list = SL.addedFromScramble(ltlDoc);
+    const isAct = ltl.sec === "nextsteps", day = SL.shortDay(ltlTarget);
+    const money = SL.isMoney(ltl.text) || SL.isMoney(ltl.job);
+    const left = SL.MAX_TEXT - String(ltl.text || "").length;
+    return (
+      <section className="od-fold od-white mt-sec mt-ltl">
+        <button type="button" className="od-foldh" aria-expanded={ltlOpen} onClick={() => setLtlOpen(o => !o)}>
+          Add to lead meeting{list.length ? <span className="n">{list.length}</span> : null}
+          <small>Goes straight onto the Lead Meeting {day}</small>
+          <small className="tog">{ltlOpen ? "Hide" : "Show"}</small>
+        </button>
+        {ltlOpen ? (
+          <div className="od-foldb">
+            <div className="mt-src">Pick a section, type it, tap Add. It shows on that week's Lead Meeting right away, with your name on it. Leads and foremen see it, so no dollar figures.</div>
+            <div className="mt-pick" role="group" aria-label="Lead Meeting section">
+              {SL.SECS.map(([k, l]) => <button type="button" key={k} aria-pressed={ltl.sec === k} onClick={() => { setLtl(f => ({ ...f, sec: k })); setLtlErr(""); }}>{l}</button>)}
+            </div>
+            <textarea value={ltl.text} maxLength={SL.MAX_TEXT} onChange={e => { const v = e.target.value; setLtl(f => ({ ...f, text: v })); setLtlErr(""); }}
+              placeholder={isAct ? "Action item for the Lead Meeting…" : "What to bring up at the Lead Meeting…"} aria-label="Item for the Lead Meeting" aria-invalid={money}/>
+            <div className="mt-ltlrow">
+              <input list="mt-joblist" value={ltl.job} onChange={e => { const v = e.target.value; setLtl(f => ({ ...f, job: v })); setLtlErr(""); }} placeholder="Job (optional)" aria-label="Job (optional)"/>
+              {isAct ? <select value={ltl.who} onChange={e => { const v = e.target.value; setLtl(f => ({ ...f, who: v })); }} aria-label="Who"><option value="">Who?</option>{leadPeople.map(p => <option key={p} value={p}>{M.firstOf(p)}</option>)}</select> : null}
+              {isAct ? <input type="date" value={ltl.due} onChange={e => { const v = e.target.value; setLtl(f => ({ ...f, due: v })); }} aria-label="Due date (optional)"/> : null}
+              <button type="button" className="mt-btn" disabled={ltlBusy || !String(ltl.text || "").trim() || money} onClick={addToLead}>{ltlBusy ? "Adding…" : `Adds to Lead Meeting ${day}`}</button>
+            </div>
+            {money ? <div className="mt-ltlerr" role="alert">{SL.MONEY_MSG}</div> : ltlErr ? <div className="mt-ltlerr" role="alert">{ltlErr}</div> : left < 60 ? <div className="mt-src">{left} characters left</div> : null}
+            <div className="mt-acts">
+              <span className="mt-lab">Added this week</span>
+              {ltlDoc === undefined ? <div className="mt-empty">Opening the Lead Meeting…</div>
+                : list.length ? list.map(r => (
+                  <div className="mt-act" key={r.field + r.id}>
+                    <div><span className="mt-pill rgh">{r.label}</span> <span>{r.text}</span>
+                      <small>Added by {M.firstOf(r.by)}{r.field === "actions" ? (r.who ? " · for " + M.firstOf(r.who) : " · no one yet") + (r.due ? " · due " + fmtDue(r.due) : "") : ""}{r.jobNo ? " · #" + r.jobNo : ""}</small></div>
+                    <span className="mt-actbtns">
+                      {String(r.by || "").trim() === me && !r.needId && !r.sentAt ? <button type="button" className="mt-lnk dim" onClick={() => undoToLead(r)}>Undo</button> : null}
+                    </span>
+                  </div>))
+                : <div className="mt-empty">Nothing sent to the {day} Lead Meeting yet.</div>}
+              {list.length ? <button type="button" className="mt-lnk mt-ltlopen" onClick={openLead}>Open the Lead Meeting {day} ›</button> : null}
+            </div>
+          </div>
+        ) : null}
+      </section>
+    );
+  };
+
   const md = mdoc || {};
   // v666: the saved prefill. A past week reads every section from it (what that meeting saw); this week only
   // the suggestion sections do, so they hold still mid-meeting. Before the first prefill lands, live rows show.
@@ -54782,7 +54886,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
   const rowsFor = (sec) => (pre && Array.isArray(pre[sec]) && (ro || preSecs.includes(sec))) ? pre[sec].filter(r => r && r.key).map(r => ({ ...r, days: r.days || [] })) : (S[sec] || []);
   // Who an action item can go to: the Scramble's four; for the Lead Meeting, Koy plus every active foreman, jr. foreman and lead.
   const people = strat ? Array.from(new Set(["Koy Wilkinson", "Josh Cloward", "Brady Nelson", ...M.ATTENDEES])) : wed
-    ? Array.from(new Set(["Koy Wilkinson", ...(users || []).filter(u => u && u.active !== false && /^(foreman|jrforeman|lead)$/.test(String(u.title || "")) && u.access !== "contractor").map(u => u.name).filter(Boolean)]))
+    ? leadPeople
     : M.ATTENDEES;
   const fmtDue = (s) => { const d = M.parseYmd(s); return d ? d.toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }) : ""; };
   const pillCls = (tag) => tag === "App" ? "app" : tag === "Idea" || tag === "Standard" ? "idea" : /^Passed|done$|^Strong/.test(tag) ? "ok" : /^Finish/.test(tag) ? "fin" : /^Rough/.test(tag) ? "rgh" : tag === "Booked" ? "ok" : /^Needs|^On hold|ordering|d past$/.test(tag) ? "bad" : "";
@@ -55233,6 +55337,15 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
         .od-mtg .mt-seg{display:inline-flex;border:1px solid var(--cline);border-radius:999px;overflow:hidden}
         .od-mtg .mt-seg button{border:0;background:var(--card);padding:4px 11px;font-size:12px;font-weight:700;color:var(--cdim);cursor:pointer}
         .od-mtg .mt-seg button[aria-pressed="true"]{background:var(--o);color:#fff}
+        .od-mtg .mt-ltl{border-left:3px solid ${OD_B}}
+        .od-mtg .mt-ltl .od-foldb{display:flex;flex-direction:column;gap:8px;background:rgba(37,99,201,.04)}
+        .od-mtg .mt-ltl .mt-pick button[aria-pressed="true"]{background:${OD_B};border-color:${OD_B};color:#fff}
+        .od-mtg .mt-ltl .mt-btn{background:${OD_B}}.od-mtg .mt-ltl .mt-lnk{color:${OD_B}}.od-mtg .mt-ltl .mt-lnk.dim{color:var(--cdim)}
+        .od-mtg .mt-ltl textarea[aria-invalid="true"]{border-color:${OD_R}}
+        .od-mtg .mt-ltlrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:6px;align-items:center}
+        .od-mtg .mt-ltlerr{font-size:12.5px;font-weight:700;color:${OD_R}}
+        .od-mtg .mt-ltlopen{align-self:flex-start;padding:4px 0 0}
+        @media (max-width:640px){.od-mtg .mt-ltlrow{grid-template-columns:1fr 1fr}.od-mtg .mt-ltlrow>input:first-child,.od-mtg .mt-ltlrow>.mt-btn{grid-column:1 / -1}}
         @media (max-width:640px){.od-mtg .mt-r{grid-template-columns:44px minmax(0,1fr)}.od-mtg .mt-rt{grid-column:2;flex-direction:row;align-items:center;justify-content:flex-start}
           .od-mtg .mt-add{grid-template-columns:1fr 1fr}.od-mtg .mt-add>input:first-child{grid-column:1 / -1}.od-mtg .mt-act{grid-template-columns:1fr}.od-mtg .mt-wk{margin-left:0}}
       `}</style>
@@ -55276,6 +55389,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
       </section> : null}
       <datalist id="mt-joblist">{(jobs || []).filter(j => j && !j.archived && j.name).slice(0, 400).map(j => <option key={j.id} value={j.simproNo ? `#${j.simproNo} ${j.name}` : j.name}/>)}</datalist>
       {sections}
+      {kind === "scramble" && ltlTarget ? ltlView() : null}
       {lightbox ? (() => { const list = photosOf(lightbox.key); if (!list.length) return null;
         const i = Math.min(lightbox.i, list.length - 1), [pid, ph] = list[i], url = odMtgPhotoUrl(ph.url);
         return (
@@ -66733,9 +66847,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-11-30 · App SW version: v692
+**Last manifest update:** 2026-11-30 · App SW version: v693
 ---
 
+- **Add to lead meeting, on the Weekly Scramble** · 'in-flight 2026-11-30' · 'SW v693' · 'OdMeetings' · 'scrambleToLead' · Koy (2026-11-30): "in the Tuesday meeting, the scramble, is there a section for add to lead meeting? ... And then that just instantly goes to the lead meeting." A folded card under the Scramble's sections: pick Notes, Highlight, Lowlight, Training or Action items, type the item (500 characters), optionally a job (number and name saved) and, for an action item, Who and Due, then tap Adds to Lead Meeting Wed M/D. It writes ONE key on that week's dated lead record meetings/lead_<Wednesday> (added.<id>, or actions.<id> for Action items) in a read-then-write transaction, never meetings/scramble__prefs (a Scramble add sticks to every week). The week is the Scramble's own Monday-to-Sunday week; a past Scramble, or this week's after Wednesday, adds to the next Lead Meeting coming up. Same item shape, week math, duplicate check and money check as Claude's server writer (functions/duetWrites/meetings.js, reports.js's foreman cut): text with dollar figures is refused inline ("Leave dollar figures out, leads see this"); margin %, hours and days are fine; the same words already in that section that week are not added twice. The Lead page shows it live, "Added by <first name>". Added this week lists what the Scramble sent, with Undo for the person who added it (that one key only, and not once it is on someone's My Day) and a link to open the Lead Meeting. Never edits, hides or deletes anything else on the lead record and never touches the section notes box. Test: scripts/scramble-to-lead-test.js (prebuild, 31 checks).
 - **Panelized Lighting (Lutron): the simple screen. Panel loads only: pulled, still to pull, which loads are on which module; everything else under More** · 'in-flight 2026-11-30' · 'SW v692' · 'PanelizedSimple' · 'plSimpleModel' · 'PlMoreFold' · Koy (2026-11-30, Sandlin #1482: the tab said 106 imported and 101 need a module against FieldInk's 100) approved a mockup of a simpler screen. On a Lutron job the tab now leads with: a header and one line, N panel loads; three tiles (Pulled X of N with a thin bar, Still to pull, Not on a module); a Fix on the plan card for anything drawn with no load number (a loose tape run), never counted; Not on a module yet (load number, name, room, pulled tick, Auto-fill = the builder's Suggest layout); one card per module (LCP 1 · Module 1 · dimming · 4 of 4 zones, pill 3 of 4 pulled) that doubles as the pull list and opens by itself while something on it still needs pulling. Regular switched loads are not shown or counted there. Everything the tab showed before (plan changes, share links, system pick, FieldInk inbox, Loads list, Wallbox Devices, keypads, the Panel Builder with zones over watts) sits under More, closed by default and kept mounted. Load numbers come from the live ccloads bridge row (joined by fieldLoadId), so this is display and counting only: no stored field, no ccloads shape change, nothing FieldInk publishes changes. The only write is the per-load pulled tick, the same one-u() loadPulledPatch write Loads Ran makes. The builder's sheets now portal to body so they open while it is folded. Other systems (Control 4, Savant, Crestron) are unchanged. Test: scripts/panelized-simple-test.js (prebuild, 40 checks, Sandlin-shaped fixture = 100).
 - **Dashboard: Shared links tab (every share link on active jobs, who opened it, who answered) + Reports folded by job; newest job number at the top** · 'in-flight 2026-11-30' · 'SW v691' · 'OdSharedLinks' · 'slJobRows' · 'slGroupByJob' · 'odByJobNoDesc' · 'repJobOpen' · Koy's spec (2026-11-30): *"one section on the dashboard that lists every share link on active jobs, and shows who opened it and who answered what"*, then *"sort by job numbers... newer jobs are a higher number"* and *"always have everything as compact as possible"*. New dashboard tab **Shared links** (after Activity, admin-only like the whole page; Foreman / Coordinator filters apply; fed 'd.active'). One folded row per job, highest job number first (no number last), saying how many links and how many are red / waiting / done, red edge when one is not opened 3+ days; Open all / Close all. Inside: question links (one per named share = picks + its For: name, via 'effectiveShareIds'; plus the base link when 'questionsFilter' is saved or it was opened), rough / finish punch (named + base), QC punch, generator ('sentAt' dates the red flag), home runs, loads, lighting, Lutron, shared job notes. Each link: type, sent to (share name or Everyone), opens via 'LinkOpensLine' (new 'tone="blue"': blue / slate dots, red only for late), answers (*5 of 8 answered* with each name and time, counting link answers still on 'homeowner_requests.questionAnswers' only once submitted ('answeredAt') and not when 'gcAnswerRejected'; generator *Submitted by X on date* / *Not submitted*; lighting *Filled in by X*), and *Open on the <tab> tab*. Chips: Not opened 3+ days (red, 'linkOpenState' late), Opened, not answered, Done, All. One-per-job links with no send record (live view, loads, Lutron, QC punch) list only once opened. GC portal and Lighting hub do not track opens and are left out. Reads: 'link_opens' + 'homeowner_requests' with 'documentId() in' chunks of 30 when the tab opens and on Refresh; no listener per job. **Claude tab Reports:** one folded row per job ('repJobOpen'), highest job number first, the row lists the report kinds. Gate 'scripts/sharedlinks-test.js' (69 checks, prebuild). Guide 'dashboard.html' (step 3, Reports). Mockup 'docs/mockups/shared-links.html' (live read). **Why it won't lose data:** read-only: two batched reads of public-read collections; nothing is written to 'jobs', 'link_opens' or anything else; no field, loader, rules or function change.
 - **Tape Light fills from FieldInk: a folded From FieldInk box with Add / Add all new; lengths follow the plan** · 'in-flight 2026-11-29' · 'SW v690' · 'ccTapeAddRows' · 'ccTapeSyncPlan' · 'ccTapeInboxRows' · Koy (2026-11-29): *"sync tape light to the tape light section in cc"*; picked **Inbox + Add all** over auto-fill. FieldInk already publishes every tape run to 'ccloads/<jobId>.loads' (roped tape loads with types like Niche tape / Toe kick tape, plus loose per-room "Tape light · N ft" rows). The Tape Light tab now shows them in a **From FieldInk** box (starts folded; header counts new / changed / gone / on cards). **Add** or **Add all new** makes a card: name "PANTRY – Tape light + Toe kick tape" (a generic "Tape light" name gives way to the tape fixture types), length = FieldInk feet, driver sized at 1.5 W/ft, plus 'fieldLoadId', 'origin:"fieldink"', 'fieldSnap'. Never auto-created; idempotent on fieldLoadId. **Follow:** a JobDetail effect (gated on the server-confirmed ccloads snapshot, like v450) quietly updates name / length / driver on cards the office never edited; an office-edited card gets an **Update** button only when FieldInk has moved on (v496 rule). A no-scale publish never blanks a length. A load taken off the plan tags its card **Gone from plan** — nothing is deleted. Cards carry a blue FieldInk chip. The existing tape-as-LED import into the Loads list is unchanged. Real-data mockup 'docs/mockups/tape-light-sync.html' (Sandlin, 17 runs). Test: 'scripts/tapelight-sync-test.js' (prebuild). Guide tapelight.html updated. **Deploy:** hosting only. **Why it won't lose data:** only 'job.tapeLights' is written, and only by Add (append), Update (tap) or the follow effect (loadName / length / driverSize / fieldSnap on FieldInk cards, mapped in place); driverLoc, trackLense, driverOrdered, driverInstalled are never named (test-enforced); no card is removed; nothing is written to the field-ink project; no rule changes.
