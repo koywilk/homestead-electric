@@ -50,6 +50,10 @@
 
   <div class="tldr">
     <h2>The 30-second version</h2>
+    <p><b>Lutron jobs open on the simple screen.</b> It tracks <b>panel loads only</b> and
+    answers three things: what is <b>pulled</b>, what is <b>still to pull</b>, and which loads
+    are on which <b>module</b>. Tick a load when its wire is pulled. Everything else on this
+    tab is under <b>More</b> at the bottom.</p>
     <p>Jobs with a lighting control system get tracked here: pick the <b>system</b> from
     the pills (Control 4, Lutron, Savant, Crestron, or Other), hit <b>Lock system</b>,
     then keep three lists true — <b>Loads</b>, <b>Keypads</b>,
@@ -58,6 +62,35 @@
     moved — every change gets a line, and Tech Lighting marks it green when it's folded
     into the plans and quote.</p>
   </div>
+
+  <h2 class="sec">Lutron jobs: the simple screen</h2>
+      <h3>Three numbers, then the pull list</h3>
+      <p>The top line reads <b>N panel loads</b>. That is every load on a lighting panel, tape
+      included, that has a load number on the plan. Regular switched loads are not on this
+      screen and are not counted.</p>
+      <p>Three tiles: <b>Pulled</b> (X of N, with a bar), <b>Still to pull</b>, and
+      <b>Not on a module</b> (orange while any are left).</p>
+      <h3>Fix on the plan</h3>
+      <p>If something was drawn on the plan with no load number, usually a loose tape run, it
+      shows in an orange <b>Fix on the plan</b> card with its room. It is not a load yet, so it
+      is not counted. Open the plan in FieldInk and tie it to a load; the card clears itself.</p>
+      <h3>Not on a module yet</h3>
+      <p>The loads that still need a module: load number, name, room. Tap a load to pick its
+      panel, module and zone. <b>Auto-fill</b> puts every one of them on the next open zone that
+      fits (dimmed loads on dimmers, switched loads on relays) and adds modules when it needs
+      to. Every placement is one tap to change. You can tick a load pulled here too.</p>
+      <h3>One card per module: this is the pull list</h3>
+      <p>Each module has a card, for example <b>LCP 1 &middot; Module 1 &middot; dimming &middot; 4 of 4 zones</b>,
+      with a bubble like <b>3 of 4 pulled</b>. A card opens by itself while something on it still
+      needs pulling and folds once it is all pulled. Each row is a zone: the pulled tick, the
+      zone, the load number, the name and the room. Tap the name to move a load; tap an open
+      zone to put a load there.</p>
+      <h3>More</h3>
+      <p><b>More</b> at the bottom holds everything else, closed until you open it: the plan
+      changes log, share links, the system pick, the FieldInk inbox, the full Loads list,
+      Wallbox Devices, keypads, and the Panel Builder (add or remove panels and modules, print a
+      panel schedule, zones over watts). Nothing was removed. Control 4, Savant and Crestron
+      jobs look the way they always have.</p>
 
   <h2 class="sec">The system pick</h2>
 

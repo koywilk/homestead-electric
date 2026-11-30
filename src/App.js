@@ -3743,6 +3743,76 @@ function lutronPanelOf(load, panels) {
   const p = (panels || []).find(x => x && x.id === a.panelId);
   return p ? String(p.label || "") : "";
 }
+// ── PANELIZED SIMPLE derivations (v692) ─────────────────────────────────────
+// Koy 2026-11-30 (Sandlin #1482: "106 imported / 101 need a module" against
+// FieldInk's 100): the Panelized Lighting screen tracks PANEL loads only and
+// leads with three things — what is pulled, what still needs pulling, which
+// loads are on which module. DISPLAY ONLY: reads the builder's panels + loads
+// and the live ccloads bridge rows, writes nothing, changes no stored shape.
+//   - a job row whose bridge row is a switched / wallbox load is not on this
+//     screen at all (never counted, never listed);
+//   - a row whose bridge row has NO load number (a loose tape run drawn on the
+//     plan but not tied to a load) is not a load: it is a "Fix on the plan"
+//     warning and is left out of every count;
+//   - a row typed by the office (no bridge row) is a panel load with no number.
+// `inbox` = { [fieldLoadId]: bridgeRow }. Pure, so scripts/panelized-simple-test.js
+// runs this body verbatim.
+function plSimpleModel(panels, loads, inbox) {
+  const P = (panels || []).filter(Boolean), IN = inbox || {};
+  const named = (l) => !!(l && String(l.name || "").trim());
+  const numOf = (b) => String((b && b.loadId) || "").trim();
+  const fix = [], rows = [], onList = new Set(), counted = new Set(), seated = [];
+  (loads || []).forEach(l => {
+    if (!named(l)) return;
+    const b = l.fieldLoadId ? IN[l.fieldLoadId] : null;
+    if (l.fieldLoadId) onList.add(l.fieldLoadId);
+    if (l.assign && l.assign.moduleId) seated.push(l);
+    // Switched: not this screen's business. Also an old FieldInk row with no `method`
+    // whose frozen control says switched / dimmer (the pre-v435 stray imports).
+    if (b && (ccLoadDest(b) === "wallbox" || (ccLoadDest(b) === null && (b.control === "switched" || b.control === "dimmer")))) return;
+    if (b && !b.removedAt && ccLoadDest(b) === "loads" && !numOf(b)) {   // drawn, never tied to a load
+      fix.push({ id: l.id, name: String(l.name || "").trim(), room: String(l.room || b.room || "").trim() });
+      return;
+    }
+    counted.add(l.id);
+    rows.push({ id: l.id, num: numOf(b), name: String(l.name || "").trim(), room: String(l.room || "").trim(), pulled: !!l.pulled, pulledBy: l.pulledBy || "", pulledAt: l.pulledAt || "", assign: l.assign || null });
+  });
+  let waiting = 0;
+  Object.values(IN).forEach(b => {
+    if (!b || b.removedAt || (b.office && b.office.dismissed) || ccLoadDest(b) !== "loads" || onList.has(b.id)) return;
+    if (!numOf(b)) fix.push({ id: "in:" + b.id, name: String(b.name || "Tape light").trim(), room: String(b.room || "").trim() });
+    else waiting++;
+  });
+  const modOf = (r) => { const a = r.assign; if (!a || !a.moduleId) return null; const p = P.find(x => x.id === a.panelId); return (p && (p.modules || []).find(m => m && m.id === a.moduleId)) || null; };
+  const panelOf = (r) => (r.assign && P.find(x => x.id === r.assign.panelId)) || null;
+  const byNum = (a, b) => (a.num || "￿").localeCompare(b.num || "￿", undefined, { numeric: true }) || a.room.localeCompare(b.room) || a.name.localeCompare(b.name);
+  const notOnModule = rows.filter(r => !modOf(r)).map(r => ({ ...r, parkedOn: panelOf(r) ? String(panelOf(r).label || "") : "" })).sort(byNum);
+  const modules = [];
+  P.forEach(p => (p.modules || []).filter(Boolean).forEach(m => {
+    const t = lutronModType(m.type);
+    const on = rows.filter(r => r.assign && r.assign.panelId === p.id && r.assign.moduleId === m.id).sort((a, b) => (Number(a.assign.zone) || 0) - (Number(b.assign.zone) || 0));
+    // A zone can be held by something this screen does not count (a loose tape run the
+    // builder placed, a switched row): it must never read as OPEN, or "Put a load here"
+    // would seat two loads on one zone. `taken` = held, not counted; `fixName` only for
+    // a Fix-on-the-plan row (a switched load is never named here).
+    const other = seated.filter(l => !counted.has(l.id) && l.assign.panelId === p.id && l.assign.moduleId === m.id);
+    const takenAt = (z) => { const l = other.find(x => Number(x.assign.zone) === z); return l ? { id: l.id, fixName: fix.some(f => f.id === l.id) ? String(l.name || "").trim() : "" } : null; };
+    const slots = [], shown = new Set();
+    if (t.bus) {
+      on.forEach(r => { slots.push({ zone: Number(r.assign.zone) || 0, row: r }); shown.add(r.id); });
+      other.forEach(l => slots.push({ zone: Number(l.assign.zone) || 0, row: null, taken: takenAt(Number(l.assign.zone)) || { id: l.id, fixName: "" } }));
+      if (on.length + other.length < t.zones) slots.push({ zone: [...on.map(r => r.assign.zone), ...other.map(l => l.assign.zone)].reduce((mx, z) => Math.max(mx, Number(z) || 0), 0) + 1, row: null });
+    } else {
+      for (let z = 1; z <= t.zones; z++) { const r = on.find(x => Number(x.assign.zone) === z) || null; if (r) shown.add(r.id); slots.push({ zone: z, row: r, taken: r ? null : takenAt(z) }); }
+      // Two loads on one zone, or a zone past the module's count: still listed, so nothing can hide.
+      on.filter(r => !shown.has(r.id)).forEach(r => slots.push({ zone: Number(r.assign.zone) || 0, row: r, extra: true }));
+    }
+    modules.push({ key: p.id + ":" + m.id, panelId: p.id, moduleId: m.id, panelLabel: String(p.label || ""), num: String(m.num || ""), kind: t.kind || "", bus: !!t.bus, zones: t.zones, used: on.length, pulled: on.filter(r => r.pulled).length, slots });
+  }));
+  const pulled = rows.filter(r => r.pulled).length;
+  return { n: rows.length, pulled, toPull: rows.length - pulled, notOnModule, modules, fix, waiting, panels: P.length };
+}
+// ── end PANELIZED SIMPLE derivations ────────────────────────────────────────
 function lutronStats(panels, loads) {
   let unassigned = 0, parked = 0, onZone = 0, overW = 0;
   (loads || []).forEach(l => {
@@ -27889,7 +27959,6 @@ function LutronPanelBuilder({ job, u }) {
     if (!panels.length) { setSheet({ kind: "panel", panelId: null, thenAssign: list }); return; }
     setSheet(pickDefault({ kind: "assign", loadIds: list, panelId: panels[0].id, moduleId: null, zone: null }));
   };
-  _lutronBuilderApi.current = { openAssign, openBatch };
   const closeSheet = () => setSheet(null);
 
   const commitAssign = () => {
@@ -27973,6 +28042,9 @@ function LutronPanelBuilder({ job, u }) {
     const args = { jobName: job.name || "", jobAddress: job.address || "", system: "Lutron", panelLabel: p.label, modules: lutronLegacyModules(p, loads) };
     if (download) downloadPanelSchedule(args); else printPanelSchedule(args);
   };
+  // v692: the simple screen at the top of the tab drives these same sheets and
+  // the same Suggest layout, so there is one assign path and one write path.
+  _lutronBuilderApi.current = { openAssign, openBatch, openFill, suggest, addPanel: () => setSheet({ kind: "panel", panelId: null }) };
 
   // ── styles ──
   const btn = (primary, extra = {}) => ({ padding: "6px 10px", borderRadius: 8, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit", fontWeight: 700, whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 5,
@@ -28280,7 +28352,180 @@ function LutronPanelBuilder({ job, u }) {
       </div>
       </div>
       </div>
-      {renderSheet()}
+      {/* v692: sheets portal to <body> so they still open while this builder sits
+          folded under "More" (a fixed overlay inside a display:none parent is hidden). */}
+      {sheet ? createPortal(renderSheet(), document.body) : null}
+    </div>
+  );
+}
+// ── Panelized Lighting, the simple screen (v692) ────────────────────────────
+// Koy 2026-11-30, from the approved mockup: this tab leads with only what is
+// pulled, what still needs pulling, and which loads are on which module. Top
+// to bottom: header + "N panel loads" → three tiles → "Fix on the plan" (rows
+// with no load number; never counted) → "Not on a module yet" + Auto-fill → one
+// card per module, which doubles as the pull list. Everything the tab used to
+// show sits under "More" below it, untouched. Lutron jobs only for now (the
+// builder is the one model where a load row carries both its zone and its
+// pulled tick). Reads plSimpleModel; the only write is the per-load pulled
+// tick — the SAME one-u() loadPulledPatch write the Loads Ran card makes.
+// Assign / fill / Auto-fill reuse the Panel Builder's own sheets and Suggest
+// layout through _lutronBuilderApi, so there is one assign path.
+// "More": the whole pre-v692 tab, folded and KEPT MOUNTED (the Panel Builder's
+// assign sheets, the FieldInk follow effects and the Loads list state all live
+// in there). `on` false = not a Lutron job = render the tab exactly as before.
+function PlMoreFold({ on, open, onToggle, children }) {
+  if (!on) return <>{children}</>;
+  return (
+    <FoldSection label="More" color={C.dim} keepMounted open={open} onToggle={onToggle}
+      meta="Plan changes · FieldInk inbox · Loads list · Keypads · Panels and modules · Zones over watts · Share links">
+      {children}
+    </FoldSection>
+  );
+}
+function PanelizedSimple({ job, u, inbox, ready, canBuild }) {
+  const view = lutronView(job);
+  const m = plSimpleModel(view.panels, view.loads, inbox);
+  const stored = new Set(((job.panelizedLighting || {}).loads || []).map(l => l && l.id));
+  const [showAll, setShowAll] = useState(false);
+  const [fold, setFold] = useState({});          // module key → true (open) / false (shut); unset = open while work remains
+  const api = () => (canBuild ? _lutronBuilderApi.current : null);
+  const setPulled = (id, on) => {
+    const cur = job.panelizedLighting || {};
+    u({ panelizedLighting: { ...cur, loads: (cur.loads || []).map(l => l && l.id === id ? { ...l, ...loadPulledPatch(on) } : l) } });
+  };
+  const pct = m.n ? Math.round(m.pulled / m.n * 100) : 0;
+  const warn = m.notOnModule.length > 0;
+  const card = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: "12px 14px", marginBottom: 12 };
+  const cardTitle = { fontFamily: "'Bebas Neue',sans-serif", fontSize: 20, letterSpacing: "0.06em", color: C.text, lineHeight: 1.1 };
+  const pill = (txt, col) => <span style={{ fontSize: 12.5, fontWeight: 700, color: col, background: `${col}14`, border: `1px solid ${col}40`, borderRadius: 999, padding: "2px 9px", whiteSpace: "nowrap" }}>{txt}</span>;
+  const tile = (label, big, small, col, extra) => (
+    <div style={{ background: C.card, border: `1px solid ${col === C.orange ? C.orange + "66" : C.border}`, borderRadius: 12, padding: "10px 12px", minWidth: 0 }}>
+      <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase", color: C.dim }}>{label}</div>
+      <div style={{ fontFamily: "'Bebas Neue',sans-serif", fontSize: 30, letterSpacing: "0.03em", lineHeight: 1.1, color: col }}>{big}{small && <span style={{ fontSize: 13, color: C.dim, marginLeft: 6, fontFamily: "'DM Sans',system-ui,sans-serif", letterSpacing: 0 }}>{small}</span>}</div>
+      {extra}
+    </div>
+  );
+  // One load line: pulled tick, zone (module cards only), load number, name, room.
+  const loadRow = (r, zone, onTapName) => (
+    <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 4, borderTop: `1px solid ${C.border}`, minHeight: 44 }}>
+      <label style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 44, minHeight: 44, cursor: stored.has(r.id) ? "pointer" : "default", flexShrink: 0 }}
+        title={!stored.has(r.id) ? "This load is only on an old module row. Open More and make one change under panels to bring it onto the list." : r.pulled ? `Pulled${r.pulledBy ? ` by ${r.pulledBy}` : ""}${r.pulledAt ? ` on ${r.pulledAt}` : ""}` : "Tick when the wire is pulled"}>
+        <input type="checkbox" checked={r.pulled} disabled={!stored.has(r.id)} onChange={e => setPulled(r.id, e.target.checked)} aria-label={`${r.name} pulled`}
+          style={{ width: 20, height: 20, accentColor: C.green, cursor: "inherit" }}/>
+      </label>
+      {zone != null && <span style={{ width: 30, fontSize: 12.5, fontWeight: 800, color: C.faint, flexShrink: 0 }}>Z{zone}</span>}
+      <button onClick={onTapName} disabled={!onTapName} title={onTapName ? "Move it, or take it off the module" : undefined}
+        style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", background: "none", border: "none", padding: "6px 4px", minHeight: 44, textAlign: "left", fontFamily: "inherit", color: C.text, cursor: onTapName ? "pointer" : "default" }}>
+        {r.num && <span style={{ fontSize: 13, fontWeight: 800, color: C.blue, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{r.num}</span>}
+        <span style={{ fontSize: 14, fontWeight: 600, textDecoration: r.pulled ? "line-through" : "none", color: r.pulled ? C.dim : C.text }}>{r.name}</span>
+        <span style={{ fontSize: 13, color: C.dim }}>{[r.room, r.parkedOn ? `on ${r.parkedOn}` : ""].filter(Boolean).join(" · ")}</span>
+      </button>
+    </div>
+  );
+  const LIMIT = 8;
+  const listed = showAll ? m.notOnModule : m.notOnModule.slice(0, LIMIT);
+  return (
+    <div style={{ marginBottom: 8 }}>
+      {/* 1 ── header */}
+      <div style={{ marginBottom: 10 }}>
+        <div style={PAGE_TITLE}>Panelized lighting</div>
+        <div style={{ fontSize: 14, color: C.dim, marginTop: 2 }}>{job.name || ""}</div>
+        <div style={{ fontSize: 15, fontWeight: 700, color: C.text, marginTop: 4 }}>{m.n} panel load{m.n === 1 ? "" : "s"}</div>
+        {!ready && <div style={{ fontSize: 13, color: C.dim, marginTop: 2 }}>Still reading load numbers from the plan. The counts settle once they are in.</div>}
+        {m.waiting > 0 && <div style={{ fontSize: 13, color: C.dim, marginTop: 2 }}>{m.waiting} more on the plan {m.waiting === 1 ? "is" : "are"} not on this list yet. Open More to bring {m.waiting === 1 ? "it" : "them"} in.</div>}
+      </div>
+
+      {/* 2 ── three tiles */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8, marginBottom: 12 }}>
+        {tile("Pulled", m.pulled, `of ${m.n}`, m.n && m.pulled === m.n ? C.green : C.text,
+          <div role="progressbar" aria-valuemin={0} aria-valuemax={m.n} aria-valuenow={m.pulled} aria-label="Loads pulled" style={{ height: 4, borderRadius: 2, background: C.border, overflow: "hidden", marginTop: 6 }}><div style={{ width: `${pct}%`, height: "100%", background: C.green }}/></div>)}
+        {tile("Still to pull", m.toPull, "", C.text)}
+        {tile("Not on a module", m.notOnModule.length, "", warn ? C.orange : C.text)}
+      </div>
+
+      {/* 3 ── fix on the plan (not a load, not counted) */}
+      {m.fix.length > 0 && (
+        <div style={{ ...card, borderColor: C.orange + "88", background: "#FFF8F3" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+            <Icon name="alertTriangle" size={15} stroke={2.25} color={C.orange}/>
+            <span style={{ ...cardTitle, color: C.orange }}>Fix on the plan</span>
+          </div>
+          <div style={{ fontSize: 13, color: C.dim, marginBottom: 4 }}>Drawn on the plan with no load number, so {m.fix.length === 1 ? "it is" : "they are"} not counted here.</div>
+          {m.fix.map(f => (
+            <div key={f.id} style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", borderTop: `1px solid ${C.orange}33`, padding: "8px 0" }}>
+              <span style={{ fontSize: 14, fontWeight: 600 }}>{f.name}</span>
+              {f.room && <span style={{ fontSize: 13, color: C.dim }}>{f.room}</span>}
+              <span style={{ fontSize: 13, color: C.orange, fontWeight: 600, marginLeft: "auto" }}>Tie it to a load in FieldInk</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* 4 ── not on a module yet */}
+      {m.notOnModule.length > 0 && (
+        <div style={card}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+            <span style={cardTitle}>Not on a module yet</span>
+            {pill(String(m.notOnModule.length), C.orange)}
+            <span style={{ flex: 1 }}/>
+            {canBuild && <button onClick={() => { const a = api(); if (a) a.suggest(); }} title="Puts each load on the next open zone that fits: dimmed loads on dimmers, switched loads on relays. Adds a module when none fits. Every placement is one tap to change."
+              style={{ padding: "8px 14px", minHeight: 40, borderRadius: 8, fontSize: 13.5, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", background: C.blue, color: "#fff", border: `1px solid ${C.blue}`, display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name="zap" size={13} stroke={2.25}/>Auto-fill</button>}
+          </div>
+          {listed.map(r => loadRow(r, null, canBuild && stored.has(r.id) ? () => { const a = api(); if (a) a.openAssign(r.id); } : null))}
+          {m.notOnModule.length > LIMIT && (
+            <button onClick={() => setShowAll(v => !v)} aria-expanded={showAll}
+              style={{ width: "100%", minHeight: 44, marginTop: 4, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 8, fontFamily: "inherit", fontSize: 13.5, fontWeight: 700, color: C.blue, cursor: "pointer" }}>
+              {showAll ? "Show fewer" : `Show all ${m.notOnModule.length}`}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 5 ── one card per module: which loads are on it, and the pull list */}
+      {m.modules.map(md => {
+        const left = md.used - md.pulled;
+        const open = fold[md.key] !== undefined ? fold[md.key] : left > 0;
+        const head = [md.panelLabel, `Module ${md.num || "?"}`, md.kind, `${md.used} of ${md.zones} ${md.bus ? "loads" : "zones"}`].filter(Boolean).join(" · ");
+        return (
+          <div key={md.key} style={{ ...card, padding: 0, overflow: "hidden" }}>
+            <button onClick={() => setFold(f => ({ ...f, [md.key]: !open }))} aria-expanded={open}
+              style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", background: "none", border: "none", padding: "12px 14px", minHeight: 48, cursor: "pointer", fontFamily: "inherit", textAlign: "left", color: C.text }}>
+              <span style={{ ...cardTitle, flex: "1 1 200px", minWidth: 0 }}>{head}</span>
+              {md.used > 0 ? pill(`${md.pulled} of ${md.used} pulled`, left ? C.slate : C.green) : pill("empty", C.slate)}
+              <Icon name={open ? "chevronDown" : "chevronRight"} size={14} color={C.dim}/>
+            </button>
+            {open && (
+              <div style={{ padding: "0 14px 8px" }}>
+                {md.slots.map(sl => sl.row
+                  ? loadRow(sl.row, sl.zone, canBuild && stored.has(sl.row.id) ? () => { const a = api(); if (a) a.openAssign(sl.row.id); } : null)
+                  : sl.taken ? (
+                    <button key={"t" + sl.taken.id} disabled={!canBuild || !stored.has(sl.taken.id)} onClick={() => { const a = api(); if (a) a.openAssign(sl.taken.id); }} title="This zone is in use. Tap to move what is on it."
+                      style={{ width: "100%", display: "flex", alignItems: "center", gap: 4, minHeight: 44, background: "none", border: "none", borderTop: `1px solid ${C.border}`, padding: 0, fontFamily: "inherit", textAlign: "left", color: C.dim, cursor: canBuild ? "pointer" : "default" }}>
+                      <span style={{ width: 44, flexShrink: 0 }}/>
+                      <span style={{ width: 30, fontSize: 12.5, fontWeight: 800, flexShrink: 0, color: C.faint }}>Z{sl.zone}</span>
+                      <span style={{ flex: 1, fontSize: 14, padding: "0 4px" }}>{sl.taken.fixName ? `${sl.taken.fixName} · fix on the plan, not counted` : "In use"}</span>
+                    </button>
+                  ) : (
+                    <button key={"z" + sl.zone} disabled={!canBuild} onClick={() => { const a = api(); if (a) a.openFill(md.panelId, md.moduleId, sl.zone); }}
+                      style={{ width: "100%", display: "flex", alignItems: "center", gap: 4, minHeight: 44, background: "none", border: "none", borderTop: `1px dashed ${C.muted}`, padding: 0, fontFamily: "inherit", textAlign: "left", color: C.faint, cursor: canBuild ? "pointer" : "default" }}>
+                      <span style={{ width: 44, flexShrink: 0 }}/>
+                      <span style={{ width: 30, fontSize: 12.5, fontWeight: 800, flexShrink: 0 }}>Z{sl.zone}</span>
+                      <span style={{ flex: 1, fontSize: 14, padding: "0 4px" }}>{md.bus ? "Open address" : "Open zone"}</span>
+                      {canBuild && <span style={{ fontSize: 13, color: C.blue, fontWeight: 700 }}>Put a load here</span>}
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {m.modules.length === 0 && m.n > 0 && (
+        <div style={{ ...card, textAlign: "center", borderStyle: "dashed", background: C.surface }}>
+          <div style={{ fontSize: 14, color: C.dim, marginBottom: canBuild ? 8 : 0 }}>{m.panels ? "No modules yet. Auto-fill adds them, or add one under More." : "No panels yet. Add the first panel, then Auto-fill puts the loads on modules."}</div>
+          {canBuild && !m.panels && <button onClick={() => { const a = api(); if (a) a.addPanel(); }}
+            style={{ padding: "8px 14px", minHeight: 40, borderRadius: 8, fontSize: 13.5, fontWeight: 700, fontFamily: "inherit", cursor: "pointer", background: "transparent", color: C.blue, border: `1px solid ${C.blue}66`, display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name="plus" size={12} stroke={2.5}/>Add a panel</button>}
+        </div>
+      )}
     </div>
   );
 }
@@ -33498,6 +33743,10 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
   // (v402: rooms start folded — Koy: "make all rooms start auto collapsed";
   // the Pending / needs-a-switch filters auto-open, since they already narrow).
   const [ccLoadUi, setCcLoadUi] = useState({ filter: "all", open: {} });
+  // v692: the Panelized Lighting tab's "More" fold (everything below the simple screen).
+  // Opened straight onto this tab = a deep link (Plan Changes view, a shared-links row,
+  // a notification), and what every one of those points at now lives under More: start it open.
+  const [plMoreOpen, setPlMoreOpen] = useState(() => initialTab === "Panelized Lighting");
   useEffect(() => {
     let dead = false, unsub = null, retryTimer = null;
     setCcLoadInbox({}); setCcKeypadInbox({}); setCcLoadSource(null);
@@ -35361,6 +35610,17 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
                   it's turned off (e.g. from Plan Changes). */}
               <HiddenSectionBanner job={job} sectionKey="panelized" u={u} identity={identity}/>
 
+              {/* v692 (Koy 2026-11-30, approved mockup): Lutron jobs lead with the
+                  simple screen — panel loads only: pulled, still to pull, which
+                  loads are on which module. EVERYTHING this tab showed before sits
+                  under "More", closed by default and kept mounted so the Panel
+                  Builder's sheets and every existing listener keep working.
+                  Nothing was removed. Other systems render exactly as before. */}
+              {(job.lightingSystem||"Control 4")==="Lutron" && (
+                <PanelizedSimple job={job} u={u} inbox={ccLoadInbox} ready={!!ccLoadSource} canBuild={!isSectionHidden(job,"panelLoads")}/>
+              )}
+              <PlMoreFold on={(job.lightingSystem||"Control 4")==="Lutron"} open={plMoreOpen} onToggle={setPlMoreOpen}>
+
               {/* v440: the "On Tech Lighting's link" checkbox that sat here moved
                   to Job Info → Job Sections (sub-switch of Panelized Lighting,
                   still office-only via lutron.manage, same confirm). It writes
@@ -36802,6 +37062,8 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
                   </div>
                 );
               })()}
+
+              </PlMoreFold>
 
             </div>
 
@@ -66471,9 +66733,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-11-30 · App SW version: v691
+**Last manifest update:** 2026-11-30 · App SW version: v692
 ---
 
+- **Panelized Lighting (Lutron): the simple screen. Panel loads only: pulled, still to pull, which loads are on which module; everything else under More** · 'in-flight 2026-11-30' · 'SW v692' · 'PanelizedSimple' · 'plSimpleModel' · 'PlMoreFold' · Koy (2026-11-30, Sandlin #1482: the tab said 106 imported and 101 need a module against FieldInk's 100) approved a mockup of a simpler screen. On a Lutron job the tab now leads with: a header and one line, N panel loads; three tiles (Pulled X of N with a thin bar, Still to pull, Not on a module); a Fix on the plan card for anything drawn with no load number (a loose tape run), never counted; Not on a module yet (load number, name, room, pulled tick, Auto-fill = the builder's Suggest layout); one card per module (LCP 1 · Module 1 · dimming · 4 of 4 zones, pill 3 of 4 pulled) that doubles as the pull list and opens by itself while something on it still needs pulling. Regular switched loads are not shown or counted there. Everything the tab showed before (plan changes, share links, system pick, FieldInk inbox, Loads list, Wallbox Devices, keypads, the Panel Builder with zones over watts) sits under More, closed by default and kept mounted. Load numbers come from the live ccloads bridge row (joined by fieldLoadId), so this is display and counting only: no stored field, no ccloads shape change, nothing FieldInk publishes changes. The only write is the per-load pulled tick, the same one-u() loadPulledPatch write Loads Ran makes. The builder's sheets now portal to body so they open while it is folded. Other systems (Control 4, Savant, Crestron) are unchanged. Test: scripts/panelized-simple-test.js (prebuild, 40 checks, Sandlin-shaped fixture = 100).
 - **Dashboard: Shared links tab (every share link on active jobs, who opened it, who answered) + Reports folded by job; newest job number at the top** · 'in-flight 2026-11-30' · 'SW v691' · 'OdSharedLinks' · 'slJobRows' · 'slGroupByJob' · 'odByJobNoDesc' · 'repJobOpen' · Koy's spec (2026-11-30): *"one section on the dashboard that lists every share link on active jobs, and shows who opened it and who answered what"*, then *"sort by job numbers... newer jobs are a higher number"* and *"always have everything as compact as possible"*. New dashboard tab **Shared links** (after Activity, admin-only like the whole page; Foreman / Coordinator filters apply; fed 'd.active'). One folded row per job, highest job number first (no number last), saying how many links and how many are red / waiting / done, red edge when one is not opened 3+ days; Open all / Close all. Inside: question links (one per named share = picks + its For: name, via 'effectiveShareIds'; plus the base link when 'questionsFilter' is saved or it was opened), rough / finish punch (named + base), QC punch, generator ('sentAt' dates the red flag), home runs, loads, lighting, Lutron, shared job notes. Each link: type, sent to (share name or Everyone), opens via 'LinkOpensLine' (new 'tone="blue"': blue / slate dots, red only for late), answers (*5 of 8 answered* with each name and time, counting link answers still on 'homeowner_requests.questionAnswers' only once submitted ('answeredAt') and not when 'gcAnswerRejected'; generator *Submitted by X on date* / *Not submitted*; lighting *Filled in by X*), and *Open on the <tab> tab*. Chips: Not opened 3+ days (red, 'linkOpenState' late), Opened, not answered, Done, All. One-per-job links with no send record (live view, loads, Lutron, QC punch) list only once opened. GC portal and Lighting hub do not track opens and are left out. Reads: 'link_opens' + 'homeowner_requests' with 'documentId() in' chunks of 30 when the tab opens and on Refresh; no listener per job. **Claude tab Reports:** one folded row per job ('repJobOpen'), highest job number first, the row lists the report kinds. Gate 'scripts/sharedlinks-test.js' (69 checks, prebuild). Guide 'dashboard.html' (step 3, Reports). Mockup 'docs/mockups/shared-links.html' (live read). **Why it won't lose data:** read-only: two batched reads of public-read collections; nothing is written to 'jobs', 'link_opens' or anything else; no field, loader, rules or function change.
 - **Tape Light fills from FieldInk: a folded From FieldInk box with Add / Add all new; lengths follow the plan** · 'in-flight 2026-11-29' · 'SW v690' · 'ccTapeAddRows' · 'ccTapeSyncPlan' · 'ccTapeInboxRows' · Koy (2026-11-29): *"sync tape light to the tape light section in cc"*; picked **Inbox + Add all** over auto-fill. FieldInk already publishes every tape run to 'ccloads/<jobId>.loads' (roped tape loads with types like Niche tape / Toe kick tape, plus loose per-room "Tape light · N ft" rows). The Tape Light tab now shows them in a **From FieldInk** box (starts folded; header counts new / changed / gone / on cards). **Add** or **Add all new** makes a card: name "PANTRY – Tape light + Toe kick tape" (a generic "Tape light" name gives way to the tape fixture types), length = FieldInk feet, driver sized at 1.5 W/ft, plus 'fieldLoadId', 'origin:"fieldink"', 'fieldSnap'. Never auto-created; idempotent on fieldLoadId. **Follow:** a JobDetail effect (gated on the server-confirmed ccloads snapshot, like v450) quietly updates name / length / driver on cards the office never edited; an office-edited card gets an **Update** button only when FieldInk has moved on (v496 rule). A no-scale publish never blanks a length. A load taken off the plan tags its card **Gone from plan** — nothing is deleted. Cards carry a blue FieldInk chip. The existing tape-as-LED import into the Loads list is unchanged. Real-data mockup 'docs/mockups/tape-light-sync.html' (Sandlin, 17 runs). Test: 'scripts/tapelight-sync-test.js' (prebuild). Guide tapelight.html updated. **Deploy:** hosting only. **Why it won't lose data:** only 'job.tapeLights' is written, and only by Add (append), Update (tap) or the follow effect (loadName / length / driverSize / fieldSnap on FieldInk cards, mapped in place); driverLoc, trackLense, driverOrdered, driverInstalled are never named (test-enforced); no card is removed; nothing is written to the field-ink project; no rule changes.
 - **Claude tab: Everything Claude runs, one list of every automation, feature, sheet, doc and page with a walkthrough** · 'in-flight 2026-11-26' · 'SW v689' · 'functions/claudeInventory.json' · 'claudeInventory.js' · 'claudeWork' · Koy (2026-11-25): *"any single thing that Claude is doing or helping with or automating... on a list the link to them and then I want a complete walkthrough of what that sheet does... not being pulled yet"* and *"Include any that have been sent or shared with me too"*. A new fold **Everything Claude runs** on the Claude tab, under Automations, grouped **Automations** (On with when it runs, or Off), **App and dashboard features**, **Sheets and docs**, **Shared with me** and **Claude pages**. Each row shows what it does; tap it for the walkthrough (what it does, where its data comes from, when it runs or where it shows, any note) and **Open it** for its link. Anything nothing in the app or a Claude routine reads or refreshes yet is tagged **Not pulled yet**; a chip shows only the off and not-pulled rows, and a find box searches the lot. The list is **data on the server** ('functions/claudeInventory.json', checked 2026-11-25), sent by the admin-PIN 'claudeWork' callable, so links to pay and dollar sheets never ship in the app. **Shared with me** and Koy's claude.ai pages reach Koy's record alone; Koy's Owners' view leaves them off too, and Foreman view also leaves off rows tied to dollar data. To update the list, edit the JSON and deploy 'claudeWork'. Test: 'scripts/claude-inventory-test.js' (prebuild). Guide dashboard.html Claude updated. **Deploy:** hosting + 'Deploy-functions: claudeWork'. **Why it won't lose data:** read only; nothing is written, and no rule changes.
