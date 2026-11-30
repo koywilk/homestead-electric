@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback, useMemo, Fragment, Component,
 import { createPortal } from "react-dom";
 import { Analytics } from "@vercel/analytics/react";
 import { initializeApp } from "firebase/app";
-import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, updateDoc, deleteDoc, getDoc, collection, getDocs, onSnapshot, arrayUnion, arrayRemove, query, where, orderBy, limit, serverTimestamp, runTransaction, Timestamp, deleteField, increment } from "firebase/firestore";
+import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, updateDoc, deleteDoc, getDoc, collection, getDocs, documentId, onSnapshot, arrayUnion, arrayRemove, query, where, orderBy, limit, serverTimestamp, runTransaction, Timestamp, deleteField, increment } from "firebase/firestore";
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject, getMetadata } from "firebase/storage";
 import { getAuth, signInAnonymously } from "firebase/auth";
 import { getMessaging, getToken, deleteToken, onMessage } from "firebase/messaging";
@@ -49996,7 +49996,7 @@ function PlansCard({ identity, users = [] }) {
 // (planFileByHand / planDismissByHand callables, name + PIN), Ask <foreman> to
 // import (one My Day task through the stamped needs write) and Run now on the
 // Wednesday / Friday meeting-prep docs (their existing test-trigger callables).
-const OD_TABS = [["overview","Overview"],["jobs","Jobs"],["activity","Activity"],["schedule","Schedule"],["quality","Quality"],["people","People"],["meetings","Meetings"],["cc","Automations"],["claude","Claude"],["goals","Goals"],["costs","Job Costs"]];
+const OD_TABS = [["overview","Overview"],["jobs","Jobs"],["activity","Activity"],["links","Shared links"],["schedule","Schedule"],["quality","Quality"],["people","People"],["meetings","Meetings"],["cc","Automations"],["claude","Claude"],["goals","Goals"],["costs","Job Costs"]];
 const OD_TABS_MONEY = new Set(["goals"]);   // v569: hidden in Foreman view (the Goals tab is mostly revenue)
 // Automations tab (v533; tab key stays "cc" so a remembered tab still opens):
 // what Koy's two Claude Routines produced, read from where they already put it.
@@ -56499,6 +56499,9 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       <Sec>By person</Sec>
       <div className="od-box light"><OdHBars rows={fmRows} empty="No foremen or leads set on jobs."/></div>
     </>);
+  } else if (tab === "links") {
+    // Shared links (Koy's spec, 2026-11-30): every share link on the active jobs in view, read-only.
+    main = <OdSharedLinks jobs={d.active} onOpenJob={goApp}/>;
   } else if (tab === "activity") {
     const aq = actQ.trim().toLowerCase();
     const base = actDay ? d.events.filter(e => localYmd(e.at) === actDay) : d.inRange;
@@ -73397,18 +73400,20 @@ function useLinkOpens(jobId) {
   return links;
 }
 const LINK_OPEN_DOT = { on: C.green, once: C.blue, late: C.red };
-function LinkOpensLine({ opens, linkKey, createdAt = null, style }) {
+// tone="blue" (dashboard Shared links): the blue family only, so red is the one flag and never sits beside green.
+const LINK_OPEN_DOT_BLUE = { on: OD_B, once: OD_SLATE, late: C.red };
+function LinkOpensLine({ opens, linkKey, createdAt = null, style, tone = "" }) {
   const [open, setOpen] = useState(false);
   if (!opens || !linkKey) return null;
   const entry = opens[linkKey] || null;
   const nowMs = Date.now();
   const st = linkOpenState(entry, createdAt, nowMs, LINK_OPENS_SINCE);
-  const solid = LINK_OPEN_DOT[st.state];
+  const solid = (tone === "blue" ? LINK_OPEN_DOT_BLUE : LINK_OPEN_DOT)[st.state];
   const dot = (
     <span style={{ width: 8, height: 8, borderRadius: "50%", flex: "none", display: "inline-block", boxSizing: "border-box",
       background: solid || "transparent", border: solid ? "none" : `1.5px ${st.state === "pre" ? "dashed" : "solid"} ${C.muted}` }}/>
   );
-  const color = st.state === "on" ? C.green : st.state === "late" ? C.red : C.dim;
+  const color = st.state === "on" ? (tone === "blue" ? OD_B : C.green) : st.state === "late" ? C.red : C.dim;
   const base = { display: "inline-flex", alignItems: "center", gap: 6, marginTop: 3, fontSize: 12.5, fontWeight: 600, color,
     fontFamily: "inherit", background: "none", border: "none", padding: "2px 0", textAlign: "left", ...(style || {}) };
   if (st.opens === 0) return <span style={base}>{dot}{st.label}</span>;
@@ -73448,6 +73453,269 @@ function LinkOpensLine({ opens, linkKey, createdAt = null, style }) {
 function LinkOpens({ jobId, linkKey, createdAt = null, style }) {
   const opens = useLinkOpens(jobId);
   return <LinkOpensLine opens={opens} linkKey={linkKey} createdAt={createdAt} style={style}/>;
+}
+
+// ── Shared links helpers ───────────────────────────────────────────────────
+// Dashboard → Shared links (Koy's spec, 2026-11-30): one row per share link on
+// an active job, who opened it (link_opens) and who answered it (the job's
+// questions, homeowner_requests). Pure — tested verbatim by
+// scripts/sharedlinks-test.js together with the Link opens helpers above and
+// effectiveShareIds. Nothing here reads or writes Firestore.
+const SL_KIND_LABEL = {
+  questions: "Question link", roughpunch: "Rough punch link", finishpunch: "Finish punch link", qcpunch: "QC punch link",
+  homeowner: "Generator link", homeruns: "Home runs live view", loads: "Panelized loads link",
+  lighting: "Lighting collab link", lutronshare: "Lutron plan changes link", jobnote: "Job note link",
+};
+// The job tab that holds each link's list (JobDetail initialTab names).
+const SL_KIND_TAB = { questions: "Questions", roughpunch: "Rough", finishpunch: "Finish", qcpunch: "QC",
+  homeowner: "Home Runs", homeruns: "Home Runs", loads: "Panelized Lighting", lighting: "Panelized Lighting", lutronshare: "Panelized Lighting" };
+// Kinds someone answers on; every other kind is view only (opens are the whole story).
+const SL_ANSWERABLE = { questions: 1, homeowner: 1, lighting: 1 };
+const SL_CHIPS = [["late", "Not opened 3+ days"], ["waiting", "Opened, not answered"], ["done", "Done"], ["all", "All"]];
+const SL_FLOORS = ["upper", "main", "basement"];
+const slJobNo = (job) => String((job && (job.simproNo || job.number || job.jobNumber)) || "").trim();
+const slAllQuestions = (job) => {
+  const out = [];
+  [["roughQuestions", "rough"], ["finishQuestions", "finish"]].forEach(([fk, phase]) => SL_FLOORS.forEach(fl => {
+    ((job && job[fk] && job[fk][fl]) || []).forEach(q => { if (q && q.id != null) out.push({ q, phase }); });
+  }));
+  return out;
+};
+// Link answers still on the side doc (homeowner_requests.questionAnswers) that no
+// office tab has applied to the job yet: question id → that answer entry.
+const slPendingAnswers = (qa) => {
+  const m = {};
+  if (!qa || typeof qa !== "object") return m;
+  ["rough", "finish"].forEach(ph => SL_FLOORS.forEach(fl => ((qa[ph] && qa[ph][fl]) || []).forEach(a => {
+    if (a && a.id != null && (String(a.answer || "").trim() || (Array.isArray(a.photos) && a.photos.length))) m[a.id] = a;
+  })));
+  return m;
+};
+// One question's answer: done on the job wins; a link answer waiting on the side
+// doc counts too once it was SUBMITTED (only Submit stamps qa.answeredAt; autosave
+// drafts leave it as it was) and unless it is the same answer the office turned
+// back (gcAnswerRejected — the rule the office apply effect uses).
+const slAnswerOf = (q, pending, qa) => {
+  if (q && q.done) return { answered: true, by: String(q.answeredBy || ""), via: String(q.answeredVia || ""), at: String(q.answeredAt || "") };
+  if (q && qa && qa.answeredAt && pending && pending[q.id] && !gcAnswerRejected(q, pending[q.id])) return { answered: true, by: String((qa && qa.answeredBy) || ""), via: "link", at: String((qa && qa.answeredAt) || ""), pending: true };
+  return { answered: false, by: "", via: "", at: "" };
+};
+const slQuestionAnswers = (items, hr) => {
+  const qa = hr && hr.questionAnswers, pending = slPendingAnswers(qa);
+  const list = items.map(({ q, phase }) => ({ id: q.id, text: String(q.question || ""), phase, ...slAnswerOf(q, pending, qa) }));
+  return { kind: "count", total: list.length, answered: list.filter(x => x.answered).length, list };
+};
+const slShortDate = (iso) => { const ms = Date.parse(iso || ""); return isFinite(ms) ? new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""; };
+const slGeneratorLine = (hr) => {
+  if (hr && hr.submitted && String(hr.signature || "").trim()) {
+    const on = slShortDate(hr.submittedAt) || String(hr.signedDate || "").trim();
+    return { kind: "line", done: true, text: "Submitted by " + String(hr.signature).trim() + (on ? " on " + on : "") };
+  }
+  return { kind: "line", done: false, text: "Not submitted" };
+};
+const slLightingLine = (hr) => {
+  const who = String((hr && hr.lightingCollab && hr.lightingCollab.submittedBy) || "").trim();
+  return who ? { kind: "line", done: true, text: "Filled in by " + who } : { kind: "line", done: false, text: "Not filled in yet" };
+};
+// Every share link on one job. opens = link_opens/{jobId}.links ({} when none);
+// hr = homeowner_requests/{jobId} data or null. A one-per-job link is listed only
+// with proof it went out (a saved filter, a send stamp, an answer, or an open):
+// the app keeps no other record of who was sent it.
+const slJobRows = (job, opens, hr, nowMs) => {
+  if (!job || !job.id) return [];
+  const o = opens && typeof opens === "object" ? opens : {};
+  const has = (k) => !!o[k];
+  const rows = [];
+  const add = (kind, shareId, extra = {}) => {
+    const key = kind + ":" + shareId, entry = o[key] || null, createdAt = extra.createdAt || null;
+    rows.push({ id: job.id + "|" + key, jobId: job.id, job, jobNo: slJobNo(job), jobName: String(job.name || "").trim(),
+      kind, key, base: shareId === "base" || kind === "jobnote",
+      typeLabel: SL_KIND_LABEL[kind] + (extra.suffix ? " · " + extra.suffix : ""),
+      sentTo: extra.sentTo || "Everyone", createdAt, lastAt: (entry && entry.lastAt) || "",
+      open: linkOpenState(entry, createdAt, nowMs, LINK_OPENS_SINCE),
+      answers: extra.answers || null, tab: extra.tab || SL_KIND_TAB[kind] || "Job Info" });
+  };
+  const named = (s) => String((s && s.name) || "").trim() || "Unnamed link";
+  // Question links: one per named share (its questions = picks + its For: name),
+  // plus the base link when a filter was saved or it has been opened.
+  const allQs = slAllQuestions(job), flat = allQs.map(x => x.q);
+  (Array.isArray(job.questionShares) ? job.questionShares : []).forEach(s => {
+    if (!s || !s.id) return;
+    const ids = effectiveShareIds(s, flat);
+    add("questions", s.id, { createdAt: s.createdAt || null, sentTo: named(s), answers: slQuestionAnswers(allQs.filter(x => ids.has(x.q.id)), hr) });
+  });
+  const qf = Array.isArray(job.questionsFilter) && job.questionsFilter.length ? new Set(job.questionsFilter) : null;
+  if (qf || has("questions:base")) add("questions", "base", { answers: slQuestionAnswers(qf ? allQs.filter(x => qf.has(x.q.id)) : allQs, hr) });
+  // Punch links (view only): named shares, then the base link.
+  [["roughpunch", "roughPunchShares", "roughPunchFilter"], ["finishpunch", "finishPunchShares", "finishPunchFilter"]].forEach(([kind, sk, fk]) => {
+    (Array.isArray(job[sk]) ? job[sk] : []).forEach(s => { if (s && s.id) add(kind, s.id, { createdAt: s.createdAt || null, sentTo: named(s) }); });
+    if ((Array.isArray(job[fk]) && job[fk].length) || has(kind + ":base")) add(kind, "base");
+  });
+  if (has("qcpunch:base")) add("qcpunch", "base");
+  // Generator link: Send / Resend stamp sentAt, which dates the red flag.
+  if ((hr && (hr.sentAt || hr.submitted)) || has("homeowner:base")) add("homeowner", "base", { createdAt: (hr && hr.sentAt) || null, answers: slGeneratorLine(hr) });
+  if (has("homeruns:base")) add("homeruns", "base");
+  if (has("loads:base")) add("loads", "base");
+  const lcBy = String((hr && hr.lightingCollab && hr.lightingCollab.submittedBy) || "").trim();
+  if (has("lighting:base") || lcBy) add("lighting", "base", { answers: slLightingLine(hr) });
+  if (has("lutronshare:base")) add("lutronshare", "base");
+  // Job notes: one link per live note that still has a share token.
+  (Array.isArray(job.jobNotes) ? job.jobNotes : []).forEach(n => {
+    if (!n || !n.id || !n.shareToken || n.deleted || n.archived) return;
+    add("jobnote", n.id, { createdAt: n.sharedAt || null, suffix: String(n.title || "").trim().slice(0, 60), tab: n.phase === "finish" ? "Finish" : "Rough" });
+  });
+  return rows;
+};
+// Which filter chip a row belongs to: done, late (red: not opened 3+ days),
+// waiting (opened, not answered), or other (sent lately, or sent before opens
+// were tracked) — "other" shows under All only.
+const slIsDone = (row) => {
+  const a = row.answers, opened = row.open.opens > 0;
+  if (!SL_ANSWERABLE[row.kind]) return opened;
+  if (a && a.kind === "count") return a.total > 0 ? a.answered >= a.total : opened;
+  return !!(a && a.done);
+};
+const slBucket = (row) => slIsDone(row) ? "done" : row.open.state === "late" ? "late" : row.open.opens > 0 ? "waiting" : "other";
+const slFilter = (rows, chip) => chip === "all" ? rows.slice() : rows.filter(r => slBucket(r) === chip);
+// Red first, then the oldest last-opened (never-opened rows by when they were
+// sent, after the opened ones), then job and link name so the order is stable.
+const slSort = (rows) => rows.slice().sort((a, b) => {
+  const ra = a.open.state === "late" && !slIsDone(a) ? 0 : 1, rb = b.open.state === "late" && !slIsDone(b) ? 0 : 1;
+  if (ra !== rb) return ra - rb;
+  const la = a.lastAt ? 0 : 1, lb = b.lastAt ? 0 : 1;
+  if (la !== lb) return la - lb;
+  const ta = String(a.lastAt || a.createdAt || ""), tb = String(b.lastAt || b.createdAt || "");
+  if (ta !== tb) return !ta ? 1 : !tb ? -1 : ta < tb ? -1 : 1;
+  return a.jobName.localeCompare(b.jobName) || a.typeLabel.localeCompare(b.typeLabel) || a.sentTo.localeCompare(b.sentTo);
+});
+const slCounts = (rows) => { const c = { late: 0, waiting: 0, done: 0, other: 0, all: rows.length }; rows.forEach(r => { c[slBucket(r)]++; }); return c; };
+const slChunks = (ids, n = 30) => { const out = []; for (let i = 0; i < ids.length; i += n) out.push(ids.slice(i, i + n)); return out; };
+// All rows for the dashboard. opensById / hrById are keyed by job id; a job
+// missing from opensById was not read (left out, never shown as "Not opened").
+const slBuildRows = (jobs, opensById, hrById, nowMs) => {
+  const rows = [];
+  (jobs || []).forEach(j => {
+    if (!j || !j.id || !opensById || !Object.prototype.hasOwnProperty.call(opensById, j.id)) return;
+    rows.push(...slJobRows(j, opensById[j.id] || {}, (hrById && hrById[j.id]) || null, nowMs));
+  });
+  return slSort(rows);
+};
+// ── end Shared links helpers ───────────────────────────────────────────────
+
+// Dashboard → Shared links tab. Read-only: two batched reads (link_opens and
+// homeowner_requests, `documentId() in` chunks of 30) when the tab opens and on
+// Refresh — no listener per job, and nothing is ever written.
+function OdSharedLinks({ jobs, onOpenJob }) {
+  const [chip, setChip] = useState(() => { try { const v = localStorage.getItem("he_odash_slchip"); return SL_CHIPS.some(c => c[0] === v) ? v : "late"; } catch (e) { return "late"; } });
+  const pickChip = (c) => { setChip(c); try { localStorage.setItem("he_odash_slchip", c); } catch (e) {} };
+  const [data, setData] = useState(null);   // null = loading; { opens, hr, at } or { err }
+  const [busy, setBusy] = useState(false);
+  const [openAns, setOpenAns] = useState(() => new Set());
+  const ids = useMemo(() => [...new Set((jobs || []).filter(j => j && j.id).map(j => String(j.id)))], [jobs]);
+  const idsRef = useRef(ids); idsRef.current = ids;
+  const load = useCallback(async () => {
+    setBusy(true);
+    const want = idsRef.current;
+    try {
+      const readAll = async (coll) => {
+        const out = {};
+        const snaps = await Promise.all(slChunks(want, 30).map(ch => getDocs(query(collection(db, coll), where(documentId(), "in", ch)))));
+        snaps.forEach(s => s.forEach(d => { out[d.id] = d.data() || {}; }));
+        return out;
+      };
+      const [lo, hr] = await Promise.all([readAll("link_opens"), readAll("homeowner_requests")]);
+      const opens = {};
+      want.forEach(id => { opens[id] = (lo[id] && lo[id].links) || {}; });
+      setData({ opens, hr, at: Date.now() });
+    } catch (e) {
+      console.warn("[HE shared-links] read failed:", e && e.message);
+      setData({ err: true });
+    }
+    setBusy(false);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  // The jobs list can still be empty when the tab first opens (first load); read again once it arrives.
+  useEffect(() => { if (data && data.opens && !Object.keys(data.opens).length && ids.length && !busy) load(); }, [data, ids.length]); // eslint-disable-line
+  const nowMs = data && data.at ? data.at : Date.now();
+  const rows = useMemo(() => (data && data.opens ? slBuildRows(jobs, data.opens, data.hr, Date.now()) : []), [data, jobs]);
+  const counts = slCounts(rows);
+  const shown = slFilter(rows, chip);
+  const unread = data && data.opens ? ids.filter(id => !Object.prototype.hasOwnProperty.call(data.opens, id)).length : 0;
+  const flip = (id) => setOpenAns(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const readAt = data && data.at ? formatOpenWhen(new Date(data.at).toISOString(), Date.now()) : "";
+  const answerCell = (r) => {
+    const a = r.answers;
+    if (!a) return <span className="sl-view">View only</span>;
+    if (a.kind === "line") return <span className={a.done ? "sl-ans-done" : "sl-ans-none"}>{a.text}</span>;
+    if (!a.total) return <span className="sl-ans-none">No questions on this link</span>;
+    const open = openAns.has(r.id);
+    return (<>
+      <button type="button" className="sl-count" aria-expanded={open} onClick={() => flip(r.id)}>
+        {a.answered} of {a.total} answered<span className="sl-caret" style={{ transform: open ? "rotate(90deg)" : "none" }}>▶</span>
+      </button>
+      {open ? (
+        <div className="sl-alist">
+          {a.list.map(x => (
+            <div key={x.id} className="sl-aq">
+              <div className="sl-aq-t">{x.text || "(no question text)"}</div>
+              <div className={x.answered ? "sl-aq-by" : "sl-aq-no"}>
+                {x.answered ? `Answered${x.by ? " by " + x.by : ""}${x.at ? " · " + formatOpenWhen(x.at, nowMs) : ""}${x.pending ? " · on the link, not applied yet" : ""}` : "Not answered"}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </>);
+  };
+  return (<>
+    <style>{`
+      .sl-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+      .sl-chips button{border:1px solid ${C.border};background:${C.card};color:${C.text};border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;min-height:32px}
+      .sl-chips button[aria-pressed="true"]{background:${OD_B};border-color:${OD_B};color:${OD_ON_A}}
+      .sl-chips button.late[aria-pressed="false"]{color:${OD_R};border-color:${OD_R}55}
+      .sl-chips button.late[aria-pressed="true"]{background:${OD_R};border-color:${OD_R}}
+      .sl-chips .n{margin-left:6px;font-variant-numeric:tabular-nums;opacity:.8}
+      .sl-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:6px 16px;padding:10px 2px;border-top:1px solid ${C.border}}
+      .sl-row.late{box-shadow:inset 3px 0 0 ${OD_R};padding-left:10px}
+      .sl-job{background:none;border:none;padding:0;font:inherit;font-size:14px;font-weight:700;color:${OD_B};cursor:pointer;text-align:left}
+      .sl-job:hover{text-decoration:underline}
+      .sl-type{font-size:13px;color:${C.dim};margin-top:2px}
+      .sl-type b{color:${C.text};font-weight:600}
+      .sl-count{background:none;border:none;padding:2px 0;font:inherit;font-size:13px;font-weight:700;color:${OD_B};cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+      .sl-caret{color:${C.faint};font-size:11px;display:inline-block;transition:transform .15s}
+      .sl-ans-done{font-size:13px;font-weight:600;color:${OD_B}}
+      .sl-ans-none,.sl-view{font-size:13px;color:${C.faint}}
+      .sl-alist{margin-top:6px;border:1px solid ${C.border};border-radius:8px;background:${C.card};padding:4px 10px;display:grid}
+      .sl-aq{padding:6px 0;border-top:1px solid ${C.border}}
+      .sl-aq:first-child{border-top:none}
+      .sl-aq-t{font-size:13px;color:${C.text};line-height:1.35}
+      .sl-aq-by{font-size:12px;color:${OD_B};margin-top:2px;font-weight:600}
+      .sl-aq-no{font-size:12px;color:${C.faint};margin-top:2px}
+      @media (max-width:640px){.sl-row{grid-template-columns:1fr}}
+    `}</style>
+    <div className="od-head"><div><h1>Shared links</h1><p>Every share link on active jobs: who opened it, who answered{readAt ? ` · read ${readAt}` : ""} · tap a job for its link list</p></div>
+      <button type="button" className="od-clear" disabled={busy} onClick={load}>{busy ? "Reading…" : "Refresh"}</button></div>
+    <div className="od-white od-pad">
+      <div className="sl-chips" role="group" aria-label="Filter links">
+        {SL_CHIPS.map(([k, l]) => <button type="button" key={k} className={k} aria-pressed={chip === k} onClick={() => pickChip(k)}>{l}<span className="n">{counts[k]}</span></button>)}
+      </div>
+      {data === null ? <div className="od-empty">Reading the links…</div>
+        : data.err ? <div className="od-empty">Could not read the link opens. Check the connection and tap Refresh.</div>
+        : !shown.length ? <div className="od-empty">{rows.length ? "No links in this group." : "No share links on active jobs yet."}</div>
+        : shown.map(r => (
+          <div key={r.id} className={"sl-row" + (slBucket(r) === "late" ? " late" : "")}>
+            <div style={{ minWidth: 0 }}>
+              <button type="button" className="sl-job" onClick={() => onOpenJob && onOpenJob(r.job, r.tab)}>{r.jobNo ? "#" + r.jobNo : "No job #"} · {r.jobName}</button>
+              <div className="sl-type">{r.typeLabel} · sent to <b>{r.sentTo}</b></div>
+              <LinkOpensLine opens={(data.opens && data.opens[r.jobId]) || {}} linkKey={r.key} createdAt={r.createdAt} tone="blue"/>
+            </div>
+            <div style={{ minWidth: 0, alignSelf: "center" }}>{answerCell(r)}</div>
+          </div>
+        ))}
+      {unread ? <div className="od-hint">{unread === 1 ? "1 job" : unread + " jobs"} joined since the last read · tap Refresh to add {unread === 1 ? "it" : "them"}.</div> : null}
+      <div className="od-hint">Opens count devices, not people, and skip office devices. GC portal and the Lighting hub do not track opens, so they are not listed.</div>
+    </div>
+  </>);
 }
 
 // Who usage is counted for: set from the internal app shell's render (never

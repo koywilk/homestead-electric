@@ -203,6 +203,26 @@
   </div></div>
 
   <div class="step"><div class="num">3</div><div class="body">
+    <h3>Shared links</h3>
+    <p>One row for every share link on the active jobs (not quotes, not complete; the Foreman and Coordinator
+    filters apply): question links (one per person, plus the "everyone" link), rough / finish / QC punch links,
+    the generator link, the home runs live view, the loads, lighting and Lutron links, and shared job notes.
+    Each row shows the job number and name, the kind of link, who it was <b>sent to</b> (the person's name on a
+    named link, <b>Everyone</b> on the base link), who opened it (tap the line for each device and when), and
+    the answers: <b>5 of 8 answered</b> on a question link (tap it for each question, who answered and when;
+    "on the link, not applied yet" means the answer is in but no office screen has opened the job since), the
+    generator link's <b>Submitted by &lt;name&gt; on &lt;date&gt;</b> or <b>Not submitted</b>, and who filled in
+    the lighting link. Punch, home runs, loads, Lutron and note links are view only. The chips filter the list:
+    <b>Not opened 3+ days</b> (red), <b>Opened, not answered</b>, <b>Done</b> (all answered, submitted, or a
+    view-only link that was opened) and <b>All</b>. Red rows come first, then the oldest last-opened. Tap the
+    job name to open that job on the tab that holds its links. The page reads the opens once when you open the
+    tab; tap <b>Refresh</b> for the latest. A one-per-job link (live view, loads, Lutron) only appears once
+    someone has opened it, because the app keeps no record of who it was sent to; links sent before
+    Oct 7, 2026 say "No opens since Oct 7" and are never red. The GC portal and the Lighting hub do not track
+    opens, so they are not listed. Nothing on this tab changes a job.</p>
+  </div></div>
+
+  <div class="step"><div class="num">4</div><div class="body">
     <h3>Schedule</h3>
     <p>The calendar follows the <b>7 days / 14 days / 30 days</b> switch at the top of the page (v631): 7 days is one row of columns,
     14 is two rows, 30 is a week per row. The arrows move a whole span at a time and <b>Today</b> comes back. Each day is a column. Starts name the foreman (red <b>No foreman</b> when blank) and say <b>Scan not
@@ -223,7 +243,7 @@
     unconfirm it; it saves on the job with Undo.</p>
   </div></div>
 
-  <div class="step"><div class="num">4</div><div class="body">
+  <div class="step"><div class="num">5</div><div class="body">
     <h3>Quality</h3>
     <p><b>First-pass</b> is green at 90% or better, pink 75–89%, red below, with how many failed the first time.
     Return trips are counted one way on every tab (open · past date · booked · to book · no date), late first.
@@ -242,7 +262,7 @@
     shows the total open, how many are over 30 days, serious, and on jobs near final.</p>
   </div></div>
 
-  <div class="step"><div class="num">5</div><div class="body">
+  <div class="step"><div class="num">6</div><div class="body">
     <h3>People</h3>
     <p>"On the app today" leaves out people on approved time off and people not seen in 30 days; tap it for who
     isn't on. <b>People by crew</b> lists everyone on Settings → Team once, grouped by crew (a foreman and the people
@@ -260,7 +280,7 @@
     removed in the audit (SW v582); open tasks are still the tile at the top.</p>
   </div></div>
 
-  <div class="step"><div class="num">6</div><div class="body">
+  <div class="step"><div class="num">7</div><div class="body">
     <h3>Automations</h3>
     <p><b>Automated docs</b>: one tap opens each doc or folder, and each card says <b>made Tue 6:02 AM</b> in green,
     <b>did not run Tue 6:00 AM</b> or the error in red, or "could not list the folder". The three meeting pulls land in one Drive folder,
@@ -302,7 +322,7 @@
     <p><b>Added by Claude</b> (Lead, Foreman and Friday Strategy, SW v676): when Koy asks, Claude can add one item at a time to a meeting, this week or a week ahead: Notes, Highlight, Lowlight or Training on the Lead Meeting, Team check on the Foreman Meeting, any section of the Friday Strategy, or an Action item. It shows tagged <b>Added</b> with "Added by Claude" (an action item says "added by Claude"). Claude never edits, hides or removes anything already there, and never puts dollar figures on the Lead or Foreman Meeting. Remove it like any other add.</p>
   </div></div>
 
-  <div class="step"><div class="num">7</div><div class="body">
+  <div class="step"><div class="num">8</div><div class="body">
     <h3>Claude</h3>
     <p>What Claude Duet did for Koy, in one place (SW v613), so nobody has to keep a sheet. <b>Koy's view</b>: changes this week, messages checked, what was flagged to him and plans filed; <b>Flagged to you</b> (last 3 days); <b>Changes</b>, every change Claude made in Simpro, Command Center and Plan Intake, newest first by day, each with the job number and name, what changed, who, the work date and who OK'd it (chips for each app, a filter box, tap a row to open the job); <b>Plan Intake</b>, live: filed this week, set aside, waiting on Koy, folders made, with what is waiting and what was filed; <b>Appliance Loads, nightly run</b>, the last 7 nights from that sheet's Run Log; and <b>What I checked</b>, every text, chat and email Claude read and what it did with it. Koy has a <b>My view / Owners' view</b> switch to see exactly what the others see. <b>Every other admin</b> (Josh, Brady, Justin) gets the owners' view only: the same changes and counts, but never the messages themselves or the plans' file names. That cut is made on the server, so their phones never receive the words. Every section starts folded (SW v615): tap a section's header to open it, or tap a number at the top to jump to its section. The page only reads; nothing on it writes.</p>
     <p><b>Automations</b> (SW v637): the routines are grouped (Scheduling &amp; crews, Meetings, Margins &amp; reports, Jobs, COs &amp; POs, Email, asks &amp; briefs, Plans &amp; app upkeep, then Off or paused). Each group shows how many it holds and how many need a look; tap it to open. Type in the find box to search by name, channel or what it does.</p>
@@ -315,7 +335,7 @@
     <p><b>Copy and Share link</b> (SW v667). Open a report and tap <b>Copy</b>. Pick who it's for: <b>Foreman / crew</b> takes out every line with a dollar or cost figure (margin % and hours stay), <b>Owners / admins</b> is the full report. Pick <b>Text</b> for a text message or <b>Email</b> (it starts with a Subject line). The box shows exactly what copies; tap <b>Copy</b>, then paste. <b>Share link</b> copies a link that opens the report in the app for anyone on the team after they sign in. Admins see the full report there; everyone else sees the foreman copy. <b>Turn sharing off</b> stops the link; archiving the report stops it too. Owners-only reports have no foreman copy and no link. In Foreman view, only the foreman copy is offered.</p>
   </div></div>
 
-  <div class="step"><div class="num">8</div><div class="body">
+  <div class="step"><div class="num">9</div><div class="body">
     <h3>Goals</h3>
     <p>The <b>Team Goals 2026–2027</b> sheet (Koy's copy of Josh's), read when the tab opens, with today's number beside each goal.
     Since v630 the line under the title says when the sheet was <b>last edited</b>, and a red note appears above the goals once it has
@@ -346,7 +366,7 @@
     names one and it moves up into the cards. <b>Pull from Simpro now</b> (admins) runs the nightly pull on demand; the right rail
     says when it last ran and turns red past two days. Nothing on this tab writes to the sheet, to Simpro or to a job.</p>
   </div></div>
-  <div class="step"><div class="num">9</div><div class="body">
+  <div class="step"><div class="num">10</div><div class="body">
     <h3>Job Costs</h3>
     <p>Rough and finish, counted the way the job was sold. Crews are scheduled and materials are ordered on <b>Base → Rough In</b>,
     so that one cost center carries every hour while the extras' estimates sit on their own cost centers. This tab counts
