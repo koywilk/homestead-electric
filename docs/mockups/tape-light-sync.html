@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tape Light Sync</title>
+<style>
+:root{--bg:#EEF0F3;--surface:#F4F6F8;--card:#FFFFFF;--border:#E1E4E9;--text:#1B1F24;--dim:#5E6670;--faint:#666E79;
+--blue:#2F5BD9;--green:#1F7A3F;--orange:#C2410C;--teal:#3E7D7A;--slate:#56657A;--slateBg:#E8ECF2;--steelBg:#EAF0FC;--steelLine:#C7D5F5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:16px}
+h1{font:800 24px Rokkitt,Georgia,serif;margin:4px 0 2px;color:#2B1F18}.sub{color:var(--dim);font-size:13px;margin-bottom:12px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 14px}.tabs button{border:1px solid var(--border);background:var(--card);border-radius:99px;padding:6px 12px;font-weight:600;cursor:pointer;color:var(--dim)}
+.tabs button.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+.specs{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:14px;font-size:12.5px;color:var(--dim);line-height:1.8}
+.specs b{color:var(--teal);font-size:13px}
+.inbox{background:var(--steelBg);border:1px solid var(--steelLine);border-radius:10px;margin-bottom:14px}
+.ihead{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;flex-wrap:wrap}
+.ihead .t{font-weight:700;color:var(--blue)}.pill{font-size:12px;font-weight:700;border-radius:99px;padding:1px 8px}
+.pnew{background:#2F5BD922;color:var(--blue)}.pchg{background:#C2410C22;color:var(--orange)}.pon{background:#1F7A3F22;color:var(--green)}.pgone{background:var(--slateBg);color:var(--slate)}
+.btn{border:1px solid var(--blue);background:var(--blue);color:#fff;border-radius:7px;padding:4px 10px;font-weight:600;font-size:12.5px;cursor:pointer}
+.btn.ghost{background:#fff;color:var(--blue)}.sp{flex:1}
+.irow{display:grid;grid-template-columns:1fr auto auto auto;gap:10px;align-items:center;padding:8px 12px;border-top:1px solid var(--steelLine);background:#fff}
+.irow .nm{font-weight:600}.irow .rm{color:var(--faint);font-size:12px}.num{font-variant-numeric:tabular-nums;color:var(--dim);font-size:13px;white-space:nowrap}
+.strip{display:flex;gap:14px;padding:8px 12px;background:var(--surface);border:1px solid var(--border);border-radius:8px;margin-bottom:10px;font-size:12.5px;color:var(--dim);font-weight:600;flex-wrap:wrap}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.ch{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}.ch .n{color:var(--teal);font-weight:700;font-size:13px}
+.fi{font-size:11.5px;font-weight:700;border-radius:99px;padding:1px 8px;background:var(--steelBg);color:var(--blue);border:1px solid var(--steelLine)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.f label{display:block;font-size:11.5px;color:var(--faint);font-weight:600;margin-bottom:2px}
+.f div{background:#fff;border:1px solid var(--border);border-radius:6px;padding:6px 8px;min-height:32px}
+.f div.sync{background:var(--steelBg);border-color:var(--steelLine)}.f div.empty{color:#9AA1AB}
+.note{font-size:12px;color:var(--orange);margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rules{background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-top:18px;font-size:13px}
+.rules h3{margin:0 0 6px;font-size:14px}.rules li{margin:3px 0}
+@media(max-width:560px){.irow{grid-template-columns:1fr auto;}.irow .num.drv{display:none}}
+</style></head><body><div class="wrap">
+<h1>Tape Light ← FieldInk</h1>
+<div class="sub">Mockup only. Real rows: <b>Still Branch – Sandlin Residence – Tuhaye</b>, 17 tape loads FieldInk sent today. Tape Light tab on that job is empty right now.</div>
+<div class="tabs" id="tabs"></div>
+<div id="view"></div>
+<div class="rules"><h3>How it behaves</h3><ul>
+<li><b>Nothing appears on its own.</b> The FieldInk box lists tape loads; you tap <b>Add</b> or <b>Add all new</b>.</li>
+<li>A card made from FieldInk fills <b>Load name</b> and <b>Length</b>. Driver size works out from length the same way as now (1.5 W/ft).</li>
+<li>Driver location, track/lens, Ordered and Installed stay yours. Sync never touches them.</li>
+<li>If the crew changes the feet on the plan, the card's length follows, unless someone in the office typed a different length. Then you get an <b>Update</b> button instead.</li>
+<li>If the tape comes off the plan, the card stays and gets a <b>Gone from plan</b> tag. Nothing is ever deleted.</li>
+<li>Matched by FieldInk load id, so renaming a card never breaks the link.</li></ul></div>
+</div>
+<script>
+const R=[["Main to base stairs","Tape light (not on a load)",50],["PANTRY","Tape light + Toe kick tape",16],["PRIMARY BATH","Tape light + Niche tape",15],["STAIRS","Handrail Tape",23],["LAUNDRY","Tape light + Toe kick tape",21],["BATH 3","Niche tape + Tape light",9],["BATH 4","Niche tape + Tape light",9],["BATH 2","Niche tape + Tape light",9],["SHOWER","Tape light",5],["SAUNA","Tape light",11],["Office","Vertical built ins tape",12],["Great Room","Vertical tape in built ins",7],["Kitchen/Dining","Shelving tape + Toe kick tape",45],["POWDER","Toe kick tape",3],["POWDER","Toe kick tape",4],["GAME ROOM + BAR","Shelving tape + Toe kick tape",22],["SHOWER","Niche tape",4]];
+const drv=ft=>{const w=ft*1.5;const d=[20,40,60,96,192,288].find(x=>x>=w);return d?d+"W":"288W+"};
+const nm=r=>r[0]+" – "+r[1].replace(" (not on a load)","");
+const V={before:"1 · FieldInk box (before adding)",after:"2 · After “Add all new”",change:"3 · Crew changes the plan"};
+let cur="before",open=true;
+const tabs=document.getElementById("tabs");
+Object.entries(V).forEach(([k,l])=>{const b=document.createElement("button");b.textContent=l;b.onclick=()=>{cur=k;draw()};b.dataset.k=k;tabs.appendChild(b)});
+const specs=`<div class="specs"><b>GM Tape Lighting Specs</b><div>Driver Sizing: 1.5W per foot of GM tape light</div><div>Driver Sizes: 20W · 40W · 60W · 96W · 192W · 288W</div></div>`;
+function inbox(state){
+  const rows=R.map((r,i)=>{let tag='<span class="pill pnew">New</span>',act='<button class="btn ghost">Add</button>';
+    if(state!=="before"){tag='<span class="pill pon">On a card</span>';act='';}
+    if(state==="change"&&i===1){tag='<span class="pill pchg">18 ft now</span>';act='<button class="btn ghost">Update</button>';}
+    if(state==="change"&&i===14){tag='<span class="pill pgone">Gone from plan</span>';act='';}
+    return `<div class="irow"><div><div class="nm">${r[1].replace(" (not on a load)","")}</div><div class="rm">${r[0]}${i===0?" · loose tape, no load":""}</div></div><div class="num">${state==="change"&&i===1?18:r[2]} ft</div><div class="num drv">${drv(state==="change"&&i===1?18:r[2])}</div><div>${tag} ${act}</div></div>`}).join("");
+  const cnt=state==="before"?'<span class="pill pnew">17 new</span>':state==="change"?'<span class="pill pchg">1 changed</span> <span class="pill pgone">1 gone</span>':'<span class="pill pon">17 on cards</span>';
+  return `<div class="inbox"><div class="ihead" onclick="open=!open;draw()"><span>${open?"▾":"▸"}</span><span class="t">From FieldInk</span>${cnt}<span class="sp"></span>${state==="before"?'<button class="btn" onclick="event.stopPropagation()">Add all new (17)</button>':""}</div>${open?rows:""}</div>`;
+}
+function card(r,i,state){
+  let ft=r[2],lenNote="",chip="";
+  if(state==="change"&&i===1){ft=18;lenNote=`<div class="note">Length followed the plan: 16 → 18 ft. Driver still 40W.</div>`;}
+  if(state==="change"&&i===14)chip='<span class="pill pgone">Gone from plan</span>';
+  const loc=i===1&&state!=="before"?"Pantry cabinet":"",ord=i===1;
+  return `<div class="card"><div class="ch"><span class="n">Tape Light #${i+1}</span><span class="fi">FieldInk</span>${ord?'<span class="pill pchg">Driver Ordered</span>':''}${chip}</div>
+  <div class="grid"><div class="f"><label>Load Name</label><div class="sync">${nm(r)}</div></div>
+  <div class="f"><label>Length (ft)</label><div class="sync">${ft}</div></div>
+  <div class="f"><label>Driver Size</label><div>${drv(ft)}</div></div>
+  <div class="f"><label>Driver Location</label><div class="${loc?"":"empty"}">${loc||"office fills"}</div></div>
+  <div class="f"><label>Track / Lens</label><div class="empty">office fills</div></div></div>${lenNote}</div>`;
+}
+function draw(){
+  [...tabs.children].forEach(b=>b.classList.toggle("on",b.dataset.k===cur));
+  let h=specs+inbox(cur);
+  if(cur==="before")h+=`<div class="sub" style="text-align:center;padding:18px">No tape lights yet.</div>`;
+  else{h+=`<div class="strip"><span><b style="color:var(--text)">17</b> locations</span><span style="color:var(--orange)"><b>1/17</b> drivers ordered</span><span><b>0/17</b> installed</span></div>`;
+    h+=R.map((r,i)=>card(r,i,cur)).slice(0,cur==="change"?17:6).join("");
+    if(cur==="after")h+=`<div class="sub" style="text-align:center">… 11 more cards</div>`;}
+  document.getElementById("view").innerHTML=h;
+}
+draw();
+</script></body></html>

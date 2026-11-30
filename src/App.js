@@ -1311,6 +1311,122 @@ function ccKeypadEngravePatch(loadKey, text) {
   return { engraving: { [String(loadKey)]: String(text || "").slice(0, 40) } };
 }
 // ── end ccloads SUGGEST derivations ─────────────────────────────────────────
+// ── ccloads TAPE LIGHT (v690) ───────────────────────────────────────────────
+// Koy 2026-11-29: "sync tape light to the tape light section in cc". FieldInk
+// already publishes every tape run to ccloads/<jobId>.loads (roped tape loads
+// with fixtures like "Niche tape", plus loose per-room "Tape light · N ft"
+// rows). The Tape Light tab (job.tapeLights) now shows them in a folded "From
+// FieldInk" box: Add / Add all new — NEVER auto-created (same inbox rule as the
+// Loads list). A card made from FieldInk carries fieldLoadId + fieldSnap and
+// FieldInk owns ONLY loadName + length (driverSize follows length, 1.5 W/ft).
+// driverLoc / trackLense / driverOrdered / driverInstalled are the office's and
+// no helper here ever names them. A tombstoned load (removedAt) only TAGS its
+// card "Gone from plan" — nothing here deletes a card. Pure (no React /
+// Firestore) so scripts/tapelight-sync-test.js runs these bodies verbatim.
+const CC_TAPE_DRIVERS = [20, 40, 60, 96, 192, 288];
+// Same rule as TapeLightSection's calcDriver (kept in step by the test).
+function ccTapeDriver(length) {
+  const ft = parseFloat(length);
+  if (!ft || isNaN(ft)) return "";
+  const d = CC_TAPE_DRIVERS.find(x => x >= ft * 1.5);
+  return d ? `${d}W` : "288W+";
+}
+// A bridge load the Tape Light tab cares about: a tape run (method/control
+// 'tape'), or a mixed load that still carries tape runs.
+function ccIsTapeLoad(l) {
+  return !!(l && (l.method === "tape" || l.control === "tape" || Number(l.tapeRuns) > 0));
+}
+// "PANTRY – Tape light + Toe kick tape". A generic name ("Tape light", or a
+// loose row's "Tape light · 50 ft") gives way to the tape fixture types.
+function ccTapeName(l) {
+  const room = String((l && l.room) || "").trim();
+  let base = String((l && l.name) || "").replace(/\s*·\s*[\d.]+\s*ft\s*$/i, "").trim();
+  const types = [];
+  for (const f of (l && l.fixtures) || []) {
+    const n = String((f && f.name) || "").trim();
+    if (n && /tape/i.test(n) && !types.includes(n)) types.push(n);
+  }
+  if ((!base || /^tape( light)?s?$/i.test(base)) && types.length) base = types.join(" + ");
+  if (!base) base = "Tape light";
+  return room && !base.toLowerCase().includes(room.toLowerCase()) ? `${room} – ${base}` : base;
+}
+// FieldInk's feet as the card's text, or "" when the sheet had no scale.
+function ccTapeLength(l) {
+  const ft = l && l.tapeFt;
+  return typeof ft === "number" && isFinite(ft) && ft > 0 ? String(Math.round(ft * 10) / 10) : "";
+}
+// The tape loads on the bridge, in walk order (room, then name), live first.
+function ccTapeLoads(inboxById) {
+  const nat = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+  return Object.values(inboxById || {}).filter(l => l && l.id && ccIsTapeLoad(l))
+    .sort((a, b) => ((a.removedAt ? 1 : 0) - (b.removedAt ? 1 : 0)) || nat(a.sheet || "", b.sheet || "") || nat(a.room || "", b.room || "") || nat(ccTapeName(a), ccTapeName(b)) || nat(a.id, b.id));
+}
+// Cards to APPEND for the given field ids (or every live, not-yet-carded tape
+// load when ids is omitted). Idempotent on fieldLoadId. mkId injected (uid).
+function ccTapeAddRows(inboxById, lights, mkId, ids) {
+  const have = new Set((lights || []).map(r => r && r.fieldLoadId).filter(Boolean));
+  const want = ids ? new Set(ids) : null;
+  const rows = [];
+  for (const l of ccTapeLoads(inboxById)) {
+    if (l.removedAt || have.has(l.id) || (want && !want.has(l.id))) continue;
+    have.add(l.id);
+    const loadName = ccTapeName(l), length = ccTapeLength(l);
+    rows.push({ id: mkId(), loadName, driverLoc: "", length, trackLense: "", driverSize: ccTapeDriver(length),
+      driverOrdered: false, driverInstalled: false, fieldLoadId: l.id, origin: "fieldink", fieldSnap: { loadName, length } });
+  }
+  return rows;
+}
+// FOLLOW (same rule as ccLoadSyncPlan v450/v496): for each FieldInk card,
+//   auto   — the card still holds what we last took (fieldSnap) → apply quietly.
+//   manual — the office typed something else AND FieldInk has moved on since →
+//            one tap "Update". Office-edited + FieldInk unchanged → office stands.
+// A blank FieldInk length (no scale) never blanks a typed length. A length
+// change brings driverSize with it, exactly as typing a length does.
+function ccTapeSyncPlan(lights, inboxById) {
+  const auto = [], manual = [];
+  for (const r of lights || []) {
+    if (!r || r.origin !== "fieldink" || !r.fieldLoadId) continue;
+    const f = inboxById && inboxById[r.fieldLoadId];
+    if (!f || f.removedAt || !ccIsTapeLoad(f)) continue;
+    const want = { loadName: ccTapeName(f), length: ccTapeLength(f) };
+    const snap = r.fieldSnap && typeof r.fieldSnap === "object" ? r.fieldSnap : null;
+    const autoPatch = {}, changes = [];
+    for (const k of ["loadName", "length"]) {
+      const cur = String(r[k] || ""), w = want[k];
+      if (cur === w || (k === "length" && !w)) continue;
+      if (snap && cur === String(snap[k] || "")) autoPatch[k] = w;
+      else if (snap && w === String(snap[k] || "")) continue;
+      else changes.push({ key: k, from: cur, to: w });
+    }
+    const withDriver = p => ("length" in p ? { ...p, driverSize: ccTapeDriver(p.length) } : p);
+    const followed = Object.keys(autoPatch);
+    if (followed.length) {
+      const nextSnap = { ...(snap || {}) }; followed.forEach(k => { nextSnap[k] = want[k]; });
+      auto.push({ id: r.id, patch: { ...withDriver(autoPatch), fieldSnap: nextSnap } });
+    }
+    if (changes.length) {
+      const p = {}; changes.forEach(c => { p[c.key] = c.to; });
+      const nextSnap = { ...(snap || {}), ...want };
+      manual.push({ id: r.id, fieldLoadId: r.fieldLoadId, changes, patch: { ...withDriver(p), fieldSnap: nextSnap } });
+    }
+  }
+  return { auto, manual };
+}
+// One row per tape load for the box: state 'new' | 'carded' | 'changed' | 'gone'.
+// A removed load with no card is left out (nothing to act on).
+function ccTapeInboxRows(inboxById, lights) {
+  const byField = new Map((lights || []).filter(r => r && r.fieldLoadId).map(r => [r.fieldLoadId, r]));
+  const changed = new Set(ccTapeSyncPlan(lights, inboxById).manual.map(m => m.fieldLoadId));
+  const out = [];
+  for (const l of ccTapeLoads(inboxById)) {
+    const card = byField.get(l.id);
+    if (l.removedAt && !card) continue;
+    const state = l.removedAt ? "gone" : !card ? "new" : changed.has(l.id) ? "changed" : "carded";
+    out.push({ id: l.id, name: ccTapeName(l), room: String(l.room || "").trim(), length: ccTapeLength(l), loose: !l.loadId, state, cardId: card ? card.id : null });
+  }
+  return out;
+}
+// ── end ccloads TAPE LIGHT ──────────────────────────────────────────────────
 
 // ── ccrooms OFFICE derivations (v578 Rooms → Command Center prefill) ─────────
 // FieldInk v757 sends the plan's room names on an EXPLICIT tap to
@@ -28584,7 +28700,9 @@ function PanelModulesSection({
 
 // ── Tape Light ────────────────────────────────────────────────
 
-function TapeLightSection({lights,onChange}) {
+function TapeLightSection({lights,onChange,fieldLoads}) {
+  // v690: "From FieldInk" box (folded by default, counts on the header).
+  const [fiOpen, setFiOpen] = useState(false);
 
   // driverOrdered + driverInstalled are new — track what's been bought and
   // what's actually hung. Cards highlight differently per status so a quick
@@ -28642,6 +28760,56 @@ function TapeLightSection({lights,onChange}) {
 
       </div>
 
+      {/* v690 FROM FIELDINK — tape runs the crew drew on the plan. Nothing
+          lands on its own: Add / Add all new makes cards (ccTapeAddRows); a
+          card's name + length then follow FieldInk (JobDetail effect), office
+          edits ask first (Update). Gone-from-plan only tags. */}
+      {(() => {
+        const rows = ccTapeInboxRows(fieldLoads, lights);
+        if (!rows.length) return null;
+        const cnt = st => rows.filter(r => r.state === st).length;
+        const nNew = cnt("new"), nChg = cnt("changed"), nGone = cnt("gone"), nCard = cnt("carded");
+        const manual = nChg ? ccTapeSyncPlan(lights, fieldLoads).manual : [];
+        const addIds = ids => { const add = ccTapeAddRows(fieldLoads, lights, uid, ids); if (add.length) onChange([...lights, ...add]); };
+        const applyUpd = list => { const by = {}; list.forEach(m => { by[m.id] = m.patch; }); onChange(lights.map(l => by[l.id] ? { ...l, ...by[l.id] } : l)); };
+        const pill = (bg, fg) => ({ fontSize:12, fontWeight:700, background:bg, color:fg, borderRadius:99, padding:"1px 8px", whiteSpace:"nowrap" });
+        const btn = ghost => ({ border:`1px solid ${C.blue}`, background:ghost?"#fff":C.blue, color:ghost?C.blue:"#fff", borderRadius:7, padding:"4px 10px", fontWeight:600, fontSize:12.5, cursor:"pointer", whiteSpace:"nowrap" });
+        return (
+          <div style={{background:C.steelBg,border:`1px solid ${C.steelLine}`,borderRadius:10,marginBottom:14,overflow:"hidden"}}>
+            <div onClick={() => setFiOpen(o => !o)} role="button" aria-expanded={fiOpen}
+              style={{display:"flex",alignItems:"center",gap:8,padding:"10px 12px",cursor:"pointer",flexWrap:"wrap"}}>
+              <span style={{color:C.blue}}>{fiOpen ? "▾" : "▸"}</span>
+              <span style={{fontWeight:700,color:C.blue}}>From FieldInk</span>
+              {nNew > 0 && <span style={pill(C.blue+"22",C.blue)}>{nNew} new</span>}
+              {nChg > 0 && <span style={pill(C.orange+"22",C.orange)}>{nChg} changed</span>}
+              {nGone > 0 && <span style={pill(C.slateBg,C.slate)}>{nGone} gone</span>}
+              {nCard > 0 && <span style={pill(C.green+"22",C.green)}>{nCard} on cards</span>}
+              <span style={{flex:1}}/>
+              {nChg > 0 && <button style={btn(true)} onClick={e => { e.stopPropagation(); applyUpd(manual); }}>Update {nChg}</button>}
+              {nNew > 0 && <button style={btn(false)} onClick={e => { e.stopPropagation(); addIds(); }}>Add all new ({nNew})</button>}
+            </div>
+            {fiOpen && rows.map(r => {
+              const m = r.state === "changed" ? manual.find(x => x.fieldLoadId === r.id) : null;
+              return (
+                <div key={r.id} style={{display:"grid",gridTemplateColumns:"1fr auto auto",gap:10,alignItems:"center",padding:"8px 12px",borderTop:`1px solid ${C.steelLine}`,background:"#fff"}}>
+                  <div style={{minWidth:0}}>
+                    <div style={{fontWeight:600,color:C.text}}>{r.name}</div>
+                    <div style={{fontSize:12,color:C.faint}}>{r.loose ? "Loose tape, not on a load" : "On a lighting load"}{m ? " · " + m.changes.map(c => (c.key === "length" ? "length " : "name ") + (c.from || "blank") + " → " + (c.to || "blank")).join(", ") : ""}</div>
+                  </div>
+                  <div style={{fontSize:13,color:C.dim,whiteSpace:"nowrap",fontVariantNumeric:"tabular-nums"}}>{r.length ? `${r.length} ft · ${ccTapeDriver(r.length)}` : "no length"}</div>
+                  <div style={{display:"flex",gap:6,alignItems:"center",justifyContent:"flex-end"}}>
+                    {r.state === "new" && <><span style={pill(C.blue+"22",C.blue)}>New</span><button style={btn(true)} onClick={() => addIds([r.id])}>Add</button></>}
+                    {r.state === "carded" && <span style={pill(C.green+"22",C.green)}>On a card</span>}
+                    {r.state === "changed" && m && <button style={btn(true)} onClick={() => applyUpd([m])}>Update</button>}
+                    {r.state === "gone" && <span style={pill(C.slateBg,C.slate)}>Gone from plan</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
+
       {/* Summary strip — instant overview of how many drivers are ordered
           and how many installed, so the field crew knows what's outstanding
           without expanding each card. */}
@@ -28686,6 +28854,13 @@ function TapeLightSection({lights,onChange}) {
 
             <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
               <span style={{fontSize:13,color:C.teal,fontWeight:700}}>Tape Light #{i+1}</span>
+              {l.origin === "fieldink" && l.fieldLoadId && (
+                <span title="Load name and length come from the FieldInk plan" style={{fontSize:11.5,fontWeight:700,borderRadius:99,padding:"1px 8px",
+                  background:C.steelBg,color:C.blue,border:`1px solid ${C.steelLine}`}}>FieldInk</span>
+              )}
+              {l.origin === "fieldink" && fieldLoads && fieldLoads[l.fieldLoadId] && fieldLoads[l.fieldLoadId].removedAt && (
+                <span style={{fontSize:12,fontWeight:700,background:C.slateBg,color:C.slate,borderRadius:99,padding:"1px 8px"}}>Gone from plan</span>
+              )}
               {l.driverOrdered && !l.driverInstalled && (
                 <span style={{fontSize:12,fontWeight:700,background:"#C2410C22",color:"#C2410C",
                   borderRadius:99,padding:"1px 8px"}}>Driver Ordered</span>
@@ -33380,6 +33555,21 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
     try { toast.success(`Updated ${nAuto} imported load${nAuto === 1 ? "" : "s"} from FieldInk`); } catch {}
   }, [ccLoadInbox, ccLoadSource, job.panelizedLighting, job.id]);
 
+  // v690: Tape Light cards made from FieldInk follow it the same way — only
+  // cards the office never edited (fieldSnap proves it), only loadName / length
+  // / driverSize, in ONE u() patch off jobRef's latest tapeLights. Office-edited
+  // cards wait for the Update button. Never adds or removes a card. Converges:
+  // after the write the snap matches, so the next run finds nothing.
+  useEffect(() => {
+    if (!ccLoadSource?.confirmed || ccLoadSource.jobId !== String(job.id) || String(jobRef.current?.id) !== String(job.id)) return;
+    const cur = jobRef.current.tapeLights || [];
+    const plan = ccTapeSyncPlan(cur, ccLoadInbox);
+    if (!plan.auto.length) return;
+    const by = {}; plan.auto.forEach(e => { by[e.id] = e.patch; });
+    u({ tapeLights: cur.map(l => l && by[l.id] ? { ...l, ...by[l.id] } : l) });
+    try { toast.success(`Updated ${plan.auto.length} tape light${plan.auto.length === 1 ? "" : "s"} from FieldInk`); } catch {}
+  }, [ccLoadInbox, ccLoadSource, job.tapeLights, job.id]);
+
   // ── CREW FIELD QUESTIONS → the job's Questions ────────────────────────────
   // A crew drops a Question/Problem on a live plan link (?crew=) → FieldInk
   // forwards it to field-ink ccfieldnotes/<jobId>/notes. Fold each one into the
@@ -36626,7 +36816,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
               <HiddenSectionBanner job={job} sectionKey="tapeLight" u={u} identity={identity}/>
 
               <Section label="Tape Light Locations" color={C.teal} defaultOpen={true}>
-                <TapeLightSection lights={job.tapeLights||[]} onChange={v=>u({tapeLights:v})}/>
+                <TapeLightSection lights={job.tapeLights||[]} fieldLoads={ccLoadInbox} onChange={v=>u({tapeLights:v})}/>
               </Section>
 
 
@@ -66269,9 +66459,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-11-26 · App SW version: v689
+**Last manifest update:** 2026-11-29 · App SW version: v690
 ---
 
+- **Tape Light fills from FieldInk: a folded From FieldInk box with Add / Add all new; lengths follow the plan** · 'in-flight 2026-11-29' · 'SW v690' · 'ccTapeAddRows' · 'ccTapeSyncPlan' · 'ccTapeInboxRows' · Koy (2026-11-29): *"sync tape light to the tape light section in cc"*; picked **Inbox + Add all** over auto-fill. FieldInk already publishes every tape run to 'ccloads/<jobId>.loads' (roped tape loads with types like Niche tape / Toe kick tape, plus loose per-room "Tape light · N ft" rows). The Tape Light tab now shows them in a **From FieldInk** box (starts folded; header counts new / changed / gone / on cards). **Add** or **Add all new** makes a card: name "PANTRY – Tape light + Toe kick tape" (a generic "Tape light" name gives way to the tape fixture types), length = FieldInk feet, driver sized at 1.5 W/ft, plus 'fieldLoadId', 'origin:"fieldink"', 'fieldSnap'. Never auto-created; idempotent on fieldLoadId. **Follow:** a JobDetail effect (gated on the server-confirmed ccloads snapshot, like v450) quietly updates name / length / driver on cards the office never edited; an office-edited card gets an **Update** button only when FieldInk has moved on (v496 rule). A no-scale publish never blanks a length. A load taken off the plan tags its card **Gone from plan** — nothing is deleted. Cards carry a blue FieldInk chip. The existing tape-as-LED import into the Loads list is unchanged. Real-data mockup 'docs/mockups/tape-light-sync.html' (Sandlin, 17 runs). Test: 'scripts/tapelight-sync-test.js' (prebuild). Guide tapelight.html updated. **Deploy:** hosting only. **Why it won't lose data:** only 'job.tapeLights' is written, and only by Add (append), Update (tap) or the follow effect (loadName / length / driverSize / fieldSnap on FieldInk cards, mapped in place); driverLoc, trackLense, driverOrdered, driverInstalled are never named (test-enforced); no card is removed; nothing is written to the field-ink project; no rule changes.
 - **Claude tab: Everything Claude runs, one list of every automation, feature, sheet, doc and page with a walkthrough** · 'in-flight 2026-11-26' · 'SW v689' · 'functions/claudeInventory.json' · 'claudeInventory.js' · 'claudeWork' · Koy (2026-11-25): *"any single thing that Claude is doing or helping with or automating... on a list the link to them and then I want a complete walkthrough of what that sheet does... not being pulled yet"* and *"Include any that have been sent or shared with me too"*. A new fold **Everything Claude runs** on the Claude tab, under Automations, grouped **Automations** (On with when it runs, or Off), **App and dashboard features**, **Sheets and docs**, **Shared with me** and **Claude pages**. Each row shows what it does; tap it for the walkthrough (what it does, where its data comes from, when it runs or where it shows, any note) and **Open it** for its link. Anything nothing in the app or a Claude routine reads or refreshes yet is tagged **Not pulled yet**; a chip shows only the off and not-pulled rows, and a find box searches the lot. The list is **data on the server** ('functions/claudeInventory.json', checked 2026-11-25), sent by the admin-PIN 'claudeWork' callable, so links to pay and dollar sheets never ship in the app. **Shared with me** and Koy's claude.ai pages reach Koy's record alone; Koy's Owners' view leaves them off too, and Foreman view also leaves off rows tied to dollar data. To update the list, edit the JSON and deploy 'claudeWork'. Test: 'scripts/claude-inventory-test.js' (prebuild). Guide dashboard.html Claude updated. **Deploy:** hosting + 'Deploy-functions: claudeWork'. **Why it won't lose data:** read only; nothing is written, and no rule changes.
 - **Reports foremen see: hours, percentages and job words no longer read as money; dollar and cost figures still do** · 'in-flight 2026-11-26' · 'SW v688' · 'functions/duetWrites/reports.js' · 'moneyText' · 'unMoney' · 'moneyHead' · Koy, 2026-11-25: *"Yes, tomorrow"* to loosening the report check so finish plans show on My Jobs. The check that decides whether a report needs owners-only (report.file in duetApi) and the foreman copy (claudeReports, Foreman Meeting, My Jobs, share link) use one test, moneyText. A line still counts as money with a dollar sign or USD, or a money word (cost, sell, budget, spent, labor cost …) beside a plain amount. Now taken out before that test: "cost center(s)", "overhead" lights / cans / fans / wiring, PO / quote / job / CO / change order / ticket / lot numbers and "#1435", dates and times; and counts of things or people (14 cans, 4 people, 120 ft) are not amounts, like percents and hours already weren't. A "Cost center" table column stays; a "Cost" column still goes. "Material spent 14,820", "Labor cost 9,240", "Overhead 4,200" and "invoice 881" still count. Owners-only reports are unchanged. Test: 'scripts/claude-reports-test.js' (v689 check). **Deploy:** duetApi, claudeReports, claudeFlagAnswer. **Why it won't lose data:** a text test only; no stored report changes, and filed reports keep their owners-only flag.
 - **My Jobs: reports load every time, not "couldn't load"** · 'in-flight 2026-11-25' · 'SW v688' · 'MyJobsPage callAs' · Koy: *"is there a reason on all of the reports it says could not load"*. My Jobs opens before the team list has loaded, and until then the live record is the sign-in screen's stand-in, which has no PIN, so the one reports call was refused ("Sign in again") and never tried again: every job said couldn't load. Calls now go out with a record that has a PIN (the live one once it loads, else the signed-in copy on this device), the list is read again when that record changes, and a **Try again** shows beside "couldn't load" if a read still fails. **Deploy:** hosting only. **Why it won't lose data:** read-only page; only when a read is sent changes.
