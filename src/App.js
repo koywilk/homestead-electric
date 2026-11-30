@@ -55889,6 +55889,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   const [reportOpen, setReportOpen] = useState(null);            // the open report's id
   const [reportBody, setReportBody] = useState({});              // id → "loading" | report | { err }
   const [reportQ, setReportQ] = useState("");
+  const [repJobOpen, setRepJobOpen] = useState(() => new Set());   // Reports: every job starts folded (dashboard standard, Koy 2026-11-30)
   useEffect(() => {
     if (tab !== "claude") return undefined;
     let dead = false;
@@ -57136,8 +57137,12 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const reps = rd && rd.ok ? (rd.reports || []).map(r => ({ ...r, ...odClaudeJobLabel(r, jobs) })) : [];
     const repShown = reps.filter(r => !rq || `${r.label} ${r.title} ${r.typeLabel} ${r.forWho}`.toLowerCase().includes(rq));
     const repJobs = [];
-    repShown.forEach(r => { const k = r.jobNo || r.jobId; let g = repJobs.find(x => x.k === k); if (!g) { g = { k, label: r.label, job: r.job, n: 0, types: [] }; repJobs.push(g); }
+    repShown.forEach(r => { const k = r.jobNo || r.jobId; let g = repJobs.find(x => x.k === k); if (!g) { g = { k, label: r.label, job: r.job, no: (r.job && r.job.simproNo) || r.jobNo || "", n: 0, types: [] }; repJobs.push(g); }
       g.n++; let t = g.types.find(x => x.type === r.type); if (!t) { t = { type: r.type, label: r.typeLabel, rows: [] }; g.types.push(t); } t.rows.push(r); });
+    // Highest job number (newest) first; reports with no job number below them.
+    repJobs.sort((a, b) => odByJobNoDesc(a.no, a.label, b.no, b.label));
+    const flipRepJob = (k) => setRepJobOpen(prev => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+    const repTypesLine = (g) => g.types.map(t => t.rows.length > 1 ? `${t.rows.length} ${t.label}` : t.label).join(" · ");
     const repItem = (r) => (
       <Fragment key={r.id}>
         <OdItem color={r.ownersOnly ? OD_SLATE : OD_P} icon={r.ownersOnly ? "lock" : "fileText"}
@@ -57288,15 +57293,19 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           <OdMini title={full ? "Flagged to you" : "Flagged to Koy"} color={OD_R} icon="flag" value={wc.flagged} sub="needed a call from Koy" onClick={full ? () => { setClaudeKind("flagged"); setClaudeOpen(o => ({ ...o, watch: true })); } : undefined}/>
           <OdMini title="Plans filed this week" color={OD_P} icon="fileText" value={findings === undefined ? "…" : planFiled.length} sub={`${planWait.length} waiting on ${full ? "you" : "Koy"}`} onClick={full ? () => { setClaudeApp("Plan Intake"); setClaudeOpen(o => ({ ...o, changes: true })); } : undefined}/>
         </div>
-        {fold("reports", "Reports", "by job, then type · newest first · tap one to read it", rd && rd.ok ? reps.length : null,
+        {fold("reports", "Reports", "by job, newest job first · tap a job for its reports", rd && rd.ok ? reps.length : null,
           rd === undefined ? <div className="od-empty">Loading…</div>
           : rd === null ? <div className="od-empty">Reports show here once the new reports function is deployed.</div>
           : rd.ok === false ? <div className="od-empty">Couldn't load reports: {rd.err || "try Refresh"}</div> : <>
             {reps.length > 4 ? <input className="od-q" type="search" value={reportQ} onChange={e => setReportQ(e.target.value)} placeholder="Filter by job number, job name or title" aria-label="Filter reports"/> : null}
-            {repJobs.length ? repJobs.map(g => <div key={g.k}>
-              <div className="od-sec"><span>{g.label}</span><small>{odPlural(g.n, "report")}</small></div>
-              {g.types.map(t => <div key={t.type}><div className="od-rep-tl">{t.label}</div><div className="od-list">{t.rows.map(repItem)}</div></div>)}
-            </div>) : <div className="od-empty">{rq ? "No reports match." : "No reports yet. Claude files them here as it makes them."}</div>}
+            {repJobs.length ? repJobs.map(g => { const open = repJobOpen.has(g.k) || !!(rq && repJobs.length === 1); return <div key={g.k}>
+              <button type="button" className="od-qfold" aria-expanded={open} onClick={() => flipRepJob(g.k)}>
+                <span style={{ display: "flex", gap: 8, alignItems: "flex-start", minWidth: 0 }}><Icon name={open ? "chevronDown" : "chevronRight"} size={14} stroke={2.5}/>
+                  <span style={{ minWidth: 0 }}>{g.label}<small>{repTypesLine(g)}</small></span></span>
+                <span className="n">{g.n}</span>
+              </button>
+              {open ? g.types.map(t => <div key={t.type}><div className="od-rep-tl">{t.label}</div><div className="od-list">{t.rows.map(repItem)}</div></div>) : null}
+            </div>; }) : <div className="od-empty">{rq ? "No reports match." : "No reports yet. Claude files them here as it makes them."}</div>}
           </>, OD_P)}
         {full && flaggedNow.length ? fold("flagged", "Flagged to you", "last 3 days · newest first", flaggedNow.length,
           <div className="od-list">{flaggedNow.map(watchItem)}</div>, OD_R) : null}
@@ -73588,6 +73597,23 @@ const slSort = (rows) => rows.slice().sort((a, b) => {
   if (ta !== tb) return !ta ? 1 : !tb ? -1 : ta < tb ? -1 : 1;
   return a.jobName.localeCompare(b.jobName) || a.typeLabel.localeCompare(b.typeLabel) || a.sentTo.localeCompare(b.sentTo);
 });
+// Dashboard standard (Koy 2026-11-30): jobs sort by job number, newest (highest) at
+// the top, and every job starts folded. A job with no number sorts below the rest.
+const odJobNoNum = (no) => { const m = String(no == null ? "" : no).match(/\d+/); return m ? Number(m[0]) : -1; };
+const odByJobNoDesc = (noA, nameA, noB, nameB) => (odJobNoNum(noB) - odJobNoNum(noA)) || String(nameA || "").localeCompare(String(nameB || ""));
+// Links folded under their job: one group per job, highest job number first; inside a
+// job the links keep slSort's order (red first, then the oldest last-opened).
+const slGroupByJob = (rows) => {
+  const by = new Map();
+  slSort(rows).forEach(r => {
+    let g = by.get(r.jobId);
+    if (!g) { g = { jobId: r.jobId, job: r.job, jobNo: r.jobNo, jobName: r.jobName, rows: [], late: 0, waiting: 0, done: 0, other: 0 }; by.set(r.jobId, g); }
+    g.rows.push(r); g[slBucket(r)]++;
+  });
+  return [...by.values()].sort((a, b) => odByJobNoDesc(a.jobNo, a.jobName, b.jobNo, b.jobName));
+};
+const slGroupSummary = (g) => [g.rows.length === 1 ? "1 link" : g.rows.length + " links",
+  g.late ? g.late + " not opened 3+ days" : "", g.waiting ? g.waiting + " opened, not answered" : "", g.done ? g.done + " done" : ""].filter(Boolean).join(" · ");
 const slCounts = (rows) => { const c = { late: 0, waiting: 0, done: 0, other: 0, all: rows.length }; rows.forEach(r => { c[slBucket(r)]++; }); return c; };
 const slChunks = (ids, n = 30) => { const out = []; for (let i = 0; i < ids.length; i += n) out.push(ids.slice(i, i + n)); return out; };
 // All rows for the dashboard. opensById / hrById are keyed by job id; a job
@@ -73611,6 +73637,7 @@ function OdSharedLinks({ jobs, onOpenJob }) {
   const [data, setData] = useState(null);   // null = loading; { opens, hr, at } or { err }
   const [busy, setBusy] = useState(false);
   const [openAns, setOpenAns] = useState(() => new Set());
+  const [openJobs, setOpenJobs] = useState(() => new Set());   // every job starts folded (dashboard standard)
   const ids = useMemo(() => [...new Set((jobs || []).filter(j => j && j.id).map(j => String(j.id)))], [jobs]);
   const idsRef = useRef(ids); idsRef.current = ids;
   const load = useCallback(async () => {
@@ -73640,6 +73667,9 @@ function OdSharedLinks({ jobs, onOpenJob }) {
   const rows = useMemo(() => (data && data.opens ? slBuildRows(jobs, data.opens, data.hr, Date.now()) : []), [data, jobs]);
   const counts = slCounts(rows);
   const shown = slFilter(rows, chip);
+  const groups = slGroupByJob(shown);
+  const flipJob = (id) => setOpenJobs(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const allOpen = groups.length > 0 && groups.every(g => openJobs.has(g.jobId));
   const unread = data && data.opens ? ids.filter(id => !Object.prototype.hasOwnProperty.call(data.opens, id)).length : 0;
   const flip = (id) => setOpenAns(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const readAt = data && data.at ? formatOpenWhen(new Date(data.at).toISOString(), Date.now()) : "";
@@ -73675,10 +73705,16 @@ function OdSharedLinks({ jobs, onOpenJob }) {
       .sl-chips button.late[aria-pressed="false"]{color:${OD_R};border-color:${OD_R}55}
       .sl-chips button.late[aria-pressed="true"]{background:${OD_R};border-color:${OD_R}}
       .sl-chips .n{margin-left:6px;font-variant-numeric:tabular-nums;opacity:.8}
-      .sl-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:6px 16px;padding:10px 2px;border-top:1px solid ${C.border}}
-      .sl-row.late{box-shadow:inset 3px 0 0 ${OD_R};padding-left:10px}
-      .sl-job{background:none;border:none;padding:0;font:inherit;font-size:14px;font-weight:700;color:${OD_B};cursor:pointer;text-align:left}
-      .sl-job:hover{text-decoration:underline}
+      .sl-chips .sl-all{margin-left:auto;color:${OD_B}}
+      .sl-jobg{border-radius:10px}
+      .sl-jobg .od-qfold .n{background:${OD_B}}
+      .sl-jobg.late .od-qfold{box-shadow:inset 3px 0 0 ${OD_R}}
+      .sl-jh{display:flex;align-items:flex-start;gap:8px;min-width:0}
+      .sl-jh > span{min-width:0}
+      .sl-jobg.late .sl-jh small{color:${OD_R}}
+      .sl-open{background:none;border:none;padding:4px 0 0;font:inherit;font-size:12.5px;font-weight:600;color:${OD_B};cursor:pointer}
+      .sl-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:6px 16px;padding:10px 2px 10px 34px;border-top:1px solid ${C.border}}
+      .sl-row.late{box-shadow:inset 3px 0 0 ${OD_R}}
       .sl-type{font-size:13px;color:${C.dim};margin-top:2px}
       .sl-type b{color:${C.text};font-weight:600}
       .sl-count{background:none;border:none;padding:2px 0;font:inherit;font-size:13px;font-weight:700;color:${OD_B};cursor:pointer;display:inline-flex;gap:6px;align-items:center}
@@ -73691,27 +73727,36 @@ function OdSharedLinks({ jobs, onOpenJob }) {
       .sl-aq-t{font-size:13px;color:${C.text};line-height:1.35}
       .sl-aq-by{font-size:12px;color:${OD_B};margin-top:2px;font-weight:600}
       .sl-aq-no{font-size:12px;color:${C.faint};margin-top:2px}
-      @media (max-width:640px){.sl-row{grid-template-columns:1fr}}
+      @media (max-width:640px){.sl-row{grid-template-columns:1fr;padding-left:12px}}
     `}</style>
-    <div className="od-head"><div><h1>Shared links</h1><p>Every share link on active jobs: who opened it, who answered{readAt ? ` · read ${readAt}` : ""} · tap a job for its link list</p></div>
+    <div className="od-head"><div><h1>Shared links</h1><p>Every share link on active jobs, newest job first: who opened it, who answered{readAt ? ` · read ${readAt}` : ""} · tap a job for its links</p></div>
       <button type="button" className="od-clear" disabled={busy} onClick={load}>{busy ? "Reading…" : "Refresh"}</button></div>
     <div className="od-white od-pad">
       <div className="sl-chips" role="group" aria-label="Filter links">
         {SL_CHIPS.map(([k, l]) => <button type="button" key={k} className={k} aria-pressed={chip === k} onClick={() => pickChip(k)}>{l}<span className="n">{counts[k]}</span></button>)}
+        {groups.length > 1 ? <button type="button" className="sl-all" onClick={() => setOpenJobs(allOpen ? new Set() : new Set(groups.map(g => g.jobId)))}>{allOpen ? "Close all" : "Open all"}</button> : null}
       </div>
       {data === null ? <div className="od-empty">Reading the links…</div>
         : data.err ? <div className="od-empty">Could not read the link opens. Check the connection and tap Refresh.</div>
         : !shown.length ? <div className="od-empty">{rows.length ? "No links in this group." : "No share links on active jobs yet."}</div>
-        : shown.map(r => (
-          <div key={r.id} className={"sl-row" + (slBucket(r) === "late" ? " late" : "")}>
-            <div style={{ minWidth: 0 }}>
-              <button type="button" className="sl-job" onClick={() => onOpenJob && onOpenJob(r.job, r.tab)}>{r.jobNo ? "#" + r.jobNo : "No job #"} · {r.jobName}</button>
-              <div className="sl-type">{r.typeLabel} · sent to <b>{r.sentTo}</b></div>
-              <LinkOpensLine opens={(data.opens && data.opens[r.jobId]) || {}} linkKey={r.key} createdAt={r.createdAt} tone="blue"/>
-            </div>
-            <div style={{ minWidth: 0, alignSelf: "center" }}>{answerCell(r)}</div>
-          </div>
-        ))}
+        : groups.map(g => { const open = openJobs.has(g.jobId); return (
+          <div key={g.jobId} className={"sl-jobg" + (g.late ? " late" : "")}>
+            <button type="button" className="od-qfold" aria-expanded={open} onClick={() => flipJob(g.jobId)}>
+              <span className="sl-jh"><Icon name={open ? "chevronDown" : "chevronRight"} size={14} stroke={2.5}/>
+                <span>{g.jobNo ? "#" + g.jobNo : "No job #"} · {g.jobName}<small>{slGroupSummary(g)}</small></span></span>
+              <span className="n">{g.rows.length}</span>
+            </button>
+            {open ? g.rows.map(r => (
+              <div key={r.id} className={"sl-row" + (slBucket(r) === "late" ? " late" : "")}>
+                <div style={{ minWidth: 0 }}>
+                  <div className="sl-type"><b>{r.typeLabel}</b> · sent to <b>{r.sentTo}</b></div>
+                  <LinkOpensLine opens={(data.opens && data.opens[r.jobId]) || {}} linkKey={r.key} createdAt={r.createdAt} tone="blue"/>
+                </div>
+                <div style={{ minWidth: 0, alignSelf: "center" }}>{answerCell(r)}
+                  <div><button type="button" className="sl-open" onClick={() => onOpenJob && onOpenJob(r.job, r.tab)}>Open on the {r.tab} tab →</button></div></div>
+              </div>
+            )) : null}
+          </div>); })}
       {unread ? <div className="od-hint">{unread === 1 ? "1 job" : unread + " jobs"} joined since the last read · tap Refresh to add {unread === 1 ? "it" : "them"}.</div> : null}
       <div className="od-hint">Opens count devices, not people, and skip office devices. GC portal and the Lighting hub do not track opens, so they are not listed.</div>
     </div>

@@ -17,7 +17,7 @@ const shared = cut("// ── Shared links helpers", "// ── end Shared links
 const ctx = vm.createContext({ URLSearchParams });
 vm.runInContext(linkOpens + effIds + rejected + shared + `
 this.T = { SL_CHIPS, SL_KIND_LABEL, slJobRows, slAnswerOf, slPendingAnswers, slQuestionAnswers, slGeneratorLine, slLightingLine,
-  slIsDone, slBucket, slFilter, slSort, slCounts, slChunks, slBuildRows, slJobNo };`, ctx);
+  slIsDone, slBucket, slFilter, slSort, slCounts, slChunks, slBuildRows, slJobNo, odJobNoNum, odByJobNoDesc, slGroupByJob, slGroupSummary };`, ctx);
 const T = ctx.T;
 const deq = (x, y) => assert.strictEqual(JSON.stringify(x), JSON.stringify(y));
 let n = 0; const ok = (m) => { n++; console.log("  ok  " + m); };
@@ -158,6 +158,24 @@ assert.ok(!built.some(r => r.jobId === "j9")); ok("a job missing from the read i
 assert.strictEqual(built[0].key, "homeowner:base"); assert.strictEqual(built[0].jobId, "j2"); ok("build sorts across jobs: the red generator link first");
 deq(T.slBuildRows([kweller], null, null, now), []); ok("nothing read yet: no rows");
 
+// ── Grouped by job: highest job number (newest) first, every job folded.
+assert.strictEqual(T.odJobNoNum("1406"), 1406); assert.strictEqual(T.odJobNoNum("#889"), 889); assert.strictEqual(T.odJobNoNum(""), -1); assert.strictEqual(T.odJobNoNum(null), -1); ok("job number read as a number (# and blanks handled)");
+const gRow = (jobId, jobNo, jobName, id, state, opens, lastAt, createdAt) => ({ id, jobId, job: { id: jobId }, jobNo, jobName, typeLabel: id, sentTo: "Everyone", kind: "homeruns", lastAt, createdAt, answers: null, open: { state, opens } });
+const grows = [
+  gRow("a", "889", "Rose", "a1", "on", 1, iso(0), null),
+  gRow("b", "1406", "Barry", "b1", "on", 1, iso(2), null),
+  gRow("c", "", "No number job", "c1", "on", 1, iso(1), null),
+  gRow("b", "1406", "Barry", "b2", "late", 0, "", iso(5)),
+  gRow("d", "1443", "Koplin", "d1", "on", 1, iso(3), null),
+  gRow("e", "99", "Old job", "e1", "on", 1, iso(3), null),
+];
+const groups = T.slGroupByJob(grows);
+deq(groups.map(g => g.jobNo || "none"), ["1443", "1406", "889", "99", "none"]); ok("jobs sort by number, highest at the top (numeric, not text); no number at the bottom");
+deq(groups[1].rows.map(r => r.id), ["b2", "b1"]); ok("inside a job the red link comes first");
+deq([groups[1].late, groups[1].done, groups[1].rows.length], [1, 1, 2]); ok("job group counts its buckets");
+assert.strictEqual(T.slGroupSummary(groups[1]), "2 links · 1 not opened 3+ days · 1 done"); assert.strictEqual(T.slGroupSummary(groups[0]), "1 link · 1 done"); ok("folded job line says what is inside");
+assert.ok(T.odByJobNoDesc("1500", "A", "1499", "B") < 0 && T.odByJobNoDesc("", "A", "2", "B") > 0 && T.odByJobNoDesc("7", "Alpha", "7", "Beta") < 0); ok("job-number comparator: higher first, blank last, ties by name");
+
 // ── Wiring: read-only, batched, in prebuild, on the dashboard.
 const comp = cut("function OdSharedLinks(", "\n// Who usage is counted for", "OdSharedLinks");
 assert.ok(!/\b(setDoc|updateDoc|deleteDoc|addDoc|runTransaction|writeBatch|saveHomeownerRequest)\s*\(/.test(comp + shared), "Shared links must not write"); ok("no writes anywhere in the section");
@@ -168,6 +186,8 @@ assert.ok(/import \{[^}]*\bdocumentId\b[^}]*\} from "firebase\/firestore"/.test(
 assert.ok(!/odMoney|moneyOf|billedPct|simTotals|\bMargin\b|\$\d/.test(comp + shared)); ok("no dollar or margin figures in the section");
 assert.ok(/\["links","Shared links"\]/.test(src) && /tab === "links"\) \{\s*\n[^\n]*\n\s*main = <OdSharedLinks jobs=\{d\.active\}/.test(src)); ok("Shared links tab on the dashboard, fed the active jobs");
 assert.ok(comp.includes('tone="blue"') && /LINK_OPEN_DOT_BLUE = \{ on: OD_B, once: OD_SLATE, late: C\.red \}/.test(src)); ok("opens line in the blue family; red only for the 3+ day flag");
+assert.ok(/const \[openJobs, setOpenJobs\] = useState\(\(\) => new Set\(\)\)/.test(comp) && comp.includes("const groups = slGroupByJob(shown)") && /open \? g\.rows\.map/.test(comp)); ok("Shared links: one fold per job, all folded when the tab opens");
+assert.ok(/const \[repJobOpen, setRepJobOpen\] = useState\(\(\) => new Set\(\)\)/.test(src) && src.includes("repJobs.sort((a, b) => odByJobNoDesc(a.no, a.label, b.no, b.label))") && /open \? g\.types\.map/.test(src)); ok("Claude tab Reports: one fold per job, folded, highest job number first");
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
 assert.ok(pkg.scripts.prebuild.includes("node scripts/sharedlinks-test.js")); ok("wired into prebuild");
 
