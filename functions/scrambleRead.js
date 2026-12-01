@@ -43,7 +43,7 @@ function jobsOf(docs) {
 function calendarOf(inp, opts) {
   const i = inp || {}, prefs = i.prefs || {};
   return SC.buildCalendar({ jobs: jobsOf(i.jobDocs), upcoming: Array.isArray(i.upcoming) ? i.upcoming : [], schedules: Array.isArray(i.schedules) ? i.schedules : [],
-    phaseHours: i.phaseHours || {}, upHours: i.upHours || {}, plans: prefs.cal || {}, proposals: opts && opts.proposals === false ? {} : prefs.duet || {}, openPunch, today: i.now, weeks: WEEKS, effRS, effFS,
+    phaseHours: i.phaseHours || {}, upHours: i.upHours || {}, plans: prefs.cal || {}, proposals: opts && opts.proposals === false ? {} : prefs.duet || {}, push: prefs.push || {}, openPunch, today: i.now, weeks: WEEKS, effRS, effFS,
     users: Array.isArray(i.users) ? i.users : [], holidays: Array.isArray(prefs.holidays) ? prefs.holidays : SC.DEFAULT_HOLIDAYS, timeOff: Array.isArray(i.pto) ? i.pto : [] });
 }
 // What became of Duet's proposals (the screen records one line when a person keeps, changes or removes one), newest first.

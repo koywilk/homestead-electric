@@ -361,25 +361,30 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
   const LEADS = ["foreman", "jrforeman", "lead"];
   const canonN = (n) => { const u = board.find(n); return u ? u.name : n; };
   const pairOffOn = (n, d) => { const q = board.partnerOf(canonN(n)); return !!q && (offByDay[d] || []).includes(q); };
-  const layRun = (it, f, who, skip, solo) => {
-    const pd = {}, times = {}, lone = {}; let left = Math.max(0, Number(f.hours) || 0), d = nextWork(f.s);
+  const layRun = (it, f, who, skip, solo, cap) => {
+    const pd = {}, times = {}, lone = {}, ms = []; let left = Math.max(0, Number(f.hours) || 0), d = nextWork(f.s);
+    const markR = (n, iso, h) => { const k = keyOf(n), was = (used[k] || {})[iso] || 0; mark(n, iso, h); ms.push([n, iso, ((used[k] || {})[iso] || 0) - was]); };
     for (let g = 0; left > 1e-6 && g < 120 && d <= end; g++, d = workAfter(d)) {
-      const on = who.filter(n => usedOn(n, d) <= PH_NEED + 1e-6 && !(skip && skip(n, d)));
+      let on = who.filter(n => usedOn(n, d) <= PH_NEED + 1e-6 && !(skip && skip(n, d)));
+      // v694 fix 7: at most `cap` on a day, never cutting a set pair in two at the edge
+      if (cap && on.length > cap) { const all = on; on = all.slice(0, cap); const lastP = on[on.length - 1], q = board.partnerOf(canonN(lastP));
+        if (on.length > 2 && q && !on.map(canonN).includes(q) && all.map(canonN).includes(q)) on = on.slice(0, -1); }
       if (!on.length || (on.length === 1 && !(LEADS.includes(titleOf(on[0])) && (solo || pairOffOn(on[0], d))))) {
         if (on.length === 1 && LEADS.includes(titleOf(on[0]))) { const k = firstOf(on[0]); (lone[k] = lone[k] || []).push(md(d)); }
         pd[d] = { skip: true }; continue; }
       if (on.length !== who.length) pd[d] = { staff: on.map(name => ({ name })) };
       const st = Math.min(HPD - 0.25, Math.max(0, ...on.map(n => usedOn(n, d)))); if (st > 0) times[d] = st;
-      const h = Math.min(HPD - st, left / on.length); on.forEach(n => mark(n, d, st > 0 ? HPD : h)); left -= h * on.length;
+      const h = Math.min(HPD - st, left / on.length); on.forEach(n => markR(n, d, st > 0 ? HPD : h)); left -= h * on.length;
     }
     if (Object.keys(pd).length) f.pd = pd; if (Object.keys(times).length) f.times = times;
+    Object.defineProperty(f, "_m", { value: ms, enumerable: false, configurable: true, writable: true });   // what it marked, so a push can lay it again
     Object.entries(lone).forEach(([n, ds]) => it.flags.push(`${n} would be alone on it ${ds.slice(0, 3).join(", ")}${ds.length > 3 ? ` and ${ds.length - 3} more days` : ""}, so ${ds.length > 1 ? "those days are" : "that day is"} skipped: needs Koy's call`));
   };
   // v694 fix 4b: the forecast tail brings each person's set pair when the pair is on a crew (as a return trip does), so a
   // set pair stays together and a lead isn't sent alone while their pair sits open.
   const withPairs = (who) => { const out = who.slice(), have = new Set(who.map(canonN));
     who.forEach(n => { const q = board.partnerOf(canonN(n)); if (q && board.crewOf(q) && !have.has(q)) { have.add(q); out.push(q); } }); return out; };
-  items.filter(it => it.auto && !it.plan && it.auto.src !== "duet").sort((a, b) => a.auto.s < b.auto.s ? -1 : a.auto.s > b.auto.s ? 1 : 0).forEach(it => {
+  items.filter(it => it.auto && !it.plan && it.auto.src !== "duet").sort((a, b) => (a.push ? 0 : 1) - (b.push ? 0 : 1) || (a.auto.s < b.auto.s ? -1 : a.auto.s > b.auto.s ? 1 : 0)).forEach(it => {
     const f = it.auto, names = (f.staff || []).map(x => x && x.name).filter(Boolean);
     const lastDay = it.booked.length ? it.booked[it.booked.length - 1] : null;
     const who0 = names.length ? names : ((lastDay && lastDay.names) || []);
@@ -441,7 +446,7 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
   const trips = items.filter(it => isCand(it) && it.kind === "trip" && !it.booked.length);
   const phases = items.filter(it => isCand(it) && (it.kind === "rough" || it.kind === "finish") && !it.bookedAhead && !it.hold
     && it.start && (it.start.started || (sIso(it) && sIso(it) <= end)));   // v663 (Koy: "estimated starts as well, and we can take them off. That way, it doesn't get missed")
-  const ord = (a, b) => (a.start.started ? 0 : 1) - (b.start.started ? 0 : 1) || (sIso(a) < sIso(b) ? -1 : sIso(a) > sIso(b) ? 1 : 0) || String(a.no).localeCompare(String(b.no), undefined, { numeric: true });
+  const ord = (a, b) => (a.push ? 0 : 1) - (b.push ? 0 : 1) || (a.start.started ? 0 : 1) - (b.start.started ? 0 : 1) || (sIso(a) < sIso(b) ? -1 : sIso(a) > sIso(b) ? 1 : 0) || String(a.no).localeCompare(String(b.no), undefined, { numeric: true });
   const fixed = trips.filter(t => t.start && !t.start.by), byTrips = trips.filter(t => !t.start || t.start.by);
 
   // Return trips: on their date, in a pair. Koy 2026-11-19: "They don't get sent by themselves anywhere: sometimes leads,
@@ -644,6 +649,22 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
   phases.filter(conf).sort((a, b) => ord(a, b) || kindRank(a) - kindRank(b)).forEach(doPhase);
   byTrips.forEach(doTrip);   // return trips are short and owed; they go ahead of open-ended work
   phases.filter(x => x.start.started).sort((a, b) => ord(a, b) || kindRank(a) - kindRank(b)).forEach(doPhase);
+  // v694 fix 7 (Koy: "Spare crews to 889 Rose first"): a job someone pushed ("Push until {date}" in the Scramble, saved in
+  // meetings/scramble__prefs.push) goes first in its group above, and once the firm work is laid, open people from any
+  // residential crew are added to it, up to 4 a day, until its date: before any estimated start takes them. Set pairs
+  // come together or not at all.
+  items.filter(x => x.push && x.auto && !x.plan && x.auto.src !== "duet" && x.auto._m).forEach(x => {
+    const f = x.auto, team = (f.staff || []).map(y => y && y.name).filter(Boolean); if (!team.length || team.length >= 4) return;
+    f._m.forEach(([n, iso, h]) => { const k = keyOf(n); if (used[k] && used[k][iso] != null) used[k][iso] = Math.max(0, used[k][iso] - h); });
+    const have = new Set(team.map(canonN)), seen = new Set(), units = [];   // whole set pairs first, then people with no pair
+    Object.values(board.crews).forEach(c0 => c0.people.forEach(p => { if (have.has(p) || seen.has(p)) return; seen.add(p);
+      const q = board.partnerOf(p); if (q && board.crewOf(q) && !have.has(q) && !seen.has(q)) { seen.add(q); units.push([p, q]); } else units.push([p]); }));
+    const cands = [...units.filter(u => u.length === 2), ...units.filter(u => u.length === 1)].flat();
+    const help = new Set(cands); delete f.pd; delete f.times;
+    layRun(x, f, team.concat(cands), (n, d) => help.has(n) && d > x.push, false, 4);
+    const added = [...new Set(Object.values(f.pd || {}).flatMap(o => (o.staff || []).map(y => y && y.name)).filter(n => help.has(n)))];
+    if (added.length) x.flags.push(`Pushed until ${md(x.push)}: ${added.map(firstOf).join(", ")} added from other work`);
+  });
   // v694 fix 3 (Koy: "An estimated start is a guess. Don't let it take people from work that's confirmed or in
   // progress"): an estimated start never takes someone who is on a firm job (in progress, confirmed, or booked in Simpro)
   // of the same crew in the same week, even when that firm job's block ends early in the week.
@@ -666,7 +687,7 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
 //   input: { jobs, upcoming, schedules, phaseHours ({ no: { r: [used, est], f: [...] } }),
 //            upHours ({ no: { est, used } }), plans ({ key: plan }), today (Date), weeks, effRS, effFS }
 function buildCalendar(input) {
-  const { jobs = [], upcoming = [], schedules = [], phaseHours = {}, upHours = {}, plans = {}, proposals = {}, today = new Date(), weeks = 5, effRS, effFS, users = null, timeOff = [], openPunch = null, whatIf = false } = input || {};
+  const { jobs = [], upcoming = [], schedules = [], phaseHours = {}, upHours = {}, plans = {}, proposals = {}, push = {}, today = new Date(), weeks = 5, effRS, effFS, users = null, timeOff = [], openPunch = null, whatIf = false } = input || {};
   setHolidays(input && "holidays" in input ? input.holidays : null);
   setDupFirsts(users);
   const todayIso = ymd(today), start = mondayOf(today);
@@ -845,6 +866,9 @@ function buildCalendar(input) {
     // v677 (Koy 2026-11-20, Chapman's heater trip: "I marked it as complete. It's still showing on the forecast next
     // week"): a trip that is done has no plan. A finished trip is kept only so today's Simpro booking shows as its own;
     // a block someone placed for it earlier (here: Monday, with nobody on it) used to hang on and draw next week.
+    // v694 fix 7: a job pushed until a date (meetings/scramble__prefs.push[key] = { until, by, at }) while that date is ahead
+    const pu = !it.copyOf && (it.kind === "rough" || it.kind === "finish") && push && push[it.key], puIso = pu && anyIso(pu.until);
+    if (puIso && puIso >= todayIso) it.push = puIso;
     const p = !it.done && plans && plans[it.key];
     // v656: { off: true } = taken off the calendar by hand (Koy: "if I don't want a job scheduled, I just delete it
     // off there"): no block, the auto-schedule leaves it alone, it stays on the list as needing scheduling.

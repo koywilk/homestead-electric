@@ -52718,11 +52718,13 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
   const boardUsers = Array.isArray(sched) && (users || []).length ? users : null;
   // Company holidays: the list in the meeting prefs (admins edit it below), else the default list.
   const holList = Array.isArray(prefs && prefs.holidays) ? prefs.holidays : SC.DEFAULT_HOLIDAYS;
-  const calIn = () => ({ jobs, upcoming, schedules: sched || [], phaseHours: ph, upHours: (ctx && ctx.upHours) || {}, plans, proposals: duetP, openPunch: scalOpenPunch, today, weeks: SCAL_WEEKS, effRS, effFS, users: boardUsers, holidays: holList, timeOff: pto });
+  // v694 (auto-scheduler fix 7, Koy: "Spare crews to 889 Rose first"): jobs pushed until a date (meetings/scramble__prefs.push)
+  const pushP = (prefs && prefs.push) || {};
+  const calIn = () => ({ jobs, upcoming, schedules: sched || [], phaseHours: ph, upHours: (ctx && ctx.upHours) || {}, plans, proposals: duetP, push: pushP, openPunch: scalOpenPunch, today, weeks: SCAL_WEEKS, effRS, effFS, users: boardUsers, holidays: holList, timeOff: pto });
   const V = useMemo(() => SC.buildCalendar({ ...calIn(), whatIf }),
-    [jobs, upcoming, sched, ph, ctx, plans, duetP, boardUsers, holList, pto, whatIf]); // eslint-disable-line
+    [jobs, upcoming, sched, ph, ctx, plans, duetP, pushP, boardUsers, holList, pto, whatIf]); // eslint-disable-line
   const V0 = useMemo(() => whatIf ? SC.buildCalendar(calIn()) : null,   // the real one, to set the what-if view beside
-    [jobs, upcoming, sched, ph, ctx, plans, duetP, boardUsers, holList, pto, whatIf]); // eslint-disable-line
+    [jobs, upcoming, sched, ph, ctx, plans, duetP, pushP, boardUsers, holList, pto, whatIf]); // eslint-disable-line
   const isAdm = getAccess(identity) === "admin";
   // v663 (Koy: "If it gets unscheduled, it goes back to 'needs to be scheduled'"): a return trip this calendar booked
   // that Simpro shows nothing for on its day. The server asks Simpro about the exact entries before it changes anything.
@@ -52846,6 +52848,11 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
   const pdTimes = (o) => { if (!(o && o.t && o.e)) return {}; const names = o.staff ? o.staff.map(x => x && x.name).filter(Boolean) : [];
     const dw = o.pw && names.length ? SC.dayWindows(names.map(name => ({ name, ...(o.pw[name] || { t: o.t, e: o.e }) }))) : null;
     return dw && dw.pw ? { t: dw.t, e: dw.e, w: SC.wOf(dw.pw) } : { t: o.t, e: o.e }; };
+  // v694 fix 7: Push until a date / Stop pushing, saved for everyone (one map key per job, merged like the plans)
+  const [pushDay, setPushDay] = useState("");
+  const setPush = (it, until) => { if (whatIf) { roBlock(); return; }
+    savePrefs({ push: { [it.key]: until ? { until, by: me, at: nowIso() } : deleteField() } });
+    say(until ? `${it.no ? "#" + it.no + " " : ""}${it.tag} is pushed until ${SC.short(until)}: first in line, with open people from other crews added up to 4.` : `${it.no ? "#" + it.no + " " : ""}${it.tag} is no longer pushed.`); setPushDay(""); };
   const commit = (key, p, outcome) => {
     if (whatIf) { roBlock(); return; }
     if (p) settleDuet(key, outcome || (p.off ? "removed" : "changed"), p);
@@ -53567,6 +53574,12 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
               <div className="sc-copy"><div>{SCAL_WAIT.map(w => <button type="button" key={w} aria-pressed={rm.why === w} onClick={() => setRm(r => ({ ...r, why: r.why === w ? "" : w }))}>{w}</button>)}</div></div>
               <input type="text" value={rm.note} maxLength={200} onChange={e => setRm(r => ({ ...r, note: e.target.value }))} placeholder="Note (optional)" aria-label="Note"/>
               <div className="sc-btns"><button type="button" className="mt-btn" onClick={() => removeIt(it, rm.why, rm.note)}>{rm.why ? "Remove, waiting" : "Remove, no reason"}</button><button type="button" className="mt-lnk dim" onClick={() => setRm(null)}>Cancel</button></div>
+            </div>) : null}
+          {(it.kind === "rough" || it.kind === "finish") && !it.copyOf && !it.tailOf ? (
+            <div className="sc-btns">
+              {it.push ? (<><small className="sc-sub">Pushed until {SC.short(it.push)}: first in line, and open people from other crews are added up to 4.</small><button type="button" className="mt-lnk dim" onClick={() => setPush(it, "")}>Stop pushing</button></>)
+                : (<><label className="sc-sub">Push until <input type="date" value={pushDay} min={V.today} onChange={e => setPushDay(e.target.value)} aria-label="Push until"/></label>
+                  <button type="button" className="mt-btn ghost" disabled={!pushDay || pushDay < V.today} onClick={() => setPush(it, pushDay)}>Push</button></>)}
             </div>) : null}
           {it.kind !== "service" && !it.copyOf ? <small>Remove takes it off the calendar and keeps it on the list as needing scheduling; the auto-schedule won't put it back.{it.booked.length ? " Days already booked in Simpro stay booked; change those in Simpro." : " Nothing in Simpro changes."}</small> : null}
           {copyOpen ? (

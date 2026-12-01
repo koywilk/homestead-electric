@@ -846,5 +846,22 @@ const nm = (f) => (f && f.staff || []).map(x => x.name).sort().join();
   ok(U.left === 94 && SC.leftSrc(U) === "upcoming" && /Hours guessed from the Upcoming list/.test(U.auto.held), "with Simpro hours on the Upcoming list for its number, those are used instead, still held");
 }
 
+// Fix 7: a job pushed until a date gets open people from other crews first
+{
+  const us = [{ id: "a", name: "Abe Rose", title: "foreman", pairId: "b", active: true }, { id: "b", name: "Ben Rose", title: "crew", foremanId: "a", pairId: "a", active: true },
+    { id: "k", name: "Kim Hale", title: "foreman", active: true }, { id: "p", name: "Pat Hale", title: "lead", foremanId: "k", pairId: "q", active: true }, { id: "q", name: "Quin Hale", title: "crew", foremanId: "k", pairId: "p", active: true }];
+  const jobs = [{ id: "r889", simproNo: "889", name: "Rose", foreman: "Abe Rose", roughStatus: "complete", finishStatus: "inprogress", finishMaterials: [{ ordered: true }] },
+    { id: "e1", simproNo: "1500", name: "Estimated job", foreman: "Kim Hale", roughStatus: "waiting_date", roughProjectedStart: "12/2/2026", roughMaterials: [{ ordered: true }] }];
+  const run = (push) => SC.buildCalendar({ jobs, schedules: [], phaseHours: { "889": { f: [0, 200] }, "1500": { r: [0, 80] } }, push, today: tD, weeks: 5, users: us, ...efD });
+  const V0 = run({}), V1 = run({ j_r889_f: { until: "2026-12-09", by: "Koy Wilkinson" } });
+  const R0 = V0.items.find(x => x.key === "j_r889_f"), E0 = V0.items.find(x => x.key === "j_e1_r"), R1 = V1.items.find(x => x.key === "j_r889_f"), E1 = V1.items.find(x => x.key === "j_e1_r");
+  const d2 = SC.slotsOf(R1.auto).find(d => d.date === "2026-12-02"), after = SC.slotsOf(R1.auto).filter(d => d.date > "2026-12-09");
+  ok(nm(R0.auto) === "Abe Rose,Ben Rose" && E0.auto && E0.auto.s === "2026-12-02" && /Pat Hale/.test(nm(E0.auto)), "without a push, the open pair goes to the estimated start");
+  ok(R1.push === "2026-12-09" && d2 && nm(d2) === "Abe Rose,Ben Rose,Pat Hale,Quin Hale" && after.every(d => !(d.staff || []).some(x => /Pat|Quin/.test(x.name))) && /Pushed until 12\/9: Pat, Quin added from other work/.test(R1.flags.join()),
+    "889 Rose pushed until 12/9: Pat and Quin (a set pair) are added to it, up to 4, until 12/9");
+  ok(!SC.slotsOf(E1.auto).some(d => d.date <= "2026-12-09" && SC.isWork(d.date) && (d.staff || E1.auto.staff).some(x => /Pat|Quin/.test(x.name))), "the estimated start doesn't get them while the push is on");
+  ok(!run({ j_r889_f: { until: "2026-11-30" } }).items.find(x => x.key === "j_r889_f").push, "a push whose date has passed is off");
+}
+
 if (fails) { console.error(fails + " failed"); process.exit(1); }
 console.log("scramble-cal-test: all passed");
