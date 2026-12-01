@@ -53914,6 +53914,14 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
         .sc2 .sc-card.flag{border-left:3px solid var(--o)}.sc2 .sc-card.pick{box-shadow:0 0 0 2px var(--o)}
         .sc2 .sc-pickbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-radius:12px;background:var(--o);color:#fff;font-size:13px;font-weight:700}
         .sc2 .sc-pickbar button{all:unset;cursor:pointer;text-decoration:underline}
+        /* v695 (Koy 2026-12-01: "on the week view, in the meeting tab, the top is all jumbled ... They overlap each other"):
+           the day headers held the day, the date and the no-wrap crew count on one line, so in the narrow board columns the
+           count ran into the next day. Counts now drop to their own line and wrap; bar buttons keep their words on one line. */
+        .sc2 .sc-dh{flex-wrap:wrap;row-gap:3px;min-width:0}
+        .sc2 .sc-dh em{flex-basis:100%;margin-left:0;align-items:flex-start;text-align:left;min-width:0}
+        .sc2 .sc-dh .sc-cc2{white-space:normal}
+        .sc2 .sc-cwh span{flex-wrap:wrap;row-gap:2px;min-width:0}.sc2 .sc-cwh .sc-cc{margin-left:0}
+        .sc2 .sc-seg{max-width:100%;overflow-x:auto}.sc2 .sc-seg button{white-space:nowrap;flex:0 0 auto}
       `}</style>
       <div className="sc-bar">
         <span className="sc-seg" role="group" aria-label="View">

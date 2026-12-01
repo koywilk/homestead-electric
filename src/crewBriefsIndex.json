@@ -1,5 +1,9 @@
 [
  {
+  "v": 695,
+  "heads": []
+ },
+ {
   "v": 694,
   "heads": []
  },
@@ -177,15 +181,6 @@
    {
     "h": "NEW on the dashboard Meetings tab",
     "first": "Claude can now add items to the Lead Meeting, the Foreman Meeting and the Friday Strategy when Koy asks, this week or a week ahead. They show tagged Added, with \"Added by Claude\". Remove one like any "
-   }
-  ]
- },
- {
-  "v": 675,
-  "heads": [
-   {
-    "h": "NEW on the crew calendar (office)",
-    "first": "Needs you now also lists blocks a person placed that have a problem: a day with nobody on it, or one person alone. It says who and which day. A lead or foreman whose partner is off that day isn't list"
    }
   ]
  }
