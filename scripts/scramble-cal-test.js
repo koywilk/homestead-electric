@@ -113,7 +113,8 @@ ok(K3("j_a1412_r").auto.src === undefined && K3("j_a1412_r").auto.s === "2026-11
 ok(/Braden would be alone on it .*needs Koy's call/.test(K3("j_a1412_r").flags.join()) && !SC.planDays(K3("j_a1412_r").auto).some(d => d.date <= V3.end), "Battle Creek's tail is one lead alone with no set pair: skipped and flagged, not forecast");
 ok(K3("j_a1382_r").auto && /^Confirmed start 10\/19, but Zane's crew isn't free until 11\/23/.test(K3("j_a1382_r").auto.held) && K3("j_a1382_r").auto.staff.length === 2, "Riverton: Zane and Braden, held for the passed confirmed start, never double-booked");
 const t43 = K3("t_a1407_t4");
-ok(t43.auto && t43.auto.src === "auto" && /^No date or crew set in Command Center, so it's on the first open day/.test(t43.auto.held) && t43.auto.staff[0].name === "Louis Hoffman" && N3("t_a1407_t4").held && /Was set for 10\/28, not done/.test(N3("t_a959_t2").why), "a trip with no date or crew goes on the first open day for the job crew, held; a passed date goes to Needs you");
+// v696 (Koy 2026-12-01: "Why is it scheduled if it's on hold?"): a trip with no date and no crew isn't laid on a day; it waits under Needs you
+ok(!t43.auto && !t43.redDay && N3("t_a1407_t4") && !N3("t_a1407_t4").held && /^No date or crew set in Command Center/.test(N3("t_a1407_t4").why) && /Was set for 10\/28, not done/.test(N3("t_a959_t2").why), "a trip with no date or crew takes nobody's time: under Needs you, not on a day; a passed date gets a new day, held");
 ok(N3("t_a77_x1").why === "Joel is unassigned on the Crew Board" && !K3("t_a77_x1").auto, "a trip for an unassigned person is never scheduled");
 const x2 = K3("t_a77_x2");
 ok(x2.auto && x2.auto.s === "2026-11-30" && x2.auto.staff[0].name === "Jose Sanchez" && !x2.auto.held && x2.flags.includes("No material on the trip: send a PO"), "a dated trip with no material still lands on its day for its person, not held, flagged to send a PO (v663)");
@@ -189,11 +190,12 @@ const jf = [{ id: "ff", simproNo: "9", name: "Final fail", roughStatus: "complet
   returnTrips: [{ id: "f1", number: 1, fromFailedFinal: true, scope: "Failed final inspection items", rtStatus: "needs", material: "" }] }];
 const VF = SC.buildCalendar({ jobs: jf, schedules: [], phaseHours: {}, today, weeks: 5, users, effRS: j => j.roughStatus || "", effFS: j => j.finishStatus || "" });
 const ffi = VF.items.find(x => x.key === "t_ff_f1");
-ok(ffi.cause === "final" && ffi.auto && ffi.auto.s >= VF.today && /No date or crew set/.test(ffi.auto.held), "a failed-final trip with no date or crew is a Failed final, placed on the first open day for the job's crew, held");
+ok(ffi.cause === "final" && !ffi.auto && /No date or crew set/.test(ffi.need), "a failed-final trip with no date or crew is a Failed final, waiting under Needs you for a day or a person (v696)");
 
 // Koy 2026-11-19: "They don't get sent by themselves anywhere ... we travel in at least pairs of two"
 ok(x2.auto.crew === 2 && x2.auto.staff.length === 2, "a trip goes out as a pair: its person plus one from the crew");
-ok(t43.auto.crew === 2 && t43.auto.staff[0].name === "Louis Hoffman", "a trip with no crew set: a leader from the job's crew plus one more");
+{ const Vc = SC.buildCalendar({ jobs: jobs3.map(j => j.id === "a1407" ? { ...j, returnTrips: [{ id: "t4", number: 4, rtStatus: "needs", rtStatusDate: "12/10/2026", scope: "Add 3 kitchen cans", material: "cans" }] } : j), upcoming, schedules, phaseHours, today, weeks: 5, users, effRS: j => j.roughStatus || "", effFS: j => j.finishStatus || "" }).items.find(x => x.key === "t_a1407_t4");
+  ok(Vc.auto && Vc.auto.crew === 2 && Vc.auto.staff[0].name === "Louis Hoffman", "a trip with a date but no crew set: a leader from the job's crew plus one more"); }
 ok(V3.items.every(it => !(it.auto && it.auto.src === "auto" && it.auto.crew === 1)) , "no block goes out with one person when a pair is free");
 const usersS = [{ id: "d", name: "Daegan Smith", title: "foreman", active: true }, { id: "cj", name: "Callen Jakeman", title: "crew", foremanId: "d", active: true }];
 const jS = [{ id: "s1", simproNo: "61", name: "Solo test", roughStatus: "complete", finishStatus: "complete", foreman: "Daegan Smith",
@@ -861,6 +863,16 @@ const nm = (f) => (f && f.staff || []).map(x => x.name).sort().join();
     "889 Rose pushed until 12/9: Pat and Quin (a set pair) are added to it, up to 4, until 12/9");
   ok(!SC.slotsOf(E1.auto).some(d => d.date <= "2026-12-09" && SC.isWork(d.date) && (d.staff || E1.auto.staff).some(x => /Pat|Quin/.test(x.name))), "the estimated start doesn't get them while the push is on");
   ok(!run({ j_r889_f: { until: "2026-11-30" } }).items.find(x => x.key === "j_r889_f").push, "a push whose date has passed is off");
+}
+
+// v696: 535 D32 Payne: finish still says Waiting on date in Command Center, but Simpro has Colby and Treycen on it this week
+{
+  const jobs = [{ id: "p535", simproNo: "535", name: "D32 Payne", foreman: "Colby Fenn", roughStatus: "complete", finishStatus: "waiting_date", finishProjectedStart: "11/2/2026", finishMaterials: [{ ordered: true }] }];
+  const sch = ["2026-11-30", "2026-12-01"].flatMap(d => ["Colby Fenn", "Treycen Moss"].map(n => ({ Type: "job", Reference: "535-6053", Date: d, Staff: { Name: n }, Blocks: [{ Hrs: 10 }] })));
+  const plans = { j_p535_f: { s: "2026-11-24", hours: 20, crew: 2, staff: [{ name: "Colby Fenn" }, { name: "Treycen Moss" }] } };
+  const P = SC.buildCalendar({ jobs, schedules: sch, phaseHours: { "535": { f: [300, 800] } }, plans, today: tD, weeks: 5, users: usD, ...efD }).items.find(x => x.key === "j_p535_f");
+  ok(P.start.started && P.start.bySimpro && !P.plan && P.auto && P.auto.s === "2026-12-02" && !P.auto.held && nm(SC.slotsOf(P.auto)[0].staff ? SC.slotsOf(P.auto)[0] : P.auto) === "Colby Fenn,Treycen Moss" && /Booked in Simpro this week/.test(P.flags.join()),
+    "535 D32 Payne: booked in Simpro this week, so it's under way; its ended block no longer hides it and Colby and Treycen carry on from Wed 12/2");
 }
 
 if (fails) { console.error(fails + " failed"); process.exit(1); }

@@ -491,9 +491,11 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
       return solo ? { names: [solo], solo: true } : null;
     };
     if (s && !s.by && !isWork(s.iso)) return need(it, `Set for ${short(s.iso)}, ${isHoliday(s.iso) ? "a holiday" : "Fridays are volunteer only"}`);
+    // v696 (Koy 2026-12-01: "Why is it scheduled if it's on hold?"): a trip with no date and nobody on it isn't laid on a
+    // day and takes nobody's time. It waits under Needs you until someone picks a day or a person.
+    if (!s && noCrew) { need(it, "No date or crew set in Command Center. Pick a day or a person"); delete it.redDay; return; }
     const notes = [];
-    if (!s && noCrew) notes.push("No date or crew set in Command Center, so it's on the first open day");
-    else if (!s) notes.push("No date set in Command Center, so it's on the first open day");
+    if (!s) notes.push("No date set in Command Center, so it's on the first open day");
     else if (noCrew) notes.push("No crew set in Command Center");
     const go = (d, r, pre) => {
       // v674 (Koy 2026-11-20: "Sometimes people are going to be alone because their help is out of town, so Louis alone
@@ -841,6 +843,14 @@ function buildCalendar(input) {
   // Hours left, the auto tail after a booking, kept plans, flags.
   items.forEach(it => {
     it.booked.sort((a, b) => a.iso < b.iso ? -1 : 1);
+    // v696 (Koy 2026-12-01: "D32 Payne is still not on the calendar tomorrow"): a rough-in or finish Simpro has had crew on
+    // this week (up to today) is work under way, whatever the job's status says. 535 D32 Payne's finish was booked every
+    // day with Colby and Treycen while the job still said Waiting on date, so it got no forecast and its ended block hid it.
+    // It now counts as in progress on the calendar (nothing on the job changes) and says why.
+    if ((it.kind === "rough" || it.kind === "finish") && !it.upcoming && !it.hold && !(it.start && it.start.started) && it.booked.some(b => b.iso <= todayIso)) {
+      it.start = { ...(it.start || { iso: "" }), started: true, bySimpro: true };
+      it.flags.push(`Booked in Simpro this week, so it's treated as under way (the job's ${it.tag} isn't marked In Progress)`);
+    }
     it.crewBooked = it.booked.reduce((m, b) => Math.max(m, b.who.length), 0);
     if (it.crewBooked) it.defCrew = it.crewBooked;
     const ahead = it.booked.filter(b => b.iso >= todayIso);

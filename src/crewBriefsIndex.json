@@ -1,5 +1,9 @@
 [
  {
+  "v": 696,
+  "heads": []
+ },
+ {
   "v": 695,
   "heads": []
  },
@@ -172,15 +176,6 @@
    {
     "h": "CHANGED",
     "first": "A return trip's block now says what the trip is for, under the job name. Two trips on the same job no longer look alike."
-   }
-  ]
- },
- {
-  "v": 676,
-  "heads": [
-   {
-    "h": "NEW on the dashboard Meetings tab",
-    "first": "Claude can now add items to the Lead Meeting, the Foreman Meeting and the Friday Strategy when Koy asks, this week or a week ahead. They show tagged Added, with \"Added by Claude\". Remove one like any "
    }
   ]
  }
