@@ -151,6 +151,8 @@ const pdOf = (l) => { if (!Array.isArray(l) || !l.length) return null; const o =
     const pw = e.staff && pwOf(x.w, e.staff.map(y => y.name)); if (pw) e.pw = pw;
     if (e.staff || e.t || e.skip || e.none) o[d] = e; });
   return Object.keys(o).length ? o : null; };
+// A saved plan (meetings/scramble__prefs.cal[key]) as the calendar holds it.
+const planOf = (p) => ({ s: startOf(p.s), hours: Number(p.hours), crew: Math.max(1, Number(p.crew) || 1), staff: Array.isArray(p.staff) ? p.staff : [], by: p.by || "", at: p.at || "", ...(hoursOf(p.t) != null ? { t: p.t } : {}), ...(hoursOf(p.t) != null && hoursOf(p.e) != null ? { e: p.e } : {}), ...(pdOf(p.pdl) ? { pd: pdOf(p.pdl) } : {}) });
 // One day's people with their own windows, normalised: { t, e, pw } where t / e is the span and pw is null when everyone
 // shares one time. people: [{ name, t, e }].
 function dayWindows(people) {
@@ -345,6 +347,32 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
   const titleOf = (n) => { const c = board.crewOf(n); const u = board.find(n); return (c && u && c.title && c.title[u.name]) || ""; };
   // v670: a block Duet proposed holds its people too, so the auto-schedule lays its own guesses around it
   items.forEach(it => { if (it.plan || !it.auto || it.auto.src !== "duet") return; hold(it, it.auto, (it.auto.staff || []).map(x => x && x.name).filter(Boolean)); it.onCal = true; it.inList = false; });
+  // v694 (auto-scheduler fixes, Koy 2026-12-01): one block laid out day by day. Each day it has the people on it who are
+  // free that day (someone off or booked is off that day only, and the hours run on). A day with nobody, or with one crew
+  // member alone, is skipped. A foreman, jr foreman or lead alone only goes when their set pair is off that day (Koy:
+  // "a lead, junior foreman or foreman can be alone only when their set pair is off that day"); otherwise the day is
+  // skipped and flagged for Koy's call. skip(name, day) leaves someone off a day for another reason (fix 3).
+  const LEADS = ["foreman", "jrforeman", "lead"];
+  const canonN = (n) => { const u = board.find(n); return u ? u.name : n; };
+  const pairOffOn = (n, d) => { const q = board.partnerOf(canonN(n)); return !!q && (offByDay[d] || []).includes(q); };
+  const layRun = (it, f, who, skip, solo) => {
+    const pd = {}, times = {}, lone = {}; let left = Math.max(0, Number(f.hours) || 0), d = nextWork(f.s);
+    for (let g = 0; left > 1e-6 && g < 120 && d <= end; g++, d = workAfter(d)) {
+      const on = who.filter(n => usedOn(n, d) <= PH_NEED + 1e-6 && !(skip && skip(n, d)));
+      if (!on.length || (on.length === 1 && !(LEADS.includes(titleOf(on[0])) && (solo || pairOffOn(on[0], d))))) {
+        if (on.length === 1 && LEADS.includes(titleOf(on[0]))) { const k = firstOf(on[0]); (lone[k] = lone[k] || []).push(md(d)); }
+        pd[d] = { skip: true }; continue; }
+      if (on.length !== who.length) pd[d] = { staff: on.map(name => ({ name })) };
+      const st = Math.min(HPD - 0.25, Math.max(0, ...on.map(n => usedOn(n, d)))); if (st > 0) times[d] = st;
+      const h = Math.min(HPD - st, left / on.length); on.forEach(n => mark(n, d, st > 0 ? HPD : h)); left -= h * on.length;
+    }
+    if (Object.keys(pd).length) f.pd = pd; if (Object.keys(times).length) f.times = times;
+    Object.entries(lone).forEach(([n, ds]) => it.flags.push(`${n} would be alone on it ${ds.slice(0, 3).join(", ")}${ds.length > 3 ? ` and ${ds.length - 3} more days` : ""}, so ${ds.length > 1 ? "those days are" : "that day is"} skipped: needs Koy's call`));
+  };
+  // v694 fix 4b: the forecast tail brings each person's set pair when the pair is on a crew (as a return trip does), so a
+  // set pair stays together and a lead isn't sent alone while their pair sits open.
+  const withPairs = (who) => { const out = who.slice(), have = new Set(who.map(canonN));
+    who.forEach(n => { const q = board.partnerOf(canonN(n)); if (q && board.crewOf(q) && !have.has(q)) { have.add(q); out.push(q); } }); return out; };
   items.filter(it => it.auto && !it.plan && it.auto.src !== "duet").sort((a, b) => a.auto.s < b.auto.s ? -1 : a.auto.s > b.auto.s ? 1 : 0).forEach(it => {
     const f = it.auto, names = (f.staff || []).map(x => x && x.name).filter(Boolean);
     const lastDay = it.booked.length ? it.booked[it.booked.length - 1] : null;
@@ -352,19 +380,13 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
     // v663: someone Unassigned (or an admin) on the Crew Board is never forecast, even when Simpro had them on the last
     // booked day; a name the Crew Board doesn't know stays, flagged. The tail's head count is its own people, not the
     // biggest day Simpro ever had, so the block, the hours and Book all mean the same people.
-    const who = who0.filter(n => { const u = board.find(n); if (u && !board.crewOfUser(u)) { it.flags.push(`${firstOf(n)} is unassigned on the Crew Board, so left off the forecast`); return false; }
+    const who1 = who0.filter(n => { const u = board.find(n); if (u && !board.crewOfUser(u)) { it.flags.push(`${firstOf(n)} is ${u.division === "commercial" ? "commercial" : "unassigned"} on the Crew Board, so left off the forecast`); return false; }
       if (!u) it.flags.push(`${n} is booked in Simpro but isn't on the Crew Board`); return true; });
-    if (!who.length) { it.auto = null; return; }
-    if (!names.length) { f.staff = who.map(name => ({ name })); f.crew = who.length; }
-    const pd = {}, times = {}; let left = Math.max(0, Number(f.hours) || 0), d = nextWork(f.s);
-    for (let g = 0; left > 1e-6 && g < 120 && d <= end; g++, d = workAfter(d)) {
-      const on = who.filter(n => usedOn(n, d) <= PH_NEED + 1e-6);
-      if (!on.length || (on.length === 1 && !["foreman", "jrforeman", "lead"].includes(titleOf(on[0])))) { pd[d] = { skip: true }; continue; }
-      if (on.length !== who.length) pd[d] = { staff: on.map(name => ({ name })) };
-      const st = Math.min(HPD - 0.25, Math.max(0, ...on.map(n => usedOn(n, d)))); if (st > 0) times[d] = st;
-      const h = Math.min(HPD - st, left / on.length); on.forEach(n => mark(n, d, st > 0 ? HPD : h)); left -= h * on.length;
-    }
-    if (Object.keys(pd).length) f.pd = pd; if (Object.keys(times).length) f.times = times;
+    if (!who1.length) { it.auto = null; return; }
+    const who = withPairs(who1);
+    if (!names.length || who.length !== names.length) { f.staff = who.map(name => ({ name })); f.crew = who.length; }
+    layRun(it, f, who);
+    if (it.endedPlan) { it.onCal = true; it.inList = false; }
   });
   const first = workAfter(todayIso);
   const fit = (names, from, nDays, last) => {
@@ -382,10 +404,6 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
   const redOn = (it, iso) => { const d = nextWork(iso && iso > todayIso ? iso : todayIso); if (d <= end) it.redDay = d; };
   const need = (it, why) => { it.need = why; it.inList = false; needs.push({ key: it.key, why, held: false });
     redOn(it, (it.start && it.start.iso) || ""); };
-  // the days place() would use: each day starts when the last of its people is free
-  const layDays = (names, s, hours) => { const out = []; let left = hours / Math.max(1, names.length);
-    for (let d = nextWork(s), g = 0; left > 1e-6 && g < 120; d = workAfter(d), g++) { const st = Math.min(HPD - 0.25, Math.max(0, ...names.map(n => usedOn(n, d)))); out.push(d); left -= Math.min(HPD - st, left); }
-    return out; };
   const place = (it, names, s, hours, held, label) => {
     // each day starts when the last of its people is free (7:00 plus what they already have that day)
     const times = {}; let left = hours / Math.max(1, names.length);
@@ -400,6 +418,14 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
     if (held) needs.push({ key: it.key, why: held, held: true });
   };
   const label = (c) => c ? firstOf(c.foreman) + "'s crew" : "";
+  // v694 fix 2: a rough-in or finish is laid day by day for the team it got (layRun), not as one fixed run the whole team
+  // must be free for, so one day off weeks out no longer drops someone from the whole job.
+  const placeRun = (it, names, s, hours, held, lab, skip, solo) => {
+    const f = { s, hours, crew: names.length, staff: names.map(name => ({ name })), team: lab, src: "auto", held: held || "" };
+    layRun(it, f, names, skip, solo); if (!f.times) f.times = {};
+    it.auto = f; it.onCal = true; it.inList = false;
+    if (held) needs.push({ key: it.key, why: held, held: true });
+  };
 
   // v671 (Koy 2026-11-18 plan, open until now): an Upcoming job (not a job in the app yet) is a candidate once its start
   // is CONFIRMED, so a promised start is never just a row on a list. With a foreman and bid hours it is placed; without,
@@ -496,7 +522,7 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
   // goes on with fewer, held under Needs you. A crew under 4 people goes out whole.
   const crewKey = (it) => { const c = board.crewOf(it.foreman) || board.crewOf(it.jlead); return c ? c.id : ""; };
   const doneKeys = new Set();
-  const fromOf = (it) => it.start.started || !sIso(it) || sIso(it) < first ? first : nextWork(sIso(it));
+  const fromOf = (it) => it.after && it.after > first ? it.after : it.start.started || !sIso(it) || sIso(it) < first ? first : nextWork(sIso(it));
   // v682 (Koy 2026-11-24: "if all these jobs started on their estimated start date, this is what it would look like"): the
   // what-if view lays an Upcoming job out on its estimated start too, not only a confirmed one. One with no foreman gets
   // the least-booked crew that does residential work (the next four weeks, hours per person), marked as a guess. Only
@@ -512,6 +538,7 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
     });
     return best ? best.c : null;
   };
+  let skipFor = () => null;   // v694 fix 3 sets it before the estimated starts are laid
   const doPhase = (it) => {
     doneKeys.add(it.key);
     if (whatIf && it.upcoming) {
@@ -533,48 +560,45 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
     const want = Math.min(4, pool.length);
     if (want === 1 && !["foreman", "jrforeman", "lead"].includes(tt[pool[0]])) return need(it, `${label(c)} is one crew member, who can't go alone`);
     const from = fromOf(it);
-    let at = "", names = [], split = false;
+    // v694 fix 2 (Koy: at least 4 when possible, set pairs stay together, the foreman runs his job): at each start day the
+    // team is built from who is free that first week (up to 4 workdays) and taken when it has 2 or more. It no longer
+    // drops to fewer people to make the whole run fit: that let one day off weeks out (Daegan's 12/21 on 1482 Sandlin)
+    // drop the foreman from the whole job and send his pair out with someone else. The days are laid one by one (placeRun).
+    const wk = Math.min(4, Math.max(1, Math.ceil(it.left / (want * HPD) - 1e-9)));
+    const skip = skipFor(it), okOn = (p, d) => free([p], d, PH_NEED) && !(skip && skip(p, d));
+    let at = "", names = [];
     for (let s = nextWork(from), g = 0; s <= end && g < 120 && !at; s = workAfter(s), g++) {
-      for (let cnt = want; cnt >= Math.min(2, want) && !at; cnt--) {
-        const nDays = Math.max(1, Math.ceil(it.left / (cnt * HPD) - 1e-9));
-        const days = []; for (let d = s, i = 0; i < nDays && d <= end; i++, d = workAfter(d)) days.push(d);
-        const avail = pool.filter(p => days.every(d => free([p], d, PH_NEED)));
-        const heads = avail.filter(p => isHead(p) || p === runner).sort((x, y) => headRank(x) - headRank(y));
-        if (!heads.length && pool.some(isHead)) continue;
-        // v663: set pairs stay whole. mateOf: a name = their set pair is free these days, so the two go together (from any
-        // crew); "" = no set pair, or the pair is off / booked these days, so they go as one. A pair that could go
-        // together is never split to fill a seat.
-        const mateOf = (p) => { const q = board.partnerOf(p); if (!q || !board.crewOf(q)) return ""; return (pool.includes(q) ? avail.includes(q) : days.every(d => free([q], d, PH_NEED))) ? q : ""; };
-        const head = heads[0] || avail[0]; if (!head) continue;
-        // another of this crew's jobs (not placed yet) that wants these days keeps its head plus one
-        const other = phases.some(o => o !== it && !doneKeys.has(o.key) && crewKey(o) === c.id && fromOf(o) <= days[days.length - 1]);
-        const spareHead = other && avail.length >= 4 ? heads.find(p => p !== head) : "";   // a split needs 2 on each side
-        const cap = other && spareHead ? Math.max(2, Math.min(cnt, avail.length - 2)) : cnt;
-        // Whole set pairs go together: the head brings their pair, then pairs, then people with no pair; the spare
-        // head's pair stays back with them. A pair is split only when one of the two isn't free.
-        const lim = Math.min(cnt, cap), keep = new Set([spareHead, spareHead && board.partnerOf(spareHead)].filter(Boolean));
-        const team = [head]; const used = new Set([head]);
-        const pt = mateOf(head);
-        if (pt && !keep.has(pt) && team.length < lim) { team.push(pt); used.add(pt); }
-        const units = []; const seen = new Set(used);
-        [...avail.filter(p => !isHead(p) && p !== runner).sort((x, y) => rest(x) - rest(y)), ...avail.filter(p => isHead(p) || p === runner)].forEach(p => {
-          if (seen.has(p) || keep.has(p)) return; seen.add(p);
-          const q = mateOf(p);
-          if (q) { if (!seen.has(q) && !keep.has(q)) { seen.add(q); units.push([p, q]); } } else units.push([p]); });
-        units.forEach(u => { if (team.length + u.length <= lim && !u.some(p => team.includes(p))) u.forEach(p => team.push(p)); });
-        if (team.length >= cnt || (team.length >= Math.min(2, want) && team.length === Math.min(cnt, cap))) {
-          // the head count may have dropped: lay the hours out again for the team it got
-          // v662: every day it would really take, as place() lays it (a late start rolls hours onto one more day)
-          const ok = layDays(team, s, it.left).every(d => d > end || free(team, d, PH_NEED));
-          if (ok) { at = s; names = team; split = !!(other && spareHead); }
-        }
-      }
+      const days = []; for (let d = s, i = 0; i < wk && d <= end; i++, d = workAfter(d)) days.push(d);
+      const avail = pool.filter(p => days.every(d => okOn(p, d)));
+      const heads = avail.filter(p => isHead(p) || p === runner).sort((x, y) => headRank(x) - headRank(y));
+      if (!heads.length && pool.some(isHead)) continue;
+      // v663: set pairs stay whole. mateOf: a name = their set pair is free these days, so the two go together (from any
+      // crew); "" = no set pair, or the pair is off / booked these days, so they go as one. A pair that could go
+      // together is never split to fill a seat.
+      const mateOf = (p) => { const q = board.partnerOf(p); if (!q || !board.crewOf(q)) return ""; return (pool.includes(q) ? avail.includes(q) : days.every(d => okOn(q, d))) ? q : ""; };
+      const head = heads[0] || avail[0]; if (!head) continue;
+      // another of this crew's jobs (not placed yet) that wants these days keeps its head plus one
+      const other = phases.some(o => o !== it && !doneKeys.has(o.key) && crewKey(o) === c.id && fromOf(o) <= days[days.length - 1]);
+      // v694: 3 free is enough to keep the second job's head back, so a jr foreman can still take a second job
+      const spareHead = other && avail.length >= 3 ? heads.find(p => p !== head) : "";
+      const cap = other && spareHead ? Math.max(2, Math.min(want, avail.length - 2)) : want;
+      // Whole set pairs go together: the head brings their pair, then pairs, then people with no pair; the spare
+      // head's pair stays back with them. A pair is split only when one of the two isn't free.
+      const lim = Math.min(want, cap), keep = new Set([spareHead, spareHead && board.partnerOf(spareHead)].filter(Boolean));
+      const team = [head]; const used = new Set([head]);
+      const pt = mateOf(head);
+      if (pt && !keep.has(pt) && team.length < lim) { team.push(pt); used.add(pt); }
+      const units = []; const seen = new Set(used);
+      [...avail.filter(p => !isHead(p) && p !== runner).sort((x, y) => rest(x) - rest(y)), ...avail.filter(p => isHead(p) || p === runner)].forEach(p => {
+        if (seen.has(p) || keep.has(p)) return; seen.add(p);
+        const q = mateOf(p);
+        if (q) { if (!seen.has(q) && !keep.has(q)) { seen.add(q); units.push([p, q]); } } else units.push([p]); });
+      units.forEach(u => { if (team.length + u.length <= lim && !u.some(p => team.includes(p))) u.forEach(p => team.push(p)); });
+      if (team.length >= Math.min(2, want)) { at = s; names = team; }
     }
     if (!at) return need(it, `${label(c)} is booked through ${md(end)}`);
     // 4 is the goal, not a minimum (Koy 2026-11-19: "sometimes, if not most times, it's going to be 2 people on a
-    // job. We want 4 but sometimes it's just 2. That's fine"): a job with 2 or 3 is placed, not held. It's held only
-    // when not even a pair can go, which the loop above never places.
-    void split;
+    // job. We want 4 but sometimes it's just 2. That's fine"): a job with 2 or 3 is placed, not held.
     const po = it.start.started ? "" : it.po === "none" ? `${it.tag} starts with no material PO` : it.po === "notOrdered" ? `${it.tag} material card not ordered yet` : "";
     // v663: a confirmed start the crew can't make is a call for a person, not a quiet slide to a later day. The block is
     // laid on the first clear run, held (not bookable until someone clears it), and the promised day keeps a red marker.
@@ -583,7 +607,7 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
     if (late) redOn(it, promised);
     // nobody works alone: one person on a rough-in or finish is held, like a lone leader on a trip
     const solo = names.length === 1 ? `Only ${firstOf(names[0])} on it, no second person` : "";
-    place(it, names, at, it.left, [late, solo, po].filter(Boolean).join(". "), label(c));
+    placeRun(it, names, at, it.left, [late, solo, po].filter(Boolean).join(". "), label(c), skip, !!solo);
   };
   // A confirmed start date is a promise to the builder, so those go first, on their date; then work already under
   // way; then the rest, rough-in first (rough-in ahead of finish on the same day throughout).
@@ -783,7 +807,21 @@ function buildCalendar(input) {
     // v656: { off: true } = taken off the calendar by hand (Koy: "if I don't want a job scheduled, I just delete it
     // off there"): no block, the auto-schedule leaves it alone, it stays on the list as needing scheduling.
     if (p && p.off) it.off = { by: p.by || "", at: p.at || "", why: String(p.why || "").slice(0, 60), note: String(p.note || "").slice(0, 200) };
-    else if (p && p.s && Number(p.hours) > 0) it.plan = { s: startOf(p.s), hours: Number(p.hours), crew: Math.max(1, Number(p.crew) || 1), staff: Array.isArray(p.staff) ? p.staff : [], by: p.by || "", at: p.at || "", ...(hoursOf(p.t) != null ? { t: p.t } : {}), ...(hoursOf(p.t) != null && hoursOf(p.e) != null ? { e: p.e } : {}), ...(pdOf(p.pdl) ? { pd: pdOf(p.pdl) } : {}) };
+    else if (p && p.s && Number(p.hours) > 0) it.plan = planOf(p);
+    // v694 fix 1 (Koy's rule: a job in progress stays on the calendar until it's marked Complete): a placed block whose
+    // days have all passed no longer hides live work (in progress, a confirmed start, or a trip still open). This week
+    // 535 D32 Payne, 920 Mangum and 1277 Pierce Residence each had a block from 11/24-25 and dropped off the calendar
+    // and off the list. The saved plan stays in the meeting prefs; only the view sets it aside, the way Duet's proposals
+    // are set aside once all their days are past. Its people carry on as the forecast from the next workday, the same
+    // way Simpro's last booked crew carries a tail.
+    if (it.plan && !it.copyOf) {
+      const pds = planDays(it.plan), last = pds.length ? pds[pds.length - 1].date : "";
+      const live = it.kind === "trip" ? !it.done : (it.kind === "rough" || it.kind === "finish") && !!(it.start && (it.start.started || it.start.conf));
+      if (live && last && last < todayIso) {
+        const ppl = [...new Set([...(it.plan.staff || []).map(x => x && x.name), ...pds.flatMap(d => (d.staff || []).map(x => x && x.name))].filter(Boolean))];
+        it.endedPlan = { last, staff: ppl }; it.plan = null; it.flags.push(`Placed block ended ${md(last)}; back on the forecast`);
+      }
+    }
     // v670 (Duet's suggest door, Koy 2026-11-20): a block Duet proposed (meetings/scramble__prefs.duet[key], checked by
     // the server before it was saved) takes the place of the auto-schedule's own guess for this job or trip. It sits at
     // the forecast level: a plan a person placed, or taking the job off the calendar, always wins, and it is ignored
@@ -796,6 +834,9 @@ function buildCalendar(input) {
     if (it.auto && it.auto.src === "duet") { /* Duet's proposal stands in for the forecast */ }
     else if (!it.plan && !it.off && !it.done100 && it.bookedAhead && it.left > 0 && it.kind !== "trip" && (it.kind === "service" || (it.start && (it.start.started || it.start.conf)))) {
       it.auto = { s: workAfter(it.booked[it.booked.length - 1].iso), hours: it.left, crew: Math.max(1, it.crewBooked) };
+    }
+    else if (!it.plan && !it.off && !it.done100 && it.endedPlan && it.endedPlan.staff.length && it.left > 0 && it.kind !== "trip") {
+      it.auto = { s: workAfter(todayIso), hours: it.left, crew: it.endedPlan.staff.length, staff: it.endedPlan.staff.map(name => ({ name })) };
     }
     const bookedFrom = (iso) => it.booked.some(b => b.iso >= iso);
     if (it.kind === "trip" && !it.done) {
@@ -830,6 +871,25 @@ function buildCalendar(input) {
     it.inList = !it.done && !it.plan && !it.copyOf && (it.off ? !it.bookedAhead : !it.bookedAhead && (it.kind === "trip" || it.upcoming || it.left == null || it.left > 0 || it.over || it.flags.length > 0)
       && !(it.kind === "service"));
     delete it._ph;
+  });
+
+  // v694 fix 1: a placed block on live work whose hours run past its last day gets the hours left as a forecast after it,
+  // with the block's own people (its own item, key "<key>_more", so it can be kept, moved or removed like any block).
+  items.slice().forEach(it => {
+    if (!it.plan || it.copyOf || it.off || it.done100 || !(it.kind === "rough" || it.kind === "finish") || !(it.start && (it.start.started || it.start.conf)) || !(it.left > 0)) return;
+    const pds = planDays(it.plan), last = pds.length ? pds[pds.length - 1].date : ""; if (!last || last < todayIso) return;
+    const ahead = pds.filter(d => d.date >= todayIso && !it.booked.some(b => b.iso === d.date));
+    const planH = ahead.reduce((a, d) => a + (d.crewH != null ? d.crewH : d.hours * (d.staff ? d.staff.length : it.plan.crew)), 0);
+    const more = r1(it.left - planH); if (!(more >= 1)) return;
+    const key = it.key + "_more", p2 = plans && plans[key];
+    const ppl = [...new Set([...(it.plan.staff || []).map(x => x && x.name), ...((pds[pds.length - 1].staff) || []).map(x => x && x.name)].filter(Boolean))];
+    const t = mk({ key, kind: it.kind, tag: it.tag, no: it.no, name: it.name, jobId: it.jobId, status: it.status, stage: it.stage, foreman: it.foreman, jlead: it.jlead, po: it.po, start: it.start,
+      est: it.est, used: it.used, left: more, defHours: more, defCrew: Math.max(1, ppl.length || 2), tailOf: it.key, after: workAfter(last), ...(it.leftBy ? { leftBy: it.leftBy } : {}),
+      flags: [`${Math.round(more)} h left after the placed block ends ${md(last)}`] });
+    if (p2 && p2.off) t.off = { by: p2.by || "", at: p2.at || "", why: String(p2.why || "").slice(0, 60), note: String(p2.note || "").slice(0, 200) };
+    else if (p2 && p2.s && Number(p2.hours) > 0) t.plan = planOf(p2);
+    else if (ppl.length) t.auto = { s: t.after, hours: more, crew: ppl.length, staff: ppl.map(name => ({ name })) };
+    t.onCal = !!(t.plan || t.auto); t.inList = !!t.off; t.bookedAhead = false;
   });
 
   // v656: the auto-schedule (Josh's rules) when the Crew Board is given.

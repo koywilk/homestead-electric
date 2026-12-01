@@ -108,7 +108,10 @@ ok(cm3.auto && cm3.auto.src === "auto" && cm3.auto.s === "2026-11-23" && cm3.aut
 const tb3 = K3("j_a1407_f");
 ok(tb3.auto && tb3.auto.s === "2026-12-02" && tb3.auto.staff[0].name === "Louis Hoffman" && tb3.auto.held === "Confirmed start 12/1, but Daegan's crew isn't free until 12/2. Finish starts with no material PO" && tb3.redDay === "2026-12-01" && N3("j_a1407_f").held, "Tolbert (Louis, jr foreman) runs with Daegan's crew after Cougar Moon, Louis leading, held because its confirmed 12/1 start can't be met and for no material PO; 12/1 keeps a red marker");
 ok(K3("j_a1412_r").auto.src === undefined && K3("j_a1412_r").auto.s === "2026-11-23", "a Simpro tail stays as it was");
-ok(!K3("j_a1382_r").auto && N3("j_a1382_r").why === "Zane's crew is booked through 12/18", "Riverton: Zane's crew is on Battle Creek through the view, so it's held for you, not double-booked");
+// v694 fix 4b: Battle Creek's tail is Braden alone (Simpro's last booked day), a lead with no set pair, so its days are
+// skipped and flagged for Koy's call; Riverton then gets Zane's crew, held because its confirmed start has passed.
+ok(/Braden would be alone on it .*needs Koy's call/.test(K3("j_a1412_r").flags.join()) && !SC.planDays(K3("j_a1412_r").auto).some(d => d.date <= V3.end), "Battle Creek's tail is one lead alone with no set pair: skipped and flagged, not forecast");
+ok(K3("j_a1382_r").auto && /^Confirmed start 10\/19, but Zane's crew isn't free until 11\/23/.test(K3("j_a1382_r").auto.held) && K3("j_a1382_r").auto.staff.length === 2, "Riverton: Zane and Braden, held for the passed confirmed start, never double-booked");
 const t43 = K3("t_a1407_t4");
 ok(t43.auto && t43.auto.src === "auto" && /^No date or crew set in Command Center, so it's on the first open day/.test(t43.auto.held) && t43.auto.staff[0].name === "Louis Hoffman" && N3("t_a1407_t4").held && /Was set for 10\/28, not done/.test(N3("t_a959_t2").why), "a trip with no date or crew goes on the first open day for the job crew, held; a passed date goes to Needs you");
 ok(N3("t_a77_x1").why === "Joel is unassigned on the Crew Board" && !K3("t_a77_x1").auto, "a trip for an unassigned person is never scheduled");
@@ -339,14 +342,15 @@ ok(VU.items.find(x => x.key === "j_un_r").auto && VU.items.find(x => x.key === "
     { Type: "job", Reference: "901-1", Date: "2026-11-19", Staff: { Name: "Braden Davis" }, Blocks: [{ Hrs: 10 }] }];
   const A1 = SC.buildCalendar({ jobs: jA, schedules: sA, phaseHours: { "610": { r: [0, 20] } }, today, weeks: 5, users, effRS: ef, effFS: eff }).items.find(x => x.key === "j_za_r");
   const onThu = A1.auto && SC.slotsOf(A1.auto).some(d => d.date === "2026-11-19");
-  ok(A1.auto && !onThu, "a job that would roll onto a day someone is booked elsewhere waits for a clear run (starts " + (A1.auto && A1.auto.s) + ")");
+  ok(A1.auto && !onThu, "a job never lands on a day someone on it is booked elsewhere (starts " + (A1.auto && A1.auto.s) + ")");
   // the forecast after a Simpro booking: Callen is booked on another job Mon 11/23, so he comes off that day and the hours run on
   const jB = [{ id: "tb", simproNo: "620", name: "Tail", foreman: "Daegan Smith", roughStatus: "inprogress", roughMaterials: [{ ordered: true }] }];
   const sB = [{ Type: "job", Reference: "620-1", Date: "2026-11-19", Staff: { Name: "Daegan Smith" }, Blocks: [{ Hrs: 10 }] }, { Type: "job", Reference: "620-1", Date: "2026-11-19", Staff: { Name: "Callen Jakeman" }, Blocks: [{ Hrs: 10 }] },
     { Type: "job", Reference: "700-1", Date: "2026-11-23", Staff: { Name: "Callen Jakeman" }, Blocks: [{ Hrs: 10 }] }];
   const B1 = SC.buildCalendar({ jobs: jB, schedules: sB, phaseHours: { "620": { r: [0, 60] } }, today, weeks: 5, users, effRS: ef, effFS: eff }).items.find(x => x.key === "j_tb_r");
   const sl = B1.auto ? SC.slotsOf(B1.auto) : [], mon = sl.find(d => d.date === "2026-11-23");
-  ok(mon && mon.staff && mon.staff.map(x => x.name).join() === "Daegan Smith", "Callen comes off the forecast on the day he's booked elsewhere; Daegan goes on");
+  // v694 fix 4b: Daegan has no set pair here, so alone that day the day is skipped and flagged (a foreman goes alone only when his pair is off)
+  ok(mon && mon.staff && mon.staff.map(x => x.name).join() === "Daegan Smith" || (B1.auto.pd["2026-11-23"] || {}).skip && /Daegan would be alone on it 11\/23/.test(B1.flags.join()), "Callen comes off the forecast on the day he's booked elsewhere; Daegan alone that day is skipped and flagged (v694)");
   ok(Math.abs(sl.reduce((a, d) => a + d.hours * (d.crew || 2), 0) - 40) < 0.01, "the forecast still lays all 40 hours left (" + sl.map(d => d.date.slice(5) + ":" + d.hours + "x" + (d.crew || 2)).join(" ") + ")");
   // nobody free that day: the day is skipped
   const sC = sB.concat([{ Type: "activity", Reference: "7", Date: "2026-11-23", Staff: { Name: "Daegan Smith" }, Blocks: [{ Hrs: 10 }] }]);
@@ -724,5 +728,53 @@ ok(VU.items.find(x => x.key === "j_un_r").auto && VU.items.find(x => x.key === "
   ok(SB.planWrites("1224", { sectionId: 9, id: 17219 }, ent, sch, {})[0].refused, "an existing schedule on a cost center it can't find is refused, nothing written");
   ok(/pick/i.test(SB.validate({ mode: "preview", jobNo: "1435", phase: "trip", staffIds: [1], days: [{ date: "2026-11-24", hours: 10 }], ccPick: { sectionId: "x" } }, "2026-11-23")), "a bad pick is refused");
 }
+// ── v694 auto-scheduler fixes (Koy 2026-12-01). Today is Tue 12/1. ──
+const usD = [{ id: "d", name: "Daegan Smith", title: "foreman", pairId: "c", active: true }, { id: "l", name: "Louis Hoffman", title: "jrforeman", foremanId: "d", pairId: "jl", active: true },
+  { id: "c", name: "Callen Jakeman", title: "crew", foremanId: "d", pairId: "d", active: true }, { id: "t", name: "Trever Worley", title: "lead", foremanId: "d", active: true },
+  { id: "jl", name: "James Livingston", title: "crew", foremanId: "d", pairId: "l", active: true },
+  { id: "co", name: "Colby Fenn", title: "foreman", pairId: "tr", active: true }, { id: "tr", name: "Treycen Moss", title: "crew", foremanId: "co", pairId: "co", active: true },
+  { id: "cm", name: "Coleman Price", title: "crew", foremanId: "co", active: true }, { id: "ja", name: "Jacob Spackman", title: "lead", foremanId: "co", pairId: "no", active: true },
+  { id: "no", name: "Noah Davis", title: "crew", foremanId: "co", pairId: "ja", active: true }];
+const tD = new Date(2026, 11, 1, 9), efD = { effRS: j => j.roughStatus || "", effFS: j => j.finishStatus || "" };
+const nm = (f) => (f && f.staff || []).map(x => x.name).sort().join();
+// Fix 1: a placed block that has ended stops hiding live work
+{
+  const jobs = [
+    { id: "p535", simproNo: "535", name: "D32 Payne", foreman: "Colby Fenn", roughStatus: "complete", finishStatus: "inprogress", finishMaterials: [{ ordered: true }] },
+    { id: "m920", simproNo: "920", name: "Mangum", foreman: "Daegan Smith", lead: "Louis Hoffman", roughStatus: "complete", finishStatus: "inprogress", finishStage: "80", finishMaterials: [{ ordered: true }] },
+    { id: "p1277", simproNo: "1277", name: "Pierce Residence", foreman: "Colby Fenn", roughStatus: "inprogress", roughMaterials: [{ ordered: true }] }];
+  const plans = { j_p535_f: { s: "2026-11-24", hours: 40, crew: 2, staff: [{ name: "Colby Fenn" }, { name: "Treycen Moss" }] },
+    j_m920_f: { s: "2026-11-24", hours: 10, crew: 1, staff: [{ name: "Louis Hoffman" }] },
+    j_p1277_r: { s: "2026-11-24", hours: 20, crew: 2, staff: [{ name: "Jacob Spackman" }, { name: "Noah Davis" }] } };
+  const V = SC.buildCalendar({ jobs, schedules: [], phaseHours: { "535": { f: [100, 200] }, "920": { f: [100, 90] }, "1277": { r: [10, 33.6] } }, plans, today: tD, weeks: 5, users: usD, ...efD });
+  const P = V.items.find(x => x.key === "j_p535_f"), M = V.items.find(x => x.key === "j_m920_f"), R = V.items.find(x => x.key === "j_p1277_r");
+  ok(!P.plan && P.auto && P.auto.s === "2026-12-02" && nm(P.auto) === "Colby Fenn,Treycen Moss" && P.onCal && !P.inList && P.flags.includes("Placed block ended 11/25; back on the forecast"),
+    "535 D32 Payne finish: its 11/24-25 block has ended, so it is back on the forecast from Wed 12/2 with Colby and Treycen (it used to vanish)");
+  ok(!M.plan && M.auto && M.auto.s === "2026-12-02" && nm(M.auto) === "James Livingston,Louis Hoffman" && M.auto.hours === 18, "920 Mangum finish: forecast from 12/2 with Louis and his set pair, the hours left from its stage");
+  ok(!R.plan && R.auto && nm(R.auto) === "Jacob Spackman,Noah Davis" && R.auto.hours === 23.6 && R.onCal && !R.inList, "1277 Pierce Residence rough-in: forecast with Jacob and Noah, 23.6 h");
+  ok(plans.j_p535_f.s === "2026-11-24", "the saved plan itself is left as it was; only the view sets it aside");
+  // a block still ahead is kept as placed; one on a phase that isn't live (no confirmed start, not in progress) is left alone
+  const VK = SC.buildCalendar({ jobs, schedules: [], phaseHours: { "535": { f: [100, 200] } }, plans: { j_p535_f: { ...plans.j_p535_f, s: "2026-12-02", hours: 100 } }, today: tD, weeks: 5, users: usD, ...efD });
+  ok(VK.items.find(x => x.key === "j_p535_f").plan && !VK.items.some(x => x.key === "j_p535_f_more"), "a placed block with days ahead that covers the hours stays as placed, nothing added");
+  // hours running past a placed block's last day: the rest is forecast after it, with the block's people
+  const VM = SC.buildCalendar({ jobs, schedules: [], phaseHours: { "535": { f: [100, 200] } }, plans: { j_p535_f: { ...plans.j_p535_f, s: "2026-12-02", hours: 20 } }, today: tD, weeks: 5, users: usD, ...efD });
+  const more = VM.items.find(x => x.key === "j_p535_f_more");
+  ok(VM.items.find(x => x.key === "j_p535_f").plan && more && more.auto && more.auto.s === "2026-12-03" && more.left === 80 && nm(more.auto) === "Colby Fenn,Treycen Moss" && !more.inList && more.flags[0] === "80 h left after the placed block ends 12/2",
+    "a placed block whose hours run past it: the 80 h left are forecast after its last day, with its people");
+}
+// Fix 2: crew picking keeps the foreman and set pairs (1482 Sandlin rough, Daegan off 12/21)
+{
+  const days = []; for (let d = "2026-12-02"; d <= "2026-12-24"; d = SC.addDays(d, 1)) if (SC.isWork(d)) days.push(d);
+  const sch = days.flatMap(d => ["Trever Worley", "James Livingston"].map(n => ({ Type: "job", Reference: "1481-1", Date: d, Staff: { Name: n }, Blocks: [{ Hrs: 10 }] })));
+  const usS = usD.map(u => u.id === "l" || u.id === "jl" ? { ...u, pairId: undefined } : u);
+  const jobs = [{ id: "s1482", simproNo: "1482", name: "Still Branch - Sandlin Residence - Tuhaye", foreman: "Daegan Smith", roughStatus: "inprogress", roughMaterials: [{ ordered: true }] }];
+  const run = (timeOff) => SC.buildCalendar({ jobs, schedules: sch, phaseHours: { "1482": { r: [38.7, 378] } }, today: tD, weeks: 5, users: usS, timeOff, ...efD }).items.find(x => x.key === "j_s1482_r");
+  const a = run([]), b = run([{ name: "Daegan Smith", start: "2026-12-21", end: "2026-12-21" }]);
+  ok(nm(a.auto) === "Callen Jakeman,Daegan Smith,Louis Hoffman" && a.auto.s === "2026-12-02", "1482 Sandlin, no time off: Daegan, Callen and Louis from Wed 12/2");
+  const d21 = SC.slotsOf(b.auto).find(d => d.date === "2026-12-21");
+  ok(nm(b.auto) === "Callen Jakeman,Daegan Smith,Louis Hoffman" && b.auto.s === "2026-12-02" && d21 && nm(d21) === "Callen Jakeman,Louis Hoffman" && !b.auto.held,
+    "with Daegan off 12/21 the foreman still runs his job: Daegan, Callen and Louis, and only on 12/21 Louis and Callen (it used to drop Daegan from the whole job)");
+}
+
 if (fails) { console.error(fails + " failed"); process.exit(1); }
 console.log("scramble-cal-test: all passed");
