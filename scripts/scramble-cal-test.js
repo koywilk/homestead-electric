@@ -407,7 +407,7 @@ ok(VU.items.find(x => x.key === "j_un_r").auto && VU.items.find(x => x.key === "
   ok(!!it(Vw, "u_u1").auto && it(Vw, "u_u1").whatIf && it(Vw, "u_u1").provisional && it(Vw, "u_u1").foreman === "Daegan Smith" && /What-if crew/.test(it(Vw, "u_u1").flags.join(" ")), "in the what-if view it is laid out, with a provisional crew marked as a guess");
   ok(!!it(Vw, "u_u2").auto && it(Vw, "u_u2").whatIf && !it(Vw, "u_u2").provisional, "one with its own foreman is laid out with that foreman's crew, no guess");
   ok(!it(Vw, "u_u3").auto && !it(Vw, "u_u3").need, "one with no start date stays off the calendar even in the what-if view");
-  ok(!it(Vw, "u_u4").auto && /No hours in Job Costs/.test(it(Vw, "u_u4").need || ""), "one with no hours goes to Needs you with the reason, not placed");
+  ok(it(Vw, "u_u4").auto && /Hours guessed/.test(it(Vw, "u_u4").auto.held) && it(Vw, "u_u4").leftBy === "guess", "one with no hours is laid out as a held 4-day guess (v694 fix 6), not dropped");
   ok(SC.slotsOf(it(Vw, "u_u1").auto)[0].date >= "2026-12-01", "it starts on or after its estimated start");
   ok(!Object.keys(base).some(k => k === "whatIf") && JSON.stringify(SC.buildCalendar(base).items.map(x => x.key + (x.auto ? x.auto.s : ""))) === JSON.stringify(Vn.items.map(x => x.key + (x.auto ? x.auto.s : ""))), "asking the same thing twice without what-if gives the same calendar (nothing carried over)");
   const iN = SC.idleHours(Vn, users, "2026-11-23", "2026-12-17"), iW = SC.idleHours(Vw, users, "2026-11-23", "2026-12-17");
@@ -458,7 +458,7 @@ ok(VU.items.find(x => x.key === "j_un_r").auto && VU.items.find(x => x.key === "
   // confirmed start, no Job Costs hours yet
   V6 = run([jb({ simproNo: "100", roughStatus: "", roughProjectedStart: "2026-11-24", roughStartConfirmed: true })], [], {});
   a = V6.items.find(x => x.jobId === "J100");
-  ok(a && /No hours in Job Costs/.test(a.need || "") && a.redDay === "2026-11-24", "a confirmed start with no Job Costs hours yet shows under Needs you, on its day");
+  ok(a && a.auto && /Hours guessed: no hours in Job Costs, so a 4-day block for the crew/.test(a.auto.held) && V6.needs.some(n => n.key === a.key && n.held), "a confirmed start with no Job Costs hours yet is placed as a held 4-day guess, under Needs you (v694 fix 6)");
   // one person alone is held
   V6 = run([jb({ simproNo: "200", foreman: "Solo Sam", roughStatus: "date_confirmed", roughStatusDate: "2026-11-24" })], [], { 200: { r: [0, 40] } });
   a = V6.items.find(x => x.jobId === "J200");
@@ -549,7 +549,7 @@ ok(VU.items.find(x => x.key === "j_un_r").auto && VU.items.find(x => x.key === "
   const b = U({ startConfirmed: false }, { "1999": { est: 60, used: 0 } });
   ok(b && !b.auto && b.inList, "an Upcoming job with only an estimated start stays on the list");
   const c = U({});
-  ok(c && !c.auto && c.need && c.redDay === "2026-12-01" && !c.inList, "a confirmed Upcoming start with no hours goes to Needs you and sits red on its day");
+  ok(c && c.auto && /Hours guessed/.test(c.auto.held) && !c.inList, "a confirmed Upcoming start with no hours is placed as a held guess, never dropped (v694 fix 6)");
   const d = U({ foreman: "" }, { "1999": { est: 60, used: 0 } });
   ok(d && !d.auto && d.need && d.redDay === "2026-12-01", "a confirmed Upcoming start with no foreman goes to Needs you, red on its day");
   const jT = [{ id: "tw", simproNo: "73", name: "Who trip", roughStatus: "complete", finishStatus: "complete", foreman: "Daegan Smith", returnTrips: [{ id: "a", number: 1, rtStatus: "scheduled", rtStatusDate: "11/24/2026", assignedTo: "Louis Hoffman", material: "x" }] }];
@@ -831,6 +831,19 @@ const nm = (f) => (f && f.staff || []).map(x => x.name).sort().join();
     "1454 Oak Hill trip #2, missed on 11/25: held on Wed 12/2 for Louis and his pair, and still under Needs you");
   ok(!SC.slotsOf(S.auto).some(d => d.date === "2026-12-02" && (d.staff || S.auto.staff).some(x => x.name === "Louis Hoffman")) || SC.slotsOf(S.auto).find(d => d.date === "2026-12-02").from > 7,
     "the trip goes ahead of open-ended work, so 1482 Sandlin's hours don't take Louis's morning first");
+}
+
+// Fix 6: no Job Costs hours (1331 Becker Residence: Pending in Simpro, so the nightly Job Costs run has no row)
+{
+  const us = usD.concat([{ id: "k", name: "Keegan Wilkinson", title: "foreman", active: true }, { id: "g", name: "Gage Lund", title: "jrforeman", foremanId: "k", active: true },
+    { id: "au", name: "Austin Schut", title: "lead", foremanId: "k", active: true }, { id: "se", name: "Seth Ward", title: "crew", foremanId: "k", active: true }]);
+  const sch = ["2026-12-02", "2026-12-03"].map(d => ({ Type: "job", Reference: "500-1", Date: d, Staff: { Name: "Keegan Wilkinson" }, Blocks: [{ Hrs: 10 }] }));
+  const jobs = [{ id: "bk", simproNo: "1331", name: "Becker Residence", foreman: "Keegan Wilkinson", roughStatus: "waiting_date", roughProjectedStart: "12/1/2026", roughMaterials: [{ ordered: true }] }];
+  const B = SC.buildCalendar({ jobs, schedules: sch, phaseHours: {}, today: tD, weeks: 5, users: us, ...efD }).items.find(x => x.key === "j_bk_r");
+  ok(B.auto && B.auto.held.startsWith("Estimated start 12/1: a guess. Hours guessed: no hours in Job Costs, so a 4-day block for the crew") && B.left === 120 && SC.leftSrc(B) === "guess"
+    && nm(B.auto) === "Austin Schut,Gage Lund,Seth Ward" && SC.slotsOf(B.auto).length === 4 && SC.slotsOf(B.auto)[0].date === "2026-12-02", "1331 Becker rough-in: no Job Costs row, so a held 4-day guess, with Gage, Austin and Seth on Wed 12/2");
+  const U = SC.buildCalendar({ jobs, schedules: [], phaseHours: {}, upHours: { "1331": { est: 120, used: 26 } }, today: tD, weeks: 5, users: us, ...efD }).items.find(x => x.key === "j_bk_r");
+  ok(U.left === 94 && SC.leftSrc(U) === "upcoming" && /Hours guessed from the Upcoming list/.test(U.auto.held), "with Simpro hours on the Upcoming list for its number, those are used instead, still held");
 }
 
 if (fails) { console.error(fails + " failed"); process.exit(1); }

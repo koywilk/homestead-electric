@@ -53216,7 +53216,7 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
     if (!s.iso) return "";
     return it.kind === "trip" ? `${s.by ? "Schedule by" : "Set for"} ${SC.md(s.iso)}` : `Start ${SC.md(s.iso)} ${s.conf ? "confirmed" : "est."}`;
   };
-  const hoursTxt = (it) => it.copyOf ? "" : it.kind === "task" ? (it.tripH ? `Est. ${it.tripH} h` : "") : it.leftBy === "stage" ? `About ${Math.round(it.left)} h left (${Math.round(it.stage)}% done; Job Costs hours used)` : it.leftBy === "week" ? "No bid hours; a week planned" : it.over ? "Over bid" : it.left != null ? `${it.left} h left${it.wholeJob ? " (whole job)" : ""}` : it.kind === "trip" ? "Hours not set" : "No hours in Job Costs";
+  const hoursTxt = (it) => it.copyOf ? "" : it.kind === "task" ? (it.tripH ? `Est. ${it.tripH} h` : "") : it.leftBy === "stage" ? `About ${Math.round(it.left)} h left (${Math.round(it.stage)}% done; Job Costs hours used)` : it.leftBy === "week" ? "No bid hours; a week planned" : it.leftBy === "guess" ? "No hours in Job Costs; 4 days guessed" : it.leftBy === "upcoming" ? `No hours in Job Costs; ${Math.round(it.left)} h from Upcoming (a guess)` : it.over ? "Over bid" : it.left != null ? `${it.left} h left${it.wholeJob ? " (whole job)" : ""}` : it.kind === "trip" ? "Hours not set" : "No hours in Job Costs";
   const Pill = ({ it }) => <span className="sc-pill" style={{ background: SCAL_SOFT[it.kind], color: SCAL_KIND[it.kind], border: `1px solid ${SCAL_KIND[it.kind]}` }}>{it.tag}</span>;
   const kv = (k) => ({ "--c": SCAL_KIND[k], "--s": SCAL_SOFT[k], "--b": SCAL_ON[k][0], "--bt": SCAL_ON[k][1] });
   const label = (it) => `${it.no ? "#" + it.no + " " : ""}${it.name}`;

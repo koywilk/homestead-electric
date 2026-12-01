@@ -564,7 +564,14 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
     }
     if (it.done100) return need(it, `${it.tag} is at 100% with nothing left open. Mark it Complete on the job`);
     if (it.over && !it.leftBy) return need(it, "Over bid. Set the hours by hand");
-    if (it.left == null) return need(it, "No hours in Job Costs. Set the hours by hand");
+    // v694 fix 6 (Koy: a start date shouldn't go unscheduled for missing data): with no Job Costs hours (1331 Becker
+    // Residence: the nightly Job Costs run reads only Simpro's In Progress and Complete jobs, and Becker is still Pending
+    // there), the hours come from the Upcoming list's Simpro hours when there are some (set in buildCalendar), else a
+    // 4-day block for the crew. Either way it is held: "Hours guessed from ...".
+    let guessed = it.leftBy === "upcoming" ? "Hours guessed from the Upcoming list" : "";
+    if (it.left == null) { const c0 = board.crewOf(it.foreman) || board.crewOf(it.jlead);
+      if (!c0) return need(it, "No hours in Job Costs. Set the hours by hand");
+      it.left = Math.min(4, c0.people.length) * HPD * 4; it.leftBy = "guess"; guessed = "Hours guessed: no hours in Job Costs, so a 4-day block for the crew"; }
     if (!(it.left > 0)) return;
     const c = board.crewOf(it.foreman) || board.crewOf(it.jlead);
     if (!c) return need(it, it.foreman ? (isComU(board.find(it.foreman)) ? `${it.foreman} is commercial on the Crew Board` : `${it.foreman} has no crew on the Crew Board`) : "No foreman set on the job");
@@ -613,6 +620,7 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
       if (team.length >= Math.min(2, want)) { at = s; names = team; }
     }
     if (!at) return need(it, `${label(c)} is booked through ${md(end)}`);
+    if (it.leftBy === "guess") { it.left = names.length * HPD * 4; it.defHours = it.left; }   // v694 fix 6: 4 days for the team it got
     // 4 is the goal, not a minimum (Koy 2026-11-19: "sometimes, if not most times, it's going to be 2 people on a
     // job. We want 4 but sometimes it's just 2. That's fine"): a job with 2 or 3 is placed, not held.
     const po = it.start.started ? "" : it.po === "none" ? `${it.tag} starts with no material PO` : it.po === "notOrdered" ? `${it.tag} material card not ordered yet` : "";
@@ -625,7 +633,7 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
     const solo = names.length === 1 ? `Only ${firstOf(names[0])} on it, no second person` : "";
     // v694 fix 3: an estimated start is always a held guess, so nothing is booked from it until a person keeps it
     const guess = !it.start.started && !it.start.conf ? `Estimated start${sIso(it) ? " " + md(sIso(it)) : ""}: a guess` : "";
-    placeRun(it, names, at, it.left, [guess, late, solo, po].filter(Boolean).join(". "), label(c), skip, !!solo);
+    placeRun(it, names, at, it.left, [guess, guessed, late, solo, po].filter(Boolean).join(". "), label(c), skip, !!solo);
   };
   // A confirmed start date is a promise to the builder, so those go first, on their date; then work already under
   // way; then the rest, rough-in first (rough-in ahead of finish on the same day throughout).
@@ -830,6 +838,9 @@ function buildCalendar(input) {
       if (it.est > 0) { it.left = Math.max(HPD, r1(it.est * (100 - pct) / 100)); it.leftBy = "stage"; }
       else { it.left = Math.max(1, it.crewBooked || 4) * HPD * 4; it.leftBy = "week"; }
     }
+    // v694 fix 6: a job phase with no Job Costs hours takes the Upcoming list's Simpro hours for its number, when there are some
+    if ((it.kind === "rough" || it.kind === "finish") && !it.upcoming && it.left == null && it.no && upHours[it.no] && Number(upHours[it.no].est) > 0) {
+      it.left = Math.max(HPD, r1(Number(upHours[it.no].est) - (Number(upHours[it.no].used) || 0))); it.leftBy = "upcoming"; }
     if (it.defHours == null) it.defHours = it.left > 0 ? it.left : HPD;
     // v677 (Koy 2026-11-20, Chapman's heater trip: "I marked it as complete. It's still showing on the forecast next
     // week"): a trip that is done has no plan. A finished trip is kept only so today's Simpro booking shows as its own;
@@ -1077,12 +1088,13 @@ function dayCounts(iso, chips, busy, board, V, crewF) {
 // v682 (Grok's review, 2026-11-24: "hours left looks equally sure whether it came from bid hours, stage percent or a guess"):
 // where an item's hours came from. bid = bid minus hours used; stage = the bid hours used up, so (100 - stage)% of the bid;
 // week = no bid hours at all, so a week for the crew Simpro has on it (a guess); whole-job = an upcoming job's whole bid;
+// v694: upcoming = no Job Costs row, so the Upcoming list's Simpro hours; guess = neither, so a 4-day block for the crew;
 // trip = the time typed on the trip; default = no time on the trip, so TRIP_DEFAULT_H hours each (a guess).
 function leftSrc(it) {
   if (!it) return "";
   if (it.kind === "trip") return it.tripH ? "trip" : "default";
   if (it.left == null) return "";
-  return it.leftBy === "stage" ? "stage" : it.leftBy === "week" ? "week" : it.wholeJob ? "whole-job" : "bid";
+  return it.leftBy === "stage" ? "stage" : it.leftBy === "week" ? "week" : it.leftBy === "upcoming" ? "upcoming" : it.leftBy === "guess" ? "guess" : it.wholeJob ? "whole-job" : "bid";
 }
 function whyOf(it) {
   if (it.kind === "rough" || it.kind === "finish") { const ph = it.kind === "rough" ? "Rough-in" : "Finish", st = it.start || {};
@@ -1090,6 +1102,8 @@ function whyOf(it) {
     const src = leftSrc(it);
     const h = src === "stage" ? `about ${Math.round(it.left)} h left: ${100 - Math.min(99, Math.round(it.stage || 0))}% of the ${Math.round(it.est)} h bid, since the hours used have run out`
       : src === "week" ? "no bid hours, so a week is planned (a guess)"
+      : src === "guess" ? "no hours in Job Costs, so a 4-day block for the crew is planned (a guess)"
+      : src === "upcoming" ? `no hours in Job Costs, so ${Math.round(it.left)} h from the Upcoming list (a guess)`
       : it.left > 0 && it.est != null ? `${Math.round(it.left)} h left of the ${Math.round(it.est)} h ${src === "whole-job" ? "whole-job " : ""}bid` : it.over ? "past its bid hours" : "";
     // v671: where the material stands, so a start with nothing ordered stands out
     const m = it.po === "ordered" ? "material ordered" : it.po === "notOrdered" ? "material card not ordered yet" : it.po === "none" ? "no material card" : "";
