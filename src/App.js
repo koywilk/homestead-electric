@@ -54706,7 +54706,8 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
   // v657: on the Friday Strategy a hide belongs to that week (each week is prefilled fresh); elsewhere it sticks.
   // v666: on the Lead and Foreman Meetings' typed sections (Highlight, Lowlight, Training, Team check) the rows are
   // that week's suggestions, so a hide belongs to that week too.
-  const weekSec = (sec) => strat || (wed && M.TYPED.includes(sec));
+  // v697 (Koy 2026-12-01): the Scramble's Notes section belongs to its week too, never scramble__prefs.
+  const weekSec = (sec) => strat || (wed && M.TYPED.includes(sec)) || (kind === "scramble" && sec === "notes");
   const hideRow = (sec, r) => (weekSec(sec) ? saveMtg : savePrefs)({ hidden: { [sec]: { [r.key]: { by: me, at: nowIso(), title: r.title || "" } } } });
   const unhideRow = (sec, key) => { if (weekSec(sec) && !strat) savePrefs({ hidden: { [sec]: { [key]: deleteField() } } }); return (weekSec(sec) ? saveMtg : savePrefs)({ hidden: { [sec]: { [key]: deleteField() } } }); };
   // v666: Keep on a suggestion marks it agreed for that week (meetings/<id>.kept.<row>); tap again to undo.
@@ -54719,13 +54720,15 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
   const resetEdit = (key) => { saveMtg({ edits: { [key]: deleteField() } }); setEditFor(null); };
   const addItem = (sec) => {
     const t = String(addFor[sec] || "").trim(); if (!t) return;
+    // v697: leads and foremen see the Lead and Foreman Meetings, so a typed item there can't carry dollar figures.
+    if (wed && !strat && ScrambleToLead.isMoney(t)) { say("Leave dollar figures out, leads and foremen see this. Margin %, hours and days are fine."); return; }
     const j = (jobs || []).find(x => x && (String(x.simproNo || "") === t.replace(/^#/, "").split(" ")[0] || String(x.name || "").toLowerCase() === t.toLowerCase()));
     const item = { sec, text: j ? j.name : t, jobId: j ? j.id : "", jobNo: j ? String(j.simproNo || "") : "", by: me, at: nowIso() };
     // v649: a Lead Meeting's typed sections (Notes, Highlight, …) belong to that week; every other add sticks.
     (isTyped(sec) ? saveMtg : savePrefs)({ added: { [id()]: item } });
     setAddFor(a => ({ ...a, [sec]: "" }));
   };
-  const isTyped = (sec) => strat || (wed && M.TYPED.includes(sec));   // v657: every Friday Strategy add belongs to its week
+  const isTyped = (sec) => weekSec(sec);   // v657: every Friday Strategy add belongs to its week; v697: Scramble Notes too
   const removeAdded = (aid, sec) => (isTyped(sec) ? saveMtg : savePrefs)({ added: { [aid]: deleteField() } });
   // v649: photos on Highlight / Lowlight items, stored like My Day task photos (same path helper,
   // same JPEG shrink); the meeting doc keeps the link under rowPhotos.<row>.<photo>.
@@ -55146,7 +55149,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
   // v650: the Lead sections Koy cut still show, last, for a week that has something typed in them.
   const secList = kind === "lead" ? cfg.secs.concat(M.LEAD_OLD.filter(([k]) => M.secHasContent(md, k))) : cfg.secs;
   const sections = secList.map(([sec, label], i) => {
-    const typed = wed && M.TYPED.includes(sec);
+    const typed = (wed && M.TYPED.includes(sec)) || (kind === "scramble" && sec === "notes");
     const base = sec === "nextsteps" ? [] : rowsFor(sec);
     // v657: the Friday Strategy keeps its hides and adds on the week's own record. v666: so do the typed sections' suggestions.
     const prefHid = (prefs && prefs.hidden) || {};
@@ -55204,6 +55207,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
             {kind === "lead" && sec === "hours" ? <div className="mt-src">Every active job, by foreman, worst total margin first. Rough and finish net margin from the Job Costs page{leadSrc.costsAt ? " (" + odMtgAt(leadSrc.costsAt) + ")" : ""}; total margin and status straight from Simpro{leadSrc.totalsAt ? " (" + odMtgAt(leadSrc.totalsAt) + ")" : ""}. A phase shows "not started" until it has 10% of its bid hours. Flags: over is past the bid, close is 90% or more. Percentages only.</div> : null}
             {kind === "foreman" && sec === "team" ? <div className="mt-src">This week's notes on the team: morale, wins and problems. Type "#1291" to tie one to a job.</div> : null}
             {costsSec ? <div className="mt-src">The Job Costs page in its foreman view, the same numbers the dashboard shows: percentages and hours, no dollars. + Note under a job adds a line to this week's meeting; Hide takes it off this list.</div> : null}
+            {(kind === "scramble" || kind === "foreman") && sec === "notes" ? <div className="mt-src">Anything to go over this week. Add an item, type in the notes, add a photo. It stays on this week only.{kind === "foreman" ? " Foremen see this, so no dollar figures." : ""}</div> : null}
             {kind === "foreman" && sec === "guys" ? <div className="mt-src">Each foreman's crew from Settings › Team. A line on how each is doing this week.</div> : null}
             {kind === "lead" && sec === "crewout" ? <div className="mt-src">Field crew time off in the next six weeks, approved and asked for.</div> : null}
             {strat && STRAT_SRC[sec] ? <div className="mt-src">{STRAT_SRC[sec]}</div> : null}

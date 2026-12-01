@@ -147,7 +147,12 @@ const cs = M.carriedSteps({ actions: { a1: { text: "Call GC", who: "Koy Wilkinso
 ok(cs[0].sec === "notes" && cs[0].from === "2026-11-04", "a carried item keeps its section and how long it's been open");
 // ── Foreman Meeting (v652) ──
 ok(M.meetingDate(today, "foreman") === "2026-11-18" && M.meetingId("2026-11-18", "foreman") === "foreman_2026-11-18", "Foreman Meeting is the week's Wednesday, foreman_<date>");
-ok(M.FOREMAN_SECS.map(x => x[0]).join() === "team,jobs,guys,nextsteps", "Team check, Jobs, Guys, Action items");
+ok(M.FOREMAN_SECS.map(x => x[0]).join() === "team,jobs,guys,notes,nextsteps", "Team check, Jobs, Guys, Notes, Action items (v697)");
+// v697 (Koy 2026-12-01): a Notes section on the Scramble and the Foreman Meeting; its items belong to that week only.
+ok(M.CFG.scramble.secs.map(x => x[0]).slice(-2).join() === "notes,nextsteps", "Scramble: Notes just before Last Scramble's next steps");
+ok(M.TYPED.includes("notes"), "Notes items belong to their week (start empty each week)");
+ok(Array.isArray(M.buildForemanSections({ jobs: [], users: [] }).notes) && M.buildForemanSections({ jobs: [], users: [] }).notes.length === 0, "Foreman Notes starts empty");
+ok(Array.isArray(M.buildSections({ jobs: [] }).notes) && M.buildSections({ jobs: [] }).notes.length === 0, "Scramble Notes starts empty");
 ok(M.TYPED.includes("team"), "Team check items belong to their week (start empty each week)");
 const F = M.buildForemanSections({ jobs: ljobs, users: users.concat([{ id: "callen", name: "Callen Jakeman", title: "crew", foremanId: "daegan", active: true }, { id: "jose", name: "Jose Sanchez", title: "crew", foremanId: "abe", active: true }]),
   costs, totals, effFS: eff("finishStatus") });

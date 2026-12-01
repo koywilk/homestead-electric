@@ -21,6 +21,7 @@ const SECS = [
   ["upcoming", "Upcoming starts"],
   ["watches", "Open items from the watches"],
   ["material", "Upcoming material"],
+  ["notes", "Notes"],                       // v697 (Koy 2026-12-01): typed, this week only
   ["nextsteps", "Last Scramble's next steps"],
 ];
 const ATTENDEES = ["Josh Cloward", "Koy Wilkinson", "Justin Cloward", "Brady Nelson"];
@@ -83,7 +84,7 @@ function buildSections(input) {
   const now = today.getTime();
   const book = bookingsByJob(schedules);
   const byNo = {}; jobs.forEach(j => { const n = jobNo(j); if (n) byNo[n] = j; });
-  const S = { schedule: [], trips: [], waiting: [], upcoming: [], watches: [], material: [] };
+  const S = { schedule: [], trips: [], waiting: [], upcoming: [], watches: [], material: [], notes: [] };
 
   // 1 · Schedule: Rough / Finish jobs that are active or booked this week.
   const seen = new Set();
@@ -245,7 +246,7 @@ const LEAD_SECS = [
 // v649 sections Koy cut on 2026-11-18. Shown only for a week whose record has something in them.
 const LEAD_OLD = [["needs", "Needs"], ["hiring", "Hiring"], ["watches", "Open items from the watches"], ["whenup", "When it comes up"]];
 const TYPED = ["notes", "highlight", "lowlight", "training", "needs", "hiring", "team"];
-const FOREMAN_SECS = [["team", "Team check"], ["jobs", "Jobs"], ["guys", "Guys"], ["nextsteps", "Action items"]];
+const FOREMAN_SECS = [["team", "Team check"], ["jobs", "Jobs"], ["guys", "Guys"], ["notes", "Notes"], ["nextsteps", "Action items"]];   // v697: Notes, this week only
 const LEAD_WATCHES = ["Asks watch", "Crew schedule watch"];
 // ── Friday Strategy (SW v657, Koy 2026-11-19, owners meeting, Fridays 8:00) ──────────────────────
 // The rows come from the Thursday-night prefill (functions/strategyMeeting.js, saved under
@@ -360,7 +361,7 @@ const isMainGroup = (g) => groupRank(g) < 10;
 // this week only) · Action items (last week's come back for Done / Not done). Percentages and hours only.
 function buildForemanSections(input) {
   const { users = [] } = input || {};
-  const S = { team: [], jobs: marginRows(input), guys: [] };
+  const S = { team: [], jobs: marginRows(input), guys: [], notes: [] };
   const tl = { jrforeman: "Jr. foreman", lead: "Lead", crew: "Crew" };
   MARGIN_FOREMEN.forEach(first => {
     const f = (users || []).find(u => u && u.active !== false && u.title === "foreman" && firstOf(u.name).toLowerCase() === first);
