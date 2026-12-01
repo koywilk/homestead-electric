@@ -1,5 +1,25 @@
 [
  {
+  "v": 694,
+  "heads": []
+ },
+ {
+  "v": 693,
+  "heads": []
+ },
+ {
+  "v": 692,
+  "heads": []
+ },
+ {
+  "v": 691,
+  "heads": []
+ },
+ {
+  "v": 690,
+  "heads": []
+ },
+ {
   "v": 689,
   "heads": []
  },
@@ -166,59 +186,6 @@
    {
     "h": "NEW on the crew calendar (office)",
     "first": "Needs you now also lists blocks a person placed that have a problem: a day with nobody on it, or one person alone. It says who and which day. A lead or foreman whose partner is off that day isn't list"
-   }
-  ]
- },
- {
-  "v": 674,
-  "heads": [
-   {
-    "h": "FIXED on the crew calendar (office)",
-    "first": "Someone on leave in Simpro now shows as Off on the calendar, even if their time-off request in the app isn't approved yet. Before, they showed as open."
-   },
-   {
-    "h": "CHANGED",
-    "first": "Warranty work books to the job's Warranty cost center. If Finish or Rough In is already invoiced, the booking goes to Warranty instead and the preview says so. If the job has no open Warranty cost cen"
-   }
-  ]
- },
- {
-  "v": 673,
-  "heads": [
-   {
-    "h": "NEW on the crew calendar (office)",
-    "first": "\"How you schedule\": a fold on the left with the rules Duet follows when it suggests blocks. Duet can propose a rule when it sees a pattern. Nothing counts until an admin taps Approve. Admins can also "
-   }
-  ]
- },
- {
-  "v": 672,
-  "heads": [
-   {
-    "h": "CHANGED (office)",
-    "first": "The Forecast tab now opens on the crew calendar. The Crew Planner button is gone; the crew calendar replaced it. A small \"Old Crew Planner\" link at the end of the row still opens the old board if you "
-   }
-  ]
- },
- {
-  "v": 671,
-  "heads": [
-   {
-    "h": "NEW on the crew calendar (office)",
-    "first": "Fridays have a \"Said yes\" list. Tap \"Add who said yes\", tick the people, and their names show on that Friday to drag onto a job."
-   },
-   {
-    "h": "CHANGED",
-    "first": "Book now refuses someone who is off, not on a crew, or on a holiday or weekend, even if the screen missed it."
-   }
-  ]
- },
- {
-  "v": 670,
-  "heads": [
-   {
-    "h": "NEW on the crew calendar (office)",
-    "first": "Duet (Koy's assistant) can now suggest a block on the calendar. It shows with a dotted green outline and says \"Duet suggests\", with the reason."
    }
   ]
  }
