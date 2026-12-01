@@ -273,15 +273,21 @@ const KIND_TAG = { rough: "Rough-in", finish: "Finish", service: "Booked" };
 // be scheudled"). Inactive people are left off.
 const lc = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
 // Title as the Crew Board reads it (App.js crewBoardTitle): admins are never on a crew.
+const isComU = (u) => String((u && u.division) || "").toLowerCase() === "commercial";
 const boardTitle = (u) => u.title || (["admin", "justin", "jeromy"].includes(u.role) ? "admin" : ["foreman", "lead", "crew"].includes(u.role) ? u.role : "crew");
 function crewBoard(users) {
   // v677 (Koy 2026-11-20: "Leave Paul off the calendar and anybody that's not assigned to a team off the calendar as
   // well"): someone with contractor access isn't crew, whatever their title, so they are never on the board: not in
   // the open names, not scheduled, not bookable from here. People with no foreman were already left off.
   const act = (users || []).filter(u => u && String(u.name || "").trim() && u.active !== false && String(u.access || "").toLowerCase() !== "contractor");
+  // v694 fix 4a (Koy 2026-11-20: "Got to remember that Zane and Braden are mainly commercial"; Abe and Jose too): the
+  // Crew Board marks a person Commercial (division: "commercial" on their team row). A commercial person, or a crew
+  // whose foreman is commercial, is left off the residential crews: never scheduled here, never counted open or under
+  // 10 hours. Nobody is marked by guesswork; Koy sets each person on the Crew Board.
+  const isCom = isComU;
   const crews = {};
-  act.forEach(u => { if (boardTitle(u) === "foreman") crews[u.id] = { id: u.id, foreman: u.name, people: [u.name], title: { [u.name]: "foreman" } }; });
-  act.forEach(u => { const t = boardTitle(u); if (t !== "foreman" && t !== "admin" && u.foremanId && crews[u.foremanId]) { crews[u.foremanId].people.push(u.name); crews[u.foremanId].title[u.name] = t; } });
+  act.forEach(u => { if (boardTitle(u) === "foreman" && !isCom(u)) crews[u.id] = { id: u.id, foreman: u.name, people: [u.name], title: { [u.name]: "foreman" } }; });
+  act.forEach(u => { const t = boardTitle(u); if (t !== "foreman" && t !== "admin" && !isCom(u) && u.foremanId && crews[u.foremanId]) { crews[u.foremanId].people.push(u.name); crews[u.foremanId].title[u.name] = t; } });
   // "Daegan Smith", "Daegan", "Louis H." → the one active person it can only mean
   const find = (name) => {
     const n = lc(name).replace(/\./g, ""); if (!n) return null;
@@ -293,7 +299,7 @@ function crewBoard(users) {
     const one = l ? act.filter(u => lc(u.name) === f) : [];
     return one.length === 1 ? one[0] : null;
   };
-  const crewOfUser = (u) => !u ? null : boardTitle(u) === "foreman" ? crews[u.id] || null : boardTitle(u) === "admin" ? null : (u.foremanId && crews[u.foremanId]) || null;
+  const crewOfUser = (u) => !u || isCom(u) ? null : boardTitle(u) === "foreman" ? crews[u.id] || null : boardTitle(u) === "admin" ? null : (u.foremanId && crews[u.foremanId]) || null;
   // Set pairs (Koy 2026-11-19: "we need to know which junior foreman is with which apprentice, which lead is with
   // which apprentice ... so that we can schedule by that instead of guessing at who the pairs are"), then "I need to be
   // able to pair anybody with anybody". A pair counts when both point at each other, any role, any crew; a one-sided
@@ -380,7 +386,7 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
     // v663: someone Unassigned (or an admin) on the Crew Board is never forecast, even when Simpro had them on the last
     // booked day; a name the Crew Board doesn't know stays, flagged. The tail's head count is its own people, not the
     // biggest day Simpro ever had, so the block, the hours and Book all mean the same people.
-    const who1 = who0.filter(n => { const u = board.find(n); if (u && !board.crewOfUser(u)) { it.flags.push(`${firstOf(n)} is ${u.division === "commercial" ? "commercial" : "unassigned"} on the Crew Board, so left off the forecast`); return false; }
+    const who1 = who0.filter(n => { const u = board.find(n); if (u && !board.crewOfUser(u)) { it.flags.push(`${firstOf(n)} is ${isComU(u) ? "commercial" : "unassigned"} on the Crew Board, so left off the forecast`); return false; }
       if (!u) it.flags.push(`${n} is booked in Simpro but isn't on the Crew Board`); return true; });
     if (!who1.length) { it.auto = null; return; }
     const who = withPairs(who1);
@@ -450,7 +456,7 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
       const u = board.find(it.who);
       if (!u) return need(it, `${it.who} isn't on the Crew Board`);
       c = board.crewOfUser(u);
-      if (!c) return need(it, `${firstOf(u.name)} is unassigned on the Crew Board`);
+      if (!c) return need(it, `${firstOf(u.name)} is ${isComU(u) ? "commercial" : "unassigned"} on the Crew Board`);
       lead0 = [u.name];
     } else {
       c = board.crewOf(it.foreman) || board.crewOf(it.jlead);
@@ -479,7 +485,6 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
       const solo = leaders.find(l => free([l], d, th) && canLead(l));
       return solo ? { names: [solo], solo: true } : null;
     };
-    if (s && !s.by && s.iso < todayIso) return need(it, `Was set for ${md(s.iso)}, not done. Pick a new date`);
     if (s && !s.by && !isWork(s.iso)) return need(it, `Set for ${short(s.iso)}, ${isHoliday(s.iso) ? "a holiday" : "Fridays are volunteer only"}`);
     const notes = [];
     if (!s && noCrew) notes.push("No date or crew set in Command Center, so it's on the first open day");
@@ -494,6 +499,17 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
       return place(it, r.names, d, th * r.names.length, why, firstOf(r.names[0]) + (r.names[1] ? " + " + firstOf(r.names[1]) : ""));
     };
     const alone = lead0.length && !canLead(lead0[0]) ? `${firstOf(lead0[0])} is crew and can't go alone, and no one on ${label(c)} is free with them` : "";
+    // v694 fix 5 (Koy: return trips past their date and not done must show and get done): a missed trip is treated like
+    // one due today. It goes on the first day its person (and a partner) is free, held so it stays under Needs you.
+    if (s && !s.by && s.iso < todayIso) {
+      let soloAt = null;
+      for (let d = nextWork(first), g = 0; d <= end && g < 120; d = workAfter(d), g++) {
+        const r = crewFor(d); if (!r) continue;
+        if (!r.solo) return go(d, r, `Was set for ${md(s.iso)}, not done. Moved to ${short(d)}`); if (!soloAt) soloAt = { d, r };
+      }
+      if (soloAt) return go(soloAt.d, soloAt.r, `Was set for ${md(s.iso)}, not done. Moved to ${short(soloAt.d)}`);
+      return need(it, `Was set for ${md(s.iso)}, not done. ${alone || `No pair free through ${md(end)}`}. Pick a new date`);
+    }
     if (!s || s.by) {
       const last = s ? (s.iso < end ? s.iso : end) : end;
       let soloAt = null;
@@ -551,7 +567,7 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
     if (it.left == null) return need(it, "No hours in Job Costs. Set the hours by hand");
     if (!(it.left > 0)) return;
     const c = board.crewOf(it.foreman) || board.crewOf(it.jlead);
-    if (!c) return need(it, it.foreman ? `${it.foreman} has no crew on the Crew Board` : "No foreman set on the job");
+    if (!c) return need(it, it.foreman ? (isComU(board.find(it.foreman)) ? `${it.foreman} is commercial on the Crew Board` : `${it.foreman} has no crew on the Crew Board`) : "No foreman set on the job");
     const pool = c.people, tt = c.title || {};
     const isHead = (p) => tt[p] === "foreman" || tt[p] === "jrforeman";
     const runner = [board.find(it.foreman), board.find(it.jlead)].filter(Boolean).map(u => u.name).find(x => pool.includes(x)) || "";
@@ -607,7 +623,9 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
     if (late) redOn(it, promised);
     // nobody works alone: one person on a rough-in or finish is held, like a lone leader on a trip
     const solo = names.length === 1 ? `Only ${firstOf(names[0])} on it, no second person` : "";
-    placeRun(it, names, at, it.left, [late, solo, po].filter(Boolean).join(". "), label(c), skip, !!solo);
+    // v694 fix 3: an estimated start is always a held guess, so nothing is booked from it until a person keeps it
+    const guess = !it.start.started && !it.start.conf ? `Estimated start${sIso(it) ? " " + md(sIso(it)) : ""}: a guess` : "";
+    placeRun(it, names, at, it.left, [guess, late, solo, po].filter(Boolean).join(". "), label(c), skip, !!solo);
   };
   // A confirmed start date is a promise to the builder, so those go first, on their date; then work already under
   // way; then the rest, rough-in first (rough-in ahead of finish on the same day throughout).
@@ -618,6 +636,19 @@ function autoPlan(items, { board, schedules, plans, todayIso, end, offByDay = {}
   phases.filter(conf).sort((a, b) => ord(a, b) || kindRank(a) - kindRank(b)).forEach(doPhase);
   byTrips.forEach(doTrip);   // return trips are short and owed; they go ahead of open-ended work
   phases.filter(x => x.start.started).sort((a, b) => ord(a, b) || kindRank(a) - kindRank(b)).forEach(doPhase);
+  // v694 fix 3 (Koy: "An estimated start is a guess. Don't let it take people from work that's confirmed or in
+  // progress"): an estimated start never takes someone who is on a firm job (in progress, confirmed, or booked in Simpro)
+  // of the same crew in the same week, even when that firm job's block ends early in the week.
+  const firmWk = {};
+  items.forEach(x => {
+    if (!(x.kind === "rough" || x.kind === "finish") || x.done100 || !((x.start && (x.start.started || x.start.conf)) || x.bookedAhead)) return;
+    const ck = crewKey(x); if (!ck) return;
+    const add = (n, d) => { if (!n || d < todayIso || d > end) return; const w = (firmWk[ck] = firmWk[ck] || {}), k = canonN(n); (w[k] = w[k] || new Set()).add(mondayOf(parseYmd(d))); };
+    const f = x.plan || x.auto, nm0 = f ? (f.staff || []).map(y => y && y.name).filter(Boolean) : [];
+    if (f) slotsOf(f).forEach(d => (d.staff ? d.staff.map(y => y && y.name) : nm0).forEach(n => add(n, d.date)));
+    x.booked.forEach(b => (b.names || []).forEach(n => add(n, b.iso)));
+  });
+  skipFor = (it) => it.start && !it.start.started && !it.start.conf ? ((p, d) => { const w = firmWk[crewKey(it)], k = canonN(p); return !!(w && w[k] && w[k].has(mondayOf(parseYmd(d)))); }) : null;
   phases.filter(x => !firm(x) && x.kind === "rough").sort(ord).forEach(doPhase);   // rough-in first
   phases.filter(x => !firm(x) && x.kind === "finish").sort(ord).forEach(doPhase);
   return needs;
@@ -1100,6 +1131,7 @@ const CHANGE_FOR = [
   [/Over bid/, "Place it on a day by hand with the hours it really needs."],
   [/No hours in Job Costs/, "Place it by hand with hours, or get its hours into Job Costs."],
   [/has no crew on the Crew Board|isn't on the Crew Board|unassigned on the Crew Board/, "Put the person (or the job's foreman) on a Crew Board crew, or place it by hand."],
+  [/commercial on the Crew Board/, "They are marked Commercial on the Crew Board, so the residential calendar leaves them off. Set them back to Residential there, or place it by hand."],
   [/No foreman set/, "Set a foreman on the job."],
   [/is booked through/, "No crew can take it in the planned weeks. Move other work, place it by hand with people from another crew, or set a later start."],
   [/Was set for .*not done/, "Pick a new date on the return trip."],

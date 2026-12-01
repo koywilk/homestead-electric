@@ -72168,7 +72168,11 @@ function CrewBoard({ users = [], onSave, getPersonColor = () => "#6E7682" }) {
   const unassigned = live.filter(u => isCrewish(u) && (!u.foremanId || !foremanIds.has(u.foremanId))).sort(byName);
   const byId    = id => list.find(u => u.id === id);
   const savedOf = id => users.find(u => u.id === id);
-  const changed = u => { const s = savedOf(u.id); return !s || T(s) !== T(u) || (s.foremanId || "") !== (u.foremanId || "") || (s.pairId || "") !== (u.pairId || ""); };
+  const changed = u => { const s = savedOf(u.id); return !s || T(s) !== T(u) || (s.foremanId || "") !== (u.foremanId || "") || (s.pairId || "") !== (u.pairId || "") || (s.division || "") !== (u.division || ""); };
+  // v694 (auto-scheduler fix 4a, Koy 2026-11-20: "Got to remember that Zane and Braden are mainly commercial"): a person
+  // marked Commercial (division: "commercial" on their row), or anyone on a commercial foreman's crew, is left off the
+  // residential crew calendar. Nobody is marked for him: he sets each person here.
+  const isCom = u => String((u && u.division) || "").toLowerCase() === "commercial";
   // Pairs: any two people pointing at each other (v659: anybody with anybody).
   const leaderish = u => ["foreman", "jrforeman", "lead"].includes(T(u));
   const crewIdOf = u => !u ? "" : T(u) === "foreman" ? u.id : (u.foremanId && foremanIds.has(u.foremanId) ? u.foremanId : "");
@@ -72208,7 +72212,7 @@ function CrewBoard({ users = [], onSave, getPersonColor = () => "#6E7682" }) {
     const base = baseRef.current || [];
     return users.map(u => {
       const mine = l.find(x => x.id === u.id), b = base.find(x => x.id === u.id);
-      if (mine && b && (T(mine) !== T(b) || (mine.foremanId || "") !== (b.foremanId || "") || (mine.pairId || "") !== (b.pairId || ""))) return { ...u, title: mine.title, foremanId: mine.foremanId || "", pairId: mine.pairId || "" };
+      if (mine && b && (T(mine) !== T(b) || (mine.foremanId || "") !== (b.foremanId || "") || (mine.pairId || "") !== (b.pairId || "") || (mine.division || "") !== (b.division || ""))) return { ...u, title: mine.title, foremanId: mine.foremanId || "", pairId: mine.pairId || "", division: mine.division || "" };
       return u;
     });
   };
@@ -72229,6 +72233,7 @@ function CrewBoard({ users = [], onSave, getPersonColor = () => "#6E7682" }) {
     if (T(s) !== T(u)) parts.push(`${label(T(s))} → ${label(T(u))}`);
     if ((s.foremanId || "") !== (u.foremanId || "")) { const f = byId(u.foremanId); parts.push(`→ ${f ? first(f.name) + "'s crew" : "Unassigned"}`); }
     if ((s.pairId || "") !== (u.pairId || "")) { const o = byId(u.pairId); parts.push(o ? `paired with ${first(o.name)}` : "pair removed"); }
+    if ((s.division || "") !== (u.division || "")) parts.push(isCom(u) ? "→ Commercial" : "→ Residential");
     return `${first(u.name)}: ${parts.join(", ")}`;
   });
 
@@ -72239,6 +72244,7 @@ function CrewBoard({ users = [], onSave, getPersonColor = () => "#6E7682" }) {
         background: changed(u) ? `${C.accent}18` : C.surface, border: `1px solid ${changed(u) ? C.accent : C.border}`, color: C.text }}>
       {dot(color(u))}
       <span style={{ flex: 1, fontWeight: 500 }}>{short(u.name)}</span>
+      {isCom(u) ? <span style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", fontWeight: 700, color: C.dim }}>Comm.</span> : null}
       <span style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", fontWeight: 700, color: isLeadTitle(T(u)) ? C.accent : C.dim }}>{label(T(u))}</span>
     </div>
   );
@@ -72285,6 +72291,11 @@ function CrewBoard({ users = [], onSave, getPersonColor = () => "#6E7682" }) {
             ])}
           </div>
         )}
+        {T(open) !== "admin" && (<>
+          {lbl("DIVISION")}
+          <div style={{ fontSize: 12.5, color: C.dim, margin: "-2px 0 6px" }}>Commercial people are left off the residential crew calendar{T(open) === "foreman" ? ", and so is a commercial foreman's whole crew" : ""}.</div>
+          {chips([chip("Residential", !isCom(open), () => setUser(open.id, { division: "" })), chip("Commercial", isCom(open), () => setUser(open.id, { division: "commercial" }))])}
+        </>)}
         {T(open) !== "foreman" && (<>
           {lbl("CREW")}
           {chips([
@@ -72329,7 +72340,7 @@ function CrewBoard({ users = [], onSave, getPersonColor = () => "#6E7682" }) {
   return (
     <div>
       <div style={{ fontSize: 12.5, color: C.dim, marginTop: 6 }}>
-        Tap anyone to change their role, move them to another crew, or set who they're paired with. Nothing saves until you tap Save changes.
+        Tap anyone to change their role, move them to another crew, set who they're paired with, or mark them Commercial. Nothing saves until you tap Save changes.
       </div>
       {sectionTitle("Crews", `${foremen.length} foremen`)}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 10 }}>
@@ -72339,7 +72350,7 @@ function CrewBoard({ users = [], onSave, getPersonColor = () => "#6E7682" }) {
             <div onClick={() => openSheet(f.id)}
               style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px 8px", cursor: "pointer", borderBottom: `1px solid ${C.border}` }}>
               <span style={{ fontWeight: 700, fontSize: 14, flex: 1, color: C.text }}>{short(f.name)}</span>
-              <span style={{ fontSize: 12.5, color: C.dim }}>{crew.length} crew</span>
+              <span style={{ fontSize: 12.5, color: C.dim }}>{crew.length} crew{isCom(f) ? " · commercial" : ""}</span>
               <span style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", fontWeight: changed(f) ? 700 : 400, color: changed(f) ? C.accent : C.dim }}>{changed(f) ? "changed" : "foreman"}</span>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "8px 8px 0" }}>

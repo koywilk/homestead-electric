@@ -762,6 +762,21 @@ const nm = (f) => (f && f.staff || []).map(x => x.name).sort().join();
   ok(VM.items.find(x => x.key === "j_p535_f").plan && more && more.auto && more.auto.s === "2026-12-03" && more.left === 80 && nm(more.auto) === "Colby Fenn,Treycen Moss" && !more.inList && more.flags[0] === "80 h left after the placed block ends 12/2",
     "a placed block whose hours run past it: the 80 h left are forecast after its last day, with its people");
 }
+// Fix 3: an estimated start is always a held guess, and never takes people from firm work of its crew that week
+{
+  const jobs = [
+    { id: "p535", simproNo: "535", name: "D32 Payne", foreman: "Colby Fenn", roughStatus: "complete", finishStatus: "inprogress", finishMaterials: [{ ordered: true }] },
+    { id: "p1277", simproNo: "1277", name: "Pierce Residence", foreman: "Colby Fenn", roughStatus: "inprogress", roughMaterials: [{ ordered: true }] },
+    { id: "t1407", simproNo: "1407", name: "Tolbert Residence", foreman: "Colby Fenn", roughStatus: "complete", finishStatus: "waiting_date", finishProjectedStart: "12/1/2026", finishMaterials: [] }];
+  const plans = { j_p535_f: { s: "2026-11-24", hours: 40, crew: 2, staff: [{ name: "Colby Fenn" }, { name: "Treycen Moss" }] },
+    j_p1277_r: { s: "2026-11-24", hours: 20, crew: 2, staff: [{ name: "Jacob Spackman" }, { name: "Noah Davis" }] } };
+  const V = SC.buildCalendar({ jobs, schedules: [], phaseHours: { "535": { f: [100, 200] }, "1277": { r: [10, 33.6] }, "1407": { f: [0, 103] } }, plans, today: tD, weeks: 5, users: usD, ...efD });
+  const P = V.items.find(x => x.key === "j_p535_f"), T = V.items.find(x => x.key === "j_t1407_f");
+  const wkOf = (d) => SC.mondayOf(SC.parseYmd(d)), payneWks = new Set(SC.slotsOf(P.auto).map(d => wkOf(d.date)));
+  const clash = SC.slotsOf(T.auto).filter(d => payneWks.has(wkOf(d.date)) && (d.staff || T.auto.staff).some(x => /Colby|Treycen/.test(x.name)));
+  ok(T.auto && !clash.length && T.auto.s > P.auto.s, "1407 Tolbert finish (estimated) takes nobody who is on 535 D32 Payne that week, and is laid after it");
+  ok(T.auto.held.startsWith("Estimated start 12/1: a guess") && /Finish starts with no material PO/.test(T.auto.held) && V.needs.some(n => n.key === "j_t1407_f" && n.held), "an estimated start is always held: \"Estimated start 12/1: a guess\", plus its PO reason");
+}
 // Fix 2: crew picking keeps the foreman and set pairs (1482 Sandlin rough, Daegan off 12/21)
 {
   const days = []; for (let d = "2026-12-02"; d <= "2026-12-24"; d = SC.addDays(d, 1)) if (SC.isWork(d)) days.push(d);
@@ -774,6 +789,48 @@ const nm = (f) => (f && f.staff || []).map(x => x.name).sort().join();
   const d21 = SC.slotsOf(b.auto).find(d => d.date === "2026-12-21");
   ok(nm(b.auto) === "Callen Jakeman,Daegan Smith,Louis Hoffman" && b.auto.s === "2026-12-02" && d21 && nm(d21) === "Callen Jakeman,Louis Hoffman" && !b.auto.held,
     "with Daegan off 12/21 the foreman still runs his job: Daegan, Callen and Louis, and only on 12/21 Louis and Callen (it used to drop Daegan from the whole job)");
+}
+
+// Fix 4a: commercial people (Crew Board division) are never scheduled or counted open
+{
+  const com = [{ id: "z", name: "Zane Watkins", title: "foreman", active: true }, { id: "br", name: "Braden Davis", title: "lead", foremanId: "z", active: true },
+    { id: "ab", name: "Abraham Tristan", title: "foreman", active: true }, { id: "jo", name: "Jose Sanchez", title: "crew", foremanId: "d", active: true }];
+  const mark = (l) => l.map(u => ["z", "br", "ab", "jo"].includes(u.id) ? { ...u, division: "commercial" } : u);
+  const count = (us) => { const V = SC.buildCalendar({ jobs: [], schedules: [], phaseHours: {}, today: tD, weeks: 2, users: us, ...efD }), b = SC.crewBoard(us), ch = SC.chipsOf(V, b);
+    return SC.dayCounts("2026-12-02", ch, SC.busyOf(ch, b, V), b, V, "All"); };
+  const before = count(usD.concat(com)), after = count(usD.concat(mark(com)));
+  ok(before.open.some(n => /Zane|Braden|Abraham|Jose/.test(n)) && !after.open.some(n => /Zane|Braden|Abraham|Jose/.test(n)) && after.all === before.all - 4,
+    "Wed 12/2: with Zane, Braden, Abe and Jose marked Commercial on the Crew Board, none of them is open and the crew count drops by 4");
+  const b = SC.crewBoard(usD.concat(mark(com)));
+  ok(!b.crewOf("Jose Sanchez") && !b.crews.z && !b.crews.ab && b.crewOf("Daegan Smith").people.length === 5, "a commercial person on a residential crew is left off it; a commercial foreman's crew is left off whole");
+  const V = SC.buildCalendar({ jobs: [{ id: "q", simproNo: "77", name: "Trip", foreman: "Daegan Smith", roughStatus: "complete", finishStatus: "complete",
+    returnTrips: [{ id: "x", number: 1, rtStatus: "scheduled", rtStatusDate: "12/3/2026", assignedTo: "Jose Sanchez", material: "x" }] }], schedules: [], phaseHours: {}, today: tD, weeks: 2, users: usD.concat(mark(com)), ...efD });
+  ok(V.needs.some(n => n.key === "t_q_x" && n.why === "Jose is commercial on the Crew Board"), "a trip assigned to a commercial person isn't placed, and says why");
+}
+// Fix 4b: the forecast tail keeps set pairs together, and a lead goes alone only when their pair is off
+{
+  const jobs = [{ id: "w", simproNo: "640", name: "Tail pair", foreman: "Daegan Smith", lead: "Louis Hoffman", roughStatus: "inprogress", roughMaterials: [{ ordered: true }] }];
+  const book = [{ Type: "job", Reference: "640-1", Date: "2026-12-01", Staff: { Name: "Louis Hoffman" }, Blocks: [{ Hrs: 10 }] }];
+  const run = (extra, timeOff) => SC.buildCalendar({ jobs, schedules: book.concat(extra || []), phaseHours: { "640": { r: [0, 60] } }, today: tD, weeks: 3, users: usD, timeOff: timeOff || [], ...efD }).items.find(x => x.key === "j_w_r");
+  const a = run(), wa = SC.slotsOf(a.auto).find(d => d.date === "2026-12-02");
+  ok(a.auto.s === "2026-12-02" && wa && nm(wa.staff ? wa : a.auto) === "James Livingston,Louis Hoffman", "booked Tuesday with Louis only: the tail from Wed brings his set pair James");
+  const busy = run([{ Type: "job", Reference: "999-1", Date: "2026-12-02", Staff: { Name: "James Livingston" }, Blocks: [{ Hrs: 10 }] }]);
+  ok((busy.auto.pd["2026-12-02"] || {}).skip && /Louis would be alone on it 12\/2, so that day is skipped: needs Koy's call/.test(busy.flags.join()), "James booked elsewhere Wed (not off): Louis isn't sent alone, the day is skipped and flagged");
+  const off = run([], [{ name: "James Livingston", start: "2026-12-02", end: "2026-12-02" }]), wo = SC.slotsOf(off.auto).find(d => d.date === "2026-12-02");
+  ok(wo && nm(wo) === "Louis Hoffman" && !/alone/.test(off.flags.join()), "James off Wed: Louis goes alone that day (Koy: a lead can be alone when their set pair is off)");
+}
+
+// Fix 5: a missed return trip gets a new day (1454 Oak Hill #2, Louis, set for 11/25)
+{
+  const jobs = [{ id: "oh", simproNo: "1454", name: "Oak Hill", foreman: "Daegan Smith", roughStatus: "complete", finishStatus: "complete",
+    returnTrips: [{ id: "r2", number: 2, rtStatus: "scheduled", rtStatusDate: "11/25/2026", assignedTo: "Louis Hoffman", material: "2 cans" }] },
+    { id: "s1482", simproNo: "1482", name: "Still Branch - Sandlin Residence - Tuhaye", foreman: "Daegan Smith", roughStatus: "inprogress", roughMaterials: [{ ordered: true }] }];
+  const V = SC.buildCalendar({ jobs, schedules: [], phaseHours: { "1482": { r: [38.7, 378] } }, today: tD, weeks: 5, users: usD, ...efD });
+  const T = V.items.find(x => x.key === "t_oh_r2"), S = V.items.find(x => x.key === "j_s1482_r"), n = V.needs.find(x => x.key === "t_oh_r2");
+  ok(T.auto && T.auto.s === "2026-12-02" && nm(T.auto) === "James Livingston,Louis Hoffman" && T.auto.held === "Was set for 11/25, not done. Moved to Wed 12/2" && n && n.held,
+    "1454 Oak Hill trip #2, missed on 11/25: held on Wed 12/2 for Louis and his pair, and still under Needs you");
+  ok(!SC.slotsOf(S.auto).some(d => d.date === "2026-12-02" && (d.staff || S.auto.staff).some(x => x.name === "Louis Hoffman")) || SC.slotsOf(S.auto).find(d => d.date === "2026-12-02").from > 7,
+    "the trip goes ahead of open-ended work, so 1482 Sandlin's hours don't take Louis's morning first");
 }
 
 if (fails) { console.error(fails + " failed"); process.exit(1); }
