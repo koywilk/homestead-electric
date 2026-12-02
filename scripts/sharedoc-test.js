@@ -123,7 +123,7 @@ check("ShareWeakSignal exists and says so", () => {
   assert.ok(body.includes("Retry"));
 });
 
-// 4. v706 — a server "no such job" on the live listener is double-checked with a
+// 4. v707 — a server "no such job" on the live listener is double-checked with a
 // direct server read before any share page says "not available" (1224 Jimenez
 // Residence, 2026-12-02: Braden's iPhone said "not available" on a good link).
 {
