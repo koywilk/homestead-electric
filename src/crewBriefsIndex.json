@@ -1,5 +1,42 @@
 [
  {
+  "v": 704,
+  "heads": [],
+  "items": [
+   {
+    "h": "CHANGE ORDERS",
+    "t": "Owner OK before a CO is signed",
+    "d": "No extra work starts without a signature unless Josh or Brady OKs it. When they do, it now gets logged on the CO: who OK'd it, the date and a note."
+   },
+   {
+    "h": "CHANGE ORDERS",
+    "t": "Look for the teal tag",
+    "d": "A CO they OK'd shows \"OK'd to start\" with their name and the date. Once it's signed it reads \"OK'd before signing\", so it stays on the record."
+   },
+   {
+    "h": "CHANGE ORDERS",
+    "t": "No tag, no work",
+    "d": "An unsigned CO with no OK says so right under its status."
+   }
+  ]
+ },
+ {
+  "v": 702,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE (DASHBOARD)",
+    "t": "Upcoming jobs on the Jobs tab",
+    "d": "Under the active jobs there's now an Upcoming card with every job on the Upcoming board, by job number, with its projected start, notes and GC."
+   },
+   {
+    "h": "OFFICE (DASHBOARD)",
+    "t": "Pick the foreman right there",
+    "d": "The Foreman box on each row saves to the Upcoming board too, and the row shows that foreman's jr. foreman and lead."
+   }
+  ]
+ },
+ {
   "v": 701,
   "heads": [],
   "items": [
@@ -474,65 +511,6 @@
     "h": "FIXED on the crew calendar (office)",
     "t": "Two people can't book the same person on the same day at the same moment",
     "d": "If it happens, the second one is told to wait a minute and look at the new preview, and nothing is written."
-   }
-  ]
- },
- {
-  "v": 681,
-  "heads": [
-   {
-    "h": "NEW on the crew calendar (admins)",
-    "first": "**Answer job flags right on the calendar.** Each flag in a job's box is now the same card as Needs you on the Claude tab, with the same buttons: Yes or No on a change, Schedule it, Add to my tasks, Do"
-   },
-   {
-    "h": "CHANGED",
-    "first": "Jobs under Job flags, not on the calendar open the same cards."
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW on the crew calendar (admins)",
-    "t": "Answer job flags right on the calendar",
-    "d": "Each flag in a job's box is now the same card as Needs you on the Claude tab, with the same buttons: Yes or No on a change, Schedule it, Add to my tasks, Done, Dismiss, or type an answer. No more goin"
-   }
-  ]
- },
- {
-  "v": 680,
-  "heads": [
-   {
-    "h": "NEW on the crew calendar (office)",
-    "first": "**Take a job off one day and leave the rest.** Remove used to take the whole job off the calendar. Now, on a job of two or more days, Remove first asks about just the day you tapped. \"Off this day, ho"
-   },
-   {
-    "h": "FIXED",
-    "first": "**Book in Simpro looked like it did nothing.** On a job with a long box, the booking part opened below the bottom edge where you couldn't see it. It now scrolls into view when you tap Book in Simpro. "
-   },
-   {
-    "h": "CHANGED",
-    "first": "Removing the whole job works the same as before, same number of taps."
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW on the crew calendar (office)",
-    "t": "Take a job off one day and leave the rest",
-    "d": "Remove used to take the whole job off the calendar. Now, on a job of two or more days, Remove first asks about just the day you tapped. \"Off this day, hours move later\" keeps all the job's hours, so i"
-   },
-   {
-    "h": "NEW on the crew calendar (office)",
-    "t": "Book just one day in Simpro",
-    "d": "Next to \"Book this week in Simpro…\" there is now a button for each day: Just Mon, Just Tue, and so on. It books every job on that day, that day only. The other days stay planned. Inside a job's box, B"
-   },
-   {
-    "h": "NEW on the crew calendar (office)",
-    "t": "Booking takes fewer taps",
-    "d": "Book in Simpro and Book this week now open with the list of entries already built, so it is one tap to see it and one tap to book. Nothing goes into Simpro before that second tap."
-   },
-   {
-    "h": "FIXED",
-    "t": "Book in Simpro looked like it did nothing",
-    "d": "On a job with a long box, the booking part opened below the bottom edge where you couldn't see it. It now scrolls into view when you tap Book in Simpro. Same for Remove."
    }
   ]
  }
