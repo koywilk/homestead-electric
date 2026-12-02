@@ -1,7 +1,18 @@
 #!/usr/bin/env node
-/* duet-meetings-test.js — v676: Claude adds ONE item to a dashboard meeting
+/* duet-meetings-test.js — v676, reworked v706: Claude adds ONE item to a
+ * meeting's running list on the Meetings tab (meeting_items, SW v699)
  * (functions/duetWrites/meetings.js, api.js meetingAdd, undo.js).
  *
+ * v706 proves: the item is ONE new meeting_items doc in the app's own shape
+ * (meetingItems.planAdd: by Claude, via claude, job number + name read here),
+ * nothing is written to the old weekly records; any section on the page,
+ * renamed and added ones included, removed ones refused; all four meetings
+ * (the Scramble too); money refused except the Friday Strategy; who / due only
+ * on Action items, who matched to the Team list; the same words open in that
+ * section refused; preview writes nothing; replay writes nothing twice; undo
+ * marks it removed while it is still open with the same words.
+ *
+ * Earlier (v676) header, kept for history:
  * Proves: the week is worked out the dashboard's way (Monday-to-Sunday week,
  * Lead / Foreman on Wednesday, Friday Strategy on Friday; "next" by default;
  * past weeks and the Scramble refused); only the per-week sections take an
@@ -64,7 +75,8 @@ function fakeIo({ docs = {}, job = JOB } = {}) {
     log, store, nowIso: () => NOW, todayYmd: () => TODAY, rand: () => "abcde", tz: "America/Denver",
     getAudit: async (id) => store["duet_writes/" + id] || null, countRecent: async () => 0, recentActions: async () => [],
     getJob: async (id) => (job && id === job.id ? clone(job) : null), getUsers: async () => USERS, openNeeds: async () => [],
-    runTx: async (fn) => fn(tx), auditRef: (id) => ref("duet_writes", id), jobRef: (id) => ref("jobs", id), needRef: (id) => ref("needs", id),
+    runTx: async (fn) => fn(tx),
+    openMeetingItems: async () => Object.keys(store).filter(k => k.startsWith("meeting_items/")).map(k => ({ ...clone(store[k]), id: k.split("/")[1] })).filter(x => x.status === "open"), auditRef: (id) => ref("duet_writes", id), jobRef: (id) => ref("jobs", id), needRef: (id) => ref("needs", id),
     anyRef: (coll, id) => { const why = AD.neverReason(coll, id); if (why) throw new api.Refusal(400, why); return ref(coll, id); },
     deleteField: () => ({ __delete: true }), serverTimestamp: () => ({ __serverTimestamp: true }), arrayUnion: (...x) => ({ __arrayUnion: x }),
   };
@@ -75,36 +87,39 @@ const run = (io, action, args, id) => api.handle({ requestId: id || rid(), actio
 const writes = (io) => io.log.filter(l => ["create", "update", "set", "delete"].includes(l[0]) && !String(l[1]).startsWith("duet_writes/"));
 
 (async () => {
-await ok("meeting.addItem is an action; the week is the dashboard's: Lead / Foreman Wednesday, Strategy Friday, default next", () => {
+const LAYOUT = { order: [], titles: { highlight: "Wins" }, removed: ["crewout"], custom: [{ key: "c_safety1", title: "Safety" }] };
+const item = (io) => Object.keys(io.store).filter(k => k.startsWith("meeting_items/")).map(k => io.store[k]);
+
+await ok("meeting.addItem is an action; kinds and sections come from the meeting's page (titles, keys, renamed, custom; removed refused)", () => {
   assert.ok(api.ACTIONS.includes("meeting.addItem"));
-  assert.strictEqual(MT.meetingYmd("2026-11-20", "lead"), "2026-11-18");
-  assert.strictEqual(MT.meetingYmd("2026-11-23", "lead"), "2026-11-25");
-  assert.strictEqual(MT.meetingYmd("2026-11-22", "lead"), "2026-11-18", "Sunday is still the week that started Monday");
-  assert.strictEqual(MT.meetingYmd("2026-11-20", "strategy"), "2026-11-20");
-  assert.strictEqual(MT.weekOf("lead", undefined, TODAY).ymd, "2026-11-25");
-  assert.strictEqual(MT.weekOf("lead", "this", TODAY).ymd, "2026-11-18");
-  assert.strictEqual(MT.weekOf("lead", "2026-11-27", TODAY).ymd, "2026-11-25");
-  assert.match(MT.weekOf("lead", "2026-11-11", TODAY).refused, /passed/);
-  assert.match(MT.weekOf("lead", "2027-03-01", TODAY).refused, /8 weeks/);
-  assert.match(MT.weekOf("lead", "soon", TODAY).refused, /week must be/);
-  assert.strictEqual(MT.kindOf("Lead Meeting"), "lead"); assert.strictEqual(MT.kindOf("Friday Strategy"), "strategy"); assert.strictEqual(MT.kindOf("Foreman"), "foreman");
+  assert.strictEqual(MT.kindOf("Lead Meeting"), "lead"); assert.strictEqual(MT.kindOf("Friday Strategy"), "strategy"); assert.strictEqual(MT.kindOf("Foreman"), "foreman"); assert.strictEqual(MT.kindOf("Weekly Scramble"), "scramble");
+  assert.deepStrictEqual(MT.secOf("lead", null, "Highlight"), { sec: "highlight", label: "Highlight" });
+  assert.deepStrictEqual(MT.secOf("lead", LAYOUT, "wins"), { sec: "highlight", label: "Wins" }, "renamed title");
+  assert.deepStrictEqual(MT.secOf("lead", LAYOUT, "Highlight"), { sec: "highlight", label: "Wins" }, "the default title still finds it");
+  assert.deepStrictEqual(MT.secOf("lead", LAYOUT, "safety"), { sec: "c_safety1", label: "Safety" }, "an admin's added section");
+  assert.deepStrictEqual(MT.secOf("lead", LAYOUT, "Crew out"), { removed: "Crew out" });
+  assert.strictEqual(MT.secOf("lead", null, "action items").sec, "nextsteps");
+  assert.strictEqual(MT.secOf("foreman", null, "Team check").sec, "notes", "old Foreman section lands in Notes");
+  assert.strictEqual(MT.secOf("scramble", null, "General").sec, "general");
+  assert.strictEqual(MT.secOf("lead", null, "nowhere"), null);
+  assert.strictEqual(MT.nextMeeting("2026-12-02", "lead"), "2026-12-02", "Wednesday: today's meeting");
+  assert.strictEqual(MT.nextMeeting("2026-12-03", "lead"), "2026-12-09");
+  assert.strictEqual(MT.nextMeeting("2026-12-02", "strategy"), "2026-12-04");
 });
 
-await ok("check: sections per meeting, Scramble refused, money refused on Lead / Foreman only, who / due only on action items", () => {
-  assert.strictEqual(MT.check({ meeting: "lead", section: "Highlight", text: "x" }, TODAY).sec, "highlight");
-  assert.strictEqual(MT.check({ meeting: "lead", section: "action items", text: "x" }, TODAY).sec, "nextsteps");
-  assert.strictEqual(MT.check({ meeting: "lead", text: "x" }, TODAY).sec, "notes", "Notes by default");
-  assert.match(MT.check({ meeting: "lead", section: "Schedule", text: "x" }, TODAY).refused, /Notes, Highlight, Lowlight, Training, Action items/);
-  assert.match(MT.check({ meeting: "foreman", section: "Jobs", text: "x" }, TODAY).refused, /Team check, Action items/);
-  assert.strictEqual(MT.check({ meeting: "strategy", section: "Job numbers", text: "Pierce is $4,000 over" }, TODAY).sec, "numbers", "owners meeting: dollars allowed");
-  assert.match(MT.check({ meeting: "scramble", text: "x" }, TODAY).refused, /Scramble/);
-  assert.match(MT.check({ meeting: "lead", text: "Pierce is $4,000 over" }, TODAY).refused, /dollar or cost/);
-  assert.match(MT.check({ meeting: "foreman", section: "team", text: "material cost 3400 on Pierce" }, TODAY).refused, /dollar or cost/);
-  assert.ok(!MT.check({ meeting: "lead", text: "Pierce margin is 38%, 40 hours over bid" }, TODAY).refused, "margin % and hours are fine");
-  assert.match(MT.check({ meeting: "lead", section: "notes", text: "x", who: "Keegan" }, TODAY).refused, /who is only/);
-  assert.match(MT.check({ meeting: "lead", section: "actions", text: "x", due: "Friday" }, TODAY).refused, /YYYY-MM-DD/);
-  assert.match(MT.check({ meeting: "lead", text: "   " }, TODAY).refused, /empty/);
-  assert.match(MT.check({ meeting: "lead", text: "y".repeat(501) }, TODAY).refused, /500/);
+await ok("check: money refused everywhere but the Friday Strategy; Scramble allowed now; shapes", () => {
+  assert.strictEqual(MT.check({ meeting: "lead", text: "x" }).section, "notes", "Notes by default");
+  assert.strictEqual(MT.check({ meeting: "scramble", text: "x" }).section, "general", "Scramble: General by default");
+  assert.ok(!MT.check({ meeting: "strategy", section: "Job numbers", text: "Pierce is $4,000 over" }).refused, "owners meeting: dollars allowed");
+  assert.match(MT.check({ meeting: "lead", text: "Pierce is $4,000 over" }).refused, /dollar or cost/);
+  assert.match(MT.check({ meeting: "scramble", text: "Wire is $2.10 a foot" }).refused, /dollar or cost/);
+  assert.match(MT.check({ meeting: "foreman", text: "material cost 3400 on Pierce" }).refused, /dollar or cost/);
+  assert.ok(!MT.check({ meeting: "lead", text: "Pierce margin is 38%, 40 hours over bid" }).refused, "margin % and hours are fine");
+  assert.match(MT.check({ meeting: "lead", text: "x", due: "Friday" }).refused, /YYYY-MM-DD/);
+  assert.match(MT.check({ meeting: "lead", text: "   " }).refused, /empty/);
+  assert.match(MT.check({ meeting: "lead", text: "y".repeat(601) }).refused, /600/);
+  assert.match(MT.check({ meeting: "nope", text: "x" }).refused, /meeting must be/);
+  assert.match(MT.check({ meeting: "lead", text: "x", jobId: "abc" }).refused, /jobId/);
 });
 
 await ok("preview: answers what would be written, writes nothing, audits nothing", async () => {
@@ -112,68 +127,95 @@ await ok("preview: answers what would be written, writes nothing, audits nothing
   const r = await run(io, "meeting.addItem", { meeting: "lead", section: "Notes", text: "Talk through cut sheets", jobId: JOB.id, preview: true });
   assert.strictEqual(r.status, 200, JSON.stringify(r.body));
   assert.strictEqual(r.body.preview, true); assert.strictEqual(r.body.wrote, false);
-  assert.strictEqual(r.body.docId, "lead_2026-11-25"); assert.strictEqual(r.body.section, "Notes");
-  assert.strictEqual(r.body.text, "Tuhaye Hollow: Talk through cut sheets"); assert.strictEqual(r.body.jobNo, "1393"); assert.strictEqual(r.body.newRecord, true);
+  assert.strictEqual(r.body.section, "Notes"); assert.strictEqual(r.body.text, "Talk through cut sheets");
+  assert.strictEqual(r.body.jobNo, "1393"); assert.strictEqual(r.body.jobName, "Tuhaye Hollow"); assert.strictEqual(r.body.nextMeeting, "2026-11-25");
   assert.strictEqual(writes(io).length, 0); assert.strictEqual(Object.keys(io.store).length, 0);
 });
 
-await ok("add to next week's Lead Notes with a job: makes the record with ONE added key {sec, text, jobId, jobNo, by:Claude}; audit like doc.set in the same transaction; replay writes nothing twice", async () => {
-  const io = fakeIo();
-  const r = await run(io, "meeting.addItem", { meeting: "lead", section: "notes", text: "Talk through cut sheets", jobId: JOB.id }, "mtg-add-0001");
+await ok("add with a job: ONE new meeting_items doc in the app's shape, nothing on the weekly records; audited; replay writes nothing twice", async () => {
+  const io = fakeIo({ docs: { "meetings/lead_2026-11-18": LEAD_THIS } });
+  const r = await run(io, "meeting.addItem", { meeting: "lead", week: "next", section: "notes", text: "Talk through cut sheets", jobId: JOB.id }, "mtg-add-0001");
   assert.strictEqual(r.status, 200, JSON.stringify(r.body));
-  const d = io.store["meetings/lead_2026-11-25"];
-  assert.strictEqual(d.type, "lead"); assert.strictEqual(d.date, "2026-11-25"); assert.strictEqual(d.saved_by, "Duet (Koy)"); assert.strictEqual(d.updated_at, NOW);
-  assert.deepStrictEqual(Object.keys(d.added), ["cl_mtg_add_0001"]);
-  assert.deepStrictEqual(d.added.cl_mtg_add_0001, { sec: "notes", text: "Tuhaye Hollow: Talk through cut sheets", jobId: JOB.id, jobNo: "1393", by: "Claude", at: NOW });
-  assert.ok(!d.prefill, "the app's own prefill still runs when the week opens");
+  assert.strictEqual(r.body.itemId, "mi_clmtgadd0001");
+  const d = io.store["meeting_items/mi_clmtgadd0001"];
+  assert.deepStrictEqual(d, { id: "mi_clmtgadd0001", kind: "lead", sec: "notes", text: "Talk through cut sheets", status: "open", jobId: JOB.id, jobNo: "1393", jobName: "Tuhaye Hollow",
+    who: "", due: "", photos: [], pick: "", via: "claude", by: "Claude", byId: "", at: NOW, updatedAt: NOW });
+  assert.deepStrictEqual(io.store["meetings/lead_2026-11-18"], LEAD_THIS, "the old record is untouched");
+  assert.ok(!io.store["meetings/lead_2026-11-25"], "no new weekly record");
+  assert.strictEqual(writes(io).length, 1); assert.strictEqual(writes(io)[0][0], "create");
   const a = io.store["duet_writes/mtg-add-0001"];
-  assert.strictEqual(a.action, "meeting.addItem"); assert.strictEqual(a.coll, "meetings"); assert.strictEqual(a.docId, "lead_2026-11-25");
-  assert.strictEqual(a.path, "added.cl_mtg_add_0001"); assert.strictEqual(a.before, null); assert.deepStrictEqual(a.after, d.added.cl_mtg_add_0001); assert.strictEqual(a.newDoc, true);
-  assert.strictEqual(writes(io).length, 1); assert.deepStrictEqual(writes(io)[0][3], { merge: true });
+  assert.strictEqual(a.action, "meeting.addItem"); assert.strictEqual(a.coll, "meeting_items"); assert.strictEqual(a.docId, "mi_clmtgadd0001");
+  assert.strictEqual(a.path, "status"); assert.strictEqual(a.before, "removed"); assert.strictEqual(a.after, "open"); assert.deepStrictEqual(a.item, d);
+  assert.match(r.body.shows, /Meetings tab, Weekly Lead Meeting → Notes, "Added by Claude"/);
   const again = await run(io, "meeting.addItem", { meeting: "lead", section: "notes", text: "Talk through cut sheets", jobId: JOB.id }, "mtg-add-0001");
   assert.strictEqual(again.body.replayed, true); assert.strictEqual(writes(io).length, 1);
 });
 
-await ok("add to this week's record leaves everything else alone; same words twice refused; who matched to the Team list", async () => {
-  const io = fakeIo({ docs: { "meetings/lead_2026-11-18": LEAD_THIS } });
-  const r = await run(io, "meeting.addItem", { meeting: "lead", week: "this", section: "Action items", text: "Call the inspector about Pierce", who: "keegan", due: "2026-11-24" });
-  assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.strictEqual(r.body.who, "Keegan Smith");
-  const d = io.store["meetings/lead_2026-11-18"];
-  assert.deepStrictEqual(d.notes, LEAD_THIS.notes); assert.deepStrictEqual(d.added, LEAD_THIS.added); assert.deepStrictEqual(d.prefill, LEAD_THIS.prefill);
-  assert.deepStrictEqual(d.actions.x1, LEAD_THIS.actions.x1); assert.strictEqual(Object.keys(d.actions).length, 2);
-  const mine = Object.values(d.actions).find(x => x.by === "Claude");
-  assert.deepStrictEqual(mine, { sec: "nextsteps", text: "Call the inspector about Pierce", who: "Keegan Smith", due: "2026-11-24", by: "Claude", at: NOW });
-  assert.ok(d.updated_at > LEAD_THIS.updated_at);
-  const dup = await run(io, "meeting.addItem", { meeting: "lead", week: "this", section: "highlight", text: "pierce passed ROUGH" });
-  assert.strictEqual(dup.status, 409); assert.match(dup.body.refused, /already in Highlight/);
+await ok("sections from the saved layout; Scramble and Strategy take items; who matched; same words open twice refused; checked-off words can come back", async () => {
+  const io = fakeIo({ docs: { "meeting_layouts/lead": LAYOUT } });
+  const w = await run(io, "meeting.addItem", { meeting: "lead", section: "Wins", text: "Pierce passed rough" });
+  assert.strictEqual(w.status, 200, JSON.stringify(w.body)); assert.strictEqual(w.body.section, "Wins"); assert.strictEqual(w.body.sec, "highlight");
+  const sf = await run(io, "meeting.addItem", { meeting: "lead", section: "Safety", text: "Ladders tied off" });
+  assert.strictEqual(sf.status, 200, JSON.stringify(sf.body)); assert.strictEqual(sf.body.sec, "c_safety1");
+  const gone = await run(io, "meeting.addItem", { meeting: "lead", section: "Crew out", text: "x" });
+  assert.strictEqual(gone.status, 400); assert.match(gone.body.refused, /taken off/);
+  const bad = await run(io, "meeting.addItem", { meeting: "lead", section: "Nowhere", text: "x" });
+  assert.match(bad.body.refused, /Notes, Wins, Lowlight, Training/);
+  const act = await run(io, "meeting.addItem", { meeting: "lead", section: "Action items", text: "Call the inspector about Pierce", who: "keegan", due: "2026-11-24" });
+  assert.strictEqual(act.status, 200, JSON.stringify(act.body)); assert.strictEqual(act.body.who, "Keegan Smith");
+  const mine = item(io).find(x => x.text === "Call the inspector about Pierce");
+  assert.strictEqual(mine.who, "Keegan Smith"); assert.strictEqual(mine.due, "2026-11-24"); assert.strictEqual(mine.sec, "nextsteps");
+  const whoNotes = await run(io, "meeting.addItem", { meeting: "lead", section: "notes", text: "x", who: "Keegan" });
+  assert.match(whoNotes.body.refused, /who is only/);
+  const dup = await run(io, "meeting.addItem", { meeting: "lead", section: "wins", text: "pierce passed ROUGH" });
+  assert.strictEqual(dup.status, 409); assert.match(dup.body.refused, /already open in Wins/);
+  item(io).find(x => x.text === "Pierce passed rough").status = "done";
+  const back = await run(io, "meeting.addItem", { meeting: "lead", section: "wins", text: "Pierce passed rough" });
+  assert.strictEqual(back.status, 200, "a checked-off item doesn't block the same words");
+  const scr = await run(io, "meeting.addItem", { meeting: "scramble", text: "Order the Lot 10 panel" });
+  assert.strictEqual(scr.status, 200, JSON.stringify(scr.body)); assert.strictEqual(scr.body.sec, "general");
+  const str = await run(io, "meeting.addItem", { meeting: "strategy", section: "Job numbers", text: "Pierce is $4,000 over" });
+  assert.strictEqual(str.status, 200, JSON.stringify(str.body));
   const nobody = await run(io, "meeting.addItem", { meeting: "lead", section: "actions", text: "x", who: "Old Hand" });
   assert.strictEqual(nobody.status, 404);
   const sub = await run(io, "meeting.addItem", { meeting: "lead", section: "actions", text: "x", who: "Sub Guy" });
   assert.strictEqual(sub.status, 404, "contractors aren't on the meeting");
   const nojob = await run(io, "meeting.addItem", { meeting: "lead", text: "x", jobId: "1700000000000" });
   assert.strictEqual(nojob.status, 404);
+  assert.ok(Object.keys(io.store).every(k => !k.startsWith("meetings/")), "nothing ever on the old records");
 });
 
-await ok("refusals before any read are audited and write nothing to meetings", async () => {
+await ok("refusals before any read are audited and write nothing", async () => {
   const io = fakeIo();
   const r = await run(io, "meeting.addItem", { meeting: "lead", text: "Wire is $2.10 a foot now" }, "mtg-money-0001");
   assert.strictEqual(r.status, 400); assert.strictEqual(writes(io).length, 0);
   assert.strictEqual(io.store["duet_writes/mtg-money-0001"].ok, false);
 });
 
-await ok("undo takes the one key back off; refused once someone changed the item", async () => {
-  const io = fakeIo({ docs: { "meetings/lead_2026-11-18": LEAD_THIS } });
-  await run(io, "meeting.addItem", { meeting: "lead", week: "this", section: "training", text: "Color matching devices on painted walls" }, "mtg-undo-0001");
-  assert.ok(io.store["meetings/lead_2026-11-18"].added.cl_mtg_undo_0001);
+await ok("undo marks the item removed (the app's remove); refused once it was checked off or its words changed", async () => {
+  const io = fakeIo();
+  await run(io, "meeting.addItem", { meeting: "lead", section: "training", text: "Color matching devices on painted walls" }, "mtg-undo-0001");
   const u = await run(io, "undo.apply", { requestId: "mtg-undo-0001" });
   assert.strictEqual(u.status, 200, JSON.stringify(u.body));
-  const d = io.store["meetings/lead_2026-11-18"];
-  assert.ok(!d.added.cl_mtg_undo_0001); assert.deepStrictEqual(d.added, LEAD_THIS.added); assert.deepStrictEqual(d.notes, LEAD_THIS.notes);
-  await run(io, "meeting.addItem", { meeting: "lead", week: "this", section: "training", text: "Box fill on 4 square boxes" }, "mtg-undo-0002");
-  io.store["meetings/lead_2026-11-18"].added.cl_mtg_undo_0002.text = "Box fill, edited in the meeting";
+  const d = io.store["meeting_items/mi_clmtgundo0001"];
+  assert.strictEqual(d.status, "removed"); assert.strictEqual(d.removedAt, NOW); assert.strictEqual(d.text, "Color matching devices on painted walls");
+  await run(io, "meeting.addItem", { meeting: "lead", section: "training", text: "Box fill on 4 square boxes" }, "mtg-undo-0002");
+  io.store["meeting_items/mi_clmtgundo0002"].text = "Box fill, edited in the meeting";
   const u2 = await run(io, "undo.apply", { requestId: "mtg-undo-0002" });
   assert.strictEqual(u2.status, 400); assert.match(u2.body.refused, /Changed since/);
-  assert.strictEqual(io.store["meetings/lead_2026-11-18"].added.cl_mtg_undo_0002.text, "Box fill, edited in the meeting");
+  await run(io, "meeting.addItem", { meeting: "lead", section: "training", text: "Arc fault breakers" }, "mtg-undo-0003");
+  io.store["meeting_items/mi_clmtgundo0003"].status = "done";
+  const u3 = await run(io, "undo.apply", { requestId: "mtg-undo-0003" });
+  assert.strictEqual(u3.status, 400); assert.match(u3.body.refused, /Changed since/);
+  assert.strictEqual(io.store["meeting_items/mi_clmtgundo0003"].status, "done");
+});
+
+await ok("an undo of an old (v676) record add still takes its key back off", async () => {
+  const OLD = clone(LEAD_THIS); OLD.added.cl_old_1 = { sec: "notes", text: "Old add", jobId: "", jobNo: "", by: "Claude", at: NOW };
+  const io = fakeIo({ docs: { "meetings/lead_2026-11-18": OLD, "duet_writes/mtg-old-0001": { requestId: "mtg-old-0001", action: "meeting.addItem", ok: true, coll: "meetings", docId: "lead_2026-11-18", path: "added.cl_old_1", before: null, after: OLD.added.cl_old_1, at: NOW } } });
+  const u = await run(io, "undo.apply", { requestId: "mtg-old-0001" });
+  assert.strictEqual(u.status, 200, JSON.stringify(u.body));
+  assert.ok(!io.store["meetings/lead_2026-11-18"].added.cl_old_1);
 });
 
 console.log(`\nduet-meetings-test: ${n} passed`);

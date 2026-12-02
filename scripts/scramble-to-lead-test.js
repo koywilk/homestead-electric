@@ -97,15 +97,16 @@ ok("a job saves its number and name (and leads the text, the server's way)", () 
   const it2 = add({ sec: "notes", text: "Sandlin needs a crew", job: { id: "1700000000000", name: "Sandlin", simproNo: "1482" } }).item;
   assert.strictEqual(it2.text, "Sandlin needs a crew");
 });
-ok("the same item shape as the server's planAdd (bar who added it and the Scramble tag)", () => {
+// v706: Claude's server writer (meetings.js) now adds to the Meetings tab's running list (meeting_items), not to
+// the weekly records, so this checks the record shape the old Lead page reads on its own.
+ok("the weekly record's item shape (bar who added it and the Scramble tag)", () => {
   const job = { id: "1700000000000", name: "Sandlin", simproNo: "1482" };
+  const want = { notes: ["at", "by", "jobId", "jobNo", "sec", "text"], nextsteps: ["at", "by", "due", "jobId", "jobNo", "sec", "text", "who"] };
   for (const [sec, extra] of [["notes", {}], ["nextsteps", { due: "2026-12-04" }]]) {
-    const c = MT.check({ meeting: "lead", week: "2026-12-02", section: sec, text: "Order the panel", jobId: job.id, ...extra }, "2026-12-01");
-    const srv = MT.planAdd(c, null, job, { nowIso: NOW, users: [] }, "abc123").item;
     const app = add({ sec, text: "Order the panel", job, ...extra }).item;
     const mine = { ...app }; delete mine.from; delete mine.scramble; delete mine.jobName;
-    assert.deepStrictEqual(Object.keys(mine).sort(), Object.keys(srv).sort(), sec);
-    assert.strictEqual(mine.text, srv.text); assert.strictEqual(mine.jobNo, srv.jobNo); assert.strictEqual(mine.sec, srv.sec);
+    assert.deepStrictEqual(Object.keys(mine).sort(), want[sec], sec);
+    assert.strictEqual(mine.text, "Sandlin: Order the panel"); assert.strictEqual(mine.jobNo, "1482"); assert.strictEqual(mine.sec, sec);
   }
 });
 ok("by is the signed-in person, never Claude; no name → refused", () => {

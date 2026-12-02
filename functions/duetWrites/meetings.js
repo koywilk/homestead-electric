@@ -1,60 +1,59 @@
 "use strict";
-// meetings.js — Claude adds ONE item to a dashboard meeting (SW v676, Koy
-// 2026-11-20, "Build it"; plan: app-building/meeting-items-plan.md). Pure: no
-// Firebase import. api.js reads the meeting doc (and the job, when one is
-// named) in ONE transaction, asks planAdd() what to write, writes it with a
-// merge set (next week's record may not exist yet) and audits it in the same
-// transaction; undo.js takes the one key back off while it still reads what
-// this call left.
+// meetings.js — Claude adds ONE item to a meeting's running list on the
+// Meetings tab (SW v706; first built v676 on the old weekly records).
 //
-// Where an item can go (the sections the app itself keeps per week — the
-// dashboard's isTyped(), src/App.js; every other add on the Lead / Foreman page
-// sticks to every week through <kind>__prefs, which is not "add to next week"):
-//   lead      Notes, Highlight, Lowlight, Training (added.<id>), Action items (actions.<id>)
-//   foreman   Team check (added.<id>), Action items (actions.<id>)
-//   strategy  any section (the Friday Strategy keeps every add on its week)
-// The Scramble is left out on purpose: its adds stick to every future week.
+// v706 (Koy 2026-12-02, "Why have we not built that yet?"): since v699 every
+// meeting is ONE running list (meeting_items/<id>, functions/meetingItems.js):
+// an item stays until someone checks it off at the meeting. Claude's add now
+// lands there too, as one new meeting_items doc built by the app's own
+// planAdd (same shape, same money rule, same job tag), "Added by Claude",
+// via "claude". The old weekly records (meetings/<kind>_<date>) are no longer
+// written. `week` is accepted for old callers and ignored: items don't belong
+// to a week any more.
 //
-// Never an edit, a hide or a delete of anything already there; never the
-// section's notes box (the app autosaves it from an open textarea). The item
-// reads "Added by Claude" on the page (meetingModel.applyPrefs shows by's first
-// word). Lead and Foreman are seen by foremen and leads: text with a dollar
-// sign or a money word with an amount is refused (reports.js's foreman cut —
-// margin %, hours and days stay fine). The Friday Strategy is owners only.
-// A named job is read from Command Center here: its number and name are saved
-// on the item, never taken from the caller.
+// Pure: no Firebase import. api.js reads meeting_layouts/<kind> (so renamed
+// and added sections count), the open items (so the same words aren't added
+// twice) and the named job in ONE transaction, creates the one doc and audits
+// it in the same transaction; undo.js marks it removed (the app's own remove)
+// while it is still open with the words this call left.
+//
+// Sections: every section on that meeting's page, by its title on the page
+// or its key, all four meetings including the Weekly Scramble (an item no
+// longer sticks to every week). A section an admin removed is refused. who /
+// due only on Action items. Lead / Foreman / Scramble text with a dollar
+// figure or a money word with an amount is refused (foremen, leads and crew
+// see the Lead Meeting; the Friday Strategy is owners only).
 const RP = require("./reports.js");
+const MI = require("../meetingItems.js");
 const { matchUserByName } = require("../nameMatch.js");
 
 const MEETING_ACTIONS = ["meeting.addItem"];
 const BY = "Claude";
 const SAVED_BY = "Duet (Koy)";
-
-const ACT = ["nextsteps", "Action items"];
-const KINDS = {
-  lead: { dow: 3, label: "Weekly Lead Meeting", foremenSee: true,
-    secs: [["notes", "Notes"], ["highlight", "Highlight"], ["lowlight", "Lowlight"], ["training", "Training"], ACT] },
-  foreman: { dow: 3, label: "Weekly Resi Foreman Meeting", foremenSee: true,
-    secs: [["team", "Team check"], ACT] },
-  strategy: { dow: 5, label: "Friday Strategy", foremenSee: false,
-    secs: [["top", "Top of the meeting"], ["schedule", "Schedule next week"], ["starts", "Starts next week"], ["trips", "Return trips needed"],
-      ["needsdate", "Needs a date"], ["moved", "Dates that moved since last Friday"], ["oncal", "On the calendar next week"],
-      ["numbers", "Job numbers"], ["out", "People out next week"], ["notes", "Notes"], ACT] },
-};
-const MAX_TEXT = 500;
-const MAX_WEEKS_AHEAD = 8;
-const ID = /^[A-Za-z0-9_]{1,80}$/;
+// The item's author: Claude, adding as an admin would (every meeting, any section). No byId: only admins
+// (and nobody named Claude) can edit or remove it in the app; anyone on the meeting can check it off.
+const CLAUDE = { id: "", name: BY, access: "admin", title: "admin", active: true };
+const LABEL = { scramble: "Weekly Scramble", lead: "Weekly Lead Meeting", foreman: "Weekly Resi Foreman Meeting", strategy: "Friday Strategy" };
+const DOW = { scramble: 2, lead: 3, foreman: 3, strategy: 5 };
+const MAX_TEXT = MI.MAX_TEXT;
+const ACT_WORDS = ["action", "actions", "action item", "action items", "next steps", "todo", "to do"];
 
 const refuse = (why, status) => ({ refused: why, status: status || 400 });
 const pad = (n) => String(n).padStart(2, "0");
 const ymdOf = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 const parseYmd = (s) => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(s || "")); if (!m) return null; const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return ymdOf(d) === s ? d : null; };
 const addDays = (d, n) => { const x = new Date(d.getTime()); x.setUTCDate(x.getUTCDate() + n); return x; };
-// The meeting week runs Monday to Sunday (meetingModel.weekStart); the meeting is that week's dow.
+// The meeting week runs Monday to Sunday (meetingModel.weekStart); the meeting is that week's dow. Kept for
+// the next meeting date in the answer ("on the list for Wed 12/9").
 function meetingYmd(anyYmd, kind) {
-  const d = parseYmd(anyYmd); if (!d) return "";
+  const d = parseYmd(anyYmd); if (!d || !DOW[kind]) return "";
   const mon = addDays(d, -((d.getUTCDay() + 6) % 7));
-  return ymdOf(addDays(mon, KINDS[kind].dow - 1));
+  return ymdOf(addDays(mon, DOW[kind] - 1));
+}
+// The next time the meeting meets, today included.
+function nextMeeting(todayYmd, kind) {
+  const m = meetingYmd(todayYmd, kind);
+  return m && m < todayYmd ? meetingYmd(ymdOf(addDays(parseYmd(todayYmd), 7)), kind) : m;
 }
 const norm = (s) => String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const line = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, n);
@@ -68,56 +67,49 @@ function kindOf(v) {
   if (["scramble", "weeklyscramble"].includes(k)) return "scramble";
   return "";
 }
-function secOf(kind, v) {
+const defaultSec = (kind) => (kind === "scramble" ? "general" : "notes");
+
+// The section on the meeting's page (layoutFor: defaults + custom, renamed, minus removed) by title or key.
+// → { sec, label } | { removed: title } | null
+function secOf(kind, savedLayout, v) {
+  const lay = MI.layoutFor(kind, savedLayout, "admin");
   const n = norm(v);
   if (!n) return null;
-  const list = KINDS[kind].secs;
-  const hit = list.find(([k, l]) => n === k || n === norm(l)) || (["action", "actions", "action item", "next steps", "todo", "to do"].includes(n) ? ACT : null);
-  return hit ? { sec: hit[0], label: hit[1] } : null;
+  const all = lay.secs.map(s => ({ ...s, gone: false })).concat(lay.removed.map(s => ({ ...s, gone: true })));
+  const defTitle = (k) => ((MI.DEFAULT_LAYOUT[kind] || []).find(d => d[0] === k) || [])[1] || "";
+  let hit = all.find(s => n === norm(s.key) || n === norm(s.title)) || all.find(s => n === norm(defTitle(s.key)));
+  if (!hit && ACT_WORDS.includes(n)) hit = all.find(s => s.key === "nextsteps");
+  if (!hit && n === "team check" && kind === "foreman") hit = all.find(s => s.key === "notes");   // the old Foreman section, folded into Notes in v699
+  if (!hit) return null;
+  return hit.gone ? { removed: hit.title } : { sec: hit.key, label: hit.title };
 }
 
-// week: "this" (default "next"), "next", or any date in the wanted week. → { ymd } | refused
-function weekOf(kind, week, todayYmd) {
-  const thisMtg = meetingYmd(todayYmd, kind);
-  const w = String(week == null || week === "" ? "next" : week).trim().toLowerCase();
-  let ymd;
-  if (w === "this") ymd = thisMtg;
-  else if (w === "next") ymd = meetingYmd(ymdOf(addDays(parseYmd(todayYmd), 7)), kind);
-  else if (parseYmd(w)) ymd = meetingYmd(w, kind);
-  else return refuse('week must be "this", "next" or a date (YYYY-MM-DD) in the meeting\'s week. Nothing was written.');
-  if (ymd < thisMtg) return refuse(`The ${KINDS[kind].label} on ${ymd} has passed — past meetings are read only. Nothing was written.`);
-  const last = meetingYmd(ymdOf(addDays(parseYmd(todayYmd), 7 * MAX_WEEKS_AHEAD)), kind);
-  if (ymd > last) return refuse(`That's more than ${MAX_WEEKS_AHEAD} weeks out. Pick a nearer week. Nothing was written.`);
-  return { ymd };
-}
-
-// The checks that need no read: the meeting, week, section, text, who / due shapes.
-function check(args, todayYmd) {
+// The checks that need no read: meeting, words, who / due shapes, job id shape.
+function check(args) {
   const a = args && typeof args === "object" ? args : {};
   const kind = kindOf(a.meeting);
-  if (kind === "scramble") return refuse("The Weekly Scramble isn't open to Claude's adds: an item there sticks to every future week. Add it in the app. Nothing was written.");
-  if (!kind) return refuse("meeting must be lead, foreman or strategy. Nothing was written.");
-  const wk = weekOf(kind, a.week, todayYmd); if (wk.refused) return wk;
-  const s = secOf(kind, a.section || "notes");
-  if (!s) return refuse(`On the ${KINDS[kind].label} Claude can add to: ${KINDS[kind].secs.map(x => x[1]).join(", ")}. Nothing was written.`);
+  if (!kind) return refuse("meeting must be lead, foreman, strategy or scramble. Nothing was written.");
   const text = line(a.text, MAX_TEXT);
   if (!text) return refuse("text is empty. Nothing was written.");
   if (String(a.text || "").trim().length > MAX_TEXT) return refuse(`text is over ${MAX_TEXT} characters — one item at a time. Nothing was written.`);
-  if (KINDS[kind].foremenSee && (RP.hasDollars(text) || RP.moneyText(text))) return refuse(`Foremen and leads see the ${KINDS[kind].label}, so it can't carry dollar or cost figures. Take them out (margin % and hours are fine). Nothing was written.`);
-  const isAct = s.sec === "nextsteps";
+  if (kind !== "strategy" && (RP.hasDollars(text) || RP.moneyText(text))) return refuse(`Foremen, leads and crew see the meetings, so the ${LABEL[kind]} can't carry dollar or cost figures. Take them out (margin % and hours are fine). Nothing was written.`);
   const due = String(a.due || "").trim();
-  if (due && (!isAct || !parseYmd(due))) return refuse(isAct ? "due must be a date, YYYY-MM-DD. Nothing was written." : "due is only for an action item (section Action items). Nothing was written.");
-  if (a.who && !isAct) return refuse("who is only for an action item (section Action items). Nothing was written.");
+  if (due && !parseYmd(due)) return refuse("due must be a date, YYYY-MM-DD. Nothing was written.");
   const jobId = String(a.jobId || "").trim();
   if (jobId && !/^\d{10,15}$/.test(jobId)) return refuse("jobId must be the job's Command Center id. Nothing was written.");
-  return { kind, ymd: wk.ymd, docId: kind + "_" + wk.ymd, sec: s.sec, label: s.label, text, isAct, due, who: String(a.who || "").trim(), jobId, preview: a.preview === true };
+  return { kind, section: String(a.section || "").trim() || defaultSec(kind), text, due, who: String(a.who || "").trim(), jobId, preview: a.preview === true };
 }
 
-// c: check() output; live: the meeting doc or null; job: { id, name, simproNo, archived, deleted } or null;
-// ctx: { nowIso, users }; itemId: a field-safe id. → { write, item, path, result } | refused
-function planAdd(c, live, job, ctx, itemId) {
-  if (!ID.test(itemId)) return refuse("bad item id");
+// c: check() output; layout: meeting_layouts/<kind> or null; open: that meeting's open items; job: io.getJob() or
+// null; ctx: { nowIso, todayYmd, users }; itemId: mi_… → { item, result } | refused
+function planAdd(c, layout, open, job, ctx, itemId) {
+  if (!MI.ITEM_ID.test(itemId)) return refuse("bad item id");
   if (c.jobId && (!job || job.deleted)) return refuse("That job isn't in Command Center. Nothing was written.", 404);
+  const s = secOf(c.kind, layout, c.section);
+  if (s && s.removed) return refuse(`${s.removed} was taken off the ${LABEL[c.kind]}. Pick another section. Nothing was written.`);
+  if (!s) return refuse(`On the ${LABEL[c.kind]} the sections are: ${MI.layoutFor(c.kind, layout, "admin").secs.map(x => x.title).join(", ")}. Nothing was written.`);
+  const isAct = s.sec === "nextsteps";
+  if ((c.who || c.due) && !isAct) return refuse(`${c.who ? "who" : "due"} is only for an action item (section Action items). Nothing was written.`);
   let who = "";
   if (c.who) {
     const m = matchUserByName((ctx.users || []).filter(u => u && u.access !== "contractor"), c.who);
@@ -125,24 +117,19 @@ function planAdd(c, live, job, ctx, itemId) {
     if (m.ambiguous) return refuse(`${c.who} matches more than one person on the Team list — use the full name. Nothing was written.`);
     who = m.user.name;
   }
-  const jobNo = job ? String(job.simproNo || "").trim() : "";
-  const jobName = job ? String(job.name || "").trim() : "";
-  const text = jobName && !norm(c.text).includes(norm(jobName)) ? `${jobName}: ${c.text}` : c.text;
-  const doc = live && typeof live === "object" ? live : null;
-  if (doc && doc.type && doc.type !== c.kind) return refuse(`meetings/${c.docId} isn't a ${KINDS[c.kind].label} record. Nothing was written.`);
-  // Same words already in that section that week (anyone's) → not twice.
-  const pool = c.isAct ? Object.values((doc && doc.actions) || {}) : Object.values((doc && doc.added) || {});
-  if (pool.some(x => x && x.sec === c.sec && norm(x.text) === norm(text))) return refuse(`“${text.slice(0, 80)}” is already in ${c.label} for ${c.ymd}. Nothing was written.`, 409);
-  const item = c.isAct
-    ? { sec: c.sec, text, who, due: c.due, by: BY, at: ctx.nowIso, ...(job ? { jobId: job.id, jobNo } : {}) }
-    : { sec: c.sec, text, jobId: job ? job.id : "", jobNo, by: BY, at: ctx.nowIso };
-  const field = c.isAct ? "actions" : "added";
-  const path = field + "." + itemId;
-  const write = { type: c.kind, date: c.ymd, [field]: { [itemId]: item }, updated_at: ctx.nowIso, saved_by: SAVED_BY };
-  const result = { meeting: KINDS[c.kind].label, kind: c.kind, date: c.ymd, docId: c.docId, section: c.label, sec: c.sec, itemId, text,
-    ...(who ? { who } : {}), ...(c.due ? { due: c.due } : {}), ...(job ? { jobId: job.id, jobNo, jobName } : {}),
-    shows: c.isAct ? `Action item${who ? " for " + firstOf(who) : ""}, added by Claude` : "Tagged Added, “Added by Claude”", newRecord: !doc };
-  return { write, item, path, field, result };
+  // Same words already open in that section (anyone's) → not twice.
+  if ((open || []).some(x => x && x.kind === c.kind && x.status === "open" && x.sec === s.sec && norm(x.text) === norm(c.text))) {
+    return refuse(`“${c.text.slice(0, 80)}” is already open in ${s.label} on the ${LABEL[c.kind]}. Nothing was written.`, 409);
+  }
+  const p = MI.planAdd({ kind: c.kind, id: itemId, sec: s.sec, text: c.text, jobId: c.jobId, who, due: c.due, via: "claude" }, CLAUDE, job, ctx.nowIso);
+  if (p.refused) return refuse(`${p.refused} Nothing was written.`);
+  const item = p.item;
+  const next = nextMeeting(ctx.todayYmd, c.kind);
+  const result = { meeting: LABEL[c.kind], kind: c.kind, section: s.label, sec: s.sec, itemId, text: item.text,
+    ...(who ? { who } : {}), ...(c.due ? { due: c.due } : {}), ...(item.jobId ? { jobId: item.jobId, jobNo: item.jobNo, jobName: item.jobName } : {}),
+    ...(next ? { nextMeeting: next } : {}),
+    shows: `On the Meetings tab, ${LABEL[c.kind]} → ${s.label}, "Added by Claude"${isAct && who ? `, for ${firstOf(who)}` : ""}. It stays until someone checks it off.` };
+  return { item, result };
 }
 
-module.exports = { MEETING_ACTIONS, KINDS, BY, SAVED_BY, kindOf, secOf, meetingYmd, weekOf, check, planAdd };
+module.exports = { MEETING_ACTIONS, LABEL, BY, SAVED_BY, CLAUDE, kindOf, secOf, meetingYmd, nextMeeting, check, planAdd };

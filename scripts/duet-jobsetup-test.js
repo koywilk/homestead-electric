@@ -494,7 +494,7 @@ await ok("api.js: the eight ship-9 actions are routed by jobSetup(), not jobWrit
   assert.ok(api.settingsDocAllowed("simproCandidates") && !api.settingsDocAllowed("users") && !api.settingsDocAllowed("main"));
   const src = fs.readFileSync(path.join(root, "functions", "duetWrites", "api.js"), "utf8");
   assert.strictEqual((src.match(/tx\.delete\(/g) || []).length, 2, "exactly two tx.delete in api.js, both the door's (ship 12): doc.delete (confirm word = the docId) and its undo's docDelete (a plain create taken back)"); assert.strictEqual((src.match(/\.delete\(/g) || []).length, 5, "exactly five .delete( (Storage cleanup, versions prune, the planner cell sentinel, the door's doc.delete + its undo's docDelete — ship 12)");
-  assert.strictEqual((src.match(/tx\.create\(/g) || []).length, 8, "eight tx.create: the task, the import, the project, the building, the promoted auto task (ship 10), the door's data + plain creates and its undo's docCreate (ship 12)");
+  assert.strictEqual((src.match(/tx\.create\(/g) || []).length, 9, "nine tx.create: the task, the import, the project, the building, the promoted auto task (ship 10), the door's data + plain creates and its undo's docCreate (ship 12), and meeting.addItem's one meeting_items doc (v706)");
   assert.ok(!/require\((?!"\.\.\/jobShape\.js"|"\.\.\/punchTicks\.js"|"\.\/punch\.js"|"\.\/needs\.js")/.test(fs.readFileSync(path.join(root, "functions", "duetWrites", "jobSetup.js"), "utf8")), "jobSetup.js requires no Firebase");
   const io = fakeIo();
   const first = await api.handle({ requestId: RID(777), action: "job.createFromSimpro", args: { simproId: "1500" } }, io);

@@ -124,7 +124,7 @@ function classify(audit) {
   if (!coll || !docId) return refuse("That audit record names no document — nothing to put back.");
   const base = { coll, docId, reads: [coll + "/" + docId] };
   if (AD.DOC_ACTIONS.includes(a.action)) return { ...base, mode: a.action === "team.edit" ? "teamEdit" : "anyDoc" };   // ship 12: the door's own classes (planUndoAnyDoc / planUndoTeam)
-  if (a.action === "meeting.addItem") return { ...base, mode: "anyDoc" };   // v676: one added.<id> / actions.<id> key, audited like doc.set (before null)
+  if (a.action === "meeting.addItem") return { ...base, mode: "anyDoc" };   // v676: one added.<id> / actions.<id> key, audited like doc.set (before null); v706: one meeting_items doc, undone by marking it removed
   switch (a.action) {
     case "task.create": return { ...base, mode: "closing", closing: "task voided (done + voided, the app's own void)" };
     case "autoTask.promote": return a.newDoc ? { ...base, mode: "closing", closing: "task voided (done + voided, the app's own void)" } : { ...base, mode: "edit" };
@@ -450,6 +450,17 @@ function planUndoAnyDoc(a, cls, raw, ctx) {
   }
   if (!root) return gone();
 
+  // v706: an item Claude put on a meeting's running list — marked removed (the app's own remove), only while it
+  // is still open with the words this call left. Older calls (coll "meetings") take their key back off below.
+  if (a.action === "meeting.addItem" && coll === "meeting_items") {
+    const was = a.item && typeof a.item === "object" ? a.item : {};
+    const diffs = [];
+    if (root.status !== "open") diffs.push(diffOf("status", root.status, "open"));
+    if (String(root.text || "") !== String(was.text || "")) diffs.push(diffOf("text", root.text, was.text));
+    if (diffs.length) return changedSince(diffs);
+    const after = { status: "removed", removedBy: "Claude (undo)", removedAt: ctx.nowIso, updatedAt: ctx.nowIso };
+    return out([patch(after)], Object.keys(after), { status: "open" }, after, { closing: "the item taken off the meeting's list (the app's own remove)", result: { coll, docId, removed: true, pushTo: [] } });
+  }
   if (a.action === "doc.set" || a.action === "meeting.addItem") {
     if (!path) return refuse("That audit record names no path. Nothing was written.");
     const cur = getPath(root, path);

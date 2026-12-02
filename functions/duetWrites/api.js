@@ -309,7 +309,7 @@ const DOC_ACTIONS = AD.DOC_ACTIONS;             // ship 12: anyDocWrite() — an
 const CW = require("./claudeWork.js");
 const WORK_ACTIONS = [...CW.ROUTINE_ACTIONS, ...CW.FLAG_ACTIONS_API];   // v633: Automations + Needs you (claude_routines / claude_flags) — like Reports: no duet_writes audit, no undo, not in the hourly limit; nothing in Command Center is touched
 const MT = require("./meetings.js");
-const MEETING_ACTIONS = MT.MEETING_ACTIONS;     // v676: ONE item on a dashboard meeting (meetings/<kind>_<date>) — audited, undoable, in the hourly limit
+const MEETING_ACTIONS = MT.MEETING_ACTIONS;     // v676/v706: ONE item on a meeting's running list (meeting_items/<id>) — audited, undoable, in the hourly limit
 const ACTIONS = ["task.create", "task.update", ...JOB_WRITE_ACTIONS, ...PHOTO_ACTIONS, ...THREAD_ACTIONS, ...CREW_ACTIONS, ...TIMEOFF_ACTIONS, ...MATERIAL_PO_ACTIONS, ...JOB_SETUP_ACTIONS, ...OFFICE_ACTIONS, ...UNDO_ACTIONS, ...ACTIVITY_ACTIONS, ...REPORT_ACTIONS, ...DOC_ACTIONS, ...WORK_ACTIONS, ...MEETING_ACTIONS];
 const NEED_ID = /^need_[0-9]+_[a-z0-9]{3,8}$|^toneed_/;
 const JOB_ID = /^\d{10,15}$/;
@@ -1305,38 +1305,41 @@ async function anyDocWrite(io, requestId, action, args, ctx, finish, refused) {
   return { status: out.status, body: out.body };
 }
 
-// v676 (Koy 2026-11-20, "Build it"): ONE item on a dashboard meeting. meetings.js
-// checks the meeting / week / section / words before any read; then ONE
-// transaction reads meetings/<kind>_<date> (it may not exist yet: next week's
-// record is made by the first add) and the named job, plans, merge-sets the one
-// added.<id> / actions.<id> key with {type, date, updated_at, saved_by}, and
-// audits it like doc.set (path + before null + after the item), so undo.apply
-// takes the key back off while it still reads what this call left.
-// args.preview: true answers what WOULD be written and writes nothing (no audit).
+// v676 (Koy 2026-11-20, "Build it"): ONE item on a dashboard meeting; v706 (Koy 2026-12-02): it lands on the
+// meeting's running list (meeting_items, SW v699), not the old weekly record. meetings.js checks the meeting /
+// words before any read; then ONE transaction reads meeting_layouts/<kind> (renamed and added sections), the
+// meeting's open items (the same words aren't added twice) and the named job, plans with the app's own
+// meetingItems.planAdd, CREATES meeting_items/mi_cl<requestId> and audits it (path "status", before
+// "removed", after "open") so undo.apply marks it removed — the app's own remove — while it still reads
+// what this call left. args.preview: true answers what WOULD be written and writes nothing (no audit).
 async function meetingAdd(io, requestId, action, args, ctx, finish, refused) {
-  const c = MT.check(args, ctx.todayYmd);
-  if (c.refused) return refused(c.status || 400, c.refused, { coll: "meetings" });
-  const itemId = "cl_" + String(requestId).replace(/[^A-Za-z0-9_]/g, "_").slice(0, 60);
-  const ref = io.anyRef("meetings", c.docId);
+  const c = MT.check(args);
+  if (c.refused) return refused(c.status || 400, c.refused, { coll: "meeting_items" });
+  const itemId = "mi_cl" + String(requestId).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 35);
+  const layRef = io.anyRef("meeting_layouts", c.kind);
+  const ref = io.anyRef("meeting_items", itemId);
+  const job = c.jobId ? await io.getJob(c.jobId) : null;
+  const mctx = { ...ctx, users: ctx.users || await io.getUsers() };
+  const readAll = async (tx) => {
+    const [ls, s, open] = await Promise.all([tx.get(layRef), tx.get(ref), io.openMeetingItems(tx)]);
+    return { layout: ls && ls.exists ? ls.data() : null, exists: !!(s && s.exists), open: (open || []).filter(x => x && x.kind === c.kind) };
+  };
   if (c.preview) {
-    const snap = await io.runTx(async (tx) => { const s = await tx.get(ref); return s && s.exists ? s.data() : null; });
-    const job = c.jobId ? await io.getJob(c.jobId) : null;
-    const p = MT.planAdd(c, snap, job, ctx, itemId);
+    const r = await io.runTx(readAll);
+    const p = MT.planAdd(c, r.layout, r.open, job, mctx, itemId);
     if (p.refused) return { status: p.status || 400, body: { ok: false, refused: p.refused } };
     return { status: 200, body: { ok: true, requestId, action, preview: true, wrote: false, ...p.result, message: "Preview only. Nothing was written. Show Koy and send again without preview on his yes." } };
   }
-  const job = c.jobId ? await io.getJob(c.jobId) : null;
   let out = null;
   await io.runTx(async (tx) => {
-    const s = await tx.get(ref);
-    const live = s && s.exists ? s.data() : null;
-    const p = MT.planAdd(c, live, job, ctx, itemId);
-    const auditBase = { coll: "meetings", docId: c.docId, path: p.path || null };
+    const r = await readAll(tx);
+    const auditBase = { coll: "meeting_items", docId: itemId, path: "status" };
+    if (r.exists) { out = finish(409, { ok: false, refused: "That item is already on the list. Nothing was written." }, { ok: false, why: "item exists", ...auditBase }); tx.set(io.auditRef(requestId), out.audit); return; }
+    const p = MT.planAdd(c, r.layout, r.open, job, mctx, itemId);
     if (p.refused) { out = finish(p.status || 400, { ok: false, refused: p.refused }, { ok: false, why: p.refused, ...auditBase }); tx.set(io.auditRef(requestId), out.audit); return; }
-    const w = { ...p.write, updated_at: live && live.updated_at ? freshIso(live.updated_at) : ctx.nowIso };
-    tx.set(ref, dropUndefined(w), { merge: true });
+    tx.create(ref, dropUndefined(p.item));
     const result = { ok: true, requestId, action, ...p.result, pushTo: [] };
-    out = finish(200, result, { ok: true, ...auditBase, fields: [p.path], itemId, before: null, after: p.item, ...(live ? {} : { newDoc: true }) });
+    out = finish(200, result, { ok: true, ...auditBase, fields: ["status"], itemId, before: "removed", after: "open", item: p.item, newDoc: true });
     tx.set(io.auditRef(requestId), out.audit);
   });
   return { status: out.status, body: out.body };
@@ -1689,6 +1692,8 @@ function firestoreIo({ functions, db, FieldValue, FieldPath, getUsers, TZ, stora
     jobsByProject: async (tx, pid) => { const s = await tx.get(db.collection("jobs").where("data.projectGroupId", "==", String(pid))); return s.docs.map(d => ({ id: d.id, ...((d.data() || {}).data || {}) })); },
     allProjects: async (tx) => { const s = await tx.get(db.collection("projects")); return s.docs.map(d => ({ id: d.id, ...((d.data() || {}).data || {}) })); },
     hrRef: (id) => db.collection("homeowner_requests").doc(id),
+    // v706: the meetings' open items, read under the transaction (meeting.addItem's duplicate check).
+    openMeetingItems: async (tx) => { const s = await tx.get(db.collection("meeting_items").where("status", "==", "open").limit(3000)); return s.docs.map(d => ({ ...(d.data() || {}), id: d.id })); },
     // snapshotHomeownerRequestVersion (App.js ~L22890): the prior doc into
     // homeowner_requests/<id>/versions {snap, at, by}, newest 10 kept. The
     // prune is the only Firestore delete in this file, and it only ever
