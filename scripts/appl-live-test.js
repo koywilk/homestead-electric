@@ -81,3 +81,24 @@ test("a hand link still counts, a sheet Yes is left alone, and no CC job changes
   assert.equal(applLiveRows([rows[0]], () => null)[0], rows[0]);
 });
 console.log(`\n${n} appliance live-match checks passed`);
+
+// ── Import duplicate guard (v704) ─────────────────────────────────────────────
+const imp = new Function(["applUnitKey", "applHRNameKeys", "applImportKeep"].map(extract).join("\n") + "\nreturn { applUnitKey, applImportKeep };")();
+const it2 = (name) => ({ name, fk: "main", job: "1481" });
+const hrNow = { main: [{ id: "a", name: "Living Room Gas fireplace, single sided, 48in" }, { id: "b", name: "Kitchen + Pantry Garbage disposal 3/4 HP w/ cord (1 of 2)" }],
+  basement: [], upper: [], extraFloors: [{ key: "x1", label: "Garage" }], x1: [{ id: "c", name: "Master Closet · Washer (Master Closet washer/dryer)" }] };
+test("a second Import never adds an appliance the job's Home Runs already has", () => {
+  const kept = imp.applImportKeep([it2("Living Room Gas fireplace, single sided, 48in"), it2("Master Bedroom Gas fireplace, 48in")], hrNow);
+  assert.deepEqual(kept.map((p) => p.name), ["Master Bedroom Gas fireplace, 48in"]);
+});
+test("case, punctuation, spacing and ' · ' do not make a second copy; extra-floor runs count", () => {
+  assert.equal(imp.applImportKeep([it2("living room  gas fireplace single sided 48in")], hrNow).length, 0);
+  assert.equal(imp.applImportKeep([it2("Master Closet Washer (Master Closet washer/dryer)")], hrNow).length, 0);
+});
+test("qty 2: only the missing numbered unit is added, and one import never adds the same name twice", () => {
+  const kept = imp.applImportKeep([it2("Kitchen + Pantry Garbage disposal 3/4 HP w/ cord (1 of 2)"), it2("Kitchen + Pantry Garbage disposal 3/4 HP w/ cord (2 of 2)"),
+    it2("Covered Deck Built-in BBQ grill"), it2("Covered Deck Built-in BBQ grill")], hrNow);
+  assert.deepEqual(kept.map((p) => p.name), ["Kitchen + Pantry Garbage disposal 3/4 HP w/ cord (2 of 2)", "Covered Deck Built-in BBQ grill"]);
+  assert.notEqual(imp.applUnitKey("X (1 of 2)"), imp.applUnitKey("X (2 of 2)"));
+});
+console.log(`${n} checks in all`);

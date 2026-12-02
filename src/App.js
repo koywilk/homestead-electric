@@ -19991,6 +19991,29 @@ const applWire = (item, volts, brk, load) => {
   return "";
 };
 
+// Duplicate guard for "Import appliances" (Koy 2026-12-02, 1481 Tuhaye Lot 10:
+// pressed again after the sheet gained rows, copies stacked up in Home Runs and on
+// the FieldInk plan). A unit key is the name with case, punctuation and spacing
+// ignored, keeping a trailing "(n of m)" so the two disposals stay two runs.
+const applUnitKey = (s) => {
+  const t = String(s||"").toLowerCase(), m = t.match(/\(\s*(\d+)\s+of\s+(\d+)\s*\)\s*$/);
+  const base = t.replace(/\(\s*\d+\s+of\s+\d+\s*\)\s*$/, "").replace(/[^a-z0-9]+/g, " ").trim();
+  return base ? (m ? `${base} #${m[1]}/${m[2]}` : base) : "";
+};
+const applHRNameKeys = (homeRuns) => {
+  const hr = homeRuns || {}, out = new Set();
+  ["main","basement","upper",...((hr.extraFloors||[]).map(e=>e && e.key).filter(Boolean))]
+    .forEach(k => (Array.isArray(hr[k]) ? hr[k] : []).forEach(r => { const key = applUnitKey(r && r.name); if (key) out.add(key); }));
+  return out;
+};
+// At Confirm: drop anything the job's LATEST Home Runs already has (another tab, the
+// job card or an earlier import may have added it since the preview opened) and any
+// repeat inside this import. Pure; tested by scripts/appl-live-test.js.
+const applImportKeep = (items, homeRuns) => {
+  const have = applHRNameKeys(homeRuns);
+  return (items||[]).filter(p => { const k = applUnitKey(p && p.name); if (!k || have.has(k)) return false; have.add(k); return true; });
+};
+
 function ApplianceImportModal({ jobNumber, jobName, homeRuns, skipKeys, ampOvr, onCancel, onImport }) {
   const [state, setState] = useState({ loading:true, err:"", items:[], skippedDup:0, inCC:0, totalForJob:0 });
   useEffect(()=>{
@@ -20008,9 +20031,11 @@ function ApplianceImportModal({ jobNumber, jobName, homeRuns, skipKeys, ampOvr, 
         const iJob=ix("job"), iLoc=ix("location"), iFloor=ix("floor"), iItem=ix("item"), iModel=ix("model"), iQty=ix("qty"),
               iV=ix("voltage"), iBrk=ix("breaker"), iLoad=ix("load amps"), iIn=ix("in cc"), iConf=ix("confidence");
         if ([iJob,iLoc,iItem,iQty,iIn].some(i=>i<0)) throw new Error("The master sheet columns were not what this import expects.");
-        const have = new Set();
-        const allFloors = ["main","basement","upper",...(homeRuns?.extraFloors||[]).map(e=>e.key)];
-        allFloors.forEach(k=>(homeRuns?.[k]||[]).forEach(r=>{ const n=(r.name||"").trim().toLowerCase(); if(n) have.add(n); }));
+        // Koy 2026-12-02 (1481 Tuhaye Lot 10): Import is pressed again whenever the sheet
+        // gains appliances, so it must never add a second copy. Names are compared the
+        // way applNameKey reads them (case, punctuation, " · " and spacing ignored), and
+        // the same check runs again at Confirm against the job's latest Home Runs.
+        const have = applHRNameKeys(homeRuns);
         let totalForJob=0, inCC=0, skippedDup=0; const items=[];
         grid.slice(1).forEach(c=>{
           const m = String(c[iJob]||"").trim().match(/^#?(\d+)/);
@@ -20039,7 +20064,7 @@ function ApplianceImportModal({ jobNumber, jobName, homeRuns, skipKeys, ampOvr, 
           const n=Math.min(Math.round(qty),6);
           for (let u=1;u<=n;u++){
             const name = n>1 ? `${base} (${u} of ${n})` : base;
-            const key=name.toLowerCase();
+            const key=applUnitKey(name);
             if (have.has(key)) { skippedDup++; continue; }
             have.add(key);
             items.push({ name, note, level, wire, status: level==="red"?"Need Specs":"", fk: applFloorKey(iFloor>=0?c[iFloor]:"", loc), job: m[1] });
@@ -22289,7 +22314,9 @@ function HomeRunsTab({jobNumber, homeRuns, panelCounts, onHRChange, onCountChang
             {applImportOpen && (
               <ApplianceImportModal jobNumber={jobNumber} jobName={jobName} homeRuns={homeRuns} ampOvr={applAmps}
                 onCancel={()=>setApplImportOpen(false)}
-                onImport={(items)=>{
+                onImport={(all)=>{
+                  const items=applImportKeep(all, homeRuns);
+                  if(!items.length){ setApplImportOpen(false); return; }
                   const next={...homeRuns};
                   ["main","basement","upper"].forEach(k=>{
                     const add=items.filter(p=>p.fk===k).map(p=>({...newHRRow(0),name:p.name,note:p.note,wire:p.wire||"",status:p.status||""}));
@@ -67610,8 +67637,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-02 · App SW version: v703
+**Last manifest update:** 2026-12-02 · App SW version: v704
 ---
+
+- **Import appliances never adds a second copy of a Home Run** · 'in-flight 2026-12-02' · 'SW v704' · 'applImportKeep' · 'applUnitKey' · 'ApplianceImportModal' · Koy 2026-12-02 (1481 Tuhaye Lot 10): *"ugh now all the homeruns im drawing seem to be showing duplicates and ones not in CC"*, and *"I've pressed Import Appliances more than once because ... ones got added, to the appliance sheet"*. The 1481 plan held 3 copies each of two fireplaces and 2 of the Master Closet washer. Import's name check was an exact lower-case match made only when the preview opened. Now names compare with case, punctuation, spacing and " · " ignored (a trailing "(n of m)" kept, so a qty-2 appliance stays two runs and only the missing unit is added), and the check runs again at Confirm against the job's latest Home Runs on every floor, extra floors included, so a second press, another tab or the job card can't stack a copy; nothing added = no save. FieldInk keys office circuits by the Command Center row id, so no copies in Command Center means no copies on the plan. Test 'scripts/appl-live-test.js' (now 9 checks). Guide 'tools.html'. **Why it won't lose data:** the import only adds fewer rows than before; existing rows are never edited or removed.
 
 - **Appliance Loads: a Home Run named word for word as the appliance counts as In CC right away** · 'in-flight 2026-12-02' · 'SW v703' · 'applLiveRows' · 'applExactHRs' · 'ApplianceLoadsView' · 'OfficeDash' · Koy 2026-12-02 (1481 Tuhaye Lot 10): *"this is a word for word match homerun label and i imported these into the CC, it still shows as not a match in cc lol"*. The view's In CC status came only from the sheet's Q column, which the weekly Appliance Loads run writes, so rows imported this morning kept NOT IN CC with "likely CC: <the same name>". Now a Home Run whose name equals the appliance's Location + Item (the name the import writes; "(1 of 2)" suffixes, case and punctuation ignored) counts as IN CC live in the Tools view and in the dashboard's Automations appliance counts, with no Yes, same tap; qty 2 rows match both numbered runs. A run already linked by hand to another appliance is never claimed twice; a near match stays a suggestion. Test 'scripts/appl-live-test.js' (6 checks, wired into prebuild). Guide 'tools.html'. **Why it won't lose data:** display only; nothing new is written to the job, the sheet or Home Runs; the import and Yes, same writes are unchanged.
 
@@ -74157,8 +74186,10 @@ function ApplianceLoadsView({ jobs, onUpdateJob, onlyNo, onOpenTool, tools }) {
       {importOpen && cc && (
         <ApplianceImportModal jobNumber={cur.no} jobName={cc.name || cur.label} homeRuns={cc.homeRuns || {}} skipKeys={skipKeys} ampOvr={cc.applAmps}
           onCancel={()=>setImportOpen(false)}
-          onImport={(items)=>{
+          onImport={(all)=>{
             const hr = cc.homeRuns || {};
+            const items = applImportKeep(all, hr);
+            if (!items.length) { setImportOpen(false); setMsg("Nothing added: every appliance is already in Home Runs."); return; }
             const next = { ...hr };
             ["main","basement","upper"].forEach(k => {
               const add = items.filter(p => p.fk === k).map(p => ({ ...newHRRow(0), name:p.name, note:p.note, wire:p.wire||"", status:p.status||"" }));
@@ -74166,7 +74197,7 @@ function ApplianceLoadsView({ jobs, onUpdateJob, onlyNo, onOpenTool, tools }) {
             });
             onUpdateJob({ ...cc, homeRuns: next }, { homeRuns: next });
             setImportOpen(false);
-            setMsg(`Added ${items.length} to job #${cur.no} Home Runs.`);
+            setMsg(`Added ${items.length} to job #${cur.no} Home Runs.` + (all.length > items.length ? ` ${all.length - items.length} skipped: already there.` : ""));
           }}/>
       )}
     </>);

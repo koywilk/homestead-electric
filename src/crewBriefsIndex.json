@@ -1,5 +1,16 @@
 [
  {
+  "v": 704,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE (HOME RUNS)",
+    "t": "Import appliances is safe to press again",
+    "d": "When the appliance sheet gets new rows, press Import appliances again: it adds only the new ones and never a second copy of a home run that's already there. That keeps copies off the FieldInk plan too"
+   }
+  ]
+ },
+ {
   "v": 703,
   "heads": [],
   "items": [
@@ -451,56 +462,6 @@
     "h": "FIXED",
     "t": "Job Costs (office)",
     "d": "opening a job on the Job Costs tab now reads that job from Simpro right then, so today's changes show. It says \"Read from Simpro\" and the time."
-   }
-  ]
- },
- {
-  "v": 682,
-  "heads": [
-   {
-    "h": "NEW on the crew calendar (office)",
-    "first": "**A what-if view: \"If all start on estimate\".** A new button in the calendar's top bar lays every upcoming job that has an estimated start date out on that date, even though the start isn't confirmed."
-   },
-   {
-    "h": "FIXED on the crew calendar (office)",
-    "first": "**Duet no longer counts a company holiday as a day everyone is idle.** Its calendar read listed the whole crew as open on Thanksgiving. It now marks the holiday and lists nobody open that day."
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW on the crew calendar (office)",
-    "t": "A what-if view: \"If all start on estimate\"",
-    "d": "A new button in the calendar's top bar lays every upcoming job that has an estimated start date out on that date, even though the start isn't confirmed. A job with no foreman gets the least-booked cre"
-   },
-   {
-    "h": "NEW on the crew calendar (office)",
-    "t": "\"Why it's here\" now says where a job's hours came from",
-    "d": "It says whether the hours left are from the bid, worked out from the stage percent because the hours used ran out, or a guess (a week when there are no bid hours). A return trip says whether its time "
-   },
-   {
-    "h": "NEW on the crew calendar (office)",
-    "t": "Duet can now explain why a job is, or isn't, on the calendar",
-    "d": "It gets the reason in plain words and what a person could change. It only reads; it changes nothing."
-   },
-   {
-    "h": "FIXED on the crew calendar (office)",
-    "t": "Duet no longer counts a company holiday as a day everyone is idle",
-    "d": "Its calendar read listed the whole crew as open on Thanksgiving. It now marks the holiday and lists nobody open that day."
-   },
-   {
-    "h": "FIXED on the crew calendar (office)",
-    "t": "Two people with the same first name no longer look like one",
-    "d": "Where the calendar shows first names, two people named James now show as James C. and James L. Names only one person has stay the same."
-   },
-   {
-    "h": "FIXED on the crew calendar (office)",
-    "t": "A return trip time like \"1 hr 30 min\" now counts as an hour and a half",
-    "d": "It was counting as one hour, so the trip got less time than it needed."
-   },
-   {
-    "h": "FIXED on the crew calendar (office)",
-    "t": "Two people can't book the same person on the same day at the same moment",
-    "d": "If it happens, the second one is told to wait a minute and look at the new preview, and nothing is written."
    }
   ]
  }
