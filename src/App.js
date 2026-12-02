@@ -15,6 +15,7 @@ import JobNotesShape from "./jobNotesShape";
 import StageChange from "./stageChange";
 import PunchListStage from "./punchListStage";   // v624: the derived Punch List stage (Josh, 2026-11-11)
 import PunchMove from "./punchMove";   // v642: move Rough punch items to Finish or a return trip
+import PunchLevels from "./punchLevels";   // v708: take an empty Upper Level / Main Level / Basement off a job's punch lists
 import SchedMode from "./schedMode";   // v627: the scheduling pill reads Simpro live (Koy, 2026-11-11)
 import ReportMd from "./reportMd";   // v616: the Claude tab's reports, drawn as text (never HTML)
 import inspAtt from "./inspAttempts";
@@ -14423,7 +14424,7 @@ function CcRoomsSheet({ floorKey, floorLabel, ccDoc, job, legacyShowing, onAdd, 
   );
 }
 
-function PunchSection({ punch, onChange, jobName, phase, onEmail, showHotcheck=false, filterIds=null, onAddMaterial, onAddQuestion, jobId, scheduledRTMap=null, onJumpToRT=null, assigneeOptions=null, myName=null, ccRooms=null }) {
+function PunchSection({ punch, onChange, jobName, phase, onEmail, showHotcheck=false, filterIds=null, onAddMaterial, onAddQuestion, jobId, scheduledRTMap=null, onJumpToRT=null, assigneeOptions=null, myName=null, ccRooms=null, levels=null }) {
 
   // v578: FieldInk rooms per floor ({ byFloor: { upper|main|basement: { offers, pending, show } }, open(fk) }).
   // Only the residential Rough / Finish mounts pass it; extras floors never get it. The badge
@@ -14559,11 +14560,22 @@ function PunchSection({ punch, onChange, jobName, phase, onEmail, showHotcheck=f
         </div>
       )}
 
-      <PunchFloor floorKey="upper"    floorData={upper}    onFloorChange={handleFloorChange} floorLabel="Upper Level" floorColor={C.blue}    showHotcheck={showHotcheck} filterIds={filterIds} onAddMaterial={onAddMaterial} onAddQuestion={onAddQuestion ? (t,src)=>onAddQuestion('upper',t,`Upper Level – ${src}`) : null} jobId={jobId} scheduledRTMap={scheduledRTMap} onJumpToRT={onJumpToRT} assigneeOptions={assigneeOptions} myName={myName} ccRooms={ccRoomsFor('upper')}/>
-
-      <PunchFloor floorKey="main"     floorData={main}     onFloorChange={handleFloorChange} floorLabel="Main Level"  floorColor={C.accent}  showHotcheck={showHotcheck} filterIds={filterIds} onAddMaterial={onAddMaterial} onAddQuestion={onAddQuestion ? (t,src)=>onAddQuestion('main',t,`Main Level – ${src}`) : null} jobId={jobId} scheduledRTMap={scheduledRTMap} onJumpToRT={onJumpToRT} assigneeOptions={assigneeOptions} myName={myName} ccRooms={ccRoomsFor('main')}/>
-
-      <PunchFloor floorKey="basement" floorData={basement} onFloorChange={handleFloorChange} floorLabel="Basement"    floorColor={C.purple}  showHotcheck={showHotcheck} filterIds={filterIds} onAddMaterial={onAddMaterial} onAddQuestion={onAddQuestion ? (t,src)=>onAddQuestion('basement',t,`Basement – ${src}`) : null} jobId={jobId} scheduledRTMap={scheduledRTMap} onJumpToRT={onJumpToRT} assigneeOptions={assigneeOptions} myName={myName} ccRooms={ccRoomsFor('basement')}/>
+      {/* v708: a standard level this job took off (punchLevels.js) is skipped; an EMPTY one offers Remove under it. */}
+      {[["upper", upper, "Upper Level", C.blue], ["main", main, "Main Level", C.accent], ["basement", basement, "Basement", C.purple]].map(([fk, fd, fl, fc]) => (
+        levels && levels.off.includes(fk) ? null : (
+        <div key={fk}>
+          <PunchFloor floorKey={fk} floorData={fd} onFloorChange={handleFloorChange} floorLabel={fl} floorColor={fc} showHotcheck={showHotcheck} filterIds={filterIds} onAddMaterial={onAddMaterial} onAddQuestion={onAddQuestion ? (t,src)=>onAddQuestion(fk,t,`${fl} – ${src}`) : null} jobId={jobId} scheduledRTMap={scheduledRTMap} onJumpToRT={onJumpToRT} assigneeOptions={assigneeOptions} myName={myName} ccRooms={ccRoomsFor(fk)}/>
+          {levels && levels.canRemove(fk) && (
+            <button type="button" onClick={() => levels.remove(fk)} title={`This job has no ${fl}? Take it off the punch lists`}
+              style={{display:"block",margin:"2px 0 6px auto",background:"none",border:"none",
+                color:C.faint,cursor:"pointer",fontSize:12.5,padding:"2px 8px",fontFamily:"inherit",
+                textDecoration:"underline",minHeight:"var(--he-tap, 32px)"}}>
+              Remove {fl}
+            </button>
+          )}
+        </div>
+        )
+      ))}
 
       {extras.map((e,i)=>(
         <div key={e.key}>
@@ -14601,10 +14613,18 @@ function PunchSection({ punch, onChange, jobName, phase, onEmail, showHotcheck=f
             style={{minWidth:"var(--he-tap, 32px)",background:"none",border:"none",color:C.faint,cursor:"pointer",fontSize:14}}>✕</button>
         </div>
       ) : (
-        <Btn onClick={()=>setAddingFloor(true)} variant="add"
-          style={{fontSize:12.5,padding:"4px 12px",marginTop:8}}>
-          + Add Floor / Area
-        </Btn>
+        <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:8}}>
+          <Btn onClick={()=>setAddingFloor(true)} variant="add"
+            style={{fontSize:12.5,padding:"4px 12px"}}>
+            + Add Floor / Area
+          </Btn>
+          {/* v708: a removed standard level comes back with one tap (it was empty when it came off). */}
+          {levels && levels.off.map(fk => (
+            <Btn key={fk} onClick={()=>levels.restore(fk)} variant="add" style={{fontSize:12.5,padding:"4px 12px"}}>
+              + {PunchLevels.LEVEL_LABELS[fk] || fk}
+            </Btn>
+          ))}
+        </div>
       )}
 
     </div>
@@ -34260,6 +34280,29 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
     const n = Math.max(0, ...Object.keys(counts).map(k => counts[k]));
     showToast(`Added ${n} room${n === 1 ? "" : "s"} to ${ccFloorLabel(floorKey)}`);
   };
+  // v708 (Koy 2026-12-02: "I think we should just add the option to remove it altogether"): take an
+  // EMPTY standard level off this job's punch lists (Rough, Finish and Legacy QC together). ONE u()
+  // patch, { punchLevelsOff }, built from jobRef.current at tap time — punchLevels.js refuses while the
+  // level holds any item, room, photo or question on any list. Nothing in a punch tree is touched.
+  const punchLevels = {
+    off: PunchLevels.levelsOff(job),
+    canRemove: (k) => !PunchLevels.removeBlockReason(job, k),
+    remove: async (k) => {
+      const label = PunchLevels.LEVEL_LABELS[k] || k;
+      if (!await showConfirm(`Remove ${label} from this job? It comes off the Rough, Finish and QC punch lists. You can add it back any time.`)) return;
+      const prev = jobRef.current;
+      const patch = PunchLevels.removeLevelPatch(prev, k);
+      if (!patch) { showToast(PunchLevels.removeBlockReason(prev, k) || `${label} can't be removed`); return; }
+      u(patch);
+      showToast(`${label} removed from this job`);
+    },
+    restore: (k) => {
+      const patch = PunchLevels.restoreLevelPatch(jobRef.current, k);
+      if (!patch) return;
+      u(patch);
+      showToast(`${PunchLevels.LEVEL_LABELS[k] || k} added back`);
+    },
+  };
   // Hide / Unhide: the only office write to ccrooms (rooms.<key>.office).
   const hideCcRooms = (keys, dismissed) => {
     publishCcRoomsOffice(job.id, keys, dismissed).then(ok => { if (!ok) showToast(dismissed ? "Couldn't hide that room — try again" : "Couldn't bring that room back — try again"); });
@@ -35179,7 +35222,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
                 {punchMoveOpen && <PunchMoveSheet roughPunch={job.roughPunch} returnTrips={job.returnTrips} onMove={runPunchMove} onClose={()=>setPunchMoveOpen(false)}/>}
                 <PunchNotesCtx.Provider value={punchNotesCtx('roughPunch')}>
                 <PunchSection punch={job.roughPunch} onChange={v=>handlePhasePunchChange("rough", v)}
-                  jobName={job.name||"This Job"} phase="Rough" onEmail={setEmailData} ccRooms={ccRoomOffersByFloor}
+                  jobName={job.name||"This Job"} phase="Rough" onEmail={setEmailData} ccRooms={ccRoomOffersByFloor} levels={punchLevels}
                   filterIds={job.roughPunchFilter ? new Set(job.roughPunchFilter) : null}
                   scheduledRTMap={scheduledRTMapRough}
                   onJumpToRT={onJumpToRT}
@@ -35521,7 +35564,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
               }>
                 <ApprovedCOsPunch job={job} onUpdate={u} assigneeOptions={punchAssigneeOptions} phase="finish" onJumpPhase={() => setTab("Rough")}/>
                 <PunchNotesCtx.Provider value={punchNotesCtx('finishPunch')}>
-                <PunchSection punch={job.finishPunch} onChange={v=>handlePhasePunchChange("finish", v)} jobName={job.name||"This Job"} phase="Finish" onEmail={setEmailData} ccRooms={ccRoomOffersByFloor}
+                <PunchSection punch={job.finishPunch} onChange={v=>handlePhasePunchChange("finish", v)} jobName={job.name||"This Job"} phase="Finish" onEmail={setEmailData} ccRooms={ccRoomOffersByFloor} levels={punchLevels}
                   filterIds={job.finishPunchFilter ? new Set(job.finishPunchFilter) : null}
                   scheduledRTMap={scheduledRTMapFinish}
                   onJumpToRT={onJumpToRT}
@@ -37532,7 +37575,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
               {job.qcPunch&&punchOpen(job.qcPunch)>0&&(
                 <Section label="Legacy QC Items" color={C.teal} defaultOpen={false}>
                   <PunchNotesCtx.Provider value={punchNotesCtx('qcPunch')}>
-                  <PunchSection punch={job.qcPunch} onChange={v=>u({qcPunch:v})} jobName={job.name||"Job"} phase="QC"
+                  <PunchSection punch={job.qcPunch} onChange={v=>u({qcPunch:v})} jobName={job.name||"Job"} phase="QC" levels={punchLevels}
                     onEmail={({subject,body})=>{openEmail("",subject,body);}} showHotcheck={true} jobId={job.id}
                     assigneeOptions={punchAssigneeOptions}
                     myName={identity?.name}/>

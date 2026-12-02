@@ -1,5 +1,26 @@
 [
  {
+  "v": 708,
+  "heads": [],
+  "items": [
+   {
+    "h": "PUNCH LISTS",
+    "t": "Remove a level the job doesn't have",
+    "d": "On a house with no upstairs, the empty Upper Level now has a small Remove Upper Level link under it. Tap it and say yes, and it comes off that job's Rough, Finish and QC punch lists. Same for Main Lev"
+   },
+   {
+    "h": "PUNCH LISTS",
+    "t": "It only shows on an empty level",
+    "d": "If a level has any room, item, photo or question on it, there is no Remove link, so nothing can be lost."
+   },
+   {
+    "h": "PUNCH LISTS",
+    "t": "Bring it back",
+    "d": "Tap + Upper Level next to + Add Floor / Area at the bottom of the punch list."
+   }
+  ]
+ },
+ {
   "v": 707,
   "heads": [],
   "items": [
@@ -409,49 +430,6 @@
     "h": "FIXED on the crew calendar (office)",
     "t": "A job's box now opens on the day you tapped",
     "d": "Before, if you tapped a day that Simpro has a job booked but that isn't one of the job's planned days, the box opened on the first planned day instead, with different people and times on it, and untic"
-   }
-  ]
- },
- {
-  "v": 684,
-  "heads": [
-   {
-    "h": "FIXED on Job Prep (office)",
-    "first": "**Temp peds don't disappear on a missed tap.** Tapping the TEMP PED chip anywhere now opens its menu instead of flipping the ped on or off. Before, missing the little arrow could clear the Ped # and d"
-   },
-   {
-    "h": "NEW on Job Prep",
-    "first": "**Every job is on the board.** Quick jobs (with or without a job #), temp ped pickups and temp ped jobs now show in Office Admin until they're done, each with a small tag by its name."
-   },
-   {
-    "h": "NEW on the Foreman Meeting (office and foremen)",
-    "first": "**Each job's reports open right from the meeting.** Under each job in Jobs, tap **Reports** to see that job's reports, the newest Job Report first, then Margin Watch and post-rough-in. Tap one to read"
-   },
-   {
-    "h": "FIXED on the crew calendar (admins)",
-    "first": "**Book in Simpro handles split days and the right cost center.** It adds a second piece of a day to the same Simpro schedule instead of failing, and books to the cost center the work belongs to (a cha"
-   }
-  ],
-  "items": [
-   {
-    "h": "FIXED on Job Prep (office)",
-    "t": "Temp peds don't disappear on a missed tap",
-    "d": "Tapping the TEMP PED chip anywhere now opens its menu instead of flipping the ped on or off. Before, missing the little arrow could clear the Ped # and drop the ped off Temp Peds Out."
-   },
-   {
-    "h": "NEW on Job Prep",
-    "t": "Every job is on the board",
-    "d": "Quick jobs (with or without a job #), temp ped pickups and temp ped jobs now show in Office Admin until they're done, each with a small tag by its name."
-   },
-   {
-    "h": "NEW on the Foreman Meeting (office and foremen)",
-    "t": "Each job's reports open right from the meeting",
-    "d": "Under each job in Jobs, tap Reports to see that job's reports, the newest Job Report first, then Margin Watch and post-rough-in. Tap one to read it right there. Reports show percentages and hours only"
-   },
-   {
-    "h": "FIXED on the crew calendar (admins)",
-    "t": "Book in Simpro handles split days and the right cost center",
-    "d": "It adds a second piece of a day to the same Simpro schedule instead of failing, and books to the cost center the work belongs to (a change order's own, for example). When more than one could fit, the "
    }
   ]
  }
