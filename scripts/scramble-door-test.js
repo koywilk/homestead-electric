@@ -233,6 +233,19 @@ const rules = (r) => (r.refused || []).map(x => x.rule + ":" + x.person.split(" 
     ok(pv3.ok && l3 && l3.weekHoursBefore === 34 && l3.overtimeHours === 3, "the 40-hour line counts each person's own hours (34 before, 9 more, 3 at 1.5x)");
   }
 
+
+  // v697: two people share a first name, so the pair refusal names them in full (Koy's board: James Livingston and James Coleman Christen)
+  {
+    const SCx = require("../functions/scrambleCal.js");
+    const us2 = [{ id: "d", name: "Daegan Smith", title: "foreman", active: true }, { id: "l", name: "Louis Hoffman", title: "jrforeman", foremanId: "d", pairId: "jc", active: true },
+      { id: "jc", name: "James Coleman Christen", title: "crew", foremanId: "d", pairId: "l", active: true }, { id: "t", name: "Trever Worley", title: "lead", foremanId: "d", pairId: "jl", active: true },
+      { id: "jl", name: "James Livingston", title: "crew", foremanId: "d", pairId: "t", active: true }];
+    const b2 = SCx.crewBoard(us2), row = (p) => ({ person: p, date: "2026-12-02", from: 420, to: 1020, title: "crew", staffId: 0 });
+    const g2 = D.guard({ rows: [row("Louis Hoffman"), row("James Livingston")], board: b2, isOff: () => false, holidays: {}, schedules: [], staffAll: [], jobNo: "1440", aloneOk: false, splitPairs: false, unplaced: [] });
+    const why = g2.refusals.map(r => r.why).join(" | ");
+    ok(/Louis's set pair is James Coleman Christen/.test(why) && /James Livingston's set pair is Trever/.test(why) && b2.short("Louis Hoffman") === "Louis", "pair refusals name both Jameses in full; other names stay first names: " + why);
+  }
+
   if (fails) { console.error(fails + " failed"); process.exit(1); }
   console.log("scramble-door-test: all passed");
 })().catch(e => { console.error("FAIL the door test threw: " + (e && e.stack || e)); process.exit(1); });
