@@ -82,7 +82,7 @@ test("a hand link still counts, a sheet Yes is left alone, and no CC job changes
 });
 console.log(`\n${n} appliance live-match checks passed`);
 
-// ── Import duplicate guard (v704) ─────────────────────────────────────────────
+// ── Import duplicate guard (v705) ─────────────────────────────────────────────
 const imp = new Function(["applUnitKey", "applHRNameKeys", "applImportKeep"].map(extract).join("\n") + "\nreturn { applUnitKey, applImportKeep };")();
 const it2 = (name) => ({ name, fk: "main", job: "1481" });
 const hrNow = { main: [{ id: "a", name: "Living Room Gas fireplace, single sided, 48in" }, { id: "b", name: "Kitchen + Pantry Garbage disposal 3/4 HP w/ cord (1 of 2)" }],
@@ -100,5 +100,13 @@ test("qty 2: only the missing numbered unit is added, and one import never adds 
     it2("Covered Deck Built-in BBQ grill"), it2("Covered Deck Built-in BBQ grill")], hrNow);
   assert.deepEqual(kept.map((p) => p.name), ["Kitchen + Pantry Garbage disposal 3/4 HP w/ cord (2 of 2)", "Covered Deck Built-in BBQ grill"]);
   assert.notEqual(imp.applUnitKey("X (1 of 2)"), imp.applUnitKey("X (2 of 2)"));
+});
+const meta = new Function(["applUnitKey", "applImportMeta"].map(extract).join("\n") + "\nreturn { applImportMeta };")().applImportMeta;
+test("Import remembers what it added and what was left unticked; ticking one back takes it off the left-out list", () => {
+  const m1 = meta({}, [it2("Living Room Gas fireplace, single sided, 48in")], { leftOut: ["master bedroom gas fireplace 48in"], ticked: ["living room gas fireplace single sided 48in"] });
+  assert.deepEqual(m1.applImported, { "living room gas fireplace single sided 48in": 1 });
+  assert.deepEqual(m1.applSkip, { "master bedroom gas fireplace 48in": 1 });
+  const m2 = meta(m1, [], { leftOut: [], ticked: ["master bedroom gas fireplace 48in"] });
+  assert.deepEqual(m2.applSkip, {}); assert.deepEqual(m2.applImported, m1.applImported, "the memory of what was imported is kept");
 });
 console.log(`${n} checks in all`);

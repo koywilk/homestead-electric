@@ -20013,8 +20013,22 @@ const applImportKeep = (items, homeRuns) => {
   const have = applHRNameKeys(homeRuns);
   return (items||[]).filter(p => { const k = applUnitKey(p && p.name); if (!k || have.has(k)) return false; have.add(k); return true; });
 };
+// The job's Import memory after one Import: applImported = every unit key Import has
+// added (so one taken out of Home Runs later stays out), applSkip = units a person
+// left unticked (ticking one again takes it off). Pure; tested by appl-live-test.js.
+const applImportMeta = (job, added, choice) => {
+  const imp = { ...((job && job.applImported) || {}) }, skip = { ...((job && job.applSkip) || {}) };
+  (added||[]).forEach(p => { const k = applUnitKey(p && p.name); if (k) imp[k] = 1; });
+  ((choice && choice.leftOut) || []).forEach(k => { if (k) skip[k] = 1; });
+  ((choice && choice.ticked) || []).forEach(k => { delete skip[k]; });
+  return { applImported: imp, applSkip: skip };
+};
 
-function ApplianceImportModal({ jobNumber, jobName, homeRuns, skipKeys, ampOvr, onCancel, onImport }) {
+function ApplianceImportModal({ jobNumber, jobName, homeRuns, skipKeys, ampOvr, imported, leftOut, onCancel, onImport }) {
+  // Koy 2026-12-02 (1481): "keep them out". An appliance Import added before and someone has since
+  // taken out of Home Runs (applImported), or one left out on an earlier Import (applSkip), comes
+  // up unticked: it stays out unless a person ticks it back.
+  const [off, setOff] = useState(null);
   const [state, setState] = useState({ loading:true, err:"", items:[], skippedDup:0, inCC:0, totalForJob:0 });
   useEffect(()=>{
     let dead=false;
@@ -20067,7 +20081,9 @@ function ApplianceImportModal({ jobNumber, jobName, homeRuns, skipKeys, ampOvr, 
             const key=applUnitKey(name);
             if (have.has(key)) { skippedDup++; continue; }
             have.add(key);
-            items.push({ name, note, level, wire, status: level==="red"?"Need Specs":"", fk: applFloorKey(iFloor>=0?c[iFloor]:"", loc), job: m[1] });
+            const ukey = applUnitKey(name);
+            const back = !!((imported && imported[ukey]) || (leftOut && leftOut[ukey]));
+            items.push({ name, note, level, wire, status: level==="red"?"Need Specs":"", fk: applFloorKey(iFloor>=0?c[iFloor]:"", loc), job: m[1], key: ukey, back });
           }
         });
         if(!dead) setState({ loading:false, err:"", items, skippedDup, inCC, totalForJob });
@@ -20079,6 +20095,9 @@ function ApplianceImportModal({ jobNumber, jobName, homeRuns, skipKeys, ampOvr, 
   // eslint-disable-next-line
   },[]);
   const { loading, err, items, skippedDup, inCC, totalForJob } = state;
+  const offSet = off || new Set(items.filter(p => p.back).map(p => p.key));
+  const picked = items.filter(p => !offSet.has(p.key));
+  const flip = (k) => { const n = new Set(offSet); if (n.has(k)) n.delete(k); else n.add(k); setOff(n); };
   const FL = { main:"Main", basement:"Basement", upper:"Upper" };
   return (
     <div onClick={onCancel}
@@ -20097,7 +20116,7 @@ function ApplianceImportModal({ jobNumber, jobName, homeRuns, skipKeys, ampOvr, 
         {!loading && err && <div style={{fontSize:13,color:"#C62828",padding:"10px 12px",border:"1px solid #C6282855",borderRadius:8,marginBottom:12,lineHeight:1.5}}>{err}</div>}
         {!loading && !err && (<>
           <div style={{fontSize:12.5,color:C.dim,marginBottom:10}}>
-            <strong style={{color:items.length>0?C.green:C.faint}}>{items.length} to add</strong>
+            <strong style={{color:picked.length>0?C.green:C.faint}}>{picked.length} to add</strong>
             {items.length>0 && ` (${items.filter(p=>p.level==="green").length} ready · ${items.filter(p=>p.level==="yellow").length} to confirm · ${items.filter(p=>p.level==="red").length} need specs)`}
             {` · ${inCC} already in Home Runs`}{skippedDup>0?` · ${skippedDup} skipped (same name already here)`:""}
             {totalForJob===0 && " · no rows for this job number in the sheet yet"}
@@ -20105,12 +20124,13 @@ function ApplianceImportModal({ jobNumber, jobName, homeRuns, skipKeys, ampOvr, 
           {items.length>0 && (
             <div style={{maxHeight:260,overflowY:"auto",border:`1px solid ${C.border}`,borderRadius:7,padding:6,marginBottom:14,background:C.surface}}>
               {items.map((p,i)=>(
-                <div key={i} style={{display:"flex",gap:8,fontSize:12.5,padding:"4px 6px",borderBottom:i<items.length-1?`0.5px solid ${C.border}`:"none"}}>
+                <label key={i} style={{display:"flex",gap:8,fontSize:12.5,padding:"4px 6px",cursor:"pointer",opacity:offSet.has(p.key)?0.55:1,borderBottom:i<items.length-1?`0.5px solid ${C.border}`:"none"}}>
+                  <input type="checkbox" checked={!offSet.has(p.key)} onChange={()=>flip(p.key)} style={{marginTop:2}}/>
                   <span style={{minWidth:54,color:C.faint,fontSize:12}}>{FL[p.fk]}</span>
                   <span style={{minWidth:64,fontSize:11,fontWeight:800,letterSpacing:"0.04em",color:p.level==="green"?C.green:p.level==="red"?C.red:C.slate}}>{p.level==="green"?"READY":p.level==="red"?"NEED SPECS":"CONFIRM"}</span>
                   <span style={{minWidth:36,fontSize:12,color:C.dim,fontFamily:"monospace"}}>{p.wire||"—"}</span>
-                  <span style={{flex:1,color:C.text}}>{p.name}<span style={{display:"block",fontSize:12,color:C.faint}}>{p.note}</span></span>
-                </div>
+                  <span style={{flex:1,color:C.text}}>{p.name}<span style={{display:"block",fontSize:12,color:C.faint}}>{p.back ? "Taken out of Home Runs before: left out unless you tick it" : p.note}</span></span>
+                </label>
               ))}
             </div>
           )}
@@ -20121,9 +20141,9 @@ function ApplianceImportModal({ jobNumber, jobName, homeRuns, skipKeys, ampOvr, 
             {items.length>0?"Cancel":"Close"}
           </button>
           {items.length>0 && (
-            <button onClick={()=>onImport(items.filter(p=>p.job===String(jobNumber).trim()))}
+            <button onClick={()=>onImport(picked.filter(p=>p.job===String(jobNumber).trim()), { leftOut: items.filter(p=>offSet.has(p.key)).map(p=>p.key), ticked: picked.map(p=>p.key) })}
               style={{background:C.accent,border:"none",borderRadius:8,color:"#fff",padding:"9px 16px",cursor:"pointer",fontSize:12.5,fontWeight:800,fontFamily:"inherit",flex:1,letterSpacing:"0.04em"}}>
-              Add {items.length} to job #{jobNumber}
+              {picked.length ? `Add ${picked.length} to job #${jobNumber}` : "Save: add nothing"}
             </button>
           )}
         </div>
@@ -21580,7 +21600,7 @@ function HomeRunsPullSummary({namedFlat, onTogglePulled}) {
 }
 
 
-function HomeRunsTab({jobNumber, homeRuns, panelCounts, onHRChange, onCountChange, jobId, jobName, jobAddress, electricalPanels, onElectricalPanelsChange, finishMaterials, onMatChange, breakerOverrides, onBreakersChange, hideGenerator=false, hidePanelSchedules=false, hideLiveView=false, hideMaterials=false, applLinks, applSpecOk, onApplSpecOk, applAmps, onApplAmps, onApplLinks}) {
+function HomeRunsTab({jobNumber, homeRuns, panelCounts, onHRChange, onCountChange, jobId, jobName, jobAddress, electricalPanels, onElectricalPanelsChange, applImported, applSkip, onApplMeta, finishMaterials, onMatChange, breakerOverrides, onBreakersChange, hideGenerator=false, hidePanelSchedules=false, hideLiveView=false, hideMaterials=false, applLinks, applSpecOk, onApplSpecOk, applAmps, onApplAmps, onApplLinks}) {
   const [newPanelName,    setNewPanelName]    = useState('');
   const [genLoads,        setGenLoads]        = useState([]);
   const [genReady,        setGenReady]        = useState(false); // v473: the saved list has arrived (or the read failed)
@@ -22305,24 +22325,25 @@ function HomeRunsTab({jobNumber, homeRuns, panelCounts, onHRChange, onCountChang
                       style={{padding:"6px 12px",borderRadius:8,border:`1px solid ${C.border}`,background:C.card,color:C.text,fontSize:13,fontWeight:700,fontFamily:"inherit",cursor:"pointer"}}>Close</button>
                   </div>
                   <ApplianceLoadsView onlyNo={jobNumber}
-                    jobs={[{simproNo:jobNumber,name:jobName,homeRuns,applLinks,applSpecOk,applAmps}]}
-                    onUpdateJob={(upd,patch)=>{ if(patch&&patch.homeRuns) onHRChange(patch.homeRuns); if(patch&&patch.applLinks&&onApplLinks) onApplLinks(patch.applLinks); if(patch&&patch.applSpecOk&&onApplSpecOk) onApplSpecOk(patch.applSpecOk); if(patch&&patch.applAmps&&onApplAmps) onApplAmps(patch.applAmps); }}/>
+                    jobs={[{simproNo:jobNumber,name:jobName,homeRuns,applLinks,applSpecOk,applAmps,applImported,applSkip}]}
+                    onUpdateJob={(upd,patch)=>{ if(patch&&patch.applImported&&onApplMeta) onApplMeta({applImported:patch.applImported,applSkip:patch.applSkip||{},...(patch.homeRuns?{homeRuns:patch.homeRuns}:{})}); else if(patch&&patch.homeRuns) onHRChange(patch.homeRuns); if(patch&&patch.applLinks&&onApplLinks) onApplLinks(patch.applLinks); if(patch&&patch.applSpecOk&&onApplSpecOk) onApplSpecOk(patch.applSpecOk); if(patch&&patch.applAmps&&onApplAmps) onApplAmps(patch.applAmps); }}/>
                 </div>
               </div>
             )}
 
             {applImportOpen && (
-              <ApplianceImportModal jobNumber={jobNumber} jobName={jobName} homeRuns={homeRuns} ampOvr={applAmps}
+              <ApplianceImportModal jobNumber={jobNumber} jobName={jobName} homeRuns={homeRuns} ampOvr={applAmps} imported={applImported} leftOut={applSkip}
                 onCancel={()=>setApplImportOpen(false)}
-                onImport={(all)=>{
+                onImport={(all, choice)=>{
                   const items=applImportKeep(all, homeRuns);
-                  if(!items.length){ setApplImportOpen(false); return; }
+                  const meta=applImportMeta({applImported, applSkip}, items, choice);
+                  if(!items.length){ if(onApplMeta) onApplMeta(meta); setApplImportOpen(false); return; }
                   const next={...homeRuns};
                   ["main","basement","upper"].forEach(k=>{
                     const add=items.filter(p=>p.fk===k).map(p=>({...newHRRow(0),name:p.name,note:p.note,wire:p.wire||"",status:p.status||""}));
                     if(add.length) next[k]=sortHRRows([...(homeRuns[k]||[]),...add]);
                   });
-                  onHRChange(next);
+                  if(onApplMeta) onApplMeta({...meta, homeRuns:next}); else onHRChange(next);   // one save: Home Runs + the Import memory
                   setApplImportOpen(false);
                 }}/>
             )}
@@ -35617,6 +35638,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
               electricalPanels={job.electricalPanels||[]}
               onElectricalPanelsChange={v=>u({electricalPanels:v})}
               onHRChange={v=>u({homeRuns:v})} onCountChange={v=>u({panelCounts:v})}
+              applImported={job.applImported} applSkip={job.applSkip} onApplMeta={m=>u(m)}
               applLinks={job.applLinks} onApplLinks={v=>u({applLinks:v})} applSpecOk={job.applSpecOk} onApplSpecOk={v=>u({applSpecOk:v})} applAmps={job.applAmps} onApplAmps={v=>u({applAmps:v})}
               finishMaterials={job.finishMaterials} onMatChange={v=>u({finishMaterials:v})}
               breakerOverrides={job.breakerOverrides} onBreakersChange={v=>u({breakerOverrides:v})}
@@ -67637,10 +67659,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-02 · App SW version: v704
+**Last manifest update:** 2026-12-02 · App SW version: v705
 ---
 
-- **Import appliances never adds a second copy of a Home Run** · 'in-flight 2026-12-02' · 'SW v704' · 'applImportKeep' · 'applUnitKey' · 'ApplianceImportModal' · Koy 2026-12-02 (1481 Tuhaye Lot 10): *"ugh now all the homeruns im drawing seem to be showing duplicates and ones not in CC"*, and *"I've pressed Import Appliances more than once because ... ones got added, to the appliance sheet"*. The 1481 plan held 3 copies each of two fireplaces and 2 of the Master Closet washer. Import's name check was an exact lower-case match made only when the preview opened. Now names compare with case, punctuation, spacing and " · " ignored (a trailing "(n of m)" kept, so a qty-2 appliance stays two runs and only the missing unit is added), and the check runs again at Confirm against the job's latest Home Runs on every floor, extra floors included, so a second press, another tab or the job card can't stack a copy; nothing added = no save. FieldInk keys office circuits by the Command Center row id, so no copies in Command Center means no copies on the plan. Test 'scripts/appl-live-test.js' (now 9 checks). Guide 'tools.html'. **Why it won't lose data:** the import only adds fewer rows than before; existing rows are never edited or removed.
+- **Import appliances never adds a second copy of a Home Run** · 'in-flight 2026-12-02' · 'SW v705' · 'applImportKeep' · 'applUnitKey' · 'ApplianceImportModal' · Koy 2026-12-02 (1481 Tuhaye Lot 10): *"ugh now all the homeruns im drawing seem to be showing duplicates and ones not in CC"*, and *"I've pressed Import Appliances more than once because ... ones got added, to the appliance sheet"*. The 1481 plan held 3 copies each of two fireplaces and 2 of the Master Closet washer. Import's name check was an exact lower-case match made only when the preview opened. Now names compare with case, punctuation, spacing and " · " ignored (a trailing "(n of m)" kept, so a qty-2 appliance stays two runs and only the missing unit is added), and the check runs again at Confirm against the job's latest Home Runs on every floor, extra floors included, so a second press, another tab or the job card can't stack a copy; nothing added = no save. FieldInk keys office circuits by the Command Center row id, so no copies in Command Center means no copies on the plan. Test 'scripts/appl-live-test.js' (now 9 checks). Guide 'tools.html'. **Why it won't lose data:** the import only adds fewer rows than before; existing rows are never edited or removed.
 
 - **Appliance Loads: a Home Run named word for word as the appliance counts as In CC right away** · 'in-flight 2026-12-02' · 'SW v703' · 'applLiveRows' · 'applExactHRs' · 'ApplianceLoadsView' · 'OfficeDash' · Koy 2026-12-02 (1481 Tuhaye Lot 10): *"this is a word for word match homerun label and i imported these into the CC, it still shows as not a match in cc lol"*. The view's In CC status came only from the sheet's Q column, which the weekly Appliance Loads run writes, so rows imported this morning kept NOT IN CC with "likely CC: <the same name>". Now a Home Run whose name equals the appliance's Location + Item (the name the import writes; "(1 of 2)" suffixes, case and punctuation ignored) counts as IN CC live in the Tools view and in the dashboard's Automations appliance counts, with no Yes, same tap; qty 2 rows match both numbered runs. A run already linked by hand to another appliance is never claimed twice; a near match stays a suggestion. Test 'scripts/appl-live-test.js' (6 checks, wired into prebuild). Guide 'tools.html'. **Why it won't lose data:** display only; nothing new is written to the job, the sheet or Home Runs; the import and Yes, same writes are unchanged.
 
@@ -74184,18 +74206,19 @@ function ApplianceLoadsView({ jobs, onUpdateJob, onlyNo, onOpenTool, tools }) {
         Green = specs confirmed, yellow = confirm specs before pulling, red = specs not found. Tap a row to see where it was found. If an appliance is already in Home Runs under another name, link it there and the import will skip it.
       </div>
       {importOpen && cc && (
-        <ApplianceImportModal jobNumber={cur.no} jobName={cc.name || cur.label} homeRuns={cc.homeRuns || {}} skipKeys={skipKeys} ampOvr={cc.applAmps}
+        <ApplianceImportModal jobNumber={cur.no} jobName={cc.name || cur.label} homeRuns={cc.homeRuns || {}} skipKeys={skipKeys} ampOvr={cc.applAmps} imported={cc.applImported} leftOut={cc.applSkip}
           onCancel={()=>setImportOpen(false)}
-          onImport={(all)=>{
+          onImport={(all, choice)=>{
             const hr = cc.homeRuns || {};
             const items = applImportKeep(all, hr);
-            if (!items.length) { setImportOpen(false); setMsg("Nothing added: every appliance is already in Home Runs."); return; }
+            const meta = applImportMeta(cc, items, choice);
+            if (!items.length) { onUpdateJob({ ...cc, ...meta }, meta); setImportOpen(false); setMsg("Nothing added."); return; }
             const next = { ...hr };
             ["main","basement","upper"].forEach(k => {
               const add = items.filter(p => p.fk === k).map(p => ({ ...newHRRow(0), name:p.name, note:p.note, wire:p.wire||"", status:p.status||"" }));
               if (add.length) next[k] = sortHRRows([...(hr[k]||[]), ...add]);
             });
-            onUpdateJob({ ...cc, homeRuns: next }, { homeRuns: next });
+            onUpdateJob({ ...cc, homeRuns: next, ...meta }, { homeRuns: next, ...meta });
             setImportOpen(false);
             setMsg(`Added ${items.length} to job #${cur.no} Home Runs.` + (all.length > items.length ? ` ${all.length - items.length} skipped: already there.` : ""));
           }}/>
