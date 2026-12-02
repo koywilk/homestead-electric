@@ -123,4 +123,49 @@ check("ShareWeakSignal exists and says so", () => {
   assert.ok(body.includes("Retry"));
 });
 
-console.log(`sharedoc-test: ${passed} checks passed`);
+// 4. v706 — a server "no such job" on the live listener is double-checked with a
+// direct server read before any share page says "not available" (1224 Jimenez
+// Residence, 2026-12-02: Braden's iPhone said "not available" on a good link).
+{
+  const ctx = { setTimeout: (fn) => fn(), console };
+  vm.createContext(ctx);
+  vm.runInContext(extractFunction("confirmShareMissing") + "\nthis.confirmShareMissing = confirmShareMissing;", ctx);
+  const run = (answers) => {
+    const seen = [];
+    let i = 0;
+    ctx.db = {};
+    ctx.doc = (_db, coll, id) => ({ coll, id });
+    ctx.getDocFromServer = () => {
+      const a = answers[Math.min(i++, answers.length - 1)];
+      return a === "error" ? Promise.reject(new Error("offline")) : Promise.resolve({ exists: () => a === "there" });
+    };
+    return new Promise((res) => {
+      ctx.confirmShareMissing("1773203018197", () => { seen.push("found"); res(seen); },
+        () => { seen.push("missing"); res(seen); }, () => { seen.push("unsure"); res(seen); });
+    }).then((r) => ({ r, reads: i }));
+  };
+  const cases = [
+    [["there"], "found", 1, "job is on the server → page shows it"],
+    [["gone"], "missing", 1, "server read confirms it's gone → not available"],
+    [["error", "there"], "found", 2, "first read fails, retry finds it"],
+    [["error", "error"], "unsure", 2, "can't reach the server → weak signal, never 'not available'"],
+  ];
+  // One case at a time — they share the sandbox's fake server.
+  const asyncChecks = cases.reduce((chain, [answers, want, reads, label]) => chain.then(() => run(answers)).then(({ r, reads: n }) => {
+    assert.deepStrictEqual(r, [want], `confirmShareMissing: ${label}`);
+    assert.strictEqual(n, reads, `confirmShareMissing: ${label} (reads)`);
+    passed++;
+  }), Promise.resolve());
+  for (const [fn] of PAGES.filter(([, c]) => c === "jobs")) {
+    const body = componentSource(fn);
+    check(`${fn}: a server "missing" goes through confirmShareMissing`, () => {
+      assert.ok(/if\s*\(\s*st\s*===\s*'missing'\s*\)\s*\{\s*confirmShareMissing\(jobId,\s*onJobSnap,/.test(body),
+        `${fn} must double-check a "missing" with confirmShareMissing before saying the job is gone`);
+      assert.ok(/function onJobSnap\(snap\)/.test(body), `${fn} listener must be the named onJobSnap so a found job is shown`);
+    });
+  }
+  module.exports._async = asyncChecks;
+}
+
+(module.exports._async || Promise.resolve()).then(() => console.log(`sharedoc-test: ${passed} checks passed`))
+  .catch((e) => { console.error(e && e.message || e); process.exit(1); });

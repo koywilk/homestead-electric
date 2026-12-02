@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback, useMemo, Fragment, Component,
 import { createPortal } from "react-dom";
 import { Analytics } from "@vercel/analytics/react";
 import { initializeApp } from "firebase/app";
-import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, updateDoc, deleteDoc, getDoc, collection, getDocs, documentId, onSnapshot, arrayUnion, arrayRemove, query, where, orderBy, limit, serverTimestamp, runTransaction, Timestamp, deleteField, increment } from "firebase/firestore";
+import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocFromServer, collection, getDocs, documentId, onSnapshot, arrayUnion, arrayRemove, query, where, orderBy, limit, serverTimestamp, runTransaction, Timestamp, deleteField, increment } from "firebase/firestore";
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject, getMetadata } from "firebase/storage";
 import { getAuth, signInAnonymously } from "firebase/auth";
 import { getMessaging, getToken, deleteToken, onMessage } from "firebase/messaging";
@@ -64704,6 +64704,24 @@ function shareDocState(snap) {
   return snap.metadata && snap.metadata.fromCache === false ? 'missing' : 'loading';
 }
 
+// v706 (2026-12-02): a share page never says "not available" on the live
+// listener's word alone. Keegan texted Braden (the GC super) the questions link
+// for 1224 Jimenez Residence; his iPhone showed "This questions form is not
+// available." while the job and the link were fine on the server (Koy and a
+// fresh browser opened the same link). A "no such job" from the listener is now
+// checked with one direct server read (getDocFromServer, a retry after 1.5 s):
+// the job is there → show it; the server says it's gone → "not available"; the
+// read can't reach the server → the weak-signal screen, never a dead end.
+// Read only — nothing is written.
+function confirmShareMissing(jobId, onFound, onMissing, onUnsure) {
+  const ref = doc(db, 'jobs', jobId);
+  const attempt = (triesLeft) => getDocFromServer(ref).then(
+    (s) => { if (s && s.exists()) onFound(s); else onMissing(); },
+    () => { if (triesLeft > 0) setTimeout(() => attempt(triesLeft - 1), 1500); else onUnsure(); }
+  );
+  attempt(1);
+}
+
 // Calm "weak signal" screen for a share page that has nothing from the server
 // yet. The page's listener stays attached, so it fills in by itself the moment
 // signal comes back. Retry reloads for a fresh connection — but only when the
@@ -65138,10 +65156,11 @@ function HomeRunsSharePage({ jobId }) {
   const [weak, setWeak] = useState(false); // cache-only miss: still waiting on signal
 
   useEffect(() => {
-    const unsub = onSnapshot(doc(db,'jobs',jobId), { includeMetadataChanges:true }, snap => {
+    const unsub = onSnapshot(doc(db,'jobs',jobId), { includeMetadataChanges:true }, function onJobSnap(snap) {
       const st = shareDocState(snap); // weak signal ≠ "not found" — see shareDocState
       if(st==='loading'){ setWeak(true); return; }
-      if(st==='missing'){ setError('Not found.'); setLoading(false); return; }
+      // v706: double-check with the server before saying the job is gone — see confirmShareMissing
+      if(st==='missing'){ confirmShareMissing(jobId, onJobSnap, () => { setError('Not found.'); setLoading(false); }, () => setWeak(true)); return; }
       setError(null); setJob(snap.data()?.data);
       setLoading(false);
     }, () => { setError('Failed to load.'); setLoading(false); });
@@ -65229,10 +65248,11 @@ function LoadsSharePage({ jobId }) {
   const [error, setError] = useState(null);
   const [weak, setWeak] = useState(false); // cache-only miss: still waiting on signal
   useEffect(() => {
-    const unsub = onSnapshot(doc(db,'jobs',jobId), { includeMetadataChanges:true }, snap => {
+    const unsub = onSnapshot(doc(db,'jobs',jobId), { includeMetadataChanges:true }, function onJobSnap(snap) {
       const st = shareDocState(snap); // weak signal ≠ "not found" — see shareDocState
       if(st==='loading'){ setWeak(true); return; }
-      if(st==='missing'){ setError('Not found.'); setLoading(false); return; }
+      // v706: double-check with the server before saying the job is gone — see confirmShareMissing
+      if(st==='missing'){ confirmShareMissing(jobId, onJobSnap, () => { setError('Not found.'); setLoading(false); }, () => setWeak(true)); return; }
       setError(null); setJob(snap.data()?.data);
       setLoading(false);
     }, () => { setError('Failed to load.'); setLoading(false); });
@@ -65343,10 +65363,11 @@ function LightingSharePage({ jobId }) {
   const collabBase = useRef(null);
 
   useEffect(() => {
-    const unsub = onSnapshot(doc(db,'jobs',jobId), { includeMetadataChanges:true }, snap => {
+    const unsub = onSnapshot(doc(db,'jobs',jobId), { includeMetadataChanges:true }, function onJobSnap(snap) {
       const st = shareDocState(snap); // weak signal ≠ "not found" — see shareDocState
       if(st==='loading'){ setWeak(true); return; }
-      if(st==='missing'){ setError('Not found.'); setLoading(false); return; }
+      // v706: double-check with the server before saying the job is gone — see confirmShareMissing
+      if(st==='missing'){ confirmShareMissing(jobId, onJobSnap, () => { setError('Not found.'); setLoading(false); }, () => setWeak(true)); return; }
       setError(null); setJob(snap.data()?.data);
       setLoading(false);
     }, () => { setError('Failed to load.'); setLoading(false); });
@@ -65772,10 +65793,11 @@ function LutronAdditionsSharePage({ jobId }) {
   useEffect(() => { try { if (tlName.trim()) localStorage.setItem('he_tl_name', tlName.trim()); } catch {} }, [tlName]);
 
   useEffect(() => {
-    const unsub = onSnapshot(doc(db,'jobs',jobId), { includeMetadataChanges:true }, snap => {
+    const unsub = onSnapshot(doc(db,'jobs',jobId), { includeMetadataChanges:true }, function onJobSnap(snap) {
       const st = shareDocState(snap); // weak signal ≠ "not found" — see shareDocState
       if(st==='loading'){ setWeak(true); return; }
-      if(st==='missing'){ setError('Not found.'); setLoading(false); return; }
+      // v706: double-check with the server before saying the job is gone — see confirmShareMissing
+      if(st==='missing'){ confirmShareMissing(jobId, onJobSnap, () => { setError('Not found.'); setLoading(false); }, () => setWeak(true)); return; }
       setError(null); setJob(snap.data()?.data);
       setLoading(false);
     }, () => { setError('Failed to load.'); setLoading(false); });
@@ -66527,10 +66549,11 @@ function PunchSharePage({ jobId, stage }) {
   const preview = new URLSearchParams(window.location.search).get('preview') === '1'; // office preview: never write
 
   useEffect(() => {
-    const unsub = onSnapshot(doc(db,'jobs',jobId), { includeMetadataChanges:true }, snap => {
+    const unsub = onSnapshot(doc(db,'jobs',jobId), { includeMetadataChanges:true }, function onJobSnap(snap) {
       const st = shareDocState(snap); // weak signal ≠ "not available" — see shareDocState
       if(st==='loading'){ setWeak(true); return; }
-      if(st==='missing'){ setError('This punch list is not available.'); setLoading(false); return; }
+      // v706: double-check with the server before saying the job is gone — see confirmShareMissing
+      if(st==='missing'){ confirmShareMissing(jobId, onJobSnap, () => { setError('This punch list is not available.'); setLoading(false); }, () => setWeak(true)); return; }
       setError(null); setJob(applyPunchTicks(snap.data()?.data)); setCached(!!snap.metadata.fromCache);   // v559: slots over the stored tree
       setLoading(false);
     }, () => { setError('Failed to load. Please try again.'); setLoading(false); });
@@ -66974,10 +66997,11 @@ function QuestionsSharePage({ jobId }) {
 
   // Live listener — questions update in real-time as crew adds them
   useEffect(() => {
-    const unsub = onSnapshot(doc(db,'jobs',jobId), { includeMetadataChanges:true }, snap => {
+    const unsub = onSnapshot(doc(db,'jobs',jobId), { includeMetadataChanges:true }, function onJobSnap(snap) {
       const st = shareDocState(snap); // weak signal ≠ "not available" — see shareDocState
       if(st==='loading'){ setWeak(true); return; }
-      if(st==='missing'){ setError('This questions form is not available.'); setLoading(false); return; }
+      // v706: double-check with the server before saying the job is gone — see confirmShareMissing
+      if(st==='missing'){ confirmShareMissing(jobId, onJobSnap, () => { setError('This questions form is not available.'); setLoading(false); }, () => setWeak(true)); return; }
       setError(null); setJob(applyPunchTicks(snap.data()?.data)); setCached(!!snap.metadata.fromCache);   // v559: slots over the stored tree
       setLoading(false);
     }, () => { setError('Failed to load. Please try again.'); setLoading(false); });
@@ -67470,10 +67494,11 @@ function JobNoteSharePage({ param }) {
     if (!jobId || !noteId || !token) {
       setError('This link is malformed.'); setLoading(false); return;
     }
-    const unsub = onSnapshot(doc(db,'jobs',jobId), { includeMetadataChanges:true }, snap => {
+    const unsub = onSnapshot(doc(db,'jobs',jobId), { includeMetadataChanges:true }, function onJobSnap(snap) {
       const st = shareDocState(snap); // weak signal ≠ "not available" — see shareDocState
-      if (st === 'loading') { setWeak(true); return; }
-      if (st === 'missing') { setError('This note is not available.'); setLoading(false); return; }
+      if(st==='loading'){ setWeak(true); return; }
+      // v706: double-check with the server before saying the job is gone — see confirmShareMissing
+      if(st==='missing'){ confirmShareMissing(jobId, onJobSnap, () => { setError('This note is not available.'); setLoading(false); }, () => setWeak(true)); return; }
       setError(null); setJob(snap.data()?.data || null); setCached(!!snap.metadata.fromCache); setLoading(false);
     }, () => { setError('Failed to load. Please try again.'); setLoading(false); });
     return () => unsub();
@@ -67659,10 +67684,12 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-02 · App SW version: v705
+**Last manifest update:** 2026-12-02 · App SW version: v706
 ---
 
-- **Import appliances never adds a second copy of a Home Run** · 'in-flight 2026-12-02' · 'SW v705' · 'applImportKeep' · 'applUnitKey' · 'ApplianceImportModal' · Koy 2026-12-02 (1481 Tuhaye Lot 10): *"ugh now all the homeruns im drawing seem to be showing duplicates and ones not in CC"*, and *"I've pressed Import Appliances more than once because ... ones got added, to the appliance sheet"*. The 1481 plan held 3 copies each of two fireplaces and 2 of the Master Closet washer. Import's name check was an exact lower-case match made only when the preview opened. Now names compare with case, punctuation, spacing and " · " ignored (a trailing "(n of m)" kept, so a qty-2 appliance stays two runs and only the missing unit is added), and the check runs again at Confirm against the job's latest Home Runs on every floor, extra floors included, so a second press, another tab or the job card can't stack a copy; nothing added = no save. FieldInk keys office circuits by the Command Center row id, so no copies in Command Center means no copies on the plan. Test 'scripts/appl-live-test.js' (now 9 checks). Guide 'tools.html'. **Why it won't lose data:** the import only adds fewer rows than before; existing rows are never edited or removed.
+- **Share links double-check with the server before saying "not available"** · 'in-flight 2026-12-02' · 'SW v706' · 'confirmShareMissing' · 'shareDocState' · Keegan texted Braden (the GC super) the questions link for 1224 Jimenez Residence; Braden's iPhone showed *"This questions form is not available."* Koy and a fresh browser opened the same link fine, and the job and the "Braden" link were on the server the whole time (job made March, link made 1:14 pm, Braden opened it 1:22 pm). The page had trusted one "no such job" answer from the phone's live listener. Now every share page that reads a job (questions, punch rough / finish / QC, job note, home runs, loads, lighting collab, plan changes) checks a "no such job" with one direct server read, with a retry: the job is there → the page shows it; the server says it's gone → "not available"; the read can't reach the server → the weak-signal screen with Retry, never a dead end. Test 'scripts/sharedoc-test.js' (49 checks, now also drives the double-check). **Why it won't lose data:** read only; no save path, rules, function or data shape changed.
+
+- **Import appliances never adds a second copy of a Home Run** · 'in-flight 2026-12-02' · 'SW v705' · 'applImportKeep' · 'applUnitKey' · 'ApplianceImportModal' · Koy 2026-12-02 (1481 Tuhaye Lot 10): *"ugh now all the homeruns im drawing seem to be showing duplicates and ones not in CC"*, and *"I've pressed Import Appliances more than once because ... ones got added, to the appliance sheet"*. The 1481 plan held 3 copies each of two fireplaces and 2 of the Master Closet washer. Import's name check was an exact lower-case match made only when the preview opened. Now names compare with case, punctuation, spacing and " · " ignored (a trailing "(n of m)" kept, so a qty-2 appliance stays two runs and only the missing unit is added), and the check runs again at Confirm against the job's latest Home Runs on every floor, extra floors included, so a second press, another tab or the job card can't stack a copy; nothing added = no save. **Taken out stays out** (Koy, 1481 fireplaces: *"Yes keep them out"*): Import remembers what it added (new map 'applImported' on the job) and what a person left unticked ('applSkip'); an appliance Import added before that is no longer in Home Runs, or one left out before, comes up unticked with "Taken out of Home Runs before" and stays out unless ticked; the preview has a tick box on every row. FieldInk keys office circuits by the Command Center row id, so no copies in Command Center means no copies on the plan. Test 'scripts/appl-live-test.js' (now 10 checks). Guide 'tools.html'. **Why it won't lose data:** the import only adds fewer rows than before; existing rows are never edited or removed; two new additive maps on the job, saved in the same patch as the Home Runs.
 
 - **Appliance Loads: a Home Run named word for word as the appliance counts as In CC right away** · 'in-flight 2026-12-02' · 'SW v703' · 'applLiveRows' · 'applExactHRs' · 'ApplianceLoadsView' · 'OfficeDash' · Koy 2026-12-02 (1481 Tuhaye Lot 10): *"this is a word for word match homerun label and i imported these into the CC, it still shows as not a match in cc lol"*. The view's In CC status came only from the sheet's Q column, which the weekly Appliance Loads run writes, so rows imported this morning kept NOT IN CC with "likely CC: <the same name>". Now a Home Run whose name equals the appliance's Location + Item (the name the import writes; "(1 of 2)" suffixes, case and punctuation ignored) counts as IN CC live in the Tools view and in the dashboard's Automations appliance counts, with no Yes, same tap; qty 2 rows match both numbered runs. A run already linked by hand to another appliance is never claimed twice; a near match stays a suggestion. Test 'scripts/appl-live-test.js' (6 checks, wired into prebuild). Guide 'tools.html'. **Why it won't lose data:** display only; nothing new is written to the job, the sheet or Home Runs; the import and Yes, same writes are unchanged.
 

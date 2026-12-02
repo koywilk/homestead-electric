@@ -1,5 +1,16 @@
 [
  {
+  "v": 706,
+  "heads": [],
+  "items": [
+   {
+    "h": "SHARE LINKS (QUESTIONS, PUNCH, JOB NOTES)",
+    "t": "Fixed: a good share link could show \"not available\" on someone's phone",
+    "d": "A GC super opened a questions link and got \"This questions form is not available.\" even though the link was fine. Now the page checks with the server before it ever says that. If the phone has bad sig"
+   }
+  ]
+ },
+ {
   "v": 705,
   "heads": [],
   "items": [
@@ -441,27 +452,6 @@
     "h": "FIXED on the crew calendar (admins)",
     "t": "Book in Simpro handles split days and the right cost center",
     "d": "It adds a second piece of a day to the same Simpro schedule instead of failing, and books to the cost center the work belongs to (a change order's own, for example). When more than one could fit, the "
-   }
-  ]
- },
- {
-  "v": 683,
-  "heads": [
-   {
-    "h": "FIXED",
-    "first": "**New cost centers show up right away.** When the office moves a change order into a job in Simpro (a new section like \"Change Order - 11/19/26\"), Bid Items used to keep showing the old bid for up to "
-   }
-  ],
-  "items": [
-   {
-    "h": "FIXED",
-    "t": "New cost centers show up right away",
-    "d": "When the office moves a change order into a job in Simpro (a new section like \"Change Order - 11/19/26\"), Bid Items used to keep showing the old bid for up to 12 hours. Now the app notices the new cos"
-   },
-   {
-    "h": "FIXED",
-    "t": "Job Costs (office)",
-    "d": "opening a job on the Job Costs tab now reads that job from Simpro right then, so today's changes show. It says \"Read from Simpro\" and the time."
    }
   ]
  }
