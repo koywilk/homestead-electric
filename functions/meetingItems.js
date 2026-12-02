@@ -1,0 +1,285 @@
+"use strict";
+// meetingItems.js — the meetings' running list (SW v699, Koy 2026-12-01: "Build and deploy. I really like the
+// mockups so let's just do it"). Pure: no Firebase import. functions/index.js's meetingsApi callable (live team
+// PIN, requireMember) reads and writes; this file decides who may do what and what gets saved.
+//
+// What Koy decided (Dec 1): one running list of items per meeting, each page in its Google Doc's format; "anybody
+// can type into it, put pictures"; checked items "Disappear right away"; "make each section editable, to remove or
+// add including photos per item"; "scramble is only admin as well"; the Foreman Meeting "foremen only"; "Crew can
+// add" (the Lead Meeting). Who sees which meetings:
+//   admin                 Weekly Scramble, Lead Meeting, Foreman Meeting, Friday Strategy
+//   foreman               Lead Meeting, Foreman Meeting
+//   jr. foreman, lead     Lead Meeting
+//   crew                  Lead Meeting
+//   contractor            none
+// An item stays open until someone checks it off (nothing is copied week to week). Dollar figures are refused on
+// every meeting but the Friday Strategy (owners only), with the same check Claude's foreman copy of a report uses.
+//
+// Collections (server only; firestore.rules' deny-all catch-all covers both):
+//   meeting_items/{id}     one item: kind, sec, text, job {id,no,name} read from jobs/<id>, who, due, photos[],
+//                          status open | done | removed, by / byId / at, doneBy / doneAt, removedBy / removedAt
+//   meeting_layouts/{kind} admins' section edits: order, renamed titles, removed and custom sections
+// Tested by scripts/meeting-items-test.js.
+const RP = require("./duetWrites/reports.js");
+
+const KINDS = ["scramble", "lead", "foreman", "strategy"];
+const LABEL = { scramble: "Weekly Scramble", lead: "Lead Meeting", foreman: "Foreman Meeting", strategy: "Friday Strategy" };
+const MAX_TEXT = 600;
+const MAX_PHOTOS = 12;
+const ITEM_ID = /^mi_[a-z0-9]{6,40}$/;
+const SEC_KEY = /^[a-z][a-z0-9_]{0,31}$/;
+const MONEY_MSG = "Leave dollar figures out. Foremen, leads and crew see this meeting.";
+
+// The default page of each meeting, in its Google Doc's order. typed: a section that is only the running list
+// (no rows from the app). Every other section shows the app's live rows, with the running list under them.
+const DEFAULT_LAYOUT = {
+  scramble: [["general", "General", 1], ["schedule", "Schedule this week"], ["trips", "Small jobs and return trips"], ["waiting", "Waiting on"],
+    ["upcoming", "Upcoming starts"], ["watches", "Open items from the watches"], ["material", "Upcoming material"], ["nextsteps", "Action items", 1]],
+  lead: [["notes", "Notes", 1], ["highlight", "Highlight", 1], ["lowlight", "Lowlight", 1], ["training", "Training", 1], ["schedule", "Schedule"],
+    ["upcoming", "Upcoming and past due"], ["hours", "Hours and margin review"], ["crewout", "Crew out"], ["nextsteps", "Action items", 1]],
+  foreman: [["jobs", "Jobs"], ["notes", "Notes", 1], ["guys", "Guys"], ["nextsteps", "Action items", 1]],
+  strategy: [["top", "Top of the meeting"], ["schedule", "Schedule next week"], ["starts", "Starts next week"], ["trips", "Return trips needed"],
+    ["needsdate", "Needs a date"], ["moved", "Dates that moved since last Friday"], ["oncal", "On the calendar next week"], ["numbers", "Job numbers"],
+    ["out", "People out next week"], ["notes", "Notes", 1], ["nextsteps", "Action items", 1]],
+};
+// Sections only admins see on a page others can open (the Lead Meeting's watches never show; hours is % only and
+// stays for foremen, jr. foremen and leads, not crew).
+const HIDDEN_FOR = { crew: { lead: ["hours"] } };
+
+const line = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]+/g, " ").replace(/[ \t]{2,}/g, " ").trim().slice(0, n);
+const lc = (s) => String(s == null ? "" : s).trim().toLowerCase();
+const fnv = (s) => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
+const safeKey = (s) => String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+
+// ── Who ────────────────────────────────────────────────────────────────────────
+const LEGACY_ACCESS = { admin: "admin", justin: "admin", jeromy: "manager", foreman: "standard", lead: "limited", crew: "limited" };
+const accessOf = (u) => (!u ? "limited" : u.access ? u.access : (LEGACY_ACCESS[u.role] || "limited"));
+const titleOf = (u) => (u && (u.title || (["foreman", "lead", "crew"].includes(u.role) ? u.role : "crew"))) || "crew";
+function roleOf(user) {
+  if (!user || user.active === false) return "none";
+  const a = accessOf(user);
+  if (a === "contractor") return "none";
+  if (a === "admin") return "admin";
+  const t = titleOf(user);
+  if (t === "foreman") return "foreman";
+  if (t === "jrforeman" || t === "lead") return "lead";
+  return "crew";
+}
+const KINDS_FOR = { admin: KINDS, foreman: ["lead", "foreman"], lead: ["lead"], crew: ["lead"], none: [] };
+const kindsFor = (role) => (KINDS_FOR[role] || []).slice();
+const canSee = (role, kind) => kindsFor(role).includes(kind);
+const isMoney = (s) => RP.moneyText(s);
+
+// ── Layouts ───────────────────────────────────────────────────────────────────
+// A saved layout: { order: [key], titles: { key: title }, removed: [key], custom: [{ key, title }] }.
+// The page: default sections plus custom ones, in the saved order (new defaults go where they sit in the default),
+// renamed, removed ones left out (sent back as `removed` so an admin can put them back).
+function layoutFor(kind, saved, role) {
+  const s = saved && typeof saved === "object" ? saved : {};
+  const custom = (Array.isArray(s.custom) ? s.custom : []).filter(c => c && SEC_KEY.test(String(c.key || "")) && /^c_/.test(c.key))
+    .map(c => [c.key, line(c.title, 60) || "Notes", 1, 1]);
+  const all = (DEFAULT_LAYOUT[kind] || []).concat(custom);
+  const order = (Array.isArray(s.order) ? s.order : []).filter(k => all.some(d => d[0] === k));
+  const ordered = order.map(k => all.find(d => d[0] === k)).concat(all.filter(d => !order.includes(d[0])));
+  const removed = new Set(Array.isArray(s.removed) ? s.removed : []);
+  const titles = (s.titles && typeof s.titles === "object") ? s.titles : {};
+  const hideRole = ((HIDDEN_FOR[role] || {})[kind]) || [];
+  const secs = [], gone = [];
+  ordered.forEach(([key, title, typed, isCustom]) => {
+    const t = line(titles[key], 60) || title;
+    const row = { key, title: t, typed: !!typed, custom: !!isCustom, renamed: t !== title };
+    if (hideRole.includes(key)) return;
+    (removed.has(key) ? gone : secs).push(row);
+  });
+  return { kind, secs, removed: role === "admin" ? gone : [] };
+}
+// An admin's edit to one meeting's page. op: rename {key,title} | remove {key} | restore {key} | add {title} | move {key, dir}.
+function planLayout(kind, saved, data, role, newKey) {
+  if (role !== "admin") return { refused: "Only admins change a meeting's sections." };
+  if (!KINDS.includes(kind)) return { refused: "Pick a meeting." };
+  const s = JSON.parse(JSON.stringify(saved && typeof saved === "object" ? saved : {}));
+  s.order = Array.isArray(s.order) ? s.order : []; s.titles = (s.titles && typeof s.titles === "object") ? s.titles : {};
+  s.removed = Array.isArray(s.removed) ? s.removed : []; s.custom = Array.isArray(s.custom) ? s.custom : [];
+  const known = (k) => (DEFAULT_LAYOUT[kind] || []).some(d => d[0] === k) || s.custom.some(c => c && c.key === k);
+  const op = String((data && data.op) || ""), key = String((data && data.key) || "");
+  if (op === "add") {
+    const title = line(data && data.title, 60);
+    if (!title) return { refused: "Name the section first." };
+    if (s.custom.length >= 12) return { refused: "That's the most sections a meeting can add." };
+    const k = "c_" + String(newKey || "").replace(/[^a-z0-9]/g, "").slice(0, 20);
+    if (k.length < 5 || known(k)) return { refused: "Try again." };
+    s.custom.push({ key: k, title });
+    const cur = layoutFor(kind, s, "admin").secs.map(x => x.key);
+    s.order = cur;
+    return { layout: s, key: k };
+  }
+  if (!known(key)) return { refused: "That section isn't on this meeting." };
+  if (op === "rename") {
+    const title = line(data && data.title, 60);
+    if (!title) return { refused: "Name the section first." };
+    s.titles[key] = title;
+  } else if (op === "remove") {
+    if (!s.removed.includes(key)) s.removed.push(key);
+  } else if (op === "restore") {
+    s.removed = s.removed.filter(k => k !== key);
+  } else if (op === "move") {
+    const dir = (data && data.dir) === "up" ? -1 : 1;
+    const cur = layoutFor(kind, s, "admin").secs.map(x => x.key);
+    const i = cur.indexOf(key), j = i + dir;
+    if (i < 0 || j < 0 || j >= cur.length) return { layout: s };
+    [cur[i], cur[j]] = [cur[j], cur[i]];
+    s.order = cur.concat(s.removed.filter(k => !cur.includes(k)));
+  } else return { refused: "Unknown change." };
+  return { layout: s };
+}
+
+// ── Items ─────────────────────────────────────────────────────────────────────
+// A photo the app uploaded to Storage under the meetings' path. Never a link from anywhere else.
+function cleanPhoto(p, user, nowIso) {
+  if (!p || typeof p !== "object") return null;
+  let url = null;
+  try { const x = new URL(String(p.url || "")); url = x.protocol === "https:" && x.hostname === "firebasestorage.googleapis.com" ? x.href : null; } catch (_) { url = null; }
+  const storagePath = String(p.storagePath || "");
+  if (!url || !/^jobs\/_tasks\/task-photos\/mtg_[A-Za-z0-9_-]{1,80}\/[A-Za-z0-9_-]{1,60}\.[a-z0-9]{1,5}$/.test(storagePath)) return null;
+  return { id: safeKey(p.id || storagePath.split("/").pop()).slice(0, 40) || "p", url, storagePath, name: line(p.name, 120) || "Photo",
+    by: String((user && user.name) || ""), at: nowIso };
+}
+const dateOk = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
+// A new item. job: the jobs/<id> record the server read (or null); never the caller's words for it.
+function planAdd(data, user, job, nowIso) {
+  const role = roleOf(user);
+  const kind = String((data && data.kind) || "");
+  if (!canSee(role, kind)) return { refused: kind === "scramble" || kind === "strategy" ? "That meeting is for admins." : "You can't add to that meeting." };
+  const id = String((data && data.id) || "");
+  if (!ITEM_ID.test(id)) return { refused: "Bad item id." };
+  const sec = String((data && data.sec) || "");
+  if (!SEC_KEY.test(sec)) return { refused: "Pick a section." };
+  const text = line(data && data.text, MAX_TEXT + 1);
+  const photos = (Array.isArray(data && data.photos) ? data.photos : []).slice(0, MAX_PHOTOS).map(p => cleanPhoto(p, user, nowIso)).filter(Boolean);
+  if (!text && !photos.length) return { refused: "Type something first." };
+  if (text.length > MAX_TEXT) return { refused: `Keep it under ${MAX_TEXT} characters.` };
+  if (kind !== "strategy" && isMoney(text)) return { refused: MONEY_MSG };
+  if (data && data.jobId && !job) return { refused: "That job isn't in Command Center." };
+  const due = dateOk(data && data.due) ? String(data.due) : "";
+  const who = line(data && data.who, 80);
+  const pick = data && data.pick ? safeKey(data.pick) : "";
+  if (pick && role !== "admin") return { refused: "Only admins pick training items." };
+  const item = {
+    id, kind, sec, text, status: "open",
+    jobId: job ? String(job.id) : "", jobNo: job ? String(job.simproNo || "").replace(/^#/, "") : "", jobName: job ? line(job.name, 120) : "",
+    who, due, photos, pick, via: data && data.via ? safeKey(data.via).slice(0, 20) : "",
+    by: String(user.name || ""), byId: String(user.id || ""), at: nowIso, updatedAt: nowIso,
+  };
+  if (kind !== "strategy" && isMoney(item.jobName)) { item.jobName = ""; }
+  return { item };
+}
+const isOwner = (item, user) => !!item && !!user && ((item.byId && item.byId === user.id) || (!item.byId && lc(item.by) === lc(user.name)));
+// A change to an item already there. action: done | reopen | remove | edit | who | photo | unphoto | sent | unsent
+function planUpdate(action, item, data, user, nowIso) {
+  const role = roleOf(user);
+  if (!item) return { refused: "That item isn't there any more." };
+  if (!canSee(role, item.kind)) return { refused: "You can't change that meeting." };
+  const admin = role === "admin", mine = isOwner(item, user);
+  const stamp = { updatedAt: nowIso };
+  switch (action) {
+    case "done":
+      if (item.status !== "open") return { patch: null };
+      return { patch: { ...stamp, status: "done", doneBy: String(user.name || ""), doneAt: nowIso } };
+    case "reopen":
+      if (item.status === "open") return { patch: null };
+      if (item.status === "removed" && !(mine || admin)) return { refused: "Only who added it, or an admin, can put it back." };
+      return { patch: { ...stamp, status: "open", reopenedBy: String(user.name || ""), reopenedAt: nowIso } };
+    case "remove":
+      if (!(mine || admin)) return { refused: "Only who added it, or an admin, can remove it. Check it off instead." };
+      if (item.status === "removed") return { patch: null };
+      return { patch: { ...stamp, status: "removed", removedBy: String(user.name || ""), removedAt: nowIso } };
+    case "edit": {
+      if (!(mine || admin)) return { refused: "Only who added it, or an admin, can change the words." };
+      const text = line(data && data.text, MAX_TEXT + 1);
+      if (!text) return { refused: "Type something first." };
+      if (text.length > MAX_TEXT) return { refused: `Keep it under ${MAX_TEXT} characters.` };
+      if (item.kind !== "strategy" && isMoney(text)) return { refused: MONEY_MSG };
+      return { patch: { ...stamp, text, editedBy: String(user.name || ""), editedAt: nowIso } };
+    }
+    case "who": {
+      const who = line(data && data.who, 80), due = dateOk(data && data.due) ? String(data.due) : (data && data.due === "" ? "" : (item.due || ""));
+      return { patch: { ...stamp, who, due } };
+    }
+    case "photo": {
+      const have = Array.isArray(item.photos) ? item.photos : [];
+      const add = (Array.isArray(data && data.photos) ? data.photos : []).map(p => cleanPhoto(p, user, nowIso)).filter(Boolean)
+        .filter(p => !have.some(h => h && h.storagePath === p.storagePath));
+      if (!add.length) return { refused: "That photo didn't upload. Try again." };
+      if (have.length + add.length > MAX_PHOTOS) return { refused: `That's the most photos one item holds (${MAX_PHOTOS}).` };
+      return { patch: { ...stamp, photos: have.concat(add) } };
+    }
+    case "unphoto": {
+      const sp = String((data && data.storagePath) || "");
+      const have = Array.isArray(item.photos) ? item.photos : [];
+      const ph = have.find(p => p && p.storagePath === sp);
+      if (!ph) return { patch: null };
+      if (!(admin || mine || lc(ph.by) === lc(user.name))) return { refused: "Only who added the photo, or an admin, can delete it." };
+      return { patch: { ...stamp, photos: have.filter(p => p !== ph) }, removedPhoto: ph };
+    }
+    case "sent": {
+      const needId = String((data && data.needId) || "");
+      if (!/^[A-Za-z0-9_-]{4,120}$/.test(needId)) return { refused: "Bad task id." };
+      return { patch: { ...stamp, needId, sentAt: nowIso, sentBy: String(user.name || "") } };
+    }
+    case "unsent":
+      return { patch: { ...stamp, needId: "", sentAt: "", sentBy: "" } };
+    default:
+      return { refused: "Unknown change." };
+  }
+}
+// What a caller gets back: open items on meetings they see, newest last; plus their own checked-off and removed
+// items from the last 15 minutes (so Undo still works after a reload).
+function viewItems(items, user, nowMs) {
+  const role = roleOf(user), kinds = kindsFor(role);
+  const since = (nowMs || Date.now()) - 15 * 60e3;
+  return (items || []).filter(it => it && kinds.includes(it.kind) && (it.status === "open"
+    || ((it.status === "done" || it.status === "removed") && Date.parse(it.doneAt || it.removedAt || "") > since)))
+    .filter(it => !((HIDDEN_FOR[role] || {})[it.kind] || []).includes(it.sec))
+    .sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
+}
+
+// ── One-time move of what's already on the meeting records ────────────────────
+// The open things typed on the old records become items: this week's record (added.<id>, actions.<id>), last
+// week's action items not marked Done on this week's record, and <kind>__prefs added (the adds that stuck to every
+// week). Ids come from where they were, so running it again adds nothing twice. Nothing on the old records changes.
+const LAYOUT_KEYS = (kind) => (DEFAULT_LAYOUT[kind] || []).map(d => d[0]);
+const secFor = (kind, sec) => (LAYOUT_KEYS(kind).includes(sec) ? sec : kind === "scramble" ? "general" : "notes");
+function importPlan(kind, recs, nowIso) {
+  const out = [];
+  if (!KINDS.includes(kind)) return out;
+  const { cur, curId, prev, prevId, prefs } = recs || {};
+  const push = (src, key, a, sec, extra) => {
+    if (!a || typeof a !== "object") return;
+    const text = line(a.text, MAX_TEXT);
+    if (!text) return;
+    const id = "mi_imp" + fnv(src + "#" + key) + safeKey(key).replace(/_/g, "").slice(-16);
+    if (out.some(o => o.id === id)) return;
+    out.push({ id, kind, sec, text, status: "open",
+      jobId: String(a.jobId || ""), jobNo: String(a.jobNo || "").replace(/^#/, ""), jobName: "",
+      who: line(a.who, 80), due: dateOk(a.due) ? a.due : "", photos: [], pick: "",
+      by: String(a.by || ""), byId: "", at: String(a.at || nowIso), updatedAt: nowIso,
+      imported: src + "#" + key, ...(extra || {}) });
+  };
+  const curRec = cur || {};
+  Object.entries(curRec.added || {}).forEach(([k, a]) => push(curId + ".added", k, a, secFor(kind, a && a.sec)));
+  Object.entries(curRec.actions || {}).forEach(([k, a]) => {
+    if (/^c_/.test(k)) return;   // a copy of last week's, taken from last week below
+    push(curId + ".actions", k, a, "nextsteps", a && a.needId ? { needId: String(a.needId), sentAt: String(a.sentAt || ""), sentBy: String(a.sentBy || "") } : null);
+  });
+  const carried = curRec.carried || {};
+  Object.entries((prev && prev.actions) || {}).forEach(([k, a]) => {
+    if (carried[k] === "done" || carried["c_" + k] === "done") return;
+    push(prevId + ".actions", k, a, "nextsteps", a && a.needId ? { needId: String(a.needId), sentAt: String(a.sentAt || ""), sentBy: String(a.sentBy || "") } : null);
+  });
+  Object.entries((prefs && prefs.added) || {}).forEach(([k, a]) => push(kind + "__prefs.added", k, a, secFor(kind, a && a.sec)));
+  // Old typed text never carries a dollar figure onto a page others see.
+  return out.filter(it => kind === "strategy" || !isMoney(it.text));
+}
+
+module.exports = { KINDS, LABEL, MAX_TEXT, MAX_PHOTOS, ITEM_ID, MONEY_MSG, DEFAULT_LAYOUT, HIDDEN_FOR, roleOf, kindsFor, canSee, isMoney,
+  layoutFor, planLayout, cleanPhoto, planAdd, planUpdate, isOwner, viewItems, importPlan, safeKey };

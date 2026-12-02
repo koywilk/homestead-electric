@@ -1,0 +1,131 @@
+// meeting-items-test.js — SW v699. The meetings' running list (functions/meetingItems.js): who sees which meeting,
+// the dollar check, adds, check off and Undo, remove, photos, admins' section edits, and the one-time move of what
+// is already typed on the old meeting records. Pure: no Firebase. Runs in prebuild.
+"use strict";
+const MI = require("../functions/meetingItems.js");
+const fs = require("fs"), path = require("path");
+let fails = 0;
+const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++; };
+const T = "2026-12-02T15:00:00.000Z";
+
+const koy = { id: "koy", name: "Koy Wilkinson", access: "admin", title: "foreman" };
+const josh = { id: "josh", name: "Josh Cloward", role: "admin" };
+const keegan = { id: "keegan", name: "Keegan Wilkinson", title: "foreman", access: "standard" };
+const jr = { id: "colby", name: "Colby Ward", title: "jrforeman", access: "standard" };
+const lead = { id: "gage", name: "Gage Lund", title: "lead", access: "limited" };
+const crew = { id: "seth", name: "Seth Doe", title: "", access: "limited" };
+const sub = { id: "gc", name: "Some GC", access: "contractor" };
+const gone = { id: "old", name: "Old Guy", title: "foreman", active: false };
+
+// ── Who sees which meeting (Koy, Dec 1) ──
+ok(MI.roleOf(koy) === "admin" && MI.roleOf(josh) === "admin", "admins by access, and the legacy admin role");
+ok(MI.roleOf(keegan) === "foreman" && MI.roleOf(jr) === "lead" && MI.roleOf(lead) === "lead" && MI.roleOf(crew) === "crew", "foreman, jr. foreman / lead, crew from the Team title");
+ok(MI.roleOf(sub) === "none" && MI.roleOf(gone) === "none" && MI.roleOf(null) === "none", "contractors and people turned off see no meetings");
+ok(MI.kindsFor("admin").join() === "scramble,lead,foreman,strategy", "admins: all four meetings");
+ok(MI.kindsFor("foreman").join() === "lead,foreman", "foremen: Lead and Foreman (\"No, foremen only\")");
+ok(MI.kindsFor("lead").join() === "lead" && MI.kindsFor("crew").join() === "lead", "jr. foremen, leads and crew: the Lead Meeting (\"Crew can add\")");
+ok(!MI.canSee("foreman", "scramble") && !MI.canSee("lead", "foreman") && !MI.canSee("crew", "strategy"), "\"scramble is only admin\"; Strategy admins only");
+
+// ── Adds ──
+const add = (u, d, job) => MI.planAdd({ id: "mi_abc1234", kind: "lead", sec: "notes", text: "Bring the lift", ...d }, u, job || null, T);
+let a = add(crew);
+ok(a.item && a.item.status === "open" && a.item.by === "Seth Doe" && a.item.byId === "seth" && a.item.at === T, "crew can add to the Lead Meeting, with their name on it");
+ok(add(lead, { kind: "foreman" }).refused, "a lead can't add to the Foreman Meeting");
+ok(add(keegan, { kind: "scramble" }).refused && add(keegan, { kind: "strategy" }).refused, "a foreman can't add to the Scramble or Strategy");
+ok(add(koy, { kind: "scramble", sec: "general" }).item, "an admin adds to the Scramble");
+ok(add(crew, { text: "Panel was $4,500 over" }).refused === MI.MONEY_MSG, "dollar figures refused on the Lead Meeting");
+ok(add(keegan, { kind: "foreman", text: "Sell price 12k on the change" }).refused === MI.MONEY_MSG, "money words with an amount refused on the Foreman Meeting");
+ok(add(koy, { kind: "strategy", sec: "notes", text: "Invoice $12,400 this week" }).item, "dollars are fine on the Friday Strategy (owners only)");
+ok(add(crew, { text: "Hours at 92% of bid, 3 days left, PO 12345 on job 1291" }).item, "margin %, hours, days, PO and job numbers pass");
+ok(add(crew, { text: "" }).refused && add(crew, { text: "x".repeat(601) }).refused, "empty and too-long text refused");
+ok(add(crew, { id: "bad id" }).refused && add(crew, { sec: "Bad Sec!" }).refused, "bad ids and section keys refused");
+const job = { id: "j1", simproNo: "#1383", name: "1383 Shaikh Residence - Kamas" };
+a = add(crew, { jobId: "j1", jobNo: "9999", jobName: "Typed name" }, job);
+ok(a.item.jobId === "j1" && a.item.jobNo === "1383" && a.item.jobName === "1383 Shaikh Residence - Kamas", "the job's number and name come from Command Center, never the typed words");
+ok(add(crew, { jobId: "nope" }, null).refused, "a job that isn't in Command Center is refused");
+const photo = { url: "https://firebasestorage.googleapis.com/v0/b/x/o/a.jpg", storagePath: "jobs/_tasks/task-photos/mtg_lead/p1.jpg", name: "a.jpg" };
+a = add(crew, { text: "", photos: [photo, { url: "https://evil.example/a.jpg", storagePath: "jobs/_tasks/task-photos/mtg_lead/p2.jpg" }, { url: photo.url, storagePath: "other/p.jpg" }] });
+ok(a.item && a.item.photos.length === 1 && a.item.photos[0].by === "Seth Doe", "a photo alone is an item; only the app's own Storage photos under the meetings path are kept");
+ok(add(lead, { sec: "training", pick: "tp_696_x" }).refused && add(koy, { sec: "training", pick: "tp_696_x" }).item.pick === "tp_696_x", "only admins add Training picks");
+
+// ── Check off, Undo, remove, edit ──
+const it = add(lead).item;
+let u = MI.planUpdate("done", it, {}, crew, T);
+ok(u.patch && u.patch.status === "done" && u.patch.doneBy === "Seth Doe", "anyone on the meeting checks an item off");
+const done = { ...it, ...u.patch };
+ok(MI.planUpdate("reopen", done, {}, crew, T).patch.status === "open", "Undo puts a checked item back");
+ok(MI.planUpdate("done", done, {}, crew, T).patch === null, "checking a checked item does nothing");
+ok(MI.planUpdate("remove", it, {}, crew, T).refused, "crew can't remove someone else's item");
+ok(MI.planUpdate("remove", it, {}, lead, T).patch.status === "removed" && MI.planUpdate("remove", it, {}, koy, T).patch.status === "removed", "who added it, or an admin, removes it");
+const rem = { ...it, status: "removed" };
+ok(MI.planUpdate("reopen", rem, {}, crew, T).refused && MI.planUpdate("reopen", rem, {}, lead, T).patch.status === "open", "only who added it (or an admin) puts a removed one back");
+ok(MI.planUpdate("edit", it, { text: "Bring the big lift" }, lead, T).patch.text === "Bring the big lift" && MI.planUpdate("edit", it, { text: "x" }, crew, T).refused, "the words: who added it or an admin");
+ok(MI.planUpdate("edit", it, { text: "costs $500" }, lead, T).refused === MI.MONEY_MSG, "an edit can't sneak a dollar figure in");
+ok(MI.planUpdate("done", { ...it, kind: "foreman" }, {}, lead, T).refused, "a lead can't touch a Foreman Meeting item");
+ok(MI.planUpdate("photo", it, { photos: [photo] }, crew, T).patch.photos.length === 1, "anyone on the meeting adds a photo to an item");
+const withPh = { ...it, photos: [{ ...photo, by: "Seth Doe" }] };
+ok(MI.planUpdate("unphoto", withPh, { storagePath: photo.storagePath }, crew, T).patch.photos.length === 0 && MI.planUpdate("unphoto", withPh, { storagePath: photo.storagePath }, { ...keegan, title: "lead" }, T).refused, "a photo comes off by who added it, the item's owner or an admin");
+ok(MI.planUpdate("who", it, { who: "Gage Lund", due: "2026-12-05" }, crew, T).patch.due === "2026-12-05", "who and when on an action item");
+ok(MI.planUpdate("sent", it, { needId: "n_mtg_1" }, crew, T).patch.needId === "n_mtg_1" && MI.planUpdate("sent", it, { needId: "../x" }, crew, T).refused, "Send to My Day records the task id");
+ok(MI.planUpdate("nope", it, {}, koy, T).refused && MI.planUpdate("done", null, {}, koy, T).refused, "unknown changes and missing items refused");
+
+// ── What a person gets back ──
+const items = [
+  { id: "1", kind: "lead", sec: "notes", status: "open", at: "2" }, { id: "2", kind: "lead", sec: "hours", status: "open", at: "1" },
+  { id: "3", kind: "foreman", sec: "notes", status: "open", at: "1" }, { id: "4", kind: "strategy", sec: "notes", status: "open", at: "1" },
+  { id: "5", kind: "lead", sec: "notes", status: "done", doneAt: new Date(Date.parse(T) - 5 * 60e3).toISOString(), at: "1" },
+  { id: "6", kind: "lead", sec: "notes", status: "done", doneAt: "2026-11-01T00:00:00Z", at: "1" }];
+const now = Date.parse(T);
+ok(MI.viewItems(items, crew, now).map(x => x.id).join() === "5,1", "crew: Lead items, not Hours and margin, just-checked ones for Undo, oldest first");
+ok(MI.viewItems(items, keegan, now).map(x => x.id).sort().join() === "1,2,3,5", "foremen: Lead (with Hours and margin) and Foreman");
+ok(MI.viewItems(items, koy, now).length === 5 && !MI.viewItems(items, koy, now).some(x => x.id === "6"), "admins: everything open; long-checked items gone");
+
+// ── Section layouts ──
+let L = MI.layoutFor("lead", null, "crew");
+ok(L.secs.map(s => s.key).join() === "notes,highlight,lowlight,training,schedule,upcoming,crewout,nextsteps", "the Lead page in its Doc's order; crew don't get Hours and margin");
+ok(MI.layoutFor("lead", null, "lead").secs.some(s => s.key === "hours"), "jr. foremen and leads keep Hours and margin (% only)");
+ok(MI.layoutFor("foreman", null, "admin").secs.map(s => s.key).join() === "jobs,notes,guys,nextsteps", "Foreman: Jobs, Notes, Guys, Action items (Team check is gone)");
+ok(MI.layoutFor("scramble", null, "admin").secs[0].key === "general" && MI.layoutFor("scramble", null, "admin").secs[0].typed, "Scramble opens with General");
+ok(MI.planLayout("lead", null, { op: "rename", key: "notes", title: "Notes" }, "foreman").refused, "only admins change sections");
+let p = MI.planLayout("lead", null, { op: "rename", key: "highlight", title: "Wins" }, "admin");
+ok(MI.layoutFor("lead", p.layout, "admin").secs.find(s => s.key === "highlight").title === "Wins", "rename a section");
+p = MI.planLayout("lead", p.layout, { op: "remove", key: "lowlight" }, "admin");
+L = MI.layoutFor("lead", p.layout, "admin");
+ok(!L.secs.some(s => s.key === "lowlight") && L.removed.some(s => s.key === "lowlight") && MI.layoutFor("lead", p.layout, "crew").removed.length === 0, "remove a section; admins see it under Put back");
+p = MI.planLayout("lead", p.layout, { op: "restore", key: "lowlight" }, "admin");
+ok(MI.layoutFor("lead", p.layout, "admin").secs.some(s => s.key === "lowlight"), "put a section back");
+p = MI.planLayout("lead", p.layout, { op: "add", title: "Safety" }, "admin", "k9x2abc");
+L = MI.layoutFor("lead", p.layout, "crew");
+ok(p.key === "c_k9x2abc" && L.secs.some(s => s.key === "c_k9x2abc" && s.title === "Safety" && s.typed && s.custom), "add a section: typed, everyone on the meeting sees it");
+p = MI.planLayout("lead", p.layout, { op: "move", key: "c_k9x2abc", dir: "up" }, "admin");
+const order = MI.layoutFor("lead", p.layout, "admin").secs.map(s => s.key);
+ok(order.indexOf("c_k9x2abc") === order.length - 2, "move a section up one");
+ok(MI.planLayout("lead", p.layout, { op: "rename", key: "nope", title: "x" }, "admin").refused && MI.planLayout("lead", null, { op: "add", title: "" }, "admin", "abc12").refused, "unknown sections and blank names refused");
+
+// ── One-time move of the old records ──
+const cur = { added: { a1: { sec: "notes", text: "Truck 4 needs tires", by: "Koy Wilkinson", at: "2026-12-01T10:00:00Z" }, a2: { sec: "team", text: "Old team note", by: "Koy" }, a3: { sec: "notes", text: "Sold for $9,000" } },
+  actions: { x1: { sec: "notes", text: "Call the inspector", who: "Gage Lund", due: "2026-12-04", needId: "n1", sentAt: "s" }, c_y1: { text: "copy of last week" } }, carried: { y2: "done" } };
+const prev = { actions: { y1: { text: "Order the gear", who: "Koy Wilkinson" }, y2: { text: "Done already" } } };
+const prefs = { added: { z1: { sec: "waiting", text: "1291 Ashcraft waiting on GC", jobId: "j9", jobNo: "1291" } } };
+const imp = MI.importPlan("lead", { cur, curId: "lead_2026-12-02", prev, prevId: "lead_2026-11-25", prefs }, T);
+ok(imp.length === 5, "this week's adds and action items, last week's not-Done action items and the sticky adds come over");
+ok(imp.every(x => MI.ITEM_ID.test(x.id)) && new Set(imp.map(x => x.id)).size === imp.length, "each with an id from where it was");
+ok(MI.importPlan("lead", { cur, curId: "lead_2026-12-02", prev, prevId: "lead_2026-11-25", prefs }, T).map(x => x.id).join() === imp.map(x => x.id).join(), "the same ids every time, so it never adds twice");
+ok(imp.find(x => x.text === "Old team note").sec === "notes" && imp.find(x => x.text === "1291 Ashcraft waiting on GC").sec === "notes", "a section the page no longer has lands in Notes");
+ok(imp.find(x => x.text === "Call the inspector").sec === "nextsteps" && imp.find(x => x.text === "Call the inspector").needId === "n1", "action items keep who, when and their My Day task");
+ok(!imp.some(x => /\$/.test(x.text)) && !imp.some(x => x.text === "Done already") && !imp.some(x => x.text === "copy of last week"), "no dollar figures, nothing marked Done, no carried copies");
+ok(MI.importPlan("strategy", { cur: { added: { s: { sec: "numbers", text: "Sold for $9,000" } } }, curId: "strategy_2026-12-04" }, T).length === 1, "Strategy keeps its dollars (owners only)");
+
+// ── Wiring: the callable, the rules ──
+const idx = fs.readFileSync(path.join(__dirname, "..", "functions", "index.js"), "utf8");
+const body = idx.slice(idx.indexOf("exports.meetingsApi"), idx.indexOf("exports.meetingsApi") + 9000);
+ok(/const user = await requireMember\(data\)/.test(body) && /_mi\.roleOf\(user\)/.test(body), "meetingsApi: live team PIN, role from the Team record");
+ok(/role !== "admin"\) throw new functions\.https\.HttpsError\("permission-denied", "The Friday Strategy is for admins\."\)/.test(body), "meetingsApi: Strategy records to admins only");
+ok(/if \(s\.exists\) \{ out = \{ ok: true, item:/.test(body), "meetingsApi: a retried add adds nothing twice");
+ok(/batch\.create\(/.test(body) && !/batch\.(set|update|delete)\(/.test(body), "meetingsApi: the move only creates items that aren't there");
+const rules = fs.readFileSync(path.join(__dirname, "..", "firestore.rules"), "utf8");
+ok(/allow get: if !meetingId\.matches\('strategy_\.\*'\);/.test(rules) && /allow list: if resource\.data\.type != 'strategy' && resource\.data\.type != 'strategy_prefs';/.test(rules), "rules: Friday Strategy records can't be read from a browser");
+ok(!/match \/meeting_items/.test(rules) && !/match \/meeting_layouts/.test(rules) && /match \/\{document=\*\*\} \{\s*allow read, write: if false;/.test(rules), "rules: the running list and layouts are server only (catch-all)");
+
+if (fails) { console.error(`meeting-items-test: ${fails} failed`); process.exit(1); }
+console.log("meeting-items-test: all passed");

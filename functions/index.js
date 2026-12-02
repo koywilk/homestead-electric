@@ -7815,6 +7815,122 @@ exports.teamContacts = functions.https.onCall(async (data) => {
   return { ok: true, contacts };
 });
 
+// ─── Meetings' running list (SW v699) ─────────────────────────────────────────
+// Koy, 2026-12-01: "Build and deploy. I really like the mockups so let's just do it." One running list of items
+// per meeting (meeting_items), each meeting's page in its Google Doc's order (meeting_layouts, admins edit), and
+// who sees which meeting from their Team record: admins all four; foremen Lead + Foreman; jr. foremen, leads and
+// crew the Lead Meeting. Dollar figures refused everywhere but the Friday Strategy. Rules and shapes:
+// functions/meetingItems.js (tested by scripts/meeting-items-test.js). Both collections are server only
+// (firestore.rules' catch-all). Also the one way to read a Friday Strategy record now (dollars; rules lock
+// meetings/strategy_* to the server): { action: "record" } and { action: "weeks" }, admins only. Deploy ONLY this one:
+//   FUNCTIONS_DISCOVERY_TIMEOUT=120 firebase deploy --only functions:meetingsApi --project homestead-electric
+const _mi = require("./meetingItems.js");
+exports.meetingsApi = functions.https.onCall(async (data) => {
+  const user = await requireMember(data);
+  const role = _mi.roleOf(user);
+  const kinds = _mi.kindsFor(role);
+  if (!kinds.length) throw new functions.https.HttpsError("permission-denied", "Meetings are for the Homestead team.");
+  const act = String((data && data.action) || "list");
+  const nowIso = new Date().toISOString();
+  const items = db.collection("meeting_items");
+  const layouts = db.collection("meeting_layouts");
+  if (act === "list") {
+    const since = new Date(Date.now() - 15 * 60e3).toISOString();
+    const [open, recent, ls] = await Promise.all([
+      items.where("status", "==", "open").limit(3000).get(),
+      items.where("updatedAt", ">", since).limit(500).get(),
+      layouts.get(),
+    ]);
+    const byId = new Map();
+    open.docs.concat(recent.docs).forEach(d => byId.set(d.id, { ...d.data(), id: d.id }));
+    const saved = {}; ls.docs.forEach(d => { saved[d.id] = d.data(); });
+    const lay = {}; kinds.forEach(k => { lay[k] = _mi.layoutFor(k, saved[k], role); });
+    return { ok: true, role, kinds, me: user.name || "", meId: user.id || "", layouts: lay, items: _mi.viewItems(Array.from(byId.values()), user, Date.now()) };
+  }
+  if (act === "add") {
+    const id = String((data && data.id) || "");
+    if (!_mi.ITEM_ID.test(id)) throw new functions.https.HttpsError("invalid-argument", "Bad item id.");
+    const jobId = String((data && data.jobId) || "");
+    if (jobId && !/^[A-Za-z0-9_-]{1,120}$/.test(jobId)) throw new functions.https.HttpsError("invalid-argument", "Bad job id.");
+    let out = null;
+    await db.runTransaction(async (tx) => {
+      const ref = items.doc(id);
+      const [s, js] = await Promise.all([tx.get(ref), jobId ? tx.get(db.collection("jobs").doc(jobId)) : Promise.resolve(null)]);
+      if (s.exists) { out = { ok: true, item: { ...s.data(), id } }; return; }   // a retried call adds nothing twice
+      const jd = js && js.exists ? (js.data() || {}) : null;
+      const job = jd ? { id: jobId, ...(jd.data && typeof jd.data === "object" ? jd.data : jd) } : null;
+      const p = _mi.planAdd(data, user, job, nowIso);
+      if (p.refused) { out = { ok: false, refused: p.refused }; return; }
+      tx.set(ref, p.item);
+      out = { ok: true, item: p.item };
+    });
+    return out;
+  }
+  if (["done", "reopen", "remove", "edit", "who", "photo", "unphoto", "sent", "unsent"].includes(act)) {
+    const id = String((data && data.id) || "");
+    if (!_mi.ITEM_ID.test(id)) throw new functions.https.HttpsError("invalid-argument", "Bad item id.");
+    let out = null;
+    await db.runTransaction(async (tx) => {
+      const ref = items.doc(id);
+      const s = await tx.get(ref);
+      const p = _mi.planUpdate(act, s.exists ? { ...s.data(), id } : null, data, user, nowIso);
+      if (p.refused) { out = { ok: false, refused: p.refused }; return; }
+      if (p.patch) tx.update(ref, p.patch);
+      out = { ok: true, item: { ...(s.data() || {}), ...(p.patch || {}), id } };
+    });
+    return out;
+  }
+  if (act === "layout") {
+    const kind = String((data && data.kind) || "");
+    let out = null;
+    await db.runTransaction(async (tx) => {
+      const ref = layouts.doc(_mi.KINDS.includes(kind) ? kind : "_none");
+      const s = await tx.get(ref);
+      const p = _mi.planLayout(kind, s.exists ? s.data() : null, data, role, Math.random().toString(36).slice(2, 10));
+      if (p.refused) { out = { ok: false, refused: p.refused }; return; }
+      tx.set(ref, { ...p.layout, updatedAt: nowIso, updatedBy: user.name || "" });
+      out = { ok: true, key: p.key || "", layout: _mi.layoutFor(kind, p.layout, role) };
+    });
+    return out;
+  }
+  if (act === "import") {
+    // This week's open things from the old meeting records, once (ids from where they were).
+    const kind = String((data && data.kind) || ""), date = String((data && data.date) || ""), prevDate = String((data && data.prevDate) || "");
+    if (!kinds.includes(kind)) throw new functions.https.HttpsError("permission-denied", "You can't open that meeting.");
+    const okDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && Math.abs(Date.parse(d + "T12:00:00Z") - Date.now()) < 21 * 864e5;
+    if (!okDate(date) || (prevDate && !/^\d{4}-\d{2}-\d{2}$/.test(prevDate))) throw new functions.https.HttpsError("invalid-argument", "Bad meeting date.");
+    const curId = `${kind}_${date}`, prevId = prevDate ? `${kind}_${prevDate}` : "";
+    const [c, pv, pf] = await Promise.all([db.collection("meetings").doc(curId).get(), prevId ? db.collection("meetings").doc(prevId).get() : Promise.resolve(null),
+      db.collection("meetings").doc(kind + "__prefs").get()]);
+    const plan = _mi.importPlan(kind, { cur: c.exists ? c.data() : null, curId, prev: pv && pv.exists ? pv.data() : null, prevId, prefs: pf.exists ? pf.data() : null }, nowIso);
+    if (!plan.length) return { ok: true, added: 0 };
+    const refs = plan.map(it => items.doc(it.id));
+    let added = 0;
+    for (let i = 0; i < refs.length; i += 200) {
+      const chunk = refs.slice(i, i + 200);
+      const snaps = await db.getAll(...chunk);
+      const batch = db.batch();
+      snaps.forEach((sn, k) => { if (!sn.exists) { batch.create(chunk[k], plan[i + k]); added++; } });
+      await batch.commit();
+    }
+    return { ok: true, added };
+  }
+  if (act === "record" || act === "weeks") {
+    // The Friday Strategy's own records (dollars): admins only, through here only.
+    if (role !== "admin") throw new functions.https.HttpsError("permission-denied", "The Friday Strategy is for admins.");
+    if (act === "weeks") {
+      const s = await db.collection("meetings").where("type", "==", "strategy").select("date").get();
+      return { ok: true, weeks: s.docs.map(d => (d.data() || {}).date).filter(Boolean).sort().reverse() };
+    }
+    const ids = (Array.isArray(data && data.ids) ? data.ids : []).map(String).slice(0, 4);
+    if (!ids.length || ids.some(x => !/^strategy_(\d{4}-\d{2}-\d{2}|_prefs)$/.test(x))) throw new functions.https.HttpsError("invalid-argument", "Bad meeting id.");
+    const snaps = await db.getAll(...ids.map(x => db.collection("meetings").doc(x)));
+    const recs = {}; snaps.forEach((sn, i) => { recs[ids[i]] = sn.exists ? sn.data() : null; });
+    return { ok: true, records: recs };
+  }
+  throw new functions.https.HttpsError("invalid-argument", "Unknown meetings action.");
+});
+
 // ─── Reports in the Claude tab (SW v616) ─────────────────────────────────────
 // Koy, 2026-11-05: reports "easily accessable from the claude section in
 // dashboard", "from here on any reports will go there as well organized

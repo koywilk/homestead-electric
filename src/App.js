@@ -8607,7 +8607,7 @@ const Spinner = ({size=12, color="currentColor", stroke=2, style={}}) => (
 // publish with no deploy at all, only the `file` line below changes — no
 // button, no tab, no caller.
 /* SOPS_START */
-const SOP_FILES_INLINE = [{"key":"activity","title":"Activity — Crew Guide","file":"/sops/activity.html"},{"key":"biditems","title":"Bid Items — Crew Guide","file":"/sops/biditems.html"},{"key":"changeorders","title":"Change Orders — Crew & Office Guide","file":"/sops/changeorders.html"},{"key":"commercialmode","title":"Commercial Mode — Guide","file":"/sops/commercialmode.html"},{"key":"completed","title":"Completed — Guide","file":"/sops/completed.html"},{"key":"crewlink","title":"The Crew Link — Live Plans for the Field","file":"/sops/crewlink.html"},{"key":"dashboard","title":"Dashboard — Live Office Dashboard Guide","file":"/sops/dashboard.html"},{"key":"finish","title":"Finish Tab — Crew Guide","file":"/sops/finish.html"},{"key":"gcportal","title":"The GC Portal — Office Guide","file":"/sops/gcportal.html"},{"key":"gear","title":"Gear — Commercial Phase Guide","file":"/sops/gear.html"},{"key":"generatorlink","title":"The Generator Link — Homeowner Picks Their Loads","file":"/sops/generatorlink.html"},{"key":"homeruns","title":"Home Runs — Crew Guide","file":"/sops/homeruns.html"},{"key":"jobinfo","title":"Job Info — Crew Guide","file":"/sops/jobinfo.html"},{"key":"jobprep","title":"Job Prep — Office Guide","file":"/sops/jobprep.html"},{"key":"jobstart","title":"Job Start — Commercial Pre-Con Guide","file":"/sops/jobstart.html"},{"key":"lighting","title":"Lighting — Commercial Phase Guide","file":"/sops/lighting.html"},{"key":"lightinglinks","title":"Lighting Links — Collab, Hub & Loads","file":"/sops/lightinglinks.html"},{"key":"liveviewlink","title":"The Live View Link — Home Runs Progress","file":"/sops/liveviewlink.html"},{"key":"materials","title":"Materials — Commercial Ordering Guide","file":"/sops/materials.html"},{"key":"myday","title":"My Day — Crew Guide","file":"/sops/myday.html"},{"key":"needs","title":"Needs — Crew Guide","file":"/sops/needs.html"},{"key":"openitems","title":"Open Items — Crew Guide","file":"/sops/openitems.html"},{"key":"panelizedlighting","title":"Panelized Lighting — Crew Guide","file":"/sops/panelizedlighting.html"},{"key":"photos","title":"Photos — Crew Guide","file":"/sops/photos.html"},{"key":"planslinks","title":"Plans & Links — Crew Guide","file":"/sops/planslinks.html"},{"key":"power","title":"Power — Commercial Phase Guide","file":"/sops/power.html"},{"key":"projects","title":"Projects — Office & Crew Guide","file":"/sops/projects.html"},{"key":"qc","title":"QC Walks — Crew Guide","file":"/sops/qc.html"},{"key":"questionlinks","title":"Question Links — GCs, Designers & Homeowners","file":"/sops/questionlinks.html"},{"key":"questions","title":"Job Questions — Crew Guide","file":"/sops/questions.html"},{"key":"returntrips","title":"Return Trips — Crew Guide","file":"/sops/returntrips.html"},{"key":"rough","title":"Rough Tab — Crew Guide","file":"/sops/rough.html"},{"key":"scoreboard","title":"Scoreboard — Office Guide","file":"/sops/scoreboard.html"},{"key":"settings","title":"Settings — Devices, App Versions & the Version Lock","file":"/sops/settings.html"},{"key":"tapelight","title":"Tape Light — Crew Guide","file":"/sops/tapelight.html"},{"key":"tools","title":"Tools — Field Calculators Guide","file":"/sops/tools.html"},{"key":"underground","title":"Underground — Commercial Phase Guide","file":"/sops/underground.html"}];
+const SOP_FILES_INLINE = [{"key":"activity","title":"Activity — Crew Guide","file":"/sops/activity.html"},{"key":"biditems","title":"Bid Items — Crew Guide","file":"/sops/biditems.html"},{"key":"changeorders","title":"Change Orders — Crew & Office Guide","file":"/sops/changeorders.html"},{"key":"commercialmode","title":"Commercial Mode — Guide","file":"/sops/commercialmode.html"},{"key":"completed","title":"Completed — Guide","file":"/sops/completed.html"},{"key":"crewlink","title":"The Crew Link — Live Plans for the Field","file":"/sops/crewlink.html"},{"key":"dashboard","title":"Dashboard — Live Office Dashboard Guide","file":"/sops/dashboard.html"},{"key":"finish","title":"Finish Tab — Crew Guide","file":"/sops/finish.html"},{"key":"gcportal","title":"The GC Portal — Office Guide","file":"/sops/gcportal.html"},{"key":"gear","title":"Gear — Commercial Phase Guide","file":"/sops/gear.html"},{"key":"generatorlink","title":"The Generator Link — Homeowner Picks Their Loads","file":"/sops/generatorlink.html"},{"key":"homeruns","title":"Home Runs — Crew Guide","file":"/sops/homeruns.html"},{"key":"jobinfo","title":"Job Info — Crew Guide","file":"/sops/jobinfo.html"},{"key":"jobprep","title":"Job Prep — Office Guide","file":"/sops/jobprep.html"},{"key":"jobstart","title":"Job Start — Commercial Pre-Con Guide","file":"/sops/jobstart.html"},{"key":"lighting","title":"Lighting — Commercial Phase Guide","file":"/sops/lighting.html"},{"key":"lightinglinks","title":"Lighting Links — Collab, Hub & Loads","file":"/sops/lightinglinks.html"},{"key":"liveviewlink","title":"The Live View Link — Home Runs Progress","file":"/sops/liveviewlink.html"},{"key":"materials","title":"Materials — Commercial Ordering Guide","file":"/sops/materials.html"},{"key":"meetings","title":"Meetings — Crew & Office Guide","file":"/sops/meetings.html"},{"key":"myday","title":"My Day — Crew Guide","file":"/sops/myday.html"},{"key":"needs","title":"Needs — Crew Guide","file":"/sops/needs.html"},{"key":"openitems","title":"Open Items — Crew Guide","file":"/sops/openitems.html"},{"key":"panelizedlighting","title":"Panelized Lighting — Crew Guide","file":"/sops/panelizedlighting.html"},{"key":"photos","title":"Photos — Crew Guide","file":"/sops/photos.html"},{"key":"planslinks","title":"Plans & Links — Crew Guide","file":"/sops/planslinks.html"},{"key":"power","title":"Power — Commercial Phase Guide","file":"/sops/power.html"},{"key":"projects","title":"Projects — Office & Crew Guide","file":"/sops/projects.html"},{"key":"qc","title":"QC Walks — Crew Guide","file":"/sops/qc.html"},{"key":"questionlinks","title":"Question Links — GCs, Designers & Homeowners","file":"/sops/questionlinks.html"},{"key":"questions","title":"Job Questions — Crew Guide","file":"/sops/questions.html"},{"key":"returntrips","title":"Return Trips — Crew Guide","file":"/sops/returntrips.html"},{"key":"rough","title":"Rough Tab — Crew Guide","file":"/sops/rough.html"},{"key":"scoreboard","title":"Scoreboard — Office Guide","file":"/sops/scoreboard.html"},{"key":"settings","title":"Settings — Devices, App Versions & the Version Lock","file":"/sops/settings.html"},{"key":"tapelight","title":"Tape Light — Crew Guide","file":"/sops/tapelight.html"},{"key":"tools","title":"Tools — Field Calculators Guide","file":"/sops/tools.html"},{"key":"underground","title":"Underground — Commercial Phase Guide","file":"/sops/underground.html"}];
 /* SOPS_END */
 
 // Optional polish only. A guide needs NO entry here — its title comes from the
@@ -54507,20 +54507,443 @@ const STRAT_SRC = {
   notes: "This week's notes. Starts empty every Friday.",
 };
 const stratMoney = (n) => n == null ? "—" : (n < 0 ? "−" : "") + (odMoney(Math.abs(n)) || "$0");
-function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, flags, onOpenJob, onGoTab, money = true }) {
+// ── Meetings' running list (SW v699, Koy 2026-12-01: "Build and deploy. I really like the mockups so let's just do it") ──
+// One running list of items per meeting, read and written only through the meetingsApi callable (live team PIN;
+// functions/meetingItems.js decides who may do what). An item stays open until someone checks it off: checked items
+// "Disappear right away" with a short Undo. Anyone who sees a meeting types into it and adds photos ("anybody can
+// type into it, put pictures"). Who sees which meeting: admins all four; foremen Lead + Foreman; jr. foremen, leads
+// and crew the Lead Meeting. No dollar figures on any meeting but the Friday Strategy (checked here as you type, and
+// again on the server). One shared store, so My Day, the Meetings tab and the Add to a meeting button agree.
+const MTG_LABEL = { scramble: "Weekly Scramble", lead: "Lead Meeting", foreman: "Foreman Meeting", strategy: "Friday Strategy" };
+const MTG_WHEN = { scramble: "Tue 4:00", lead: "Wed 6:30", foreman: "Wed 7:00", strategy: "Fri 8:00" };
+const MTG_ORDER = ["scramble", "lead", "foreman", "strategy"];
+const MTG_MONEY_MSG = "Leave dollar figures out. Foremen, leads and crew see this meeting.";
+// Before the server answers: the client's own guess from the Team record (the server decides).
+function mtgRoleGuess(rec) {
+  if (!rec) return "none";
+  const a = getAccess(rec);
+  if (a === "contractor") return "none";
+  if (a === "admin") return "admin";
+  const t = MyJobsModel.titleOf(rec);
+  return t === "foreman" ? "foreman" : t === "jrforeman" || t === "lead" ? "lead" : "crew";
+}
+const MTG_KINDS_FOR = { admin: MTG_ORDER, foreman: ["lead", "foreman"], lead: ["lead"], crew: ["lead"], none: [] };
+const mtgNewId = () => "mi_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8).replace(/[^a-z0-9]/g, "0");
+const mtgStore = (() => {
+  let st = { loaded: false, err: "", role: "", kinds: [], layouts: {}, items: [], me: "", meId: "" };
+  const subs = new Set();
+  let who = null, inflight = null, lastAt = 0;
+  const set = (p) => { st = { ...st, ...p }; subs.forEach(f => { try { f(st); } catch (e) {} }); };
+  const call = (action, payload) => memberCallable("meetingsApi", who, { timeout: 60000 })({ action, ...(payload || {}) }).then(r => (r && r.data) || {});
+  const refresh = (identity, force) => {
+    if (identity && identity.pin && !identity._standIn) who = identity;
+    if (!who || !who.pin) return Promise.resolve(st);
+    if (inflight) return inflight;
+    if (!force && st.loaded && Date.now() - lastAt < 20e3) return Promise.resolve(st);
+    inflight = call("list").then(d => { lastAt = Date.now(); set({ loaded: true, err: "", role: d.role || "", kinds: d.kinds || [], layouts: d.layouts || {}, items: Array.isArray(d.items) ? d.items : [], me: d.me || "", meId: d.meId || "" }); },
+      e => set({ loaded: true, err: (e && e.message) || "Couldn't reach the meetings." })).then(() => { inflight = null; return st; });
+    return inflight;
+  };
+  const upsert = (item) => { if (!item || !item.id) return; set({ items: st.items.filter(x => x.id !== item.id).concat([item]) }); };
+  const act = async (action, payload) => {
+    if (!who || !who.pin) throw new Error("Sign in again to save.");
+    const d = await call(action, payload);
+    if (d.ok === false) throw new Error(d.refused || "Didn't save.");
+    if (d.item) upsert(d.item);
+    if (d.layout && d.layout.kind) set({ layouts: { ...st.layouts, [d.layout.kind]: d.layout } });
+    return d;
+  };
+  return { get: () => st, subscribe: (f) => { subs.add(f); return () => { subs.delete(f); }; }, refresh, act, upsert, set };
+})();
+function useMtgStore(identity) {
+  const [st, setSt] = useState(mtgStore.get());
+  useEffect(() => mtgStore.subscribe(setSt), []);
+  const key = identity ? `${identity.id || identity.name || ""}|${identity.pin || ""}` : "";
+  useEffect(() => {
+    if (!identity || !identity.pin) return undefined;
+    mtgStore.refresh(identity, true);
+    const t = setInterval(() => { try { if (document.visibilityState === "visible") mtgStore.refresh(identity); } catch (e) {} }, 45e3);
+    return () => clearInterval(t);
+  }, [key]); // eslint-disable-line
+  return st;
+}
+const mtgOpenItems = (st, kind, sec) => (st.items || []).filter(it => it && it.status === "open" && it.kind === kind && (!sec || it.sec === sec));
+// The job a line is about, from its words: "#1383" or "1383", else one live job whose distinctive name word is in it
+// ("Shaikh" → 1383 Shaikh Residence - Kamas). Only a single clear match tags; the person can always change it.
+const MTG_NAME_STOP = new Set(["residence", "residences", "remodel", "basement", "addition", "house", "home", "homes", "phase", "building", "lot", "unit", "units", "park", "city", "the", "and", "kamas", "heber", "park city", "midway", "lane", "drive", "road", "street", "court", "circle", "ranch", "estates", "estate", "village", "canyon", "ridge", "creek", "view", "north", "south", "east", "west", "tuhaye", "promontory", "shop", "garage", "barn", "cabin", "new", "temp", "power", "service", "commercial", "office", "spec", "custom", "main", "upper", "lower"]);
+function mtgGuessJob(text, jobs) {
+  const t = String(text || "");
+  if (!t.trim()) return null;
+  const live = (jobs || []).filter(j => j && !j.deleted && !j.archived && j.name);
+  const nums = (t.match(/#?\b\d{3,5}\b/g) || []).map(x => x.replace(/^#/, ""));
+  for (const n of nums) { const hit = live.filter(j => String(j.simproNo || "").replace(/^#/, "") === n); if (hit.length === 1) return hit[0]; }
+  const words = new Set((t.toLowerCase().match(/[a-z][a-z'-]{3,}/g) || []));
+  const hits = live.filter(j => String(j.name).toLowerCase().replace(/[^a-z\s'-]/g, " ").split(/\s+/).some(w => w.length >= 4 && !MTG_NAME_STOP.has(w) && words.has(w)));
+  return hits.length === 1 ? hits[0] : null;
+}
+const mtgJobLabel = (j) => j ? `${j.simproNo ? "#" + String(j.simproNo).replace(/^#/, "") + " " : ""}${j.name || ""}`.trim() : "";
+async function mtgUploadPhotos(kind, files, me) {
+  const out = [];
+  for (const file of Array.from(files || []).filter(Boolean)) {
+    try {
+      const prep = await _gcPrepUpload(file);
+      const pid = uid() + Math.random().toString(36).slice(2, 6);
+      const m = String(prep.name || "").match(/\.([a-z0-9]{1,5})$/i);
+      const storagePath = taskPhotoPath("", "mtg_" + kind, pid, m ? m[1].toLowerCase() : "jpg");
+      const sref = ref(storage, storagePath);
+      await uploadBytes(sref, prep.blob, { contentType: prep.type });
+      out.push({ id: pid, url: await getDownloadURL(sref), storagePath, name: String(prep.name || file.name || "photo"), by: me });
+    } catch (e) { showToast(`Didn't upload ${(file && file.name) || "a photo"}. Check the connection.`); }
+  }
+  return out;
+}
+
+// The open page under a section: type a line, Enter, it's an item. A job tags itself from the words (one tap to change
+// or clear), photos ride along. canPick: admins' Training pick list (the newest crew-facing app updates).
+function MtgComposer({ kind, sec, jobs, identity, placeholder, via, onAdded, compact, initialJob }) {
+  const [text, setText] = useState("");
+  const [jobTxt, setJobTxt] = useState(() => initialJob ? mtgJobLabel(initialJob) : null);   // null = follow the guess; "" = no job; else the picked label
+  const [photos, setPhotos] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const guess = useMemo(() => jobTxt === null ? mtgGuessJob(text, jobs) : null, [text, jobs, jobTxt]);
+  const picked = jobTxt ? (jobs || []).find(j => j && mtgJobLabel(j) === jobTxt) || null : null;
+  const job = jobTxt === null ? guess : picked;
+  const money = kind !== "strategy" && ScrambleToLead.isMoney(text);
+  const me = (identity && identity.name) || "";
+  const add = async () => {
+    const t = text.trim();
+    if (busy || (!t && !photos.length)) return;
+    if (money) { setErr(MTG_MONEY_MSG); return; }
+    if (jobTxt && !picked) { setErr("Pick the job from the list, or clear it."); return; }
+    setBusy(true); setErr("");
+    try {
+      await mtgStore.act("add", { id: mtgNewId(), kind, sec, text: t, jobId: job ? job.id : "", photos, ...(via ? { via } : {}) });
+      setText(""); setJobTxt(initialJob ? mtgJobLabel(initialJob) : null); setPhotos([]);
+      onAdded && onAdded();
+    } catch (e) { setErr((e && e.message) || "Didn't add. Check the connection."); }
+    setBusy(false);
+  };
+  const addPhotos = async (files) => { setBusy(true); const got = await mtgUploadPhotos(kind, files, me); setPhotos(p => p.concat(got)); setBusy(false); };
+  return (
+    <div className={"mi-comp" + (compact ? " compact" : "")}>
+      <div className="mi-in">
+        <textarea rows={1} value={text} maxLength={600} placeholder={placeholder || "Type a line, Enter to add…"} aria-label="New item" aria-invalid={money}
+          onChange={e => { setText(e.target.value); setErr(""); }}
+          onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); add(); } }}
+          onPaste={e => { const fs = Array.from((e.clipboardData && e.clipboardData.files) || []).filter(f => /^image\//.test(f.type)); if (fs.length) { e.preventDefault(); addPhotos(fs); } }}/>
+        <label className="mi-cam" title="Add a photo"><Icon name="camera" size={16}/><input type="file" accept="image/*" multiple onChange={e => { addPhotos(e.target.files); e.target.value = ""; }} aria-label="Add a photo"/></label>
+        <button type="button" className="mi-add" disabled={busy || (!text.trim() && !photos.length) || money} onClick={add}>{busy ? "…" : "Add"}</button>
+      </div>
+      {photos.length ? <div className="mi-phs">{photos.map(p => <span key={p.storagePath}><img src={odMtgPhotoUrl(p.url)} alt=""/><button type="button" aria-label="Take this photo off" onClick={() => setPhotos(ps => ps.filter(x => x !== p))}>×</button></span>)}</div> : null}
+      <div className="mi-meta">
+        {job ? <span className="mi-job">{mtgJobLabel(job)}<button type="button" aria-label="Not this job" onClick={() => setJobTxt("")}>×</button></span>
+          : <input className="mi-jobin" list="mt-joblist" value={jobTxt || ""} onChange={e => { setJobTxt(e.target.value); setErr(""); }} placeholder="Job (optional)" aria-label="Job (optional)"/>}
+        {money ? <span className="mi-err" role="alert">{MTG_MONEY_MSG}</span> : err ? <span className="mi-err" role="alert">{err}</span> : null}
+      </div>
+    </div>);
+}
+// One item on the list: check it off (it goes away, Undo for a few seconds), photos, and for who added it (or an
+// admin) the words and ×. Action items also take who and when, and Send to their My Day.
+function MtgItem({ it, jobs, needs, people, isAdmin, me, meId, onOpenJob, onDone, action, kindLabel }) {
+  const [edit, setEdit] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [lb, setLb] = useState(null);
+  const mine = (it.byId && it.byId === meId) || (!it.byId && String(it.by || "").trim().toLowerCase() === String(me || "").trim().toLowerCase());
+  const job = it.jobId ? (jobs || []).find(j => j && j.id === it.jobId) : null;
+  const say = (t) => showToast(t);
+  const run = async (a, p) => { setBusy(true); try { await mtgStore.act(a, { id: it.id, ...(p || {}) }); } catch (e) { say((e && e.message) || "Didn't save."); } setBusy(false); };
+  const photos = (Array.isArray(it.photos) ? it.photos : []).filter(p => p && odMtgPhotoUrl(p.url));
+  const addPh = async (files) => { setBusy(true); const got = await mtgUploadPhotos(it.kind, files, me); if (got.length) { try { await mtgStore.act("photo", { id: it.id, photos: got }); } catch (e) { say((e && e.message) || "Didn't save the photo."); } } setBusy(false); };
+  const sendToMyDay = async () => {
+    if (!it.who) return;
+    const nid = MeetingModel.needIdFor(it.kind + "_items", it.id), t = new Date().toISOString();
+    const need = NeedShape.buildNeed({ kind: "task", text: `${it.text} (${kindLabel})`, dueDate: it.due || "", assignedTo: it.who, dueBucket: "week" }, me, t, nid);
+    need.meetingItemId = it.id;
+    setBusy(true);
+    try { await setDoc(doc(db, "needs", nid), stampWrite({ data: need, updated_at: t, saved_by: me })); await mtgStore.act("sent", { id: it.id, needId: nid }); say(`On ${MeetingModel.firstOf(it.who)}'s My Day.`); }
+    catch (e) { say("Didn't send: " + ((e && e.message) || "check the connection")); }
+    setBusy(false);
+  };
+  const unsend = async () => {
+    const n = (needs || []).find(x => x && x.id === it.needId);
+    if (n && (n.status !== "open" || (n.updates || []).length)) { say("They've already worked it on My Day, so it stays."); return; }
+    setBusy(true);
+    try { if (it.needId) await deleteDoc(doc(db, "needs", it.needId)); await mtgStore.act("unsent", { id: it.id }); say("Taken back off My Day."); }
+    catch (e) { say("Couldn't undo: " + ((e && e.message) || "")); }
+    setBusy(false);
+  };
+  const when = (() => { const d = it.at ? new Date(it.at) : null; return d && !isNaN(d) ? d.toLocaleDateString(undefined, { month: "numeric", day: "numeric" }) : ""; })();
+  return (
+    <div className={"mi-it" + (busy ? " busy" : "")}>
+      <button type="button" className="mi-chk" aria-label={`Check off: ${it.text || "photo"}`} title="Check it off" disabled={busy} onClick={() => onDone(it)}/>
+      <div className="mi-body">
+        {edit != null ? (
+          <div className="mi-edit">
+            <textarea autoFocus value={edit} maxLength={600} onChange={e => setEdit(e.target.value)} aria-label="Change the words"
+              onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (edit.trim()) { run("edit", { text: edit.trim() }); setEdit(null); } } if (e.key === "Escape") setEdit(null); }}/>
+            <span><button type="button" className="mt-btn" onClick={() => { if (edit.trim()) { run("edit", { text: edit.trim() }); setEdit(null); } }}>Save</button><button type="button" className="mt-lnk" onClick={() => setEdit(null)}>Cancel</button></span>
+            {it.kind !== "strategy" && ScrambleToLead.isMoney(edit) ? <span className="mi-err">{MTG_MONEY_MSG}</span> : null}
+          </div>
+        ) : <div className="mi-txt">{it.text}</div>}
+        <div className="mi-sub">
+          {it.jobId ? (job ? <button type="button" className="mi-job" onClick={() => onOpenJob && onOpenJob(job)}>{mtgJobLabel(job)}</button> : <span className="mi-job">{it.jobNo ? "#" + it.jobNo + " " : ""}{it.jobName}</span>) : null}
+          <small>{MeetingModel.firstOf(it.by) || "Someone"}{when ? " · " + when : ""}{it.imported ? " · from the old page" : ""}</small>
+        </div>
+        {action ? (
+          <div className="mi-act">
+            {it.sentAt ? <span className="mt-sent">On {MeetingModel.firstOf(it.who)}'s My Day <button type="button" className="mt-lnk" onClick={unsend}>Undo</button></span> : <>
+              <select value={it.who || ""} onChange={e => run("who", { who: e.target.value, due: it.due || "" })} aria-label="Who"><option value="">Who?</option>{people.map(p => <option key={p} value={p}>{MeetingModel.firstOf(p)}</option>)}</select>
+              <input type="date" value={it.due || ""} onChange={e => run("who", { who: it.who || "", due: e.target.value })} aria-label="Due date"/>
+              <button type="button" className="mt-btn ghost" disabled={!it.who || busy} onClick={sendToMyDay}>{it.who ? `Send to ${MeetingModel.firstOf(it.who)}'s My Day` : "Pick who first"}</button>
+            </>}
+          </div>) : null}
+        {photos.length ? <div className="mi-phs">{photos.map((p, i) => <span key={p.storagePath || i}><button type="button" className="mi-th" onClick={() => setLb(i)} aria-label={`Open photo ${i + 1}`}><img src={odMtgPhotoUrl(p.url)} alt={p.name || "Photo"} loading="lazy"/></button></span>)}</div> : null}
+        <div className="mi-tools">
+          <label className="mt-lnk mt-file">+ Photo<input type="file" accept="image/*" multiple onChange={e => { addPh(e.target.files); e.target.value = ""; }} aria-label="Add a photo to this item"/></label>
+          {mine || isAdmin ? <button type="button" className="mt-lnk" onClick={() => setEdit(it.text || "")}>Edit</button> : null}
+          {mine || isAdmin ? <button type="button" className="mt-lnk dim" onClick={() => run("remove")}>Remove</button> : null}
+        </div>
+      </div>
+      {lb != null && photos[lb] ? (
+        <div className="mt-lb" role="dialog" aria-modal="true" aria-label="Photo" onClick={() => setLb(null)}>
+          <div className="mt-lbin" onClick={e => e.stopPropagation()}>
+            <img src={odMtgPhotoUrl(photos[lb].url)} alt={photos[lb].name || "Photo"}/>
+            <div className="mt-lbbar">
+              <span>{lb + 1} of {photos.length}{photos[lb].by ? " · " + MeetingModel.firstOf(photos[lb].by) : ""}</span>
+              {photos.length > 1 ? <><button type="button" onClick={() => setLb((lb + photos.length - 1) % photos.length)}>‹ Back</button><button type="button" onClick={() => setLb((lb + 1) % photos.length)}>Next ›</button></> : null}
+              <a href={odMtgPhotoUrl(photos[lb].url)} target="_blank" rel="noopener noreferrer">Full size</a>
+              {mine || isAdmin || String(photos[lb].by || "").trim().toLowerCase() === String(me || "").trim().toLowerCase() ? <button type="button" onClick={() => { if (!window.confirm("Delete this photo from the item?")) return; run("unphoto", { storagePath: photos[lb].storagePath }); setLb(null); }}>Delete</button> : null}
+              <button type="button" className="mt-lbx" onClick={() => setLb(null)}>Close</button>
+            </div>
+          </div>
+        </div>) : null}
+    </div>);
+}
+// A section's running list: its open items, then the open page to add one.
+function MtgItems({ st, kind, sec, jobs, needs, people, identity, onOpenJob, action, placeholder, onChecked }) {
+  const list = mtgOpenItems(st, kind, sec);
+  const isAdmin = st.role === "admin";
+  const done = async (it) => {
+    mtgStore.upsert({ ...it, status: "done" });   // "Disappear right away"
+    onChecked && onChecked(it);
+    try { await mtgStore.act("done", { id: it.id }); } catch (e) { mtgStore.upsert(it); showToast((e && e.message) || "Didn't check it off."); }
+  };
+  return (
+    <div className="mi-list">
+      {list.map(it => <MtgItem key={it.id} it={it} jobs={jobs} needs={needs} people={people || []} isAdmin={isAdmin} me={st.me || (identity && identity.name) || ""} meId={st.meId || (identity && identity.id) || ""}
+        onOpenJob={onOpenJob} onDone={done} action={action} kindLabel={MTG_LABEL[kind] || "Meeting"}/>)}
+      <MtgComposer kind={kind} sec={sec} jobs={jobs} identity={identity} placeholder={placeholder}/>
+    </div>);
+}
+// Undo bar for a checked-off item (a few seconds; the item also stays in the server's recent list for 15 minutes).
+function MtgUndo({ item, onClose }) {
+  useEffect(() => { if (!item) return undefined; const t = setTimeout(onClose, 7000); return () => clearTimeout(t); }, [item]); // eslint-disable-line
+  if (!item) return null;
+  return (
+    <div className="mi-undo" role="status">
+      <span>Checked off: {String(item.text || "photo").slice(0, 60)}</span>
+      <button type="button" onClick={async () => { onClose(); mtgStore.upsert({ ...item, status: "open" }); try { await mtgStore.act("reopen", { id: item.id }); } catch (e) { showToast((e && e.message) || "Couldn't undo."); } }}>Undo</button>
+    </div>);
+}
+// The shared look of the running list (used inside .od-mtg and the Add to a meeting sheet).
+const MTG_ITEMS_CSS = `
+  .mi-list{display:flex;flex-direction:column;gap:2px;margin:6px 0 2px}
+  .mi-it{display:grid;grid-template-columns:26px minmax(0,1fr);gap:8px;align-items:start;padding:8px 2px;border-bottom:1px solid var(--cline,rgba(41,33,25,.1))}
+  .mi-it.busy{opacity:.6}
+  .mi-chk{width:20px;height:20px;margin-top:2px;border-radius:6px;border:2px solid ${OD_B};background:transparent;cursor:pointer;padding:0}
+  .mi-chk:hover{background:rgba(37,99,201,.12)}
+  .mi-txt{font-size:14px;line-height:1.4;white-space:pre-wrap;word-break:break-word}
+  .mi-sub{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:3px}
+  .mi-sub small{font-size:12px;color:var(--cdim,#6E6259)}
+  .mi-job{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:12px;font-weight:700;border:0;border-radius:999px;padding:2px 9px;background:rgba(37,99,201,.1);color:${OD_B};cursor:pointer}
+  .mi-job button{border:0;background:none;color:inherit;font-size:14px;line-height:1;cursor:pointer;padding:0 0 0 2px}
+  .mi-tools{display:flex;gap:12px;align-items:center;margin-top:4px;flex-wrap:wrap}
+  .mi-tools .mt-lnk{padding:0}
+  .mi-act{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
+  .mi-phs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.mi-phs span{position:relative}
+  .mi-phs img{width:84px;height:63px;object-fit:cover;border-radius:8px;border:1px solid var(--cline,rgba(41,33,25,.1));display:block}
+  .mi-phs .mi-th{border:0;padding:0;background:none;cursor:zoom-in;display:block}
+  .mi-phs span>button:not(.mi-th){position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:999px;border:0;background:#22303F;color:#fff;font-size:13px;line-height:20px;cursor:pointer;padding:0}
+  .mi-comp{display:flex;flex-direction:column;gap:6px;padding:8px 0 2px}
+  .mi-in{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:end}
+  .mi-in textarea{width:100%;box-sizing:border-box;min-height:40px;max-height:160px;resize:vertical;font:inherit;font-size:14px;border:1px solid var(--cline,rgba(41,33,25,.15));border-radius:10px;padding:9px 10px;background:var(--card,#fff);color:var(--cink,#292119)}
+  .mi-in textarea[aria-invalid="true"]{border-color:${OD_R}}
+  .mi-cam{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--cline,rgba(41,33,25,.15));color:${OD_B};cursor:pointer;background:var(--card,#fff)}
+  .mi-cam input{position:absolute;inset:0;opacity:0;cursor:pointer}
+  .mi-add{height:40px;border:0;border-radius:10px;padding:0 16px;font:inherit;font-weight:700;font-size:13.5px;background:${OD_B};color:#fff;cursor:pointer}
+  .mi-add:disabled{opacity:.45;cursor:default}
+  .mi-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .mi-jobin{font:inherit;font-size:12.5px;border:1px solid var(--cline,rgba(41,33,25,.15));border-radius:999px;padding:4px 10px;min-width:0;width:220px;max-width:100%;background:var(--card,#fff);color:var(--cink,#292119)}
+  .mi-err{font-size:12.5px;font-weight:700;color:${OD_R}}
+  .mi-edit{display:flex;flex-direction:column;gap:6px}.mi-edit textarea{font:inherit;font-size:14px;border:1px solid var(--cline,rgba(41,33,25,.15));border-radius:10px;padding:8px 10px;min-height:60px}
+  .mi-edit span{display:flex;gap:8px;align-items:center}
+  .mi-undo{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(28px + env(safe-area-inset-bottom,0px));z-index:9200;display:flex;gap:14px;align-items:center;background:#1B2030;color:#E6EAF1;border-radius:12px;padding:10px 14px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:calc(100vw - 32px)}
+  .mi-undo button{border:0;background:none;color:#8FB4FF;font:inherit;font-weight:800;cursor:pointer;padding:4px}
+  .mi-picks{border:1px solid var(--cline,rgba(41,33,25,.12));border-radius:12px;padding:8px 10px;margin:6px 0;background:rgba(37,99,201,.03)}
+  .mi-picks summary{cursor:pointer;font-size:13px;font-weight:700;color:${OD_B}}
+  .mi-pick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--cline,rgba(41,33,25,.08));font-size:13px}
+  .mi-pick small{display:block;color:var(--cdim,#6E6259);font-size:12px}
+  .mi-pick .on{font-size:12px;font-weight:700;color:${OD_B}}
+  @media (max-width:560px){.mi-in{grid-template-columns:minmax(0,1fr) auto}.mi-in .mi-add{grid-column:1 / -1}}
+  @media (max-width:820px){.mi-undo{bottom:calc(96px + env(safe-area-inset-bottom,0px))}}
+`;
+// Admins' Training pick list: the newest crew-facing lines from the crew briefs (10–15); Add puts one on the meeting.
+function MtgTrainingPicks({ st, kind }) {
+  const picks = useMemo(() => MeetingModel.trainingPicks(CrewBriefsIndex, 15), []);
+  const on = new Set((st.items || []).filter(it => it && it.kind === kind && it.pick && it.status === "open").map(it => it.pick));
+  const [busy, setBusy] = useState("");
+  if (!picks.length) return null;
+  const add = async (p) => {
+    setBusy(p.key);
+    try { await mtgStore.act("add", { id: mtgNewId(), kind, sec: "training", text: `App: ${p.title} (v${p.v})${p.detail ? " — " + p.detail : ""}`.slice(0, 600), pick: p.key }); }
+    catch (e) { showToast((e && e.message) || "Didn't add."); }
+    setBusy("");
+  };
+  return (
+    <details className="mi-picks">
+      <summary>Pick from the latest app updates ({picks.length})</summary>
+      {picks.map(p => (
+        <div className="mi-pick" key={p.key}>
+          <div><b>{p.title}</b><small>v{p.v}{p.where ? " · " + p.where : ""}{p.detail ? " · " + p.detail.slice(0, 110) : ""}</small></div>
+          {on.has(p.key) ? <span className="on">On the meeting</span> : <button type="button" className="mt-btn ghost" disabled={busy === p.key} onClick={() => add(p)}>{busy === p.key ? "Adding…" : "Add"}</button>}
+        </div>))}
+    </details>);
+}
+// The Add to a meeting button: bottom right on Command Center, My Day and the dashboard (never on share links).
+// Pick the meeting and section, type, add a photo. Opened over a job card, it starts on that job.
+function MtgQuickAdd({ identity, jobs, job, place }) {
+  const st = useMtgStore(identity);
+  const [open, setOpen] = useState(false);
+  const kinds = (st.kinds && st.kinds.length ? st.kinds : MTG_KINDS_FOR[mtgRoleGuess(identity)] || []).filter(k => MTG_ORDER.includes(k));
+  const [kind, setKind] = useState("");
+  const [sec, setSec] = useState("");
+  const k = kinds.includes(kind) ? kind : (kinds.includes("lead") ? "lead" : kinds[0] || "");
+  const secs = ((st.layouts[k] && st.layouts[k].secs) || []).filter(s => !(k === "foreman" && (s.key === "jobs" || s.key === "guys")));
+  const s = secs.some(x => x.key === sec) ? sec : ((secs.find(x => x.key === "notes" || x.key === "general") || secs[0] || {}).key || "");
+  if (!kinds.length) return null;
+  // Phones: bottom left, clear of My Day's round "+" (bottom right). Computers: above the office's Simpro pill.
+  const bottom = place === "dash" ? 24 : (ON_MOBILE ? 24 : 84);
+  const side = ON_MOBILE && place !== "dash" ? "left:16px" : "right:18px";
+  return (<>
+    <style>{MTG_ITEMS_CSS + `
+      .mi-fab{position:fixed;${side};bottom:calc(${bottom}px + env(safe-area-inset-bottom,0px));z-index:8990;display:inline-flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:11px 16px;background:${OD_B};color:#fff;font:700 13.5px/1 'DM Sans',system-ui,sans-serif;box-shadow:0 8px 22px rgba(37,99,201,.35);cursor:pointer}
+      .mi-sheet-bg{position:fixed;inset:0;z-index:9100;background:rgba(16,20,28,.45);display:flex;align-items:flex-end;justify-content:center}
+      .mi-sheet{width:min(560px,100%);max-height:88vh;overflow:auto;background:#fff;color:#292119;border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 40px rgba(0,0,0,.25);font-family:'DM Sans',system-ui,sans-serif;--cline:rgba(41,33,25,.14);--cdim:#6E6259;--card:#fff;--cink:#292119}
+      @media (min-width:700px){.mi-sheet-bg{align-items:center}.mi-sheet{border-radius:18px}}
+      .mi-sheet h3{margin:0 0 4px;font-size:18px}
+      .mi-sheet .mi-hint{font-size:12.5px;color:#6E6259;margin:0 0 10px}
+      .mi-row{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+      .mi-row button{border:1px solid rgba(41,33,25,.16);background:#fff;border-radius:999px;padding:7px 12px;font:inherit;font-size:13px;font-weight:700;color:#5B5048;cursor:pointer}
+      .mi-row button[aria-pressed="true"]{background:${OD_B};border-color:${OD_B};color:#fff}
+      .mi-sheet select{font:inherit;font-size:14px;border:1px solid rgba(41,33,25,.16);border-radius:10px;padding:8px 10px;margin:0 0 6px;width:100%;background:#fff;color:#292119}
+      .mi-close{float:right;border:0;background:none;font-size:22px;line-height:1;cursor:pointer;color:#6E6259}
+      .mi-sheet .mt-lnk{border:0;background:none;color:${OD_B};font-weight:700;font-size:12px;cursor:pointer}
+    `}</style>
+    <button type="button" className="mi-fab" onClick={() => { setOpen(true); mtgStore.refresh(identity); }} aria-label="Add to a meeting"><Icon name="plus" size={15} stroke={2.5}/>Meeting</button>
+    {open ? (
+      <div className="mi-sheet-bg" onClick={() => setOpen(false)}>
+        <div className="mi-sheet" role="dialog" aria-modal="true" aria-label="Add to a meeting" onClick={e => e.stopPropagation()}>
+          <button type="button" className="mi-close" aria-label="Close" onClick={() => setOpen(false)}>×</button>
+          <h3>Add to a meeting</h3>
+          <p className="mi-hint">It goes on the list right away, with your name on it, and stays until someone checks it off.{k !== "strategy" ? " No dollar figures." : ""}</p>
+          <div className="mi-row" role="group" aria-label="Meeting">{kinds.map(x => <button type="button" key={x} aria-pressed={x === k} onClick={() => { setKind(x); setSec(""); }}>{MTG_LABEL[x]}</button>)}</div>
+          {secs.length ? <select value={s} onChange={e => setSec(e.target.value)} aria-label="Section">{secs.map(x => <option key={x.key} value={x.key}>{x.title}</option>)}</select>
+            : <p className="mi-hint">{st.err ? st.err : "Opening the meetings…"}</p>}
+          {s ? <MtgQuickAddBody key={k + ":" + s + ":" + (job && job.id || "")} kind={k} sec={s} jobs={jobs} identity={identity} job={job} onAdded={() => { showToast(`On the ${MTG_LABEL[k]}.`); setOpen(false); }}/> : null}
+        </div>
+      </div>) : null}
+  </>);
+}
+function MtgQuickAddBody({ kind, sec, jobs, identity, job, onAdded }) {
+  // Over a job card the line starts on that job: its number goes in front, so the auto-tag picks it.
+  const ph = job ? `About ${mtgJobLabel(job)}…` : "What to bring up…";
+  return (<>
+    <datalist id="mt-joblist">{(jobs || []).filter(j => j && !j.archived && !j.deleted && j.name).slice(0, 400).map(j => <option key={j.id} value={mtgJobLabel(j)}/>)}</datalist>
+    <MtgComposer kind={kind} sec={sec} jobs={jobs} identity={identity} initialJob={job} via="quick" placeholder={ph} onAdded={onAdded}/>
+  </>);
+}
+// My Day: this week's meetings the person can see, how many open items each has, Open.
+function MtgThisWeekCard({ identity, onOpen }) {
+  const st = useMtgStore(identity);
+  const kinds = (st.kinds && st.kinds.length ? st.kinds : MTG_KINDS_FOR[mtgRoleGuess(identity)] || []).filter(k => MTG_ORDER.includes(k));
+  if (!kinds.length) return null;
+  return (
+    <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: "12px 14px", margin: "10px 0" }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 6 }}>
+        <b style={{ fontSize: 15 }}>Meetings this week</b>
+        <small style={{ color: C.dim, fontSize: 12 }}>Anyone on a meeting can add to it</small>
+      </div>
+      {kinds.map(k => {
+        const n = mtgOpenItems(st, k).length;
+        const d = MeetingModel.meetingDate(new Date(), k), dd = MeetingModel.parseYmd(d);
+        return (
+          <div key={k} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: 14 }}>{MTG_LABEL[k]}</div>
+              <div style={{ fontSize: 12.5, color: C.dim }}>{dd ? dd.toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }) : ""} · {MTG_WHEN[k]} · {st.loaded ? `${n} open item${n === 1 ? "" : "s"}` : "reading…"}</div>
+            </div>
+            <button type="button" onClick={() => onOpen && onOpen(k)} style={{ minHeight: 40, padding: "0 14px", borderRadius: 999, border: `1px solid ${OD_B}`, background: "transparent", color: OD_B, fontWeight: 700, fontFamily: "inherit", fontSize: 13.5, cursor: "pointer" }}>Open</button>
+          </div>);
+      })}
+    </div>);
+}
+// My Day: My Jobs, folded in (Koy 2026-12-01: "my jobs should be folded into my day"). The same page, closed until tapped.
+function MyJobsFold({ identity, signedIn, users, allJobs, onOpenJob }) {
+  const [open, setOpen] = useState(false);
+  if (!identity || !MyJobsModel.showsMyJobsLink(identity)) return null;
+  const n = MyJobsModel.myJobsFor(identity, users, allJobs).rows.filter(r => !mjIsDone(r.job)).length;
+  return (
+    <details open={open} onToggle={e => setOpen(e.currentTarget.open)} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, margin: "10px 0" }}>
+      <summary style={{ listStyle: "none", cursor: "pointer", padding: "12px 14px", display: "flex", alignItems: "center", gap: 8, minHeight: 44 }}>
+        <Icon name="hardHat" size={15}/><b style={{ fontSize: 15 }}>My jobs</b>
+        <span style={{ fontSize: 12, fontWeight: 700, borderRadius: 99, padding: "1px 8px", background: C.bg, color: C.dim }}>{n}</span>
+        <small style={{ color: C.dim, fontSize: 12 }}>Job costs and reports, % and hours</small>
+        <span style={{ marginLeft: "auto", color: C.dim }}><Icon name="chevronDown" size={16}/></span>
+      </summary>
+      {open ? <div style={{ padding: "0 4px 8px" }}><OdBoundary><MyJobsPage embedded identity={identity} signedIn={signedIn} users={users} allJobs={allJobs} onOpenJob={onOpenJob}/></OdBoundary></div> : null}
+    </details>);
+}
+
+// The Command Center's Meetings tab: the dashboard's meetings page, in the dashboard's look, for everyone on the team.
+function CcMeetingsView({ identity, jobs, needs, upcoming, users, onOpenJob, kindStart }) {
+  const root = useRef(null);
+  const admin = mtgRoleGuess(identity) === "admin";
+  useOdMoneyMask(root, !admin);   // the safety net: a stray "$1,234" shows as $••• for anyone but admins
+  return (
+    <div ref={root} className="odash cc-mtg" style={{ maxWidth: 1100, margin: "0 auto", padding: "14px 12px 140px", boxSizing: "border-box" }}>
+      <style>{odDashCss()}</style>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "0 2px 10px" }}>
+        <h1 style={{ margin: 0, fontFamily: "'Bebas Neue','DM Sans',sans-serif", fontWeight: 400, fontSize: 28, letterSpacing: ".06em", lineHeight: 1 }}>Meetings</h1>
+        <HelpDot section="meetings"/>
+      </div>
+      <OdBoundary><OdMeetings jobs={jobs} needs={needs} upcoming={upcoming} users={users} identity={identity} onOpenJob={onOpenJob} money={admin} place="cc" kindStart={kindStart}/></OdBoundary>
+    </div>);
+}
+function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, flags, onOpenJob, onGoTab, money = true, place = "dash", kindStart = "" }) {
   const M = MeetingModel;
   const me = (identity && identity.name) || "";
+  // v699: the running list and who sees which meeting (admins all four; foremen Lead + Foreman; everyone else the
+  // Lead Meeting) come from the meetingsApi callable; until it answers, the Team record's guess.
+  const st = useMtgStore(identity);
+  const role = st.role || mtgRoleGuess(identity);
+  const isAdminM = role === "admin";
+  const mtgCall = (action, payload) => memberCallable("meetingsApi", identity, { timeout: 60000 })({ action, ...(payload || {}) }).then(r => (r && r.data) || {});
   // v657: the Friday Strategy is the owners meeting and shows dollars: admins only (Koy, Josh, Brady), never in Foreman view.
-  const canStrategy = !!money && getAccess(identity) === "admin";
-  // v649: which meeting (Weekly Scramble / Weekly Lead Meeting), remembered on this device.
-  const [kindSel, setKindRaw] = useState(() => { try { const k = localStorage.getItem("he_mtg_kind"); return k === "lead" || k === "foreman" || k === "strategy" ? k : "scramble"; } catch (_) { return "scramble"; } });
-  const kind = kindSel === "strategy" && !canStrategy ? "scramble" : kindSel;
+  const canStrategy = !!money && isAdminM && getAccess(identity) === "admin";
+  const kindsAll = (st.kinds && st.kinds.length ? st.kinds : MTG_KINDS_FOR[role] || []).filter(k => MTG_ORDER.includes(k) && (k !== "strategy" || canStrategy));
+  // v649: which meeting, remembered on this device.
+  const ks = String(kindStart || "").split("@")[0];
+  const [kindSel, setKindRaw] = useState(() => { if (MTG_ORDER.includes(ks)) return ks; try { const k = localStorage.getItem("he_mtg_kind"); return MTG_ORDER.includes(k) ? k : "scramble"; } catch (_) { return "scramble"; } });
+  const kind = kindsAll.includes(kindSel) ? kindSel : (kindsAll.includes("lead") ? "lead" : kindsAll[0] || "lead");
   const strat = kind === "strategy";
   const wed = kind !== "scramble";   // v652: the Lead and Foreman Meetings (Wednesdays) share the Lead's ways
   const cfg = M.CFG[kind];
   const thisWeek = M.meetingDate(new Date(), kind);
   const [week, setWeek] = useState(thisWeek);
   const setKind = (k) => { try { localStorage.setItem("he_mtg_kind", k); } catch (_) {} setKindRaw(k); setWeek(M.meetingDate(new Date(), k)); setOpen(new Set()); };
+  useEffect(() => { if (MTG_ORDER.includes(ks)) setKind(ks); }, [kindStart]); // eslint-disable-line
+  useEffect(() => { if (kind !== kindSel) setWeek(M.meetingDate(new Date(), kind)); }, [kind, kindSel]); // eslint-disable-line
   const [leadSrc, setLeadSrc] = useState({ costs: [], totals: {}, costsAt: "", totalsAt: "", requests: [], pto: [], loaded: false });   // Lead Meeting: margins, time off
   const [simNames, setSimNames] = useState({});        // v650: Simpro job names for booked jobs Command Center doesn't have
   const [weeks, setWeeks] = useState([]);              // saved meeting dates, newest first
@@ -54590,16 +55013,28 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
   };
 
   useEffect(() => {
+    if (kind === "strategy") { mtgCall("weeks").then(d => setWeeks(Array.isArray(d.weeks) ? d.weeks : []), () => {}); return; }
     getDocs(query(collection(db, "meetings"), where("type", "==", kind))).then(
       s => setWeeks(s.docs.map(d => (d.data() || {}).date).filter(Boolean).sort().reverse()), () => {});
   }, [kind, mdoc && mdoc.updated_at]); // eslint-disable-line
+  // v699: the Friday Strategy's records carry dollars, so the rules keep them from the browser; they're read through
+  // meetingsApi (live admin PIN), again after each save and every 30 seconds while open.
+  const stratReload = useRef(null);
   useEffect(() => {
     setMdoc(undefined); setPrev(undefined); setDrafts({});
+    if (kind === "strategy") {
+      let dead = false;
+      const load = () => mtgCall("record", { ids: [mid, pid] }).then(d => { if (dead) return; const r = d.records || {}; setMdoc(r[mid] || M.seedFor(kind, week)); setPrev(r[pid] || M.seedFor(kind, prevDate)); },
+        () => { if (!dead) { setMdoc(m => m === undefined ? null : m); setPrev(p => p === undefined ? null : p); } });
+      load(); stratReload.current = load;
+      const t = setInterval(() => { try { if (document.visibilityState === "visible") load(); } catch (e) {} }, 30e3);
+      return () => { dead = true; clearInterval(t); stratReload.current = null; };
+    }
     const u1 = onSnapshot(doc(db, "meetings", mid), s => setMdoc(s.exists() ? s.data() : M.seedFor(kind, week)), () => setMdoc(null));
     const u2 = onSnapshot(doc(db, "meetings", pid), s => setPrev(s.exists() ? s.data() : M.seedFor(kind, prevDate)), () => setPrev(null));
     return () => { u1(); u2(); };
   }, [mid]); // eslint-disable-line
-  useEffect(() => { setPrefs(null); return onSnapshot(doc(db, "meetings", prefsId), s => setPrefs(s.exists() ? s.data() : {}), () => setPrefs({})); }, [prefsId]);
+  useEffect(() => { setPrefs(null); if (prefsId === "strategy__prefs") { setPrefs({}); return undefined; } return onSnapshot(doc(db, "meetings", prefsId), s => setPrefs(s.exists() ? s.data() : {}), () => setPrefs({})); }, [prefsId]);
   // v657: the Friday Strategy's Schedule is the crew calendar itself, the same shared plans as the Scramble's (scramble__prefs).
   const [calPrefs, setCalPrefs] = useState(null);
   useEffect(() => { if (!strat) return undefined; return onSnapshot(doc(db, "meetings", "scramble__prefs"), s => setCalPrefs(s.exists() ? s.data() : {}), () => setCalPrefs({})); }, [strat]);
@@ -54655,11 +55090,12 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
   const S = useMemo(() => kind === "strategy"
     ? M.buildStrategySections({ prefill: mdoc && mdoc.prefill, jobs, users, costs: leadSrc.costs, totals: leadSrc.totals, effFS, calPrefs })
     : kind === "foreman" ? (() => {
-      // v666: Team check starts with what the app shows per crew; each guy gets his time off under his name.
+      // v666: each guy gets his time off under his name. v699: Team check is gone (Koy's doc order: Jobs, Notes, Action items).
       const inp = prefillInput(), F = M.buildForemanSections(inp), sug = M.foremanSuggestions(inp);
-      return { ...F, team: sug.team, guys: F.guys.map(g => sug.guyNotes[g.uid] ? { ...g, detail: [g.detail, ...sug.guyNotes[g.uid]].filter(Boolean).join(" · ") } : g) };
+      return { ...F, guys: F.guys.map(g => sug.guyNotes[g.uid] ? { ...g, detail: [g.detail, ...sug.guyNotes[g.uid]].filter(Boolean).join(" · ") } : g) };
     })()
-    : kind === "lead" ? (() => { const inp = prefillInput(); return { ...M.buildLeadSections(inp), ...M.leadSuggestions(inp) }; })()
+    // v699 (Koy: "dont prefill highlight and lowlights the prefills ahve been making zero sense"): no suggestions.
+    : kind === "lead" ? M.buildLeadSections(prefillInput())
     : M.buildSections(prefillInput()),
     [kind, jobs, needs, upcoming, flags, sched, leadSrc, simNames, users, week, mdoc, calPrefs, prev]); // eslint-disable-line
   const nowIso = () => new Date().toISOString();
@@ -54684,7 +55120,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
     savePrefill(true);
   }, [mid, prefillReady, mdoc, ro, strat]); // eslint-disable-line
   const saveMtg = (patch) => setDoc(doc(db, "meetings", mid), { type: kind, date: week, ...patch, updated_at: nowIso(), saved_by: me }, { merge: true })
-    .catch(e => say("Didn't save: " + ((e && e.message) || "check the connection")));
+    .then(() => { if (strat && stratReload.current) stratReload.current(); }, e => say("Didn't save: " + ((e && e.message) || "check the connection")));
   const savePrefs = (patch) => setDoc(doc(db, "meetings", prefsId), { type: kind + "_prefs", ...patch, updated_at: nowIso(), saved_by: me }, { merge: true })
     .catch(e => say("Didn't save: " + ((e && e.message) || "check the connection")));
   const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -54805,93 +55241,36 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
   const leadPeople = Array.from(new Set(["Koy Wilkinson", ...(users || []).filter(u => u && u.active !== false && /^(foreman|jrforeman|lead)$/.test(String(u.title || "")) && u.access !== "contractor").map(u => u.name).filter(Boolean)]));
   const [ltlOpen, setLtlOpen] = useState(true);
   const [ltl, setLtl] = useState({ sec: "notes", text: "", job: "", who: "", due: "" });
-  const [ltlErr, setLtlErr] = useState("");
-  const [ltlBusy, setLtlBusy] = useState(false);
-  const [ltlDoc, setLtlDoc] = useState(undefined);     // the lead record, live (undefined = loading, null = none yet)
-  useEffect(() => {
-    setLtlDoc(undefined);
-    if (!ltlTarget) return undefined;
-    return onSnapshot(doc(db, "meetings", "lead_" + ltlTarget), s => setLtlDoc(s.exists() ? (s.data() || {}) : null), () => setLtlDoc(null));
-  }, [ltlTarget]);
-  const ltlJob = (t) => {
-    const s = String(t || "").trim(); if (!s) return null;
-    const no = s.replace(/^#/, "").split(" ")[0];
-    return (jobs || []).find(x => x && !x.deleted && ((no && String(x.simproNo || "") === no) || String(x.name || "").toLowerCase() === s.toLowerCase())) || null;
-  };
-  const addToLead = async () => {
-    if (ltlBusy || !ltlTarget) return;
-    const j = ltlJob(ltl.job);
-    if (String(ltl.job || "").trim() && !j) { setLtlErr("Pick the job from the list, or clear the job box."); return; }
-    const c = SL.check({ ...ltl, job: j }, me);
-    if (c.refused) { setLtlErr(c.refused); return; }
-    const target = ltlTarget, lref = doc(db, "meetings", "lead_" + target), iid = id();
-    setLtlBusy(true); setLtlErr("");
-    try {
-      const p = await runTransaction(db, async tx => {
-        const s = await tx.get(lref);
-        const pl = SL.plan(c, s.exists() ? s.data() : null, { me, nowIso: nowIso(), leadYmd: target, scrambleYmd: week }, iid);
-        if (!pl.refused) tx.set(lref, pl.write, { merge: true });
-        return pl;
-      });
-      if (p.refused) setLtlErr(p.refused);
-      else { setLtl(f => ({ ...f, text: "", job: "", due: "" })); say(`On the Lead Meeting ${SL.shortDay(target)}.`); }
-    } catch (e) { setLtlErr("Didn't add: " + ((e && e.message) || "check the connection")); }
-    setLtlBusy(false);
-  };
-  const undoToLead = async (row) => {
-    if (!ltlTarget) return;
-    const lref = doc(db, "meetings", "lead_" + ltlTarget);
-    try {
-      const r = await runTransaction(db, async tx => {
-        const s = await tx.get(lref);
-        const u = SL.undoPatch(row, s.exists() ? s.data() : null, me, nowIso(), deleteField());
-        if (!u.refused) tx.set(lref, u.write, { merge: true });
-        return u;
-      });
-      say(r.refused || "Taken back off the Lead Meeting.");
-    } catch (e) { say("Couldn't undo: " + ((e && e.message) || "check the connection")); }
-  };
   const openLead = () => { setKind("lead"); setWeek(ltlTarget); };
+  // v699: Add to lead meeting puts the line straight on the Lead Meeting's running list (via "scramble"), where it
+  // stays until someone checks it off. Same dollar check.
   const ltlView = () => {
-    const list = SL.addedFromScramble(ltlDoc);
-    const isAct = ltl.sec === "nextsteps", day = SL.shortDay(ltlTarget);
-    const money = SL.isMoney(ltl.text) || SL.isMoney(ltl.job);
-    const left = SL.MAX_TEXT - String(ltl.text || "").length;
+    const list = (st.items || []).filter(it => it && it.kind === "lead" && it.via === "scramble" && it.status === "open");
+    const day = SL.shortDay(ltlTarget);
+    const secLabel = (k) => ((SL.SECS.find(x => x[0] === k) || [])[1]) || "Notes";
     return (
       <section className="od-fold od-white mt-sec mt-ltl">
         <button type="button" className="od-foldh" aria-expanded={ltlOpen} onClick={() => setLtlOpen(o => !o)}>
           Add to lead meeting{list.length ? <span className="n">{list.length}</span> : null}
-          <small>Goes straight onto the Lead Meeting {day}</small>
+          <small>Goes straight onto the Lead Meeting's list</small>
           <small className="tog">{ltlOpen ? "Hide" : "Show"}</small>
         </button>
         {ltlOpen ? (
           <div className="od-foldb">
-            <div className="mt-src">Pick a section, type it, tap Add. It shows on that week's Lead Meeting right away, with your name on it. Leads and foremen see it, so no dollar figures.</div>
+            <div className="mt-src">Pick a section, type it, press Enter. It shows on the Lead Meeting right away, with your name on it, and stays until someone checks it off. Foremen, leads and crew see it, so no dollar figures.</div>
             <div className="mt-pick" role="group" aria-label="Lead Meeting section">
-              {SL.SECS.map(([k, l]) => <button type="button" key={k} aria-pressed={ltl.sec === k} onClick={() => { setLtl(f => ({ ...f, sec: k })); setLtlErr(""); }}>{l}</button>)}
+              {SL.SECS.map(([k, l]) => <button type="button" key={k} aria-pressed={ltl.sec === k} onClick={() => setLtl(f => ({ ...f, sec: k }))}>{l}</button>)}
             </div>
-            <textarea value={ltl.text} maxLength={SL.MAX_TEXT} onChange={e => { const v = e.target.value; setLtl(f => ({ ...f, text: v })); setLtlErr(""); }}
-              placeholder={isAct ? "Action item for the Lead Meeting…" : "What to bring up at the Lead Meeting…"} aria-label="Item for the Lead Meeting" aria-invalid={money}/>
-            <div className="mt-ltlrow">
-              <input list="mt-joblist" value={ltl.job} onChange={e => { const v = e.target.value; setLtl(f => ({ ...f, job: v })); setLtlErr(""); }} placeholder="Job (optional)" aria-label="Job (optional)"/>
-              {isAct ? <select value={ltl.who} onChange={e => { const v = e.target.value; setLtl(f => ({ ...f, who: v })); }} aria-label="Who"><option value="">Who?</option>{leadPeople.map(p => <option key={p} value={p}>{M.firstOf(p)}</option>)}</select> : null}
-              {isAct ? <input type="date" value={ltl.due} onChange={e => { const v = e.target.value; setLtl(f => ({ ...f, due: v })); }} aria-label="Due date (optional)"/> : null}
-              <button type="button" className="mt-btn" disabled={ltlBusy || !String(ltl.text || "").trim() || money} onClick={addToLead}>{ltlBusy ? "Adding…" : `Adds to Lead Meeting ${day}`}</button>
-            </div>
-            {money ? <div className="mt-ltlerr" role="alert">{SL.MONEY_MSG}</div> : ltlErr ? <div className="mt-ltlerr" role="alert">{ltlErr}</div> : left < 60 ? <div className="mt-src">{left} characters left</div> : null}
+            <MtgComposer key={ltl.sec} kind="lead" sec={ltl.sec} jobs={jobs} identity={identity} via="scramble"
+              placeholder={ltl.sec === "nextsteps" ? "Action item for the Lead Meeting…" : "What to bring up at the Lead Meeting…"}/>
             <div className="mt-acts">
-              <span className="mt-lab">Added this week</span>
-              {ltlDoc === undefined ? <div className="mt-empty">Opening the Lead Meeting…</div>
-                : list.length ? list.map(r => (
-                  <div className="mt-act" key={r.field + r.id}>
-                    <div><span className="mt-pill rgh">{r.label}</span> <span>{r.text}</span>
-                      <small>Added by {M.firstOf(r.by)}{r.field === "actions" ? (r.who ? " · for " + M.firstOf(r.who) : " · no one yet") + (r.due ? " · due " + fmtDue(r.due) : "") : ""}{r.jobNo ? " · #" + r.jobNo : ""}</small></div>
-                    <span className="mt-actbtns">
-                      {String(r.by || "").trim() === me && !r.needId && !r.sentAt ? <button type="button" className="mt-lnk dim" onClick={() => undoToLead(r)}>Undo</button> : null}
-                    </span>
-                  </div>))
-                : <div className="mt-empty">Nothing sent to the {day} Lead Meeting yet.</div>}
-              {list.length ? <button type="button" className="mt-lnk mt-ltlopen" onClick={openLead}>Open the Lead Meeting {day} ›</button> : null}
+              <span className="mt-lab">Sent from the Scramble, still open</span>
+              {list.length ? list.map(it => (
+                <div className="mt-act" key={it.id}>
+                  <div><span className="mt-pill rgh">{secLabel(it.sec)}</span> <span>{it.text}</span>
+                    <small>Added by {M.firstOf(it.by)}{it.jobNo ? " · #" + it.jobNo : ""}</small></div>
+                </div>)) : <div className="mt-empty">Nothing sent to the Lead Meeting yet.</div>}
+              <button type="button" className="mt-lnk mt-ltlopen" onClick={openLead}>Open the Lead Meeting {day} ›</button>
             </div>
           </div>
         ) : null}
@@ -54950,10 +55329,11 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
           ) : (
             <div className="mt-rowacts">
               <button type="button" className="mt-lnk" onClick={() => { setNoteFor(r.key); setNoteText(""); }}>+ Note</button>
-              <button type="button" className="mt-lnk" onClick={() => startEdit(r0, ed)}>Edit</button>
+              {isAdminM ? <button type="button" className="mt-lnk" onClick={() => startEdit(r0, ed)}>Edit</button> : null}
               {photoBtn(r.key)}
               {sugg ? <button type="button" className="mt-lnk" aria-pressed={kept} onClick={() => keepRow(r.key, !kept)}>{kept ? "Kept ✓" : "Keep"}</button> : null}
-              {r.addedId ? <button type="button" className="mt-lnk dim" onClick={() => removeAdded(r.addedId, sec)}>Remove from section</button>
+              {/* v699: hiding or changing the app's rows changes them for everyone, so admins only */}
+              {!isAdminM ? null : r.addedId ? <button type="button" className="mt-lnk dim" onClick={() => removeAdded(r.addedId, sec)}>Remove from section</button>
                 : <button type="button" className="mt-lnk dim" onClick={() => hideRow(sec, r)}>Hide</button>}
             </div>
           )) : null}
@@ -54998,7 +55378,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
                   </div>
                 ) : <div className="mt-rowacts"><button type="button" className="mt-lnk" onClick={() => { setNoteFor(r.key); setNoteText(""); }}>+ Note</button>
                   {photoBtn(r.key)}
-                  {r.addedId ? <button type="button" className="mt-lnk dim" onClick={() => removeAdded(r.addedId, sec)}>Remove</button> : <button type="button" className="mt-lnk dim" onClick={() => hideRow(sec, r)}>Hide</button>}</div>) : null}
+                  {!isAdminM ? null : r.addedId ? <button type="button" className="mt-lnk dim" onClick={() => removeAdded(r.addedId, sec)}>Remove</button> : <button type="button" className="mt-lnk dim" onClick={() => hideRow(sec, r)}>Hide</button>}</div>) : null}
                 {photoStrip(r.key)}
               </td>
               <td>{r.status || (r.rough ? "" : r.tag || "")}</td>
@@ -55078,7 +55458,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
         </div>
       ) : <div className="mt-rowacts">{jobRepsView(j)}<button type="button" className="mt-lnk" onClick={() => { setNoteFor(key); setNoteText(""); }}>+ Note</button>
         {photoBtn(key)}
-        <button type="button" className="mt-lnk dim" onClick={() => hideRow("jobs", { key, title })}>Hide</button></div>) : null}
+        {isAdminM ? <button type="button" className="mt-lnk dim" onClick={() => hideRow("jobs", { key, title })}>Hide</button> : null}</div>) : null}
       {photoStrip(key)}
     </>);
   };
@@ -55142,23 +55522,62 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
     );
   };
 
+  // v699 (Koy: "make each section editable, to remove or add"): admins rename, move, remove and add sections.
+  // Saved per meeting (meeting_layouts/<kind>) for everyone; a removed section's items stay saved and come back with it.
+  const [editSecs, setEditSecs] = useState(false);
+  const [renameFor, setRenameFor] = useState(null);
+  const [renameVal, setRenameVal] = useState("");
+  const [newSec, setNewSec] = useState("");
+  const [undoItem, setUndoItem] = useState(null);
+  const layAct = async (payload) => { try { await mtgStore.act("layout", { kind, ...payload }); } catch (e) { say((e && e.message) || "Didn't save."); } };
+  const secEditBar = (so, i) => so ? (
+    <div className="mt-secedit">
+      {renameFor === so.key ? <>
+        <input autoFocus value={renameVal} maxLength={60} onChange={e => setRenameVal(e.target.value)} aria-label="Section name"
+          onKeyDown={e => { if (e.key === "Enter" && renameVal.trim()) { layAct({ op: "rename", key: so.key, title: renameVal.trim() }); setRenameFor(null); } if (e.key === "Escape") setRenameFor(null); }}/>
+        <button type="button" className="mt-btn" disabled={!renameVal.trim()} onClick={() => { layAct({ op: "rename", key: so.key, title: renameVal.trim() }); setRenameFor(null); }}>Save</button>
+        <button type="button" className="mt-lnk" onClick={() => setRenameFor(null)}>Cancel</button>
+      </> : <>
+        <button type="button" className="mt-lnk" onClick={() => { setRenameFor(so.key); setRenameVal(so.title); }}>Rename</button>
+        <button type="button" className="mt-lnk" disabled={i === 0} onClick={() => layAct({ op: "move", key: so.key, dir: "up" })} aria-label={`Move ${so.title} up`}>↑ Up</button>
+        <button type="button" className="mt-lnk" onClick={() => layAct({ op: "move", key: so.key, dir: "down" })} aria-label={`Move ${so.title} down`}>↓ Down</button>
+        <button type="button" className="mt-lnk dim" onClick={() => layAct({ op: "remove", key: so.key })}>Remove section</button>
+      </>}
+    </div>) : null;
+  // v699: this week's open things already typed on the old meeting records move onto the running list, once
+  // (the server names each from where it was, so it never adds twice; nothing on the old records changes).
+  const importedRef = useRef({});
+  useEffect(() => {
+    if (ro || !st.loaded || st.err || !kindsAll.includes(kind) || importedRef.current[mid]) return;
+    importedRef.current[mid] = true;
+    mtgCall("import", { kind, date: week, prevDate }).then(d => { if (d && d.added) mtgStore.refresh(identity, true); }, () => {});
+  }, [mid, ro, st.loaded, st.err]); // eslint-disable-line
   const carried = M.carriedSteps(prev, prevDate, md);
+  // v699: this week's page follows the meeting's layout (its Google Doc's order, admins' renames, removes and added
+  // sections) and every section holds the running list. A past week keeps the page it had, read only.
+  const lay = st.layouts[kind];
+  const NEW = !ro && !!lay;
   // v650: the Lead sections Koy cut still show, last, for a week that has something typed in them.
-  const secList = kind === "lead" ? cfg.secs.concat(M.LEAD_OLD.filter(([k]) => M.secHasContent(md, k))) : cfg.secs;
-  const sections = secList.map(([sec, label], i) => {
-    const typed = wed && M.TYPED.includes(sec);
-    const base = sec === "nextsteps" ? [] : rowsFor(sec);
+  const secList = NEW ? lay.secs.filter(x => place === "dash" || x.key !== "watches").map(x => [x.key, x.title, x]) : kind === "lead" ? cfg.secs.concat(M.LEAD_OLD.filter(([k]) => M.secHasContent(md, k))) : cfg.secs;
+  const sections = secList.map(([sec, label, so], i) => {
+    const typedNew = NEW && !!(so && so.typed);
+    const typed = !NEW && wed && M.TYPED.includes(sec);
+    const base = sec === "nextsteps" || typedNew ? [] : rowsFor(sec);
+    const items = NEW ? mtgOpenItems(st, kind, sec) : [];
     // v657: the Friday Strategy keeps its hides and adds on the week's own record. v666: so do the typed sections' suggestions.
     const prefHid = (prefs && prefs.hidden) || {};
     const typedHid = typed ? { ...prefHid, [sec]: { ...(prefHid[sec] || {}), ...((md.hidden || {})[sec] || {}) } } : prefHid;
-    const { rows, hiddenCount } = sec === "nextsteps" ? { rows: [], hiddenCount: 0 } : M.applyPrefs(base, sec, strat ? { hidden: md.hidden || {}, added: md.added || {} } : typed ? { hidden: typedHid, added: md.added || {} } : prefs);
+    // v699: this week, adds are the running list (the old adds were moved onto it), so only the hides apply here.
+    const { rows, hiddenCount } = sec === "nextsteps" || typedNew ? { rows: [], hiddenCount: 0 } : NEW ? M.applyPrefs(base, sec, { hidden: (strat ? md.hidden : prefHid) || {}, added: {} })
+      : M.applyPrefs(base, sec, strat ? { hidden: md.hidden || {}, added: md.added || {} } : typed ? { hidden: typedHid, added: md.added || {} } : prefs);
     const hid = ((strat ? md.hidden : typedHid) || {})[sec] || {};
     const hiddenRows = Object.entries(hid).filter(([, h]) => h).map(([k, h]) => ({ key: k, title: (base.find(r => r.key === k) || {}).title || (h && h.title) || k }));
     const costsSec = kind === "foreman" && sec === "jobs";   // v652: the Job Costs page, not a row list
-    const n = costsSec ? null : sec === "nextsteps" ? carried.length : kind === "lead" && sec === "schedule" ? new Set(rows.filter(r => !r.empty).map(r => r.no || r.key)).size : rows.length;
+    const n = typedNew ? items.length : costsSec ? null : sec === "nextsteps" ? carried.length : kind === "lead" && sec === "schedule" ? new Set(rows.filter(r => !r.empty).map(r => r.no || r.key)).size : rows.length;
     const nNotes = Object.keys(md.rowNotes || {}).filter(k => costsSec ? /^w_/.test(k) : rows.some(r => r.key === k)).reduce((s, k) => s + Object.values(md.rowNotes[k] || {}).filter(x => x && x.text).length, 0)
       + (String((md.notes || {})[sec] || "").trim() ? 1 : 0);
-    const nActs = Object.values(md.actions || {}).filter(a => a && a.sec === sec && a.text).length;
+    const nActs = NEW ? 0 : Object.values(md.actions || {}).filter(a => a && a.sec === sec && a.text).length;
+    const nItems = NEW && !typedNew ? items.length : 0;
     let badge = "";
     if (sec === "schedule") { const k = rows.filter(r => r.detail === "Nothing booked in Simpro this week").length; badge = k ? `${k} not booked` : ""; }
     if (sec === "trips") { const k = rows.filter(r => /^Needs/.test(r.tag)).length; badge = k ? `${k} need a crew or date` : ""; }
@@ -55186,16 +55605,20 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
       if (sec === "needsdate" || sec === "moved") badge = bad ? `${bad} need a date` : "";
       if (sec === "numbers") { const k = rows.filter(r => r.total != null && r.total < 0).length, o = rows.filter(r => r.over).length; badge = [k ? `${k} losing money` : "", o ? `${o} over bid` : ""].filter(Boolean).join(" · "); }
     }
+    if (NEW && sec === "nextsteps") badge = "";
     const isOpen = open.has(sec);
     const noteVal = drafts[sec] != null ? drafts[sec] : ((md.notes || {})[sec] || "");
+    const legacyNote = NEW && (String((md.notes || {})[sec] || "").trim() || drafts[sec] != null);
+    const noComposer = kind === "foreman" && (sec === "jobs" || sec === "guys");
     return (
       <section className="od-fold od-white mt-sec" key={sec}>
         <button type="button" className="od-foldh" aria-expanded={isOpen} onClick={() => toggle(sec)}>
           <span className="mt-num">{i + 1}</span>{label}{n != null ? <span className="n">{n}</span> : null}
           {badge ? <span className={"mt-bdg" + (/not booked|need|not done|to order|past due|over bid|at risk|losing/.test(badge) ? " warn" : "")}>{badge}</span> : null}
-          {nNotes || nActs ? <small>{[nNotes ? `${nNotes} note${nNotes > 1 ? "s" : ""}` : "", nActs ? `${nActs} action item${nActs > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")}</small> : null}
+          {nNotes || nActs || nItems ? <small>{[nItems ? `${nItems} item${nItems > 1 ? "s" : ""}` : "", nNotes ? `${nNotes} note${nNotes > 1 ? "s" : ""}` : "", nActs ? `${nActs} action item${nActs > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")}</small> : null}
           <small className="tog">{isOpen ? "Hide" : "Show"}</small>
         </button>
+        {NEW && editSecs ? secEditBar(so, i) : null}
         {isOpen ? (
           <div className="od-foldb">
             {sec === "schedule" && sched === undefined ? <div className="mt-empty">Reading {kind === "lead" ? "the" : "this week's"} Simpro bookings…</div> : null}
@@ -55203,6 +55626,8 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
             {kind === "lead" && sec === "upcoming" ? <div className="mt-src">Rough and finish starts in Command Center and the Upcoming list, six weeks out.</div> : null}
             {kind === "lead" && sec === "hours" ? <div className="mt-src">Every active job, by foreman, worst total margin first. Rough and finish net margin from the Job Costs page{leadSrc.costsAt ? " (" + odMtgAt(leadSrc.costsAt) + ")" : ""}; total margin and status straight from Simpro{leadSrc.totalsAt ? " (" + odMtgAt(leadSrc.totalsAt) + ")" : ""}. A phase shows "not started" until it has 10% of its bid hours. Flags: over is past the bid, close is 90% or more. Percentages only.</div> : null}
             {kind === "foreman" && sec === "team" ? <div className="mt-src">This week's notes on the team: morale, wins and problems. Type "#1291" to tie one to a job.</div> : null}
+            {typedNew ? <div className="mt-src">{sec === "nextsteps" ? "Type an action item, then pick who and when and send it to their My Day." : "Type a line and press Enter. It stays until someone checks it off. A job tags itself from the words; + Photo on any item."}</div> : null}
+            {NEW && kind === "lead" && sec === "training" && isAdminM ? <MtgTrainingPicks st={st} kind={kind}/> : null}
             {costsSec ? <div className="mt-src">The Job Costs page in its foreman view, the same numbers the dashboard shows: percentages and hours, no dollars. + Note under a job adds a line to this week's meeting; Hide takes it off this list.</div> : null}
             {kind === "foreman" && sec === "guys" ? <div className="mt-src">Each foreman's crew from Settings › Team. A line on how each is doing this week.</div> : null}
             {kind === "lead" && sec === "crewout" ? <div className="mt-src">Field crew time off in the next six weeks, approved and asked for.</div> : null}
@@ -55212,7 +55637,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
             {sec === "watches" ? <div className="mt-src">{kind === "lead" ? "Open Needs-you flags from the Asks watch and the Crew schedule watch, oldest first, then My Day asks to Koy from someone else." : "Open Needs-you flags from the Job issues watch and the CC and Simpro sync check."} <button type="button" className="mt-lnk" onClick={() => onGoTab && onGoTab("claude")}>Answer them in the Claude tab ›</button></div> : null}
             {sec === "watches" && flags === undefined ? <div className="mt-empty">Reading the flags…</div> : null}
             {sec === "material" ? <div className="mt-src">Material cards in the app that still need ordering. <a className="mt-lnk" href={OD_CED_SHEET} target="_blank" rel="noopener noreferrer">Josh's CED material forecast ›</a></div> : null}
-            {sec === "nextsteps" ? (
+            {typedNew ? null : sec === "nextsteps" ? (
               carried.length ? carried.map(c => (
                 <div className="mt-r" key={c.key}>
                   <div className="mt-no">—</div>
@@ -55229,23 +55654,32 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
             {sec !== "nextsteps" && hiddenRows.length ? (
               <div className="mt-hid">
                 <button type="button" className="mt-lnk dim" onClick={() => setShowHidden(h => ({ ...h, [sec]: !h[sec] }))}>{hiddenRows.length} hidden · {showHidden[sec] ? "close" : "show"}</button>
-                {showHidden[sec] ? hiddenRows.map(h => <div key={h.key} className="mt-hidr"><span>{h.title}</span>{!ro ? <button type="button" className="mt-lnk" onClick={() => unhideRow(sec, h.key)}>Unhide</button> : null}</div>) : null}
+                {showHidden[sec] ? hiddenRows.map(h => <div key={h.key} className="mt-hidr"><span>{h.title}</span>{!ro && isAdminM ? <button type="button" className="mt-lnk" onClick={() => unhideRow(sec, h.key)}>Unhide</button> : null}</div>) : null}
               </div>
             ) : null}
-            {sec !== "nextsteps" && !ro && !(kind === "foreman" && (sec === "guys" || sec === "jobs")) ? (
+            {NEW ? (<>
+              {noComposer ? null : <MtgItems st={st} kind={kind} sec={sec} jobs={jobs} needs={needs} people={people} identity={identity} onOpenJob={onOpenJob}
+                action={sec === "nextsteps"} placeholder={sec === "nextsteps" ? "Action item…" : `Add to ${label}…`} onChecked={setUndoItem}/>}
+              {legacyNote ? <div className="mt-box">
+                <span className="mt-lab">Notes typed before the list</span>
+                <textarea value={noteVal} onChange={e => typeNotes(sec, e.target.value)} onBlur={() => flushNotes(sec)} aria-label={`${label} notes typed before the list`}/>
+              </div> : null}
+              {photosOf("sec_" + sec).length ? photoStrip("sec_" + sec) : null}
+            </>) : null}
+            {!NEW && sec !== "nextsteps" && !ro && !(kind === "foreman" && (sec === "guys" || sec === "jobs")) ? (
               <div className="mt-add one">
                 <input list="mt-joblist" value={addFor[sec] || ""} onChange={e => setAddFor(a => ({ ...a, [sec]: e.target.value }))} onKeyDown={e => { if (e.key === "Enter") addItem(sec); }}
                   placeholder="Add a job or item to this section…" aria-label={`Add to ${label}`}/>
                 <button type="button" className="mt-btn ghost" onClick={() => addItem(sec)}>Add</button>
               </div>
             ) : null}
-            <div className="mt-box">
+            {NEW ? null : <div className="mt-box">
               <span className="mt-lab">Section notes</span>
               <textarea value={noteVal} disabled={ro} onChange={e => typeNotes(sec, e.target.value)} onBlur={() => flushNotes(sec)} placeholder={ro ? "" : "Type notes for this section…"} aria-label={`${label} notes`}/>
               {photoStrip("sec_" + sec)}
               {photoBtn("sec_" + sec, "+ Add a photo to this section")}
               {actionsView(sec)}
-            </div>
+            </div>}
           </div>
         ) : null}
       </section>
@@ -55255,9 +55689,15 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
   const seedWeek = kind === "lead" ? "2026-11-11" : kind === "foreman" || kind === "strategy" ? thisWeek : "2026-11-10";
   // v676: a week ahead shows once it has a record (Claude can add items to next week's Lead / Foreman / Friday Strategy).
   const weekOpts = Array.from(new Set([thisWeek, seedWeek, ...weeks])).filter(w => w <= thisWeek || kind !== "scramble").sort().reverse();
+  if (st.loaded && !st.err && !kindsAll.length) return <div className="od-mtg"><div className="mt-ro">Meetings are for the Homestead team.</div></div>;
   return (
     <div className="od-mtg">
-      <style>{`
+      <style>{MTG_ITEMS_CSS + `
+        .od-mtg .mt-secedit{display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:6px 14px 8px;border-top:1px dashed var(--cline);background:rgba(37,99,201,.04)}
+        .od-mtg .mt-secedit input{flex:1;min-width:160px}
+        .od-mtg .mt-secedit .mt-lnk{color:${OD_B};padding:0}.od-mtg .mt-secedit .mt-lnk.dim{color:var(--cdim)}.od-mtg .mt-secedit .mt-lnk:disabled{opacity:.4}
+        .od-mtg .mt-btn.on{background:${OD_B};color:#fff;border-color:${OD_B}}
+        .od-mtg .mt-addsec .od-foldb{display:flex;flex-direction:column;gap:8px}
         .od-mtg{display:flex;flex-direction:column;gap:10px}
         .od-mtg .mt-pick{display:flex;gap:6px;flex-wrap:wrap}
         .od-mtg .mt-day{font-weight:800;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--cdim);padding:12px 2px 2px;border-bottom:1px solid var(--cline)}
@@ -55370,14 +55810,15 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
         @media (max-width:640px){.od-mtg .mt-r{grid-template-columns:44px minmax(0,1fr)}.od-mtg .mt-rt{grid-column:2;flex-direction:row;align-items:center;justify-content:flex-start}
           .od-mtg .mt-add{grid-template-columns:1fr 1fr}.od-mtg .mt-add>input:first-child{grid-column:1 / -1}.od-mtg .mt-act{grid-template-columns:1fr}.od-mtg .mt-wk{margin-left:0}}
       `}</style>
-      <div className="mt-pick" role="group" aria-label="Meeting">
-        {[["scramble", "Weekly Scramble · Tue 4:00"], ["lead", "Lead Meeting · Wed 6:30"], ["foreman", "Foreman Meeting · Wed 7:00"], ...(canStrategy ? [["strategy", "Friday Strategy · Fri 8:00"]] : [])].map(([k, l]) => <button type="button" key={k} aria-pressed={kind === k} onClick={() => k !== kind && setKind(k)}>{l}</button>)}
-      </div>
+      {kindsAll.length > 1 ? <div className="mt-pick" role="group" aria-label="Meeting">
+        {kindsAll.map(k => <button type="button" key={k} aria-pressed={kind === k} onClick={() => k !== kind && setKind(k)}>{(k === "lead" ? "Lead Meeting" : k === "foreman" ? "Foreman Meeting" : MTG_LABEL[k]) + " · " + MTG_WHEN[k]}</button>)}
+      </div> : null}
       <div className="mt-head">
         <div>
           <h2>{cfg.label}</h2>
-          <div className="mt-sub">{cfg.when} · {cfg.who} · rows are live; notes, adds, hides and action items save</div>
+          <div className="mt-sub">{cfg.when} · {cfg.who} · type into any section; it stays until someone checks it off</div>
         </div>
+        {!ro && isAdminM && lay ? <button type="button" className={"mt-btn ghost" + (editSecs ? " on" : "")} aria-pressed={editSecs} onClick={() => setEditSecs(e => !e)}>{editSecs ? "Done editing sections" : "Edit sections"}</button> : null}
         <label className="mt-wk">Meeting week
           <select value={week} onChange={e => setWeek(e.target.value)} aria-label="Meeting week">
             {weekOpts.map(w => <option key={w} value={w}>{(strat ? "Fri " : wed ? "Wed " : "Tue ") + w.slice(5).replace("-", "/") + (w === thisWeek ? " · this week" : w > thisWeek ? " · coming up" : " · read only")}</option>)}
@@ -55396,9 +55837,9 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
         {md.prefill && Array.isArray(md.prefill.errors) && md.prefill.errors.length ? <small>Did not load: {md.prefill.errors.join("; ")}</small> : null}
       </div> : null}
       {!strat && mdoc !== undefined ? <div className="mt-pre">
-        {md.prefill && md.prefill.at ? <span><b>Prefilled {odMtgAt(md.prefill.at)}</b>{md.prefill.by && md.prefill.by !== "Auto prefill" ? " by " + M.firstOf(md.prefill.by) : ""}. {ro ? "This is what the meeting saw." : kind === "lead" ? "Highlight, Lowlight and Training start with ideas from the app. The rest stays live." : kind === "foreman" ? "Team check and each guy's time off come from the app. Jobs stays live." : "Every section stays live this week. The saved copy is what this week shows later."}</span>
-          : <span><b>Not prefilled{ro ? "" : " yet"}.</b> {ro ? "This week was before prefills; the rows are today's." : "It fills itself the first time this week's meeting opens."}</span>}
-        {!ro ? <button type="button" className="mt-btn ghost" onClick={prefillNow}>{md.prefill ? "Prefill again" : "Prefill now"}</button> : null}
+        {md.prefill && md.prefill.at ? <span><b>Saved {odMtgAt(md.prefill.at)}</b>{md.prefill.by && md.prefill.by !== "Auto prefill" ? " by " + M.firstOf(md.prefill.by) : ""}. {ro ? "This is what the meeting saw." : kind === "lead" ? "The app's rows (schedule, upcoming, hours, crew out) stay live; a copy is kept for later. Highlight and Lowlight start empty." : kind === "foreman" ? "Each guy's time off comes from the app. Jobs stays live." : "Every section stays live this week. The saved copy is what this week shows later."}</span>
+          : <span><b>Not saved{ro ? "" : " yet"}.</b> {ro ? "This week was before saved copies; the rows are today's." : "A copy of the app's rows is kept the first time this week's meeting opens."}</span>}
+        {!ro && isAdminM ? <button type="button" className="mt-btn ghost" onClick={prefillNow}>{md.prefill ? "Save again" : "Save now"}</button> : null}
         {md.prefill && Array.isArray(md.prefill.errors) && md.prefill.errors.length ? <small>Did not load: {md.prefill.errors.join("; ")}</small> : null}
       </div> : null}
       {kind === "scramble" ? <section className="od-fold od-white mt-sec">
@@ -55409,8 +55850,26 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
         {calOpen ? <div className="od-foldb"><OdScrambleCal jobs={jobs} upcoming={upcoming} users={users} identity={identity} prefs={prefs} savePrefs={savePrefs} onOpenJob={onOpenJob} say={say}/></div> : null}
       </section> : null}
       <datalist id="mt-joblist">{(jobs || []).filter(j => j && !j.archived && j.name).slice(0, 400).map(j => <option key={j.id} value={j.simproNo ? `#${j.simproNo} ${j.name}` : j.name}/>)}</datalist>
-      {sections}
+      {!ro && st.loaded && st.err && !lay ? <div className="mt-ro"><b>Couldn't open the meeting list.</b> {st.err} <button type="button" className="mt-lnk" onClick={() => mtgStore.refresh(identity, true)}>Try again</button></div> : null}
+      {!ro && !lay && !st.err ? <div className="mt-empty">Opening this week's meeting…</div> : (!ro && !lay ? null : sections)}
+      {NEW && editSecs ? (
+        <section className="od-fold od-white mt-sec mt-addsec">
+          <div className="od-foldb">
+            <span className="mt-lab">Add a section</span>
+            <div className="mt-add one">
+              <input value={newSec} maxLength={60} onChange={e => setNewSec(e.target.value)} placeholder="Section name, like Safety" aria-label="New section name"
+                onKeyDown={e => { if (e.key === "Enter" && newSec.trim()) { layAct({ op: "add", title: newSec.trim() }); setNewSec(""); } }}/>
+              <button type="button" className="mt-btn" disabled={!newSec.trim()} onClick={() => { layAct({ op: "add", title: newSec.trim() }); setNewSec(""); }}>Add section</button>
+            </div>
+            {(lay.removed || []).length ? <>
+              <span className="mt-lab">Removed sections</span>
+              {lay.removed.map(x => <div className="mt-hidr" key={x.key}><span>{x.title}</span><button type="button" className="mt-lnk" onClick={() => layAct({ op: "restore", key: x.key })}>Put back</button></div>)}
+            </> : null}
+            <div className="mt-src">Changes are for everyone who opens this meeting. A removed section's items are kept and come back with it.</div>
+          </div>
+        </section>) : null}
       {kind === "scramble" && ltlTarget ? ltlView() : null}
+      <MtgUndo item={undoItem} onClose={() => setUndoItem(null)}/>
       {lightbox ? (() => { const list = photosOf(lightbox.key); if (!list.length) return null;
         const i = Math.min(lightbox.i, list.length - 1), [pid, ph] = list[i], url = odMtgPhotoUrl(ph.url);
         return (
@@ -58148,6 +58607,8 @@ function DashPage({ ok, jobs, allJobs, users, needs, upcoming, identity, mode, s
 // included). Who sees which jobs is src/myJobs.js (the Crew Board). Its own Home Screen icon, like /dashboard.
 // Read-only: nothing on this page writes (the job card it opens is the app's own).
 const IS_MYJOBS_PAGE = (() => { try { return /^\/myjobs\/?$/.test(window.location.pathname); } catch (e) { return false; } })();
+// v699: My Jobs lives on My Day now. The My Jobs home-screen icons already out there open the app on My Day.
+if (IS_MYJOBS_PAGE) { try { window.location.replace("/?view=myday"); } catch (e) {} }
 if (IS_MYJOBS_PAGE) {
   try {
     const l = document.querySelector('link[rel="manifest"]');
@@ -58226,8 +58687,9 @@ function MyJobsJob({ row, costs, reports, identity, users, allJobs, onOpenJob, o
       </div> : null}
     </details>);
 }
-function MyJobsPage({ identity, signedIn, users, allJobs, onOpenJob, actions }) {
-  useEffect(() => { try { document.title = "My Jobs · Homestead Electric"; } catch (e) {} }, []);
+function MyJobsPage({ identity, signedIn, users, allJobs, onOpenJob, actions, embedded = false }) {
+  // v699: also folded into My Day (MyJobsFold, embedded): same page without its own header, title or home-screen tip.
+  useEffect(() => { if (embedded) return; try { document.title = "My Jobs · Homestead Electric"; } catch (e) {} }, []); // eslint-disable-line
   const root = useRef(null);
   useOdMoneyMask(root, true);   // the safety net: a stray "$1,234" in a job name or report shows as $•••
   // v687 (Koy: "how do I see their pages myself?", "Any admin needs to be able to see all their pages too"): an admin
@@ -58276,10 +58738,11 @@ function MyJobsPage({ identity, signedIn, users, allJobs, onOpenJob, actions }) 
   const jobEl = (r) => <MyJobsJob key={(viewAs ? viewAs.id : "me") + ":" + r.job.id} row={r} costs={costs} reports={reports} identity={callAs} users={users} allJobs={allJobs} onOpenJob={onOpenJob} onRetryReports={() => setRepTick(t => t + 1)}/>;
   const [tipOff, setTipOff] = useState(() => { try { return mjIsStandalone() || localStorage.getItem("myjobs.tipOff") === "1"; } catch (e) { return true; } });
   return (
-    <div className="od-page mj-page" ref={root}>
+    <div className={embedded ? "mj-page mj-emb" : "od-page mj-page"} ref={root}>
       <style>{`
         .od-page{min-height:100vh;background:#F7F4EE;color:#292119;font-family:'DM Sans',sans-serif;padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(24px + env(safe-area-inset-bottom,0px))}
         .odash.mj-wrap{max-width:860px;margin:0 auto;padding:14px 10px}
+        .mj-emb .odash.mj-wrap{padding:4px 6px;background:transparent}
         .mj-h{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px}
         .mj-h img{width:44px;height:44px;border-radius:11px;object-fit:cover;flex:none;box-shadow:0 8px 20px -12px rgba(41,33,25,.5)}
         .mj-h h1{margin:0;font-family:'Bebas Neue','DM Sans',sans-serif;font-size:28px;letter-spacing:.06em;line-height:1;font-weight:400}
@@ -58327,12 +58790,12 @@ function MyJobsPage({ identity, signedIn, users, allJobs, onOpenJob, actions }) 
       `}</style>
       <div className="odash mj-wrap">
         <style>{odDashCss()}</style>
-        <div className="mj-h">
+        {embedded ? null : <div className="mj-h">
           <img src="/icon-192.png" alt="" onError={e => { e.currentTarget.style.display = "none"; }}/>
           <div><h1>My Jobs</h1><p>{viewAs ? `${first}'s page, as ${first} sees it: ${mj.title === "foreman" ? "their jobs and their crew's" : "the jobs they run or lead"}` : `${first ? `${first}, ` : ""}${mj.title === "foreman" ? "your jobs and your crew's" : "the jobs you run or lead"}`}: {odPlural(active.length, "active job")}.</p></div>
           <span className="r">{actions}<a href="/" className="od-app">Command Center</a></span>
-        </div>
-        {!tipOff ? <div className="mj-tip"><Icon name="info" size={15}/><span>Put My Jobs on your home screen: in Safari tap Share, then Add to Home Screen.</span>
+        </div>}
+        {!tipOff && !embedded ? <div className="mj-tip"><Icon name="info" size={15}/><span>Put My Jobs on your home screen: in Safari tap Share, then Add to Home Screen.</span>
           <button type="button" onClick={() => { setTipOff(true); try { localStorage.setItem("myjobs.tipOff", "1"); } catch (e) {} }}>Got it</button></div> : null}
         {isAdmin ? <label className="mj-view" htmlFor="mj-viewas"><span>Viewing as</span>
           <select id="mj-viewas" value={viewAs ? viewAs.id : ""} onChange={e => pickViewAs(e.target.value)}>
@@ -66868,9 +67331,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-01 · App SW version: v696
+**Last manifest update:** 2026-12-02 · App SW version: v699
 ---
 
+- **Meetings rebuilt: one running list per meeting, each page in its Google Doc's order, a Meetings tab for everyone, Add to a meeting on every screen, and My Jobs folded into My Day** · 'in-flight 2026-12-02' · 'SW v699' · 'meetingsApi' · 'functions/meetingItems.js' · 'meeting_items' · 'meeting_layouts' · 'OdMeetings' · 'MtgItems' · 'MtgComposer' · 'MtgQuickAdd' · 'MtgThisWeekCard' · 'MyJobsFold' · 'CcMeetingsView' · 'trainingPicks' · Koy (2026-12-01, from the approved mock-ups): *"the meeting tabs we are using just dnt work"*, *"anybody can type into it, put pictures"*, *"it all goes back to those Google Docs formats"*, *"keep it in the cc and dashboard somewehre, easily accessible for anyone to add anything"*, *"make each section editable, to remove or add including photos per item"*, checked items *"Disappear right away"*, *"dont prefill highlight and lowlights"*, Training *"prefilled with the latest updates to the app, say 10-15 for me to choose from"*, *"scramble is only admin as well"*, *"my jobs should be folded into my day"*, the Foreman meeting *"foremen only"*, *"Crew can add"*, then *"Build and deploy. I really like the mockups so let's just do it"*. **Who sees what:** admins all four meetings (Weekly Scramble, Lead, Foreman, Friday Strategy); foremen Lead + Foreman; jr. foremen, leads and crew the Lead Meeting (crew without Hours and margin); contractors none. Decided on the server from the Team record (live PIN, 'requireMember'). **The running list:** every section of this week's page holds items: type a line, Enter, it's on the list with your name; a job tags itself from the words ("#1383" or a distinctive name word, one tap to clear or pick another); photos by camera, pick or paste; check it off and it goes away with a short Undo; who added it (or an admin) can change the words or remove it; anyone on the meeting adds photos; Action items take who and when and Send to My Day. An item stays until someone checks it off: nothing is copied week to week (replaces "Last week's next steps" carry-over and the Scramble's sticky adds). Dollar figures are refused on every meeting but the Friday Strategy (checked as you type and again on the server, the same check Claude's foreman copy of a report uses). **Pages:** Scramble: General, Schedule, Small jobs and return trips, Waiting on, Upcoming, Watches (dashboard only), Material, Action items, plus Add to lead meeting (now straight onto the Lead list). Lead: Notes, Highlight, Lowlight, Training, Schedule, Upcoming and past due, Hours and margin review (% only), Crew out, Action items. Foreman: Jobs (Job Costs foreman view + reports), Notes, Guys, Action items (Team check is gone). Friday Strategy: unchanged sections plus the list. **Admins edit sections:** Edit sections → rename, move up / down, remove (Put back later; its items are kept), Add a section; saved per meeting for everyone ('meeting_layouts/<kind>'). Hiding or editing the app's rows is admins only now. **No suggestions:** Highlight, Lowlight and Training no longer fill themselves; admins get a Training pick list of the 15 newest crew-facing lines from the crew briefs ('src/crewBriefsIndex.json' now keeps each bolded line and its heading; office, dashboard, meeting and settings sections left out). **Where:** Command Center top bar **Meetings** (after My Day, everyone but contractors); /dashboard › Meetings (same page); My Day **Meetings this week** (each meeting you see, its open count, Open); **+ Meeting** button bottom right on every Command Center screen and the dashboard (pick meeting and section, type, photo; over a job card it starts on that job). **My Jobs into My Day:** the top-bar My Jobs link is gone; My Day has a **My jobs** fold (the same page: job number and name, margin %, hours, Job costs and Reports, Viewing as for admins); /myjobs opens the app on My Day. **Moving what's there:** the first time this week's meeting opens, its open adds and action items (this week's record, last week's not-Done action items, the sticky adds) are copied onto the list once, with ids from where they were; nothing on the old records changes and past weeks still open read only. **Locked:** the running list and layouts are server only ('firestore.rules' catch-all); the Friday Strategy's records (dollars) can no longer be read from a browser, only through 'meetingsApi' with a live admin PIN. The other meetings' old records stay as open as the rest of the app. **Not yet:** Claude's connector still writes to the old records (those lines land on the list the next time the meeting opens); 'cc_read_meeting' reads the old records. Tests: 'scripts/meeting-items-test.js' (new, prebuild), 'scripts/meeting-model-test.js'. Guides 'meetings.html' (new), 'dashboard.html', 'myday.html'. **Deploy:** hosting, rules and 'Deploy-functions: meetingsApi'. **Why it won't lose data:** old meeting records are only read (past weeks open as before); the move copies and never deletes, and only creates items that aren't there; photos keep their storage path; job records are only read; the rules change only takes away browser reads of the Friday Strategy, which the page now reads through the server.
 - **Crew calendar: a job Simpro has crew on this week counts as under way; a return trip with no date and no crew waits under Needs you** · 'in-flight 2026-12-01' · 'SW v696' · 'buildCalendar' · 'doTrip' · Koy (2026-12-01): *"D32 Pain is still not on the calendar tomorrow"* and *"Why is it scheduled if it's on hold?"* (959 Stratton return trip #3). **(1)** A rough-in or finish that Simpro has had crew on this week (up to today) is treated as in progress on the calendar, whatever its status on the job, and says so (*Booked in Simpro this week, so it's treated as under way*). 535 D32 Payne's finish still said Waiting on date while Colby and Treycen were booked on it daily, so v694's ended-block rule didn't apply and it got no forecast; now it carries on from the next workday with Simpro's last booked crew. Nothing on the job changes. **(2)** A return trip with no date and nobody set is no longer laid on a day (it used to sit held on the first open day and take two people's time); it waits under Needs you, *No date or crew set in Command Center. Pick a day or a person*, with no red marker. A trip with a date or a person is placed as before. Tests: 'scripts/scramble-cal-test.js'. Guide 'dashboard.html'. **Why it won't lose data:** layout only; no write, field, loader, rules or function-shape change.
 - **Crew calendar week view: day headers no longer overlap** · 'in-flight 2026-12-01' · 'SW v695' · 'sc-dh' · 'sc-seg' · Koy 2026-12-01: "on the week view, in the meeting tab, the top is all jumbled. Can't see it all. They overlap each other." The week view's day header kept the day, the date and the no-wrap crew count ('8 on · 4 open · 2 under 10 h') on one line, so in the narrow board columns (Meetings › Weekly Scramble) the count ran into the next day. CSS only: the count drops to its own line and wraps; Crew week header cells wrap the same way; bar button groups keep each label on one line and scroll sideways if too wide. **Why it won't lose data:** styles only, no code path or write changed.
 - **Crew calendar auto-schedule fixes: ended blocks stop hiding live work, the foreman keeps his job, estimated starts held, commercial people off, missed trips re-placed, guessed hours, Push until** · 'in-flight 2026-12-01' · 'SW v694' · 'autoPlan' · 'layRun' · 'crewBoard' · 'CrewBoard division' · 'meetings/scramble__prefs.push' · From the spec 'auto-scheduler-fixes-spec.md' (Koy 2026-12-01: "Can you send it a code yourself?"), after the calendar dropped 535 D32 Payne, 920 Mangum and 1277 Pierce Residence and split Daegan off 1482 Still Branch - Sandlin Residence - Tuhaye. **(1)** A placed block whose days have all passed no longer hides a live phase (in progress, confirmed start, or an open trip): its people carry on as the forecast from the next workday, flagged *Placed block ended M/D; back on the forecast*; the saved plan is not changed. A placed block whose hours run past its last day gets the rest as a forecast after it (its own item, key '<key>_more'). **(2)** A rough-in or finish takes its team from who is free the first week (2 or more) and is laid day by day: someone off or booked is off that day only, so one day off weeks out no longer drops the foreman from the whole job. 3 free is enough to keep a jr foreman back for a second job. A foreman, jr foreman or lead goes alone only when their set pair is off; otherwise the day is skipped and flagged for Koy's call. A forecast after Simpro's last booked day brings each person's set pair. **(3)** An estimated start is always held (*Estimated start M/D: a guess*) and never takes anyone on firm work (in progress, confirmed, or booked) of the same crew that week. **(4)** Crew Board: **Division** (Residential / Commercial) per person, saved as 'division' on the team row through the guarded saveUsers. A commercial person, or a commercial foreman's whole crew, is never scheduled or counted open, and the calendar's Book refuses them. Nobody is marked in data; Koy sets Abe, Jose, Zane and Braden. **(5)** A return trip past its date and not done goes on the first day its person and a partner are free, held (*Was set for M/D, not done. Moved to ...*), still in Needs you. **(6)** No Job Costs hours (1331 Becker Residence: Pending in Simpro, and the nightly Job Costs run reads only In Progress and Complete jobs): the Upcoming list's Simpro hours for its number, else a 4-day block for the team, held *Hours guessed ...*; Why it's here says so. **(7)** **Push until** a date in a rough-in or finish box (saved in 'meetings/scramble__prefs.push[key]'): the job goes first in its group and, once firm work is laid, open people from any residential crew are added up to 4 a day until that date, before any estimated start; set pairs come together. Two older tests changed on purpose (1412 Battle Creek's forecast was Braden alone with no set pair, now skipped and flagged; 1382 Riverton then gets Zane's crew). Tests: 'scripts/scramble-cal-test.js' (+17 checks, the v694 block). Guides 'dashboard.html', 'settings.html'. **Why it won't lose data:** the calendar is a view: fixes 1 to 6 change only how it is laid out. The only new writes are 'division' on team rows (one more field through the same guarded whole-list save) and 'push.<key>' merged into 'meetings/scramble__prefs' (one map key, like the plans). No loader or rules change; the functions that read the calendar (scrambleBook, duetBook, duetApi, duetRead) get the same file.
@@ -72776,6 +73240,9 @@ function usageWithZeros(rows, knownKeys) {
 // in the header JSX.
 const NAV_MAIN_TABS = [
   { key: "myday", label: "My Day", perm: "myday.view" },
+  // v699 (Koy 2026-12-01: "keep it in the cc and dashboard somewehre, easily accessible for anyone to add anything"):
+  // everyone on the team; which meetings each person sees is the meetingsApi callable's call (contractors none).
+  { key: "meetings", label: "Meetings", tiers: ["admin", "manager", "standard", "limited"] },
   { key: "home", label: "Job Board" },
   { key: "today", modes: ["resi"], label: "Today", perm: "today.view" },
   { key: "needs", label: "Needs", perm: "board.view" },
@@ -74639,7 +75106,7 @@ function myDayCategories(rows) {
     .sort((a, b) => ((b.urgent > 0) - (a.urgent > 0)) || (a.top - b.top) || (b.overdue - a.overdue) || a.label.localeCompare(b.label));
 }
 
-function MyDay({ roleSlot = null, phonesSlot = null, pinsSlot = null, messagesSlot = null, qcTracker = null, prioMap = {}, onSetPrio, identity, users = [], jobs = [], needs = [], onPatchNeed, onSaveNeed, onAddNeedUpdate, onEditNeedUpdate, onAddNeedPhotos, onRemoveNeedPhoto, photoBusyIds = null, onOpenJob, onTogglePunch, onAssignPunch, onUpdateJob, onGoHome, onOpenCrew, onOpenBoard, openQuickAdd, canCreate = false, canBoard = false, redlineWalks = [], onUpdateRedline, onOpenCOs, focusEntry = null, onSaveFocus, jumpNeedId = null, onJumped, msgsJump = null, msgCounts = null }) {
+function MyDay({ roleSlot = null, phonesSlot = null, pinsSlot = null, messagesSlot = null, meetingsSlot = null, myJobsSlot = null, qcTracker = null, prioMap = {}, onSetPrio, identity, users = [], jobs = [], needs = [], onPatchNeed, onSaveNeed, onAddNeedUpdate, onEditNeedUpdate, onAddNeedPhotos, onRemoveNeedPhoto, photoBusyIds = null, onOpenJob, onTogglePunch, onAssignPunch, onUpdateJob, onGoHome, onOpenCrew, onOpenBoard, openQuickAdd, canCreate = false, canBoard = false, redlineWalks = [], onUpdateRedline, onOpenCOs, focusEntry = null, onSaveFocus, jumpNeedId = null, onJumped, msgsJump = null, msgCounts = null }) {
   const [winW, setWinW] = useState(window.innerWidth);
   useEffect(() => { const h = () => setWinW(window.innerWidth); window.addEventListener("resize", h); return () => window.removeEventListener("resize", h); }, []);
   // v505 (Koy, screenshot 2026-10-06: the New-for-you row crushed to one word per line): judge
@@ -76034,6 +76501,8 @@ function MyDay({ roleSlot = null, phonesSlot = null, pinsSlot = null, messagesSl
       {roleSlot}
       {phonesSlot}
       {pinsSlot}
+      {meetingsSlot}
+      {myJobsSlot}
       <div role="tablist" style={{ background: C.bg, display: "flex", gap: 6, padding: "6px 0 4px", overflowX: "auto", scrollbarWidth: "none" }}>
         {TABS.map(([k, l, n, hot]) => (
           <button key={k} role="tab" aria-selected={curTab === k} onClick={() => { setTab(k); setExpKey(null); setGmenu(false); if (selectMode && k !== "todo") toggleSelectMode(); }}
@@ -80927,6 +81396,7 @@ function App() {
   // view: "home" = main page, "foreman" = foreman-specific page
 
   const [view, setView] = useState("home");
+  const [mtgKindJump, setMtgKindJump] = useState("");   // v699: My Day's Meetings this week › Open (kind@time)
   // ── v551 (UX batch 0): measure, don't guess ──────────────────────────────
   // My Day is everyone's landing screen, so "opened My Day" alone says nothing.
   // Callers that land on it set the source first (landing / bell / push);
@@ -81529,6 +81999,7 @@ function App() {
     // Task-loop deep-links (need_assigned / need_done → My Day; bodies → Forecast).
     else if (pendingView === "myday" && can(identity, "myday.view")) { mydaySrcRef.current = "push"; setView("myday"); if (pendingNeed) { setMydayJump(pendingNeed); setPendingNeed(null); } }
     else if (pendingView === "needs" && can(identity, "board.view")) setView("needs");
+    else if (pendingView === "meetings" && getAccess(identity) !== "contractor") setView("meetings");   // v699
     else if (pendingView === "schedule" && can(identity, "schedule.view")) setView("schedule");
     setPendingView(null);
   }, [pendingView, identity]);
@@ -82179,6 +82650,7 @@ function App() {
             <span className="od-bell">{inboxBellBtn}</span>
           </> : null}
           onUpdateJob={(job, patch) => { const cur = (jobs || []).find(x => x.id === job.id) || job; updateJob({ ...cur, ...patch }, patch); }}/>
+        {dashOk && <MtgQuickAdd identity={myLiveRec} jobs={allJobs} job={selected && selected.id ? selected : null} place="dash"/>}
         {dashOk && <>
           <HEPhotoLightboxHost/>
           {saveHud}{versionLockUi}{pushToastEl}{inboxOverlays}{jobDrawer}{quickAddSheet}
@@ -82273,6 +82745,9 @@ function App() {
           it ≤ 30 min or until the next newer build. Idle phones still reload
           silently. A minBuild raise swaps this for the hard block at once. */}
       {versionLockUi}
+
+      {/* v699: Add to a meeting, bottom right on every Command Center screen (never on share links or for contractors). */}
+      {!isContractor && <MtgQuickAdd identity={myLiveRec && myLiveRec.pin ? myLiveRec : identity} jobs={allJobs} job={selected && selected.id ? selected : null} place="cc"/>}
 
       {/* Simpro Inbox — floating button + modal. Admin-only: the badge is
           hidden for non-admin users (crew/foreman) so they don't see "3
@@ -82523,14 +82998,8 @@ function App() {
           );
         })}
 
-        {/* v686: My Jobs (/myjobs) for foremen, jr. foremen and leads: their jobs' costs and reports in one place. */}
-        {!isContractor && MyJobsModel.showsMyJobsLink(myLiveRec) && (
-          <a href="/myjobs" data-he-navkey="myjobs"
-            style={{padding:"7px 16px",minHeight:44,fontSize:13,fontWeight:500,fontFamily:"inherit",whiteSpace:"nowrap",borderRadius:8,
-              background:"transparent",color:B.navFg,letterSpacing:"0.02em",display:"inline-flex",alignItems:"center",gap:5,textDecoration:"none",flexShrink:0,boxSizing:"border-box"}}>
-            <Icon name="hardHat" size={11} stroke={2.25}/>My Jobs
-          </a>
-        )}
+        {/* v699 (Koy 2026-12-01: "my jobs should be folded into my day"): the top-bar My Jobs link is gone; My Jobs is a
+            fold on My Day (MyJobsFold), and /myjobs opens the app on My Day. */}
 
         {/* "More" dropdown — overflow tabs (Nav, Upcoming, Quotes, Walks, Tasks,
             subcontractor) tucked here to keep the top bar short. Office only. */}
@@ -83766,7 +84235,14 @@ function App() {
           roleSlot={myLadderKey || myLadderLevel ? <>{myLadderKey ? <TeamRatingCard identity={identity}/> : null}{myLadderLevel ? <MyRoleCard level={myLadderLevel} onOpen={() => setRoleOpen(true)}/> : null}</> : null}
           phonesSlot={getAccess(identity) !== "contractor" ? <TeamPhoneCard identity={identity}/> : null}
           pinsSlot={announcePins.length > 0 ? <AnnouncePins pins={announcePins} identity={identity} onOpen={(bid) => setAnnounceOpen(bid)}/> : null}
-          messagesSlot={(officeMsgs.length || canBroadcast(identity)) ? <OfficeMessages msgs={officeMsgs} identity={identity} onOpen={(bid) => setAnnounceOpen(bid)} jump={officeJump}/> : null}/>
+          messagesSlot={(officeMsgs.length || canBroadcast(identity)) ? <OfficeMessages msgs={officeMsgs} identity={identity} onOpen={(bid) => setAnnounceOpen(bid)} jump={officeJump}/> : null}
+          meetingsSlot={!isContractor ? <MtgThisWeekCard identity={myLiveRec && myLiveRec.pin ? myLiveRec : identity} onOpen={(k) => { setMtgKindJump(k + "@" + Date.now()); setView("meetings"); }}/> : null}
+          myJobsSlot={!isContractor ? <MyJobsFold identity={myLiveRec} signedIn={identity} users={users} allJobs={allJobs} onOpenJob={(job) => { if (job && job.id) openJobById(job.id); }}/> : null}/>
+      )}
+
+      {view==="meetings"&&!isContractor&&(
+        <CcMeetingsView identity={myLiveRec && myLiveRec.pin ? myLiveRec : identity} jobs={allJobs} needs={needsForMode} upcoming={mode==="commercial"?[]:upcoming} users={users}
+          onOpenJob={(job) => { if (job && job.id) openJobById(job.id); }} kindStart={mtgKindJump}/>
       )}
 
       {view==="today"&&can(identity,"today.view")&&(

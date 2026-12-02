@@ -178,17 +178,17 @@ ok("'Added this week' lists only what came from the Scramble, oldest first", () 
 });
 
 // ── The App.js wiring never writes scramble__prefs ───────────────────────────
-ok("App.js: the Add to lead meeting code writes only meetings/lead_<date>, never scramble__prefs", () => {
+ok("App.js: the Add to lead meeting card writes only to the Lead Meeting's running list, never scramble__prefs", () => {
   const src = fs.readFileSync(path.join(root, "src", "App.js"), "utf8");
   const a = src.indexOf("const SL = ScrambleToLead;"), b = src.indexOf("const md = mdoc || {};", a);
   assert.ok(a > 0 && b > a, "block found");
   const block = src.slice(a, b);
   assert.ok(!/__prefs|savePrefs|saveMtg|saveCalPrefs/.test(block), "no prefs or this-meeting writes");
-  const refs = block.match(/doc\(db,\s*"meetings",\s*[^)]+\)/g) || [];
-  assert.ok(refs.length >= 3);
-  for (const r of refs) assert.ok(/"lead_"\s*\+/.test(r), r);
-  assert.ok(/tx\.set\(lref,\s*pl\.write,\s*\{\s*merge:\s*true\s*\}\)/.test(block), "merge set");
-  assert.ok(!/updateDoc|deleteDoc|setDoc\(/.test(block), "only the transaction writes");
+  // v699: the card writes nothing itself any more; its line goes on the Lead Meeting's running list through
+  // MtgComposer (kind "lead", via "scramble"), i.e. the meetingsApi callable, which runs the same dollar check.
+  assert.ok(!/doc\(db,\s*"meetings"/.test(block), "no direct meeting-record writes");
+  assert.ok(/<MtgComposer key=\{ltl\.sec\} kind="lead" sec=\{ltl\.sec\}[^>]*via="scramble"/.test(block), "the line goes to the Lead Meeting's list, marked from the Scramble");
+  assert.ok(!/updateDoc|deleteDoc|setDoc\(|runTransaction/.test(block), "no other writes");
   assert.ok(src.includes('import ScrambleToLead from "./scrambleToLead"'));
   assert.ok(/kind === "scramble" && ltlTarget \? ltlView\(\)/.test(src), "only on the Scramble");
 });

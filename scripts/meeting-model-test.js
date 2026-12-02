@@ -189,9 +189,19 @@ ok(F.team.length === 0, "Team check starts empty");
   ok(A.some(r => r.key === "ta_upd" && /#1291 Ashcraft/.test(r.detail)), "App ideas: a job in progress with no daily update in a week");
   ok(M.appIdeas({ jobs: [], briefs: [{ v: 1, heads: [{ h: "FIXED", first: "y" }] }], today: T })[0].title === "App: What changed in v1", "App ideas: a bare FIXED heading still reads");
   const Pf = M.buildPrefill("lead", { jobs: pj, today: T, meeting: "2026-11-18", users: [], schedules: [], upcoming: [] });
-  ok(["schedule", "upcoming", "hours", "crewout", "highlight", "lowlight", "training"].every(k => Array.isArray(Pf.rows[k])), "Lead prefill saves every section's rows");
-  ok(JSON.stringify(Pf).indexOf("undefined") < 0 && Pf.rows.training.length >= 1, "prefill rows are plain data for Firestore");
-  ok(M.PREFILL_SECS.lead.join() === "highlight,lowlight,training" && M.PREFILL_SECS.foreman.join() === "team", "suggestion sections: Lead Highlight / Lowlight / Training, Foreman Team check");
+  ok(["schedule", "upcoming", "hours", "crewout"].every(k => Array.isArray(Pf.rows[k])), "Lead prefill saves its live sections' rows");
+  ok(JSON.stringify(Pf).indexOf("undefined") < 0, "prefill rows are plain data for Firestore");
+  // v699 (Koy: "dont prefill highlight and lowlights"): no suggestion rows saved on any meeting; Team check is gone.
+  ok(!("highlight" in Pf.rows) && !("lowlight" in Pf.rows) && !("training" in Pf.rows), "v699: Lead prefill saves no Highlight, Lowlight or Training suggestions");
+  ok(M.PREFILL_SECS.lead.length === 0 && M.PREFILL_SECS.foreman.length === 0 && M.PREFILL_SECS.scramble.length === 0, "v699: no suggestion sections on any meeting");
+  ok(!("team" in M.buildPrefill("foreman", { jobs: pj, today: T, meeting: "2026-11-18", users: [], requests: [], pto: [], costs: [], totals: {} }).rows), "v699: Foreman prefill has no Team check");
+  // v699: Training pick list from the crew briefs, newest first, office sections left out, 15 at most.
+  const tb = [{ v: 700, items: [{ h: "OFFICE (CREW CALENDAR)", t: "Office thing", d: "x" }, { h: "FOR FOREMEN", t: "Field thing", d: "Tap it" }] },
+    { v: 699, items: Array.from({ length: 20 }, (_, i) => ({ h: "EVERYONE", t: "Item " + i, d: "" })) }, { v: 698, heads: [] }];
+  const tp = M.trainingPicks(tb);
+  ok(tp.length === 15 && tp[0].title === "Field thing" && tp[0].v === 700 && !tp.some(x => x.title === "Office thing"), "v699 Training picks: 15 newest crew-facing lines, office ones left out");
+  ok(new Set(tp.map(x => x.key)).size === tp.length && tp.every(x => /^tp_\d+_/.test(x.key)), "v699 Training picks: each keyed once");
+  ok(M.trainingPicks(require("../src/crewBriefsIndex.json")).length >= 10, "v699 Training picks: the real crew briefs give at least 10");
   const Sp = M.buildPrefill("scramble", { jobs: pj, today: T, schedules: [], upcoming: [] });
   ok(["schedule", "trips", "waiting", "upcoming", "watches", "material"].every(k => Array.isArray(Sp.rows[k])), "Scramble prefill saves its sections");
   const fu = [{ id: "keegan", name: "Keegan Wilkinson", title: "foreman", active: true }, { id: "gage", name: "Gage Lund", title: "lead", foremanId: "keegan", active: true }];

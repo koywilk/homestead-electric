@@ -10,12 +10,20 @@ const files = fs.readdirSync(dir).map(f => /^v(\d+)\.md$/.exec(f)).filter(Boolea
 const list = files.map(v => {
   const lines = fs.readFileSync(path.join(dir, "v" + v + ".md"), "utf8").split(/\r?\n/);
   const heads = [];
+  // v699: every bolded bullet with the heading it sits under ("OFFICE (CREW CALENDAR)", "NEW for foremen…"), for the
+  // Lead Meeting's Training pick list (meetingModel.trainingPicks). t: the bold words, d: the rest of the line.
+  const items = [];
+  let head = "";
   lines.forEach((l, i) => {
-    if (!/^(NEW|FIXED|CHANGED|REMOVED|BETTER)\b/.test(l.trim())) return;
+    const tl = l.trim();
+    if (/^(NEW|FIXED|CHANGED|REMOVED|BETTER)\b/.test(tl) || (/^[A-Z][A-Z0-9 .,()&/'+-]{3,}$/.test(tl) && !/^APP UPDATE\b/.test(tl))) head = tl;
+    const m = /^\s*-\s+\*\*(.+?)\*\*\s*(.*)$/.exec(l);
+    if (m && head) items.push({ h: head, t: m[1].replace(/[.:]\s*$/, "").trim().slice(0, 120), d: m[2].replace(/\*\*/g, "").trim().slice(0, 200) });
+    if (!/^(NEW|FIXED|CHANGED|REMOVED|BETTER)\b/.test(tl)) return;
     const first = (lines.slice(i + 1).find(x => /^\s*-\s+/.test(x)) || "").replace(/^\s*-\s+/, "").trim();
-    heads.push({ h: l.trim(), first: first.slice(0, 200) });
+    heads.push({ h: tl, first: first.slice(0, 200) });
   });
-  return { v, heads };
+  return { v, heads, items };
 });
 const text = JSON.stringify(list, null, 1) + "\n";
 if (!fs.existsSync(out) || fs.readFileSync(out, "utf8") !== text) fs.writeFileSync(out, text);

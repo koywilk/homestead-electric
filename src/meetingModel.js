@@ -527,7 +527,9 @@ function seedFor(kind, dateYmd) {
 // Team check) start with suggestions from the app, kept as saved so they don't move mid-meeting. A past
 // week reads its saved rows, so it shows what the meeting saw. Hides, edits and adds on suggestions belong
 // to their week. Never writes a job, never touches Simpro.
-const PREFILL_SECS = { scramble: [], lead: ["highlight", "lowlight", "training"], foreman: ["team"] };
+// v699 (Koy 2026-12-01: "dont prefill highlight and lowlights the prefills ahve been making zero sense"): no meeting
+// prefills suggestion rows any more. Training is a pick list for admins (trainingPicks, below); Team check is gone.
+const PREFILL_SECS = { scramble: [], lead: [], foreman: [] };
 const MAX_ROWS = 80;
 // The foreman a person reports to (a jr. foreman's or lead's crew sits with their foreman).
 function bossOf(users, name) {
@@ -747,6 +749,25 @@ function appIdeas(input) {
   return ideas.slice(0, 3).map(r => ({ ...r, days: [] }));
 }
 
+// v699 (Koy 2026-12-01: "training can be prefilled with the latest updates to the app, say 10-15 for me to choose
+// from"): the newest crew-facing lines of the crew briefs (src/crewBriefsIndex.json, built in prebuild), newest
+// first. Office, owner, dashboard, crew calendar, meeting and settings sections are left out (the crew never sees
+// those). Admins pick; only a picked one goes on the meeting.
+const OFFICE_ONLY = /office|owners|admins?\b|dashboard|crew calendar|meeting|scheduler|settings/i;
+function trainingPicks(briefs, n) {
+  const max = n || 15, out = [], seen = new Set();
+  (briefs || []).slice().sort((a, b) => (b && b.v) - (a && a.v)).forEach(b => {
+    (b && Array.isArray(b.items) ? b.items : []).forEach(it => {
+      if (out.length >= max || !it || !it.t || OFFICE_ONLY.test(it.h || "")) return;
+      const key = "tp_" + b.v + "_" + safeKey(it.t).slice(0, 40);
+      if (seen.has(key)) return; seen.add(key);
+      const where = String(it.h || "").replace(/^.*:\s*/, "").replace(/^(NEW|FIXED|CHANGED|BETTER|REMOVED)\s*(for|on|in)?\s*/i, "").replace(/\s*\(([^)]*)\)\s*$/, " · $1").trim();
+      out.push({ key, v: b.v, title: it.t, detail: String(it.d || "").slice(0, 180), where: where ? where.charAt(0) + where.slice(1).toLowerCase() : "" });
+    });
+  });
+  return out;
+}
+
 // Who is out in a date range (approved time off and requests still waiting), field crew only.
 function outIn(input, from, to) {
   const { requests = [], pto = [] } = input || {};
@@ -801,12 +822,10 @@ function buildPrefill(kind, input) {
     const S = buildSections(input);
     ["schedule", "trips", "waiting", "upcoming", "watches", "material"].forEach(k => { rows[k] = plain(S[k]); });
   } else if (kind === "lead") {
-    const S = buildLeadSections(input), L = leadSuggestions(input);
+    const S = buildLeadSections(input);
     ["schedule", "upcoming", "hours", "crewout"].forEach(k => { rows[k] = plain(S[k]); });
-    PREFILL_SECS.lead.forEach(k => { rows[k] = plain(L[k]); });
   } else if (kind === "foreman") {
     const S = buildForemanSections(input), F = foremanSuggestions(input);
-    rows.team = plain(F.team);
     rows.guys = plain(S.guys.map(g => (F.guyNotes[g.uid] ? { ...g, detail: [g.detail, ...F.guyNotes[g.uid]].filter(Boolean).join(" · ") } : g)));
   }
   return { rows };
@@ -832,4 +851,4 @@ module.exports = { SECS, ATTENDEES, WATCHES, ymd, parseYmd, anyDate, meetingDate
   bookingsByJob, buildSections, applyPrefs, carriedSteps, SEED_2026_11_10, needIdFor,
   CFG, LEAD_SECS, LEAD_OLD, TYPED, LEAD_WATCHES, buildLeadSections, rangeText, seedFor, SEED_LEAD_2026_11_11, leadRange, secHasContent, phaseOf,
   FOREMAN_SECS, marginRows, buildForemanSections, isMainGroup, STRATEGY_SECS, strategyNumbers, parkedRows, buildStrategySections,
-  PREFILL_SECS, leadSuggestions, foremanSuggestions, buildPrefill, outIn, trainingIdeas, STANDARDS, appIdeas, reportRank, reportsForJob };
+  PREFILL_SECS, leadSuggestions, foremanSuggestions, buildPrefill, outIn, trainingIdeas, trainingPicks, STANDARDS, appIdeas, reportRank, reportsForJob };
