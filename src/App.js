@@ -56697,6 +56697,18 @@ function odDashCss() {
         .odash .od-table .c small.ld{display:block;font-size:11px;color:var(--cdim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .odash .od-table .tr.grp{background:var(--inset);border-radius:10px;border-bottom:0;margin:6px 0 2px;cursor:pointer}
         .odash .od-table .tr.grp .nm b{font-size:13.5px}.odash .od-table .tr.grp.open{background:var(--o-soft)}
+        .odash .od-table.upc{min-width:960px}.odash .od-table.upc .tr{grid-template-columns:minmax(200px,2fr) 170px minmax(150px,1.2fr) 112px minmax(170px,1.6fr) 1fr 74px;gap:10px}
+        .odash .od-table.upc .tr:not(.hd):hover{background:var(--hov)}
+        .odash .od-table.upc .th{cursor:default}
+        .odash .od-table.upc .c.wrap{white-space:normal;line-height:1.35}
+        .odash .od-table.upc .no{color:var(--o-ink);font-weight:800;font-variant-numeric:tabular-nums}
+        .odash .od-table.upc .dim{color:var(--cdim);font-weight:500}
+        .odash .od-table.upc small.who{display:block;color:var(--cink);font-size:12px}.odash .od-table.upc small.who em{font-style:normal;color:var(--cdim);font-size:11px}
+        .odash .od-table.upc small.pill2{display:inline-block;width:max-content;margin-top:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800}
+        .odash .od-table.upc small.pill2.est{background:rgba(37,99,201,.1);color:${OD_B}}.odash .od-table.upc small.pill2.ok{background:rgba(37,99,201,.16);color:${OD_B}}.odash .od-table.upc small.pill2.past{background:rgba(196,59,59,.1);color:${OD_R}}
+        .odash .od-upfm{width:100%;border:1px solid var(--cline);background:var(--card);border-radius:999px;padding:6px 10px;font:inherit;font-size:12.5px;font-weight:700;color:var(--cink);cursor:pointer;color-scheme:light}
+        .odash .od-upfm.none{color:${OD_R};border-color:rgba(196,59,59,.45);background:rgba(196,59,59,.06)}
+        .odash .od-upfm:focus-visible{outline:2px solid var(--o);outline-offset:2px}
         .odash .od-table.jobs{min-width:900px}.odash .od-table.jobs .tr{grid-template-columns:minmax(180px,2fr) 1fr 1.2fr .9fr 1.1fr 56px 1.1fr 1fr}
         .odash .od-qfold{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--inset);border:0;border-radius:10px;padding:10px 12px;margin:6px 0 2px;font:inherit;font-weight:700;color:var(--cink);text-align:left;cursor:pointer}
         .odash .od-qfold small{display:block;font-weight:400;font-size:11.5px;color:var(--cdim)}.odash .od-qfold .n{flex:none;background:${OD_A};color:${OD_ON_A};border-radius:999px;padding:1px 9px;font-size:12px;font-weight:800}
@@ -56733,7 +56745,7 @@ function odDashCss() {
         @media (prefers-reduced-motion:reduce){.odash *,.od-sheet{transition:none!important;animation:none!important}.odash .od-tap:hover{transform:none}}
       `;
 }
-function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [], identity, mode = "resi", onSelectJob, onOpenApp, onUpdateJob }) {
+function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [], identity, mode = "resi", onSelectJob, onOpenApp, onUpdateJob, onUpdateUpcoming = null, canManageUpcoming = false, foremenList = [] }) {
   const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   const read = (k, ok, dflt) => { try { const v = localStorage.getItem(k); return ok(v) ? v : dflt; } catch (e) { return dflt; } };
   // v569 Foreman view (Koy: "a foreman friendly version that show no dollar amounts everywhere so i can show
@@ -56776,6 +56788,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   const [actQOpen, setActQOpen] = useState(() => new Set());           // v580: which Open-questions folds are open on Activity
   const [jobsStage, setJobsStage] = useState("");
   const [jobsQ, setJobsQ] = useState("");
+  const [upFilter, setUpFilter] = useState("all");   // v702: Upcoming section on the Jobs tab (all / nofm / dated)
   const [planShow, setPlanShow] = useState("all");
   const [runBusy, setRunBusy] = useState("");          // automated doc being run now (v542)
   // v560: the TEST doc a Run now just made, per card ({ url, at }), so the card opens it until a newer
@@ -57498,6 +57511,33 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       return { n: cos.length, split: [send && `${send} to send`, wait.length && `${wait.length} waiting`].filter(Boolean).join(" · "), color: send ? OD_R : old ? OD_WARN : undefined };
     };
     const attnTop = d.attn.slice(0, 3);
+    // v702 Upcoming section (Koy 2026-12-02: "All i needd here is an upcoming section with all potential upcoming
+    // jobs from the upcoming board in CC ... whos theyw ould be ... I wannna be able to assign them to the foreman
+    // there too"). Every row of the Upcoming board (settings/upcoming_jobs, resi only), by job number. The foreman
+    // pick writes the row's own `foreman` field through App's onUpdateUpcoming (the board's own save), so the two
+    // always match and it carries over on Start as job. The crew line is that foreman's jr. foreman and lead from
+    // Settings › Team (odCrews).
+    const upAll = (upcoming || []).map((u, i) => {
+      const m = String(u.name || "").trim().match(/^#?\s*(\d{3,6})\b\s*[-–:]?\s*(.*)$/);
+      return { u, i, no: m ? m[1] : "", nm: m ? (m[2] || String(u.name).trim()) : String(u.name || "").trim(), start: parseAnyDate(String(u.projectedStart || "").trim()), fu: parseAnyDate(String(u.lastFollowUp || "").trim()) };
+    }).sort((a, b) => (a.start && b.start) ? a.start - b.start : a.start ? -1 : b.start ? 1 : a.i - b.i);
+    const upNoFm = upAll.filter(r => !String(r.u.foreman || "").trim()), upDated = upAll.filter(r => r.start);
+    const upList = upFilter === "nofm" ? upNoFm : upFilter === "dated" ? upDated : upAll;
+    const upCrew = (fm) => { const c = String(fm || "").trim() ? d.crews.find(x => sameName(x.foreman, fm)) : null; if (!c) return null;
+      return [...c.members.filter(x => x.title === "jrforeman").map(x => [x.name, "jr. foreman"]), ...c.members.filter(x => x.title === "lead").map(x => [x.name, "lead"])]; };
+    const upLabel = (r) => r.no ? `#${r.no} · ${r.nm}` : r.nm || "this job";
+    const setUpFm = (r, fm) => {
+      if (!onUpdateUpcoming || !canManageUpcoming) return;
+      onUpdateUpcoming(r.u.id, { foreman: fm });
+      trackDash("dash_up_foreman", { set: !!fm });
+      toast.success(fm ? `${odFirst(fm)} is on ${upLabel(r)}` : `Foreman cleared on ${upLabel(r)}`);
+    };
+    const upOpts = (cur) => { const l = (foremenList || []).slice(); if (cur && !l.some(n => sameName(n, cur))) l.push(cur); return l; };
+    const upStart = (r) => {
+      if (!r.start) return <span className="dim">No date</span>;
+      const days = Math.round((d.t0 - new Date(r.start.getFullYear(), r.start.getMonth(), r.start.getDate())) / OD_DAY);
+      return <>{odShort(r.start)}<small className={"pill2 " + (days > 0 ? "past" : r.u.startConfirmed ? "ok" : "est")}>{days > 0 ? `Passed ${days} d ago` : r.u.startConfirmed ? "Confirmed" : "Estimated"}</small></>;
+    };
     main = (<>
       <div className="od-head"><div><h1>Jobs</h1><p>{odPlural(d.active.length, "active job")}{fmLabel ? ` · ${fmLabel}` : ""} · tap a column to sort, a row to open the job</p></div></div>
       <div className="od-chips">
@@ -57538,6 +57578,36 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           </div>
         </div>
       </div>
+      {mode !== "commercial" && <div className="od-white od-pad od-upc">
+        <div className="od-ct">Upcoming<small>{odPlural(upAll.length, "job")} on the Upcoming board · {upNoFm.length} with no foreman · {upDated.length} with a start date</small></div>
+        <div className="od-chips">
+          <button type="button" aria-pressed={upFilter === "all"} onClick={() => setUpFilter("all")}>All <span>{upAll.length}</span></button>
+          <button type="button" aria-pressed={upFilter === "nofm"} onClick={() => setUpFilter(upFilter === "nofm" ? "all" : "nofm")} style={{ "--c": OD_R }}><i/>No foreman <span>{upNoFm.length}</span></button>
+          <button type="button" aria-pressed={upFilter === "dated"} onClick={() => setUpFilter(upFilter === "dated" ? "all" : "dated")} style={{ "--c": OD_B }}><i/>Has a start date <span>{upDated.length}</span></button>
+        </div>
+        <div className="od-tablewrap">
+          <div className="od-table upc">
+            <div className="tr hd"><span className="c th">Job</span><span className="c th">Foreman</span><span className="c th">With him</span><span className="c th">Projected start</span><span className="c th">Where it stands</span><span className="c th">GC</span><span className="c th">Follow-up</span></div>
+            {upList.map(r => { const fm = String(r.u.foreman || "").trim(), crew = upCrew(fm); return (
+              <div className="tr" key={r.u.id}>
+                <span className="c nm"><b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.nm || "Untitled"}</b><small>{r.u.city || r.u.address || ""}</small></span>
+                <span className="c">{canManageUpcoming && onUpdateUpcoming
+                  ? <select className={"od-upfm" + (fm ? "" : " none")} value={fm} aria-label={`Foreman for ${upLabel(r)}`} onChange={e => setUpFm(r, e.target.value)}>
+                      <option value="">No foreman</option>
+                      {upOpts(fm).map(n => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  : (fm || <span className="dim">No foreman</span>)}</span>
+                <span className="c wrap">{!fm ? <span className="dim">Pick a foreman</span> : !crew ? <span className="dim">Not a crew on Settings › Team</span> : !crew.length ? <span className="dim">No jr. foreman or lead under him</span>
+                  : crew.map(([n, t]) => <small className="who" key={n}>{odFirst(n)} <em>{t}</em></small>)}</span>
+                <span className="c num">{upStart(r)}</span>
+                <span className="c wrap">{r.u.notes ? odText(r.u.notes) : <span className="dim">No notes</span>}</span>
+                <span className="c">{r.u.customer || "—"}</span>
+                <span className="c">{r.fu ? odShort(r.fu) : "—"}</span>
+              </div>); })}
+            {!upList.length && <div className="od-empty">{upAll.length ? "Nothing in this filter." : "Nothing on the Upcoming board."}</div>}
+          </div>
+        </div>
+      </div>}
     </>);
     const fmRows = [
       ...(d.noForemanJobs.length ? [{ name: "No foreman", note: d.noForemanJobs.length, v: d.noForemanJobs.length, color: OD_R, on: foreman === OD_NOFM, onClick: () => pickForeman(foreman === OD_NOFM ? "" : OD_NOFM) }] : []),
@@ -57556,6 +57626,13 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       <div className="od-box light"><OdHBars rows={crewRowsR} empty="No crews on Settings › Team."/></div>
       <Sec>By person</Sec>
       <div className="od-box light"><OdHBars rows={fmRows} empty="No foremen or leads set on jobs."/></div>
+      {mode !== "commercial" && upAll.length > 0 && <>
+        <Sec>Upcoming by foreman</Sec>
+        <div className="od-box light"><OdHBars rows={[
+          ...(upNoFm.length ? [{ name: "No foreman", note: upNoFm.length, v: upNoFm.length, color: OD_R, on: upFilter === "nofm", onClick: () => setUpFilter(upFilter === "nofm" ? "all" : "nofm") }] : []),
+          ...[...new Set(upAll.map(r => String(r.u.foreman || "").trim()).filter(Boolean))].map(fm => { const n = upAll.filter(r => sameName(r.u.foreman, fm)).length; return { name: fm, note: n, v: n, color: OD_A }; }).sort((a, b) => b.v - a.v),
+        ]} empty="Nothing on the Upcoming board."/></div>
+      </>}
     </>);
   } else if (tab === "links") {
     // Shared links (Koy's spec, 2026-11-30): every share link on the active jobs in view, read-only.
@@ -58733,7 +58810,7 @@ if (IS_DASH_PAGE) {
     if (th) th.setAttribute("content", "#F7F4EE");
   } catch (e) {}
 }
-function DashPage({ ok, jobs, allJobs, users, needs, upcoming, identity, mode, setMode, canCommercial, onUpdateJob, onOpenJob, actions }) {
+function DashPage({ ok, jobs, allJobs, users, needs, upcoming, identity, mode, setMode, canCommercial, onUpdateJob, onOpenJob, actions, onUpdateUpcoming, canManageUpcoming, foremenList }) {
   useEffect(() => { try { document.title = "Dashboard · Homestead Electric"; } catch (e) {} }, []);
   // v594: a job opens right here on the real job card, on the tab asked for; no reload, Close comes back.
   const openJob = (job, section) => { if (onOpenJob) onOpenJob(job, section); };
@@ -58780,7 +58857,7 @@ function DashPage({ ok, jobs, allJobs, users, needs, upcoming, identity, mode, s
         </span>
       </div>
       {ok ? (
-        <OdBoundary><OfficeDash jobs={jobs} allJobs={allJobs} users={users} needs={needs} upcoming={upcoming} identity={identity} mode={mode} onSelectJob={openJob} onOpenApp={openApp} onUpdateJob={onUpdateJob}/></OdBoundary>
+        <OdBoundary><OfficeDash jobs={jobs} allJobs={allJobs} users={users} needs={needs} upcoming={upcoming} identity={identity} mode={mode} onSelectJob={openJob} onOpenApp={openApp} onUpdateJob={onUpdateJob} onUpdateUpcoming={onUpdateUpcoming} canManageUpcoming={canManageUpcoming} foremenList={foremenList}/></OdBoundary>
       ) : (
         <div className="od-private">
           <b>This page is private.</b>
@@ -82852,7 +82929,14 @@ function App() {
             {can(identity,"tasks.create") && <button type="button" className="od-app od-add" onClick={()=>setQuickAdd({})} aria-label="Add a task"><Icon name="plus" size={13} stroke={2.5}/><span className="l">Add task</span></button>}
             <span className="od-bell">{inboxBellBtn}</span>
           </> : null}
-          onUpdateJob={(job, patch) => { const cur = (jobs || []).find(x => x.id === job.id) || job; updateJob({ ...cur, ...patch }, patch); }}/>
+          onUpdateJob={(job, patch) => { const cur = (jobs || []).find(x => x.id === job.id) || job; updateJob({ ...cur, ...patch }, patch); }}
+          canManageUpcoming={can(identity,"pipeline.manage")} foremenList={_foremen}
+          onUpdateUpcoming={(id, patch) => {
+            // v702: the dashboard's Upcoming foreman pick. Same list, same save as the Upcoming board's onChange.
+            if (!can(identity,"pipeline.manage")) return;
+            const next = upcoming.map(u => u.id === id ? { ...u, ...patch } : u);
+            setUpcoming(next); saveAllUpcoming(next);
+          }}/>
         {dashOk && <MtgQuickAdd identity={myLiveRec} jobs={allJobs} job={selected && selected.id ? selected : null} place="dash"/>}
         {dashOk && <>
           <HEPhotoLightboxHost/>
