@@ -307,7 +307,11 @@ function crewBoard(users) {
   const byId = {}; act.forEach(u => { byId[u.id] = u; });
   const pairs = {};
   act.forEach(u => { const o = u.pairId && byId[u.pairId]; if (o && o.pairId === u.id && o.id !== u.id && boardTitle(u) !== "admin" && boardTitle(o) !== "admin") pairs[u.name] = o.name; });
-  return { crews, find, crewOf: (name) => crewOfUser(find(name)), crewOfUser, pairs, partnerOf: (name) => pairs[name] || "" };
+  // v697 (Koy 2026-12-01, the two Jameses: "James's set pair is Trever" didn't say which James): the name a message uses.
+  // A first name alone, unless someone else active on the board shares it, then the full name.
+  const short = (name) => { const n = String(name || "").trim().replace(/\s+/g, " "), f = n.split(" ")[0] || "", fl = f.toLowerCase();
+    return act.filter(u => lc(u.name).split(" ")[0] === fl).length > 1 ? n : f; };
+  return { crews, find, crewOf: (name) => crewOfUser(find(name)), crewOfUser, pairs, partnerOf: (name) => pairs[name] || "", short };
 }
 
 // Lays forecast blocks for what isn't booked: rough-in first, then finish, at 10 h days Mon–Thu, never over a
@@ -765,7 +769,7 @@ function buildCalendar(input) {
         // v663 (Koy: "Always book to the relevant cost centers"): a trip from a failed rough inspection, or on a job whose
         // rough-in isn't complete, is Rough In work; anything else is Finish.
         cc: /warrant/i.test(String(t.scope || "") + " " + String(t.task || "")) ? "warranty" : t.fromFailedRough ? "rough" : (t.fromFailedFinal || t.scope === "Failed final inspection items") ? "finish" : DONE.includes(effRS ? effRS(j) : j.roughStatus || "") ? "finish" : "rough", calBooked: t.calBooked ? { date: t.calBooked.date || "" } : null,
-        who: String(t.assignedTo || "").trim(), material: plain(t.material).slice(0, 140), foreman: String(j.foreman || "").trim(), jlead: String(j.lead || "").trim(), scope: plain(t.scope || t.task).slice(0, 140), defCrew: 2, tripH: tripHours(t.time), defHours: 2 * (tripHours(t.time) || TRIP_DEFAULT_H),
+        jobDone: !!(j.signedOff || (j.quickJob && DONE.includes(j.quickJobStatus || "")) || DONE.includes(effFS ? effFS(j) : j.finishStatus || "")), who: String(t.assignedTo || "").trim(), material: plain(t.material).slice(0, 140), foreman: String(j.foreman || "").trim(), jlead: String(j.lead || "").trim(), scope: plain(t.scope || t.task).slice(0, 140), defCrew: 2, tripH: tripHours(t.time), defHours: 2 * (tripHours(t.time) || TRIP_DEFAULT_H),
         start: iso ? { iso, conf: t.rtStatus === "scheduled", by: t.rtStatus === "needs" } : null,
         cause: t.fromFailedFinal || t.scope === "Failed final inspection items" ? "final" : t.fromFailedRough ? "roughfail" : t.fromCOId ? "co"
           : (t.fromQCFail || /^QC (Fail|Items)/.test(String(t.scope || ""))) ? "qc" : /warrant/i.test(String(t.scope || "") + " " + String(t.task || "")) ? "warranty" : "" });
@@ -797,7 +801,7 @@ function buildCalendar(input) {
     const sIso = psIso || (["date_confirmed", "scheduled", "inprogress"].includes(st) ? sdIso : "");
     const it = mk({ key: "j_" + safeKey(j.id) + "_" + ph.charAt(0), kind: ph, tag: KIND_TAG[ph], no, name: j.name || "", jobId: j.id, status: st, stage: parseFloat(j[pre + "Stage"]) || 0,
       foreman: String(j.foreman || "").trim(), jlead: String(j.lead || "").trim(),
-      hold: st === "waiting", po: poState(ph === "finish" ? j.finishMaterials : j.roughMaterials),
+      hold: st === "waiting", onHold: !!j[pre + "OnHold"], po: poState(ph === "finish" ? j.finishMaterials : j.roughMaterials),
       start: sIso ? { iso: sIso, conf: !!j[pre + "StartConfirmed"] || st === "date_confirmed", started: st === "inprogress" } : (st === "inprogress" ? { iso: "", started: true } : null) });
     if (hrs) { it.used = r1(hrs[0]); it.est = r1(hrs[1]); it.over = it.est > 0 && it.used >= it.est; }
     // v672 (Koy 2026-11-20, Vista Meadows: "it is done"): a phase still marked In Progress at 100% with nothing left
@@ -1261,6 +1265,180 @@ function viewOf(V, users, opts) {
     notOnCalendar: (V.list || []).slice(0, 300).map(it => ({ key: it.key, jobNo: String(it.no || ""), job: String(it.name || ""), what: String(it.tag || ""), ...(it.off ? { removed: true, ...(it.off.why ? { waitingOn: it.off.why } : {}) } : {}), ...((it.flags || []).length ? { flags: it.flags } : {}) })) };
 }
 
+// ── Crew Lineup (v697) ────────────────────────────────────────────────────────
+// Koy 2026-12-01: "the auto scheduler is kind of ass ... maybe just a list of all the jobs coming up or scheduled, with
+// who would be running them. It also would show who'd be running them but they're booked on another job so we can kind
+// of see where we are going to be stretched out. Short crews, maybe you need to adapt and move things around if we can".
+// One row per job phase or trip over the next workdays: who runs it (the job's foreman), who leads it day to day, who is
+// on it each day (Simpro bookings, blocks a person placed, Duet's proposals; never the auto-schedule's guesses), and
+// flags for where we're stretched. Plus who's open each day, each foreman's jobs going at once, everything waiting or on
+// hold (so nothing open vanishes), what's coming up, and a few suggested moves. Pure: the screen and the server read use it.
+// chips: chipsOf(V, board) with the auto-schedule's guesses (styles auto / held) already taken out by the caller.
+const LU_RANK = { foreman: 0, jrforeman: 1, lead: 2, crew: 3 };
+const LU_SHOWN = { booked: 0, kept: 1, duet: 2, open: 3, cc: 4 };
+function lineupOf(V, board, chips, opts) {
+  const o = opts || {}, today = V.today, nDays = Math.max(1, Math.min(20, Number(o.workdays) || 8)), skips = o.skips || {};
+  // from today, or from the next workday once the day is over (o.late: the screen passes true after 5 PM)
+  const days = []; for (let d = o.late ? workAfter(today) : nextWork(today), g = 0; days.length < nDays && g < 60; d = workAfter(d), g++) days.push(d);
+  const last = days[days.length - 1];
+  // a Friday with something booked or placed on it shows too (optional overtime)
+  for (let d = today; d <= last; d = addDays(d, 1)) if (isFri(d) && (chips[d] || []).some(c => LU_SHOWN[c.style] != null && c.style !== "cc")) days.push(d);
+  days.sort();
+  const canon = (n) => { const u = board.find(n); return u ? u.name : String(n || "").trim(); };
+  const titleOf = (n) => { const c = board.crewOf(n), u = board.find(n); return (c && u && c.title && c.title[u.name]) || ""; };
+  const resi = (n) => { const u = board.find(n); return !!(u && board.crewOfUser(u)); };
+  const fn = (n) => firstOf(canon(n));
+  const offOn = (d) => (V.offByDay && V.offByDay[d]) || [];
+  const leftOf = (it) => it.left != null && !it.done100 ? Math.max(0, Math.round(it.left)) : null;
+  const live = (it) => !it.done && !it.off && !it.upcoming && (it.kind === "rough" || it.kind === "finish" || it.kind === "trip" || it.kind === "service" || it.kind === "task");
+  // cells: item key → iso → { style, names, from, to, hrs }
+  const cells = {}, onDay = {};   // onDay[iso][person] = [{ key, from, to }]
+  days.forEach(d => (chips[d] || []).forEach(c => {
+    if (LU_SHOWN[c.style] == null) return;
+    const k = c.it.key, cur = ((cells[k] = cells[k] || {})[d]) || { style: c.style, names: [], from: c.from, to: c.to, hrs: 0, cc: false };
+    if (LU_SHOWN[c.style] < LU_SHOWN[cur.style]) cur.style = c.style;
+    if (c.style === "cc") cur.cc = cur.cc || c.it.tag || true;
+    (c.names || []).forEach(n => { const m = canon(n); if (!cur.names.includes(m)) cur.names.push(m);
+      const w = winsOf(c, n); ((onDay[d] = onDay[d] || {})[m] = onDay[d][m] || []).push(...w.map(([a, z]) => ({ key: k, from: a, to: z }))); });
+    if (c.from != null) cur.from = cur.from == null ? c.from : Math.min(cur.from, c.from);
+    if (c.to != null) cur.to = cur.to == null ? c.to : Math.max(cur.to, c.to);
+    cur.hrs += Number(c.hrs) || 0; cells[k][d] = cur;
+  }));
+  const byKey = {}; V.items.forEach(it => { byKey[it.key] = it; });
+  const firstDay = days[0];
+  // a job shows when something is on it in the window, or it's under way with hours left, or it's an open trip due by the end
+  const want = (it) => {
+    if (!live(it)) return false;
+    const has = cells[it.key] && Object.values(cells[it.key]).some(c => c.style !== "cc");
+    if (has) return true;
+    if (it.kind === "task" || it.kind === "service") return false;
+    if (it.kind === "trip") return !!(it.start && it.start.iso && it.start.iso <= last && (it.start.conf || it.start.by)) && !it.hold;
+    return !!(it.start && it.start.started) && !it.hold && !it.onHold && (leftOf(it) == null || leftOf(it) > 0);
+  };
+  const rows = [];
+  V.items.filter(want).forEach(it => {
+    const cs = cells[it.key] || {}, worked = days.filter(d => cs[d] && cs[d].style !== "cc" && cs[d].names.length);
+    const names = [...new Set(worked.flatMap(d => cs[d].names))];
+    // commercial-only work (no residential person on it and a commercial or no foreman) stays off the residential lineup
+    if (names.length && !names.some(resi) && !(it.foreman && resi(it.foreman))) return;
+    const fm = it.foreman && it.foreman !== "Unassigned" ? canon(it.foreman) : "";
+    const ranked = names.filter(resi).sort((a, b) => (LU_RANK[titleOf(a)] ?? 9) - (LU_RANK[titleOf(b)] ?? 9));
+    const lead = names.includes(fm) ? fm : (it.jlead && names.includes(canon(it.jlead)) ? canon(it.jlead) : ranked[0] || "");
+    const left = leftOf(it), flags = [], tags = new Set();
+    const cellOut = {};
+    days.forEach(d => { const c = cs[d]; if (!c) return;
+      const full = c.from == null || (c.from <= DAY0 + 1e-6 && c.to >= DAY0 + HPD - 1e-6);
+      cellOut[d] = { style: c.style, names: c.names.slice(), who: c.names.map(fn), n: c.names.length, ...(c.cc && !c.names.length && c.style === "cc" ? { note: typeof c.cc === "string" ? c.cc : "Date set" } : {}),
+        ...(!full && c.from != null ? { time: `${clock(c.from)}–${clock(c.to)}` } : {}) }; });
+    // nobody on it on a day it's on the calendar
+    const none = days.filter(d => cs[d] && cs[d].style === "open");
+    if (none.length) { flags.push({ k: "gap", t: `Nobody on it ${none.slice(0, 2).map(short).join(", ")}${none.length > 2 ? ` and ${none.length - 2} more` : ""}` }); tags.add("gap"); }
+    // hours left with nothing on it after its last day in the window
+    if (it.kind !== "trip" && left != null && left > 8) {
+      const lastW = worked[worked.length - 1], cover = worked.reduce((a, d) => a + (cs[d].hrs || 0), 0);
+      if (!lastW) { flags.push({ k: "gap", t: `Nothing on it the next ${days.length} workdays, ${left} h left` }); tags.add("gap"); }
+      else if (lastW < last && left - cover > 8) { flags.push({ k: "gap", t: `Nothing after ${short(lastW)}, about ${Math.round(left - cover)} h left` }); tags.add("gap"); }
+    }
+    if (it.kind === "trip" && !worked.length) { const si = it.start && it.start.iso; flags.push({ k: "gap", t: !si ? "No date, nobody on it" : it.start.by ? `Wanted by ${md(si)}, not on a day yet` : `Set for ${md(si)}, nobody on it` }); tags.add("gap"); }
+    // short crew: under 4 on a job with more than about a week of hours; one person alone unless a leader whose pair is off
+    const big = left != null && left >= 40;
+    worked.forEach(d => { const ppl = cs[d].names.filter(n => !offOn(d).includes(n));
+      if (ppl.length === 1) { const p = ppl[0], t = titleOf(p), mate = board.partnerOf(p);
+        if (!(["foreman", "jrforeman", "lead"].includes(t) && mate && offOn(d).includes(mate))) { flags.push({ k: "short", t: `${fn(p)} alone ${short(d)}` }); tags.add("short"); } } });
+    const minN = worked.length ? Math.min(...worked.map(d => cs[d].names.length)) : 0;
+    if (big && minN >= 2 && minN < 4) { flags.push({ k: "short", t: `${minN} of 4 on ${left} h` }); tags.add("short"); }
+    // people the Crew Board doesn't schedule
+    const odd = names.filter(n => !resi(n)).map(n => { const u = board.find(n); return !u ? `${n} isn't on the Crew Board` : isComU(u) ? "" : `${fn(n)} is Unassigned on the Crew Board`; }).filter(Boolean);
+    odd.forEach(t => flags.push({ k: "board", t }));
+    // material, warranty
+    (it.flags || []).filter(f => /\bPO\b/.test(f)).slice(0, 1).forEach(t => flags.push({ k: "po", t }));
+    if (it.po === "none" && (it.kind === "rough" || it.kind === "finish")) { if (!flags.some(f => f.k === "po")) flags.push({ k: "po", t: "No material PO" }); }
+    if (it.kind === "trip" && (it.cc === "warranty" || it.jobDone)) flags.push({ k: "warranty", t: it.jobDone ? "The job is done: its time goes on a Warranty cost center, so check Simpro has an open one" : "Warranty: needs an open Warranty cost center in Simpro" });
+    if (it.over) flags.push({ k: "over", t: "Over its bid hours" });
+    const status = it.kind === "trip" ? (it.start && it.start.iso ? (it.start.by ? `Wanted by ${md(it.start.iso)}` : `Set for ${md(it.start.iso)}`) : "No date") + (it.who ? ` · assigned to ${fn(it.who)}` : "")
+      : it.kind === "task" ? (it.tag || "") : it.start && it.start.started ? "In progress" : it.start && it.start.iso ? `${it.start.conf ? "Starts" : "Estimated start"} ${md(it.start.iso)}` : "";
+    rows.push({ key: it.key, no: String(it.no || ""), name: String(it.name || ""), what: String(it.tag || ""), kind: it.kind, foreman: fm, lead, left, status,
+      cells: cellOut, flags, tags: [...tags], jobId: it.jobId || "" });
+  });
+  // the same person on two jobs at the same time
+  days.forEach(d => Object.entries(onDay[d] || {}).forEach(([p, l]) => {
+    for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) { const a = l[i], b = l[j];
+      if (a.key === b.key || !(a.from < b.to - 1e-6 && b.from < a.to - 1e-6)) continue;
+      [[a, b], [b, a]].forEach(([x, y]) => { const r = rows.find(q => q.key === x.key), other = byKey[y.key];
+        if (r && other) { const t = `${fn(p)} also on #${other.no || other.name} ${short(d)}`; if (!r.flags.some(f => f.t === t)) r.flags.push({ k: "double", t }); r.tags.includes("double") || r.tags.push("double"); } }); }
+  }));
+  // a set pair working different jobs the same day
+  const splits = [];
+  days.forEach(d => { const seen = new Set(); Object.keys(onDay[d] || {}).forEach(p => { const q = board.partnerOf(p); if (!q || seen.has(p) || !(onDay[d] || {})[q]) return; seen.add(p); seen.add(q);
+    const kp = new Set(onDay[d][p].map(x => x.key)), kq = new Set(onDay[d][q].map(x => x.key));
+    if ([...kp].some(k => kq.has(k))) return;
+    splits.push({ iso: d, a: p, b: q, aKeys: [...kp], bKeys: [...kq] });
+    [...kp, ...kq].forEach(k => { const r = rows.find(x => x.key === k); if (!r) return; const t = `${fn(p)} and ${fn(q)} (set pair) split ${short(d)}`; if (!r.flags.some(f => f.t === t)) r.flags.push({ k: "pair", t }); r.tags.includes("pair") || r.tags.push("pair"); }); }); });
+  // each foreman's jobs going the same day, and where they are
+  const runners = Object.values(board.crews).map(c => {
+    const mine = rows.filter(r => r.foreman === c.foreman && r.kind !== "task");
+    const busyDays = days.filter(d => mine.filter(r => r.cells[d] && r.cells[d].style !== "cc" && r.cells[d].n).length > 1);
+    const jobs = mine.map(r => ({ key: r.key, no: r.no, name: r.name, what: r.what, lead: r.lead, on: days.filter(d => r.cells[d] && r.cells[d].names.includes(c.foreman)), worked: days.filter(d => r.cells[d] && r.cells[d].n) }));
+    busyDays.forEach(d => mine.forEach(r => { if (r.cells[d] && r.cells[d].n && !r.cells[d].names.includes(c.foreman)) r.tags.includes("str") || r.tags.push("str"); }));
+    return { foreman: c.foreman, jobs, stretched: busyDays };
+  }).filter(r => r.jobs.length).sort((a, b) => b.jobs.length - a.jobs.length);
+  // who's open each day (residential crews), with part days
+  const open = {};
+  days.forEach(d => { const out = [];
+    Object.values(board.crews).forEach(c => c.people.forEach(p => { if (offOn(d).includes(p)) return;
+      const l = ((onDay[d] || {})[p] || []).slice().sort((a, b) => a.from - b.from);
+      if (!l.length) { out.push({ name: p, from: DAY0 }); return; }
+      const endAt = Math.max(...l.map(x => x.to)); if (endAt <= DAY0 + HPD - 2 + 1e-6) out.push({ name: p, from: endAt }); }));
+    open[d] = out; });
+  // waiting / on hold: everything open that isn't on a day, with why, since when and next start, so nothing vanishes
+  const onRow = new Set(rows.map(r => r.key)), needBy = {}; (V.needs || []).forEach(n => { needBy[n.key] = n.why; });
+  const soonIso = addDays(today, 7);
+  const waiting = V.items.filter(it => !it.done && !it.upcoming && (it.kind === "rough" || it.kind === "finish" || it.kind === "trip") && !onRow.has(it.key) && !it.done100).map(it => {
+    const pastEmpty = it.plan && slotsOf(it.plan).length && slotsOf(it.plan).every(s => s.date < today) && !(it.plan.staff || []).length;
+    const why = it.off ? (it.off.why ? `Taken off: ${it.off.why}` : "Taken off the calendar") : it.onHold ? "On hold" : it.hold ? "Waiting" : pastEmpty ? "Its placed block was empty and has passed"
+      : needBy[it.key] ? needBy[it.key] : it.kind === "trip" ? (it.start ? "" : "No date set") : it.start && it.start.started ? "In progress, nothing on it" : "";
+    if (!why) return null;
+    const next = it.start && it.start.iso ? it.start.iso : "";
+    return { key: it.key, no: String(it.no || ""), name: String(it.name || ""), what: String(it.tag || ""), why, since: it.off && it.off.at ? anyIso(it.off.at) : "", next, soon: !!(next && next <= soonIso), left: leftOf(it), jobId: it.jobId || "" };
+  }).filter(Boolean).sort((a, b) => (b.soon ? 1 : 0) - (a.soon ? 1 : 0) || (a.next || "9999").localeCompare(b.next || "9999"));
+  // coming up: phases and Upcoming jobs with a start ahead and nothing on them yet
+  const inWait = new Set(waiting.map(w => w.key)), horizon = addDays(today, 42);
+  const coming = V.items.filter(it => (it.kind === "rough" || it.kind === "finish") && !it.done && !onRow.has(it.key) && !inWait.has(it.key) && it.start && it.start.iso && !it.start.started && it.start.iso <= horizon)
+    .map(it => ({ key: it.key, no: String(it.no || ""), name: String(it.name || ""), what: String(it.tag || ""), iso: it.start.iso, how: it.upcoming ? "Upcoming list" : it.start.conf ? "Confirmed" : "Estimated", foreman: it.foreman || "", left: leftOf(it) }))
+    .sort((a, b) => a.iso.localeCompare(b.iso));
+  // suggested moves: an open set pair from the job's own crew onto an in-progress job that has nobody, nothing, or under 4 that day
+  const moves = [], used = {};
+  const freeFrom = (p, d) => { if (offOn(d).includes(p)) return null; const l = (onDay[d] || {})[p] || []; if (!l.length) return DAY0; const e = Math.max(...l.map(x => x.to)); return e <= 12 + 1e-6 ? e : null; };
+  const unitsOf = (c, d) => { const out = [], seen = new Set();
+    c.people.forEach(p => { if (seen.has(p) || (used[d] || new Set()).has(p)) return; const q = board.partnerOf(p);
+      const fp = freeFrom(p, d); if (fp == null) return;
+      if (q && board.crewOf(q)) { if (seen.has(q) || (used[d] || new Set()).has(q)) return; const fq = freeFrom(q, d); if (fq == null) return; seen.add(p); seen.add(q); out.push({ ppl: [p, q], from: Math.max(fp, fq) }); }
+    }); return out.sort((a, b) => a.from - b.from); };
+  const prio = (r) => r.tags.includes("gap") ? 0 : r.tags.includes("short") ? 1 : 2;
+  rows.filter(r => (r.kind === "rough" || r.kind === "finish") && r.left != null && r.left > 8 && r.foreman)
+    .sort((a, b) => prio(a) - prio(b) || (b.left || 0) - (a.left || 0)).forEach(r => {
+      if (moves.length >= 6) return;
+      const it = byKey[r.key], crew = board.crewOf(r.foreman); if (!crew || !it) return;
+      let leftH = r.left - Object.values(cells[r.key] || {}).reduce((a, c) => a + (c.hrs || 0), 0), cur = null;
+      const flush = () => { if (cur && cur.days.length) { const id = safeKey(r.key + "_" + cur.ppl.join("_") + "_" + cur.days[0].iso);
+        if (!skips[id]) { moves.push({ id, key: r.key, no: r.no, name: r.name, what: r.what, people: cur.ppl, days: cur.days, why: cur.why });
+          cur.days.forEach(x => cur.ppl.forEach(p => (used[x.iso] = used[x.iso] || new Set()).add(p))); } } cur = null; };
+      days.filter(d => d >= firstDay && !isFri(d)).forEach(d => {
+        if (leftH <= 4) { flush(); return; }
+        const c = cells[r.key] && cells[r.key][d];
+        if (c && c.style === "booked") { flush(); return; }
+        const n = c ? c.names.length : 0; if (n >= 4) { flush(); return; }
+        const u = unitsOf(crew, d).find(x => !cur || x.ppl.join() === cur.ppl.join()) || null;
+        if (!u || (cur && u.ppl.join() !== cur.ppl.join())) { flush(); if (!u) return; }
+        if (!cur) cur = { ppl: u.ppl, days: [], why: `${r.left} h left${c && c.style === "open" ? ", nobody on it " + short(d) : !c ? ", nothing on it " + short(d) : `, only ${n} on it ${short(d)}`}. ${u.ppl.map(fn).join(" and ")} ${u.from > DAY0 + 1e-6 ? "are free from " + clock(u.from) : "are open"}.` };
+        cur.days.push({ iso: d, from: u.from }); leftH -= (DAY0 + HPD - u.from) * 2;
+      }); flush();
+    });
+  const counts = { jobs: rows.length, gaps: rows.filter(r => r.tags.includes("gap")).length, short: rows.filter(r => r.tags.includes("short")).length,
+    stretched: runners.filter(r => r.stretched.length).length, waitingSoon: waiting.filter(w => w.soon).length, moves: moves.length };
+  return { days, rows, open, runners, waiting, coming, moves, splits, counts };
+}
+
 // ── What a block was, in a few words of data (v673, the learning loop) ───────
 // One row per day: the day, who, and the clock time. Used to record what Duet suggested next to what a person ended up
 // with, and what a block was before and after a hand edit. Small on purpose (14 days, names only).
@@ -1296,5 +1474,5 @@ function planDiff(was, now) {
   return out.length ? out : ["no change to who, when or how long"];
 }
 
-module.exports = { pwOf, dayWindows, wOf, ownWin, aloneGap, planSummary, planDiff, chipsOf, winsOf, busyOf, dayCounts, whyOf, viewOf, fcOf, isFri, startOf, HPD, ymd, parseYmd, anyDate, anyIso, addDays, dowOf, isHoliday, isWork, nextWork, workAfter, mondayOf, viewDays, span, workdaysBetween, planDays,
+module.exports = { lineupOf, pwOf, dayWindows, wOf, ownWin, aloneGap, planSummary, planDiff, chipsOf, winsOf, busyOf, dayCounts, whyOf, viewOf, fcOf, isFri, startOf, HPD, ymd, parseYmd, anyDate, anyIso, addDays, dowOf, isHoliday, isWork, nextWork, workAfter, mondayOf, viewDays, span, workdaysBetween, planDays,
   DAY0, winOf, pdOf, hhmmOf, md, short, safeKey, firstOf, bookingsByNo, poState, tripIso, upNo, upName, boxDay, idleHours, leftSrc, explainItem, explainJob, setDupFirsts, crewBoard, autoPlan, buildCalendar, slotsOf, clock, hoursOf, tripHours, TRIP_DEFAULT_H, setHolidays, holidayName, DEFAULT_HOLIDAYS, GROUPS, groupOf, groupBy };

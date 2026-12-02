@@ -875,5 +875,51 @@ const nm = (f) => (f && f.staff || []).map(x => x.name).sort().join();
     "535 D32 Payne: booked in Simpro this week, so it's under way; its ended block no longer hides it and Colby and Treycen carry on from Wed 12/2");
 }
 
+
+// v697 Crew Lineup (Koy 2026-12-01: "maybe just a list of all the jobs coming up or scheduled, with who would be running them")
+{
+  const us = usD.concat([{ id: "ab", name: "Abe Tristan", title: "foreman", division: "commercial", active: true }]);
+  const S = (no, d, n, a, b) => ({ Type: "job", Reference: no + "-1", Date: d, Staff: { Name: n }, Blocks: [{ Hrs: (b || 17) - (a || 7), StartTime: String(a || 7).padStart(2, "0") + ":00", EndTime: String(b || 17).padStart(2, "0") + ":00" }] });
+  const sch = [S("1440", "2026-12-02", "Louis Hoffman"), S("1440", "2026-12-02", "James Livingston"), S("1440", "2026-12-02", "Daegan Smith"),
+    S("1419", "2026-12-02", "Callen Jakeman"), S("1382", "2026-12-02", "Abe Tristan")];
+  const jobs = [
+    { id: "sb", simproNo: "1482", name: "Sandlin Residence", foreman: "Daegan Smith", roughStatus: "inprogress", roughMaterials: [{ ordered: true }] },
+    { id: "l44", simproNo: "1440", name: "Lot 44", foreman: "Daegan Smith", roughStatus: "complete", finishStatus: "waiting_date", finishMaterials: [] },
+    { id: "cm", simproNo: "1402", name: "Cougar Moon", foreman: "Daegan Smith", roughStatus: "complete", finishStatus: "waiting", finishOnHold: true, finishProjectedStart: "11/23/2026", finishMaterials: [{ ordered: true }] },
+    { id: "sh", simproNo: "1383", name: "Shaikh Residence", foreman: "Daegan Smith", roughStatus: "complete", finishStatus: "waiting_date", finishProjectedStart: "12/7/2026", finishMaterials: [{ ordered: true }] },
+    { id: "ash", simproNo: "1291", name: "Ashcraft", foreman: "Daegan Smith", roughStatus: "complete", finishStatus: "inprogress", finishMaterials: [{ ordered: true }] },
+    { id: "ni", simproNo: "1399", name: "Nielsen", foreman: "Colby Fenn", quickJob: true, quickJobStatus: "complete", returnTrips: [{ id: "n1", number: 1, rtStatus: "needs", rtStatusDate: "12/4/2026" }] }];
+  const plans = { j_sb_r: { s: "2026-12-03", hours: 20, crew: 2, staff: [{ name: "Daegan Smith" }, { name: "Callen Jakeman" }] },
+    j_sh_f: { s: "2026-11-25", hours: 10, crew: 1, staff: [], pdl: [{ d: "2026-11-25", z: 1 }] },
+    j_ash_f: { off: true, why: "Waiting on material", by: "Koy Wilkinson", at: "2026-11-30T10:00:00Z" } };
+  const V = SC.buildCalendar({ jobs, schedules: sch, phaseHours: { "1482": { r: [38, 378] }, "1440": { f: [0, 97] }, "1402": { f: [50, 255] }, "1383": { f: [0, 196] }, "1291": { f: [400, 478] } }, plans, today: tD, weeks: 5, users: us, ...efD });
+  const board = SC.crewBoard(us), all = SC.chipsOf(V, board), chips = {};
+  Object.entries(all).forEach(([d, l]) => { chips[d] = l.filter(c => c.style !== "auto" && c.style !== "held"); });
+  const L = SC.lineupOf(V, board, chips, { workdays: 8, late: true });
+  const R = (no) => L.rows.find(r => r.no === no), W = (no) => L.waiting.find(w => w.no === no);
+  ok(L.days[0] === "2026-12-02" && L.days.length === 8 && L.days.every(d => SC.isWork(d)), "after 5 PM the lineup covers the next 8 workdays from Wed 12/2");
+  ok(SC.lineupOf(V, board, chips, { workdays: 8 }).days[0] === "2026-12-01", "during the day it starts today");
+  const sb = R("1482");
+  ok(sb && sb.foreman === "Daegan Smith" && sb.cells["2026-12-03"].style === "kept" && sb.cells["2026-12-03"].n === 2 && !sb.cells["2026-12-07"]
+    && sb.flags.some(f => f.t === "2 of 4 on 340 h") && sb.flags.some(f => /^Nothing after Thu 12\/3, about 320 h left/.test(f.t)), "1482 Sandlin: Daegan runs it, 2 of 4 on 340 h, nothing after Thu 12/3 (no auto guesses shown)");
+  const l4 = R("1440");
+  ok(l4 && l4.cells["2026-12-02"].style === "booked" && l4.cells["2026-12-02"].n === 3 && l4.lead === "Daegan Smith" && l4.flags.some(f => f.k === "po"), "1440 Lot 44: Simpro's Wed people show, no material PO flagged");
+  ok(l4.flags.some(f => /Daegan and Callen \(set pair\) split Wed 12\/2/.test(f.t)) && L.splits.length === 1, "a set pair on different jobs the same day is flagged");
+  ok(!L.rows.some(r => r.no === "1382"), "commercial-only work stays off the residential lineup");
+  ok(W("1402") && W("1402").why === "On hold" && !R("1402"), "1402 Cougar Moon on hold waits in Waiting / On hold");
+  ok(W("1383") && W("1383").why === "Its placed block was empty and has passed" && W("1383").next === "2026-12-07" && W("1383").soon, "1383 Shaikh: the empty past block no longer hides it; it waits with its 12/7 start, flagged soon");
+  ok(W("1291") && W("1291").why === "Taken off: Waiting on material" && W("1291").since === "2026-11-30", "a job taken off waits with why and since when");
+  const ni = R("1399") || W("1399");
+  ok(R("1399") && R("1399").flags.some(f => f.k === "warranty"), "1399 Nielsen: a trip on a finished job is flagged for a Warranty cost center");
+  ok(L.open["2026-12-02"].some(o => o.name === "Trever Worley") && !L.open["2026-12-02"].some(o => o.name === "Abe Tristan" || o.name === "Daegan Smith"), "open people: residential crew only, booked people aren't open");
+  const mv = L.moves.find(m => m.key === "j_sb_r");
+  ok(mv && mv.people.length === 2 && board.partnerOf(mv.people[0]) === mv.people[1] && board.crewOf(mv.people[0]).foreman === "Daegan Smith"
+    && mv.days.every(x => !((chips[x.iso] || []).some(c => (c.names || []).some(n => mv.people.includes(n)) && (c.from || 7) < 17 && (c.to || 17) > x.from))), "a suggested move puts an open set pair from the job's own crew on 1482, never on top of what they already have");
+  const L2 = SC.lineupOf(V, board, chips, { workdays: 8, late: true, skips: { [mv.id]: 1 } });
+  ok(!L2.moves.some(m => m.id === mv.id), "a skipped move stays hidden");
+  const r1 = L.runners.find(r => r.foreman === "Daegan Smith");
+  ok(r1 && r1.jobs.length >= 2 && r1.stretched.includes("2026-12-02") === false, "runners list each foreman's jobs going at once");
+}
+
 if (fails) { console.error(fails + " failed"); process.exit(1); }
 console.log("scramble-cal-test: all passed");

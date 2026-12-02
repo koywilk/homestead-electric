@@ -60,17 +60,18 @@ function checkRequest(a, today) {
 // Who each entry is: the Crew Board person (must be on a crew) and their Simpro employee. Returns the resolved rows
 // and a refusal for anyone it can't place. staffAll: [{ id, name }] (active Simpro employees).
 function resolvePeople(entries, board, staffAll) {
+  const nm = (n) => board && board.short ? board.short(n) : first(n);   // v697: full name when two share a first name
   const rows = [], refusals = [], seen = new Set();
   (entries || []).forEach(r => {
     const u = board.find(r.person);
     if (!u) { refusals.push({ person: String(r.person), date: r.date, rule: "crew-board", why: `${r.person} isn't on the Crew Board (or the name could mean more than one person).` }); return; }
     const crew = board.crewOfUser(u);
-    if (!crew) { refusals.push({ person: u.name, date: r.date, rule: "crew-board", why: `${first(u.name)} isn't on a Crew Board crew (unassigned or office), so can't be scheduled.` }); return; }
+    if (!crew) { refusals.push({ person: u.name, date: r.date, rule: "crew-board", why: `${nm(u.name)} isn't on a Crew Board crew (unassigned or office), so can't be scheduled.` }); return; }
     const exact = (staffAll || []).filter(s => lc(s.name) === lc(u.name));
     const loose = exact.length ? exact : (staffAll || []).filter(s => { const x = board.find(s.name); return x && x.id === u.id; });
     if (loose.length !== 1) { refusals.push({ person: u.name, date: r.date, rule: "simpro-name", why: loose.length ? `More than one active Simpro employee could be ${u.name}.` : `Simpro has no active employee named ${u.name}.` }); return; }
     const k = u.name + "|" + r.date;
-    if (seen.has(k)) { refusals.push({ person: u.name, date: r.date, rule: "twice", why: `${first(u.name)} is in the list twice on ${r.date}.` }); return; }
+    if (seen.has(k)) { refusals.push({ person: u.name, date: r.date, rule: "twice", why: `${nm(u.name)} is in the list twice on ${r.date}.` }); return; }
     seen.add(k);
     rows.push({ person: u.name, staffId: Number(loose[0].id), simproName: String(loose[0].name), title: (crew.title && crew.title[u.name]) || "crew", date: r.date, start: r.start, end: r.end,
       from: toMin(r.start), to: toMin(r.end), hours: Math.round((toMin(r.end) - toMin(r.start)) / 15) / 4 });
@@ -99,6 +100,7 @@ function simproDay(schedules, staffId, date) {
 // The people rules. rows: from resolvePeople. Returns { refusals: [{ person, date, rule, why }], notes: [string] }.
 // Overlaps with Simpro are checked on the built entries by SB.overlaps (run()), not here.
 function guard({ rows, board, isOff, holidays, schedules, staffAll, jobNo, aloneOk, splitPairs, unplaced }) {
+  const nm = (n) => board && board.short ? board.short(n) : first(n);   // v697: full name when two share a first name
   const refusals = [], notes = [], hol = holidays || {};
   const staffIdOf = (name) => { const s = (staffAll || []).filter(x => { const u = board.find(x.name); return u && u.name === name; }); return s.length === 1 ? Number(s[0].id) : null; };
   const byDate = {}; rows.forEach(r => { (byDate[r.date] = byDate[r.date] || []).push(r); });
@@ -106,15 +108,15 @@ function guard({ rows, board, isOff, holidays, schedules, staffAll, jobNo, alone
     const dow = SC.dowOf(r.date);
     if (dow >= 5) { refusals.push({ person: r.person, date: r.date, rule: "weekend", why: `${r.date} is a ${dow === 5 ? "Saturday" : "Sunday"}. Nothing is booked on a weekend from here.` }); return; }
     if (hol[r.date]) { refusals.push({ person: r.person, date: r.date, rule: "holiday", why: `${r.date} is ${hol[r.date]}, a company holiday.` }); return; }
-    if (isOff(r.person, r.date)) { refusals.push({ person: r.person, date: r.date, rule: "time-off", why: `${first(r.person)} has approved time off on ${r.date}.` }); return; }
+    if (isOff(r.person, r.date)) { refusals.push({ person: r.person, date: r.date, rule: "time-off", why: `${nm(r.person)} has approved time off on ${r.date}.` }); return; }
     // set pair
     const pt = board.partnerOf(r.person), ptCrew = pt && board.crewOf(pt);
     if (pt && ptCrew && !byDate[r.date].some(x => x.person === pt && overlap(x.from, x.to, r.from, r.to))) {
       const sid = staffIdOf(pt), busy = sid ? simproDay(schedules, sid, r.date).filter(b => overlap(b[0], b[1], r.from, r.to)) : [];
-      if (isOff(pt, r.date)) notes.push(`${first(r.person)}'s set pair ${first(pt)} is off ${r.date}, so ${first(r.person)} goes without them.`);
-      else if (busy.length) notes.push(`${first(r.person)}'s set pair ${first(pt)} is already booked in Simpro then (${busy[0][2] ? "job " + busy[0][2].split("-")[0] : "an activity"}), so ${first(r.person)} goes without them.`);
-      else if (splitPairs) notes.push(`${first(r.person)} is booked without their set pair ${first(pt)}, who is free then (Koy said to split them).`);
-      else refusals.push({ person: r.person, date: r.date, rule: "pair", why: `${first(r.person)}'s set pair is ${first(pt)}, who is free ${r.date} at that time. Book both, or have Koy say to split them.` });
+      if (isOff(pt, r.date)) notes.push(`${nm(r.person)}'s set pair ${nm(pt)} is off ${r.date}, so ${nm(r.person)} goes without them.`);
+      else if (busy.length) notes.push(`${nm(r.person)}'s set pair ${nm(pt)} is already booked in Simpro then (${busy[0][2] ? "job " + busy[0][2].split("-")[0] : "an activity"}), so ${nm(r.person)} goes without them.`);
+      else if (splitPairs) notes.push(`${nm(r.person)} is booked without their set pair ${nm(pt)}, who is free then (Koy said to split them).`);
+      else refusals.push({ person: r.person, date: r.date, rule: "pair", why: `${nm(r.person)}'s set pair is ${nm(pt)}, who is free ${r.date} at that time. Book both, or have Koy say to split them.` });
     }
   });
   // nobody alone: the people in this request that day plus anyone Simpro already has on this job then
@@ -138,10 +140,10 @@ function guard({ rows, board, isOff, holidays, schedules, staffAll, jobNo, alone
       // Only a foreman, jr foreman or lead can ever be alone. Everyone else (crew, apprentice, any other title) never is
       // (Koy 2026-11-20: "an apprentice or a crew level should never be alone").
       const leader = ["foreman", "jrforeman", "lead"].includes(r.title);
-      if (leader && mateOff) { notes.push(`${first(r.person)} goes alone ${date}${at}: their set pair ${first(mate)} is off.`); return; }
-      if (!leader) refusals.push({ person: r.person, date, rule: "alone", why: `${first(r.person)} would be alone on the job ${date}${at}. A crew member or apprentice never goes alone, at any time of the day; add someone${part ? " for that time, or change their time" : ""}.` });
-      else if (!aloneOk) refusals.push({ person: r.person, date, rule: "alone", why: `${first(r.person)} would be alone on the job ${date}${at}. Add someone, or have Koy say it's OK for them to go alone.` });
-      else notes.push(`${first(r.person)} goes alone ${date}${at} (Koy said it's OK).`);
+      if (leader && mateOff) { notes.push(`${nm(r.person)} goes alone ${date}${at}: their set pair ${nm(mate)} is off.`); return; }
+      if (!leader) refusals.push({ person: r.person, date, rule: "alone", why: `${nm(r.person)} would be alone on the job ${date}${at}. A crew member or apprentice never goes alone, at any time of the day; add someone${part ? " for that time, or change their time" : ""}.` });
+      else if (!aloneOk) refusals.push({ person: r.person, date, rule: "alone", why: `${nm(r.person)} would be alone on the job ${date}${at}. Add someone, or have Koy say it's OK for them to go alone.` });
+      else notes.push(`${nm(r.person)} goes alone ${date}${at} (Koy said it's OK).`);
     });
     if (SC.dowOf(date) === 4) notes.push(`${date} is a Friday: overtime day, booked by hand.`);
   });
@@ -276,7 +278,7 @@ async function runBook(deps, args, held) {
   // Fridays: the calendar keeps who said yes (prefs.fri[date]). Booking someone who isn't on that list is allowed
   // (Koy can put a Friday by hand) but the preview says so.
   who.rows.forEach(r => { const said = prefs.fri && Array.isArray(prefs.fri[r.date]) ? prefs.fri[r.date] : null;
-    if (SC.dowOf(r.date) === 4 && said && !said.includes(r.person)) g.notes.push(`${first(r.person)} isn't on the said-yes list for Friday ${r.date}.`); });
+    if (SC.dowOf(r.date) === 4 && said && !said.includes(r.person)) g.notes.push(`${board.short ? board.short(r.person) : first(r.person)} isn't on the said-yes list for Friday ${r.date}.`); });
   // v684: this job's own blocks that the new times replace don't count toward the 40, and aren't a clash (planWrites changes them)
   const sched2 = SB.withoutReplaced(schedules, no, entriesFor(who.rows, {}));
   const entries = entriesFor(who.rows, SB.weekHours(sched2, who.rows.map(r => r.staffId)));

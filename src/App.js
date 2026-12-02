@@ -52599,7 +52599,12 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
   const [bk, setBk] = useState(null);                  // booking: { key, staff:Set, preview, busy, err, done }
   const [reload, setReload] = useState(0);
   const [simOnly, setSimOnly] = useState(false);
-  const [view, setView] = useState(() => { try { const v = localStorage.getItem("he_scal_view"); return v === "month" || v === "months" || v === "crew" ? v : "week"; } catch (_) { return "week"; } });
+  // v697 Crew Lineup: its filter, the moves kept this visit, and whether the old auto-schedule's guesses show on Week and Month (off)
+  const [luF, setLuF] = useState("all"), [luKept, setLuKept] = useState({});
+  const [showGuess, setShowGuess] = useState(() => { try { return localStorage.getItem("he_scal_guess") === "1"; } catch (_) { return false; } });
+  // v697: the calendar opens on the Crew Lineup the first time; after that it remembers the last view picked
+  const [view, setView] = useState(() => { try { if (!localStorage.getItem("he_scal_lu")) { localStorage.setItem("he_scal_lu", "1"); localStorage.setItem("he_scal_view", "lineup"); return "lineup"; }
+    const v = localStorage.getItem("he_scal_view"); return v === "month" || v === "months" || v === "crew" || v === "lineup" ? v : "week"; } catch (_) { return "lineup"; } });
   const [wk, setWk] = useState(startWk);               // which week the week view shows (v657: Friday Strategy opens on next week)
   const [mw, setMw] = useState(0);                     // the first of the five weeks the month view shows
   const [crewF, setCrewF] = useState("All");
@@ -52759,7 +52764,12 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
 
   // Blocks per day. v666: the rules for what is drawn live in scrambleCal.js (chipsOf), so the calendar read for Duet
   // (functions/scrambleRead.js) shows exactly what this screen shows.
-  const chips = useMemo(() => SC.chipsOf(V, board), [V, board]); // eslint-disable-line
+  // v697: the auto-schedule's guesses (auto and held blocks) are hidden unless "Show the old auto-schedule's guesses" is on
+  const chips = useMemo(() => { const all = SC.chipsOf(V, board); if (showGuess) return all; const o = {};
+    Object.entries(all).forEach(([d, l]) => { o[d] = l.filter(c => c.style !== "auto" && c.style !== "held"); }); return o; }, [V, board, showGuess]); // eslint-disable-line
+  // a fault in the lineup never takes the calendar down: it shows a line instead and the other views keep working
+  const LU = useMemo(() => { try { return SC.lineupOf(V, board, chips, { workdays: 8, late: new Date().getHours() >= 17, skips: (prefs && prefs.lineupSkip) || {} }); }
+    catch (e) { console.error("lineup", e); return { failed: true, days: [], rows: [], open: {}, runners: [], waiting: [], coming: [], moves: [], splits: [], counts: { jobs: 0, gaps: 0, short: 0, stretched: 0, waitingSoon: 0, moves: 0 } }; } }, [V, board, chips, prefs]); // eslint-disable-line
   const shown = (c) => (!simOnly || c.style === "booked") && (crewF === "All" || c.fm.includes(crewF) || (!c.fm.length && crewF === "All"));
   const dayChips = (iso) => (chips[iso] || []).filter(shown);
   // v679 (Koy, 2026-11-22: "maybe they flag on the claendar itself so i ts all one spot", then "Ship it"): the open
@@ -53117,7 +53127,7 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
   // booked (a plan or auto block, not held, with a job number), each with its people. Preview all, then book all; each
   // block books all of its days, as its own Book does. Nothing is written before the confirm.
   const [wb, setWb] = useState(null);                  // { rows: [{ key, staff:Set, on, preview, err, done }], busy, phase }
-  const bookable = (it) => { const f = fc(it); return !!(f && it.no && !it.upcoming && it.kind !== "service" && it.kind !== "task" && !(!it.plan && f.held)); };
+  const bookable = (it) => { const f = fc(it); return !!(f && it.no && !it.upcoming && it.kind !== "service" && it.kind !== "task" && !(!it.plan && f.held) && (showGuess || it.plan || f.src === "duet")); };
   // v680 (Koy 2026-11-22: "can I have the option to book just Monday instead of everything on the screen"): day = "" is
   // the whole week; a date is that one day, every block on it, that day only. It opens with the preview already built
   // (one tap fewer); unticking a block builds it again, since the 1.5x split of the blocks after it can change.
@@ -53721,6 +53731,100 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
       </>) : null}
     </div>);
 
+  // v697 Crew Lineup (Koy 2026-12-01: "maybe just a list of all the jobs coming up or scheduled, with who would be running
+  // them ... where we are going to be stretched out. Short crews, maybe you need to adapt and move things around"). One
+  // row per job over the next 8 workdays: who runs it, who leads it day to day, who is on it each day (Simpro, placed
+  // blocks, Duet's proposals; never the auto-schedule's guesses), with flags, who's open, each foreman's jobs, everything
+  // waiting or on hold, what's coming up, and up to 6 suggested moves. Keep places a move on the calendar (a plan, the
+  // same as placing it by hand); nothing goes to Simpro until Book in Simpro and its Confirm.
+  const LUF = { all: "All jobs", gap: "Nobody on it", short: "Short crew", str: "Runner stretched", pair: "Pair split", double: "Double-booked" };
+  const luRows = LU.rows.filter(r => luF === "all" || r.tags.includes(luF));
+  const luName = (n) => board.short ? board.short(n) : SC.firstOf(n);
+  const openBox = (key, iso) => { const it = byKey[key]; if (!it) return; setSel(key); setSelDay(iso || ""); setCustom(false); setBk(null); setCopyOpen(false); setInsAt({ sheet: true }); };
+  const keepMove = (m) => {
+    if (whatIf) { roBlock(); return; }
+    const it = byKey[m.key]; if (!it) return;
+    const base = it.plan || (it.auto && it.auto.src === "duet" ? it.auto : null), pd = {};
+    const part = (from, to) => from > SC.DAY0 + 1e-6 || to < SC.DAY0 + SC.HPD - 1e-6;
+    if (base) SC.slotsOf(base).filter(d => d.date >= V.today && !d.none).forEach(d => {
+      const names = (d.staff ? d.staff : base.staff || []).map(x => x && x.name).filter(Boolean); if (!names.length) return;
+      pd[d.date] = { staff: names.map(name => ({ name })), ...(part(d.from, d.to) ? { t: SC.hhmmOf(d.from), e: SC.hhmmOf(d.to) } : {}) }; });
+    m.days.forEach(x => { const cur = pd[x.iso], names = [...new Set([...(cur ? cur.staff.map(s => s.name) : []), ...m.people])];
+      pd[x.iso] = { staff: names.map(name => ({ name })), ...(x.from > SC.DAY0 + 1e-6 ? { t: SC.hhmmOf(x.from), e: SC.hhmmOf(SC.DAY0 + SC.HPD) } : cur && cur.t ? { t: cur.t, e: cur.e } : {}) }; });
+    const ds = Object.keys(pd).sort(); if (!ds.length) return;
+    for (let d = SC.workAfter(ds[0]), g = 0; d < ds[ds.length - 1] && g < 60; d = SC.workAfter(d), g++) if (!pd[d]) pd[d] = { skip: true };
+    let hours = 0, crew = 1; Object.values(pd).forEach(o => { if (o.skip) return; hours += (o.t ? SC.hoursOf(o.e) - SC.hoursOf(o.t) : SC.HPD) * o.staff.length; crew = Math.max(crew, o.staff.length); });
+    const staff = [...new Set(Object.values(pd).flatMap(o => (o.staff || []).map(s => s.name)))].map(name => ({ name }));
+    commit(it.key, { s: ds[0], hours, crew, staff, pd }, base && !it.plan ? "kept" : undefined);
+    setLuKept(k => ({ ...k, [m.id]: m }));
+    say(`${m.people.map(luName).join(" and ")} placed on ${label(it)} ${m.days.map(x => SC.short(x.iso)).join(", ")}. Nothing is in Simpro yet: tap Book in Simpro when you're ready.`);
+  };
+  const skipMove = (m) => { if (whatIf) { roBlock(); return; } savePrefs({ lineupSkip: { [m.id]: { by: me, at: nowIso() } } }); say("Skipped. It won't be suggested again unless the job changes."); };
+  const luCell = (r, d) => { const c = r.cells[d]; if (!c) return <span className="lu-dot">·</span>;
+    const cls = c.style === "open" ? "lu-none" : c.style === "booked" ? "lu-sim" : c.style === "cc" ? "lu-cc" : "lu-plan";
+    return (<button type="button" className={"lu-cell " + cls} onClick={() => openBox(r.key, d)} title={c.style === "duet" ? "Duet's suggestion" : c.style === "kept" ? "Placed on the calendar" : c.style === "booked" ? "Booked in Simpro" : ""}>
+      {c.style === "open" ? <b>Nobody on it</b> : c.n ? <b>{c.n === 1 ? "1, alone" : `${c.n} on it`}</b> : null}
+      {c.n ? <span>{c.names.map(luName).join(", ")}</span> : null}
+      {c.note ? <span>{c.note}</span> : null}{c.style === "duet" ? <span>Duet's suggestion</span> : null}
+      {c.time ? <span>{c.time}</span> : null}</button>); };
+  const lineupView = () => LU.failed ? <div className="lu-sec">The lineup couldn't be built just now. Week and Month still work; tell Koy which day this happened.</div> : (
+    <div className="lu">
+      <div className="lu-stats">
+        {[[LU.counts.jobs, "jobs going"], [LU.counts.gaps, "with a day nobody is on, or nothing ahead"], [LU.counts.short, "short crews"], [LU.counts.stretched, "foremen stretched across jobs"], [LU.counts.waitingSoon, "waiting, starting within a week"]].map(([n, t]) =>
+          <div key={t} className="lu-stat"><b>{n}</b><span>{t}</span></div>)}
+      </div>
+      {LU.moves.length || Object.keys(luKept).length ? <section className="lu-sec">
+        <div className="lu-h"><h3>Suggested moves</h3><small>Keep places it on the calendar. Nothing goes to Simpro until you tap Book in Simpro and confirm.</small></div>
+        <div className="lu-moves">
+          {Object.values(luKept).map(m => (<div key={"k" + m.id} className="lu-move kept"><b>Placed: {m.people.map(luName).join(" and ")} on #{m.no} {m.name}</b>
+            <small>{m.days.map(x => SC.short(x.iso) + (x.from > SC.DAY0 + 1e-6 ? ` from ${SC.clock(x.from)}` : "")).join(" · ")}</small>
+            <div className="sc-btns"><button type="button" className="mt-btn" onClick={() => { const it = byKey[m.key]; if (!it) return; openBox(m.key, m.days[0].iso); openBook(it); }}>Book in Simpro…</button>
+              <button type="button" className="mt-lnk dim" onClick={() => setLuKept(k => { const n = { ...k }; delete n[m.id]; return n; })}>Hide</button></div></div>))}
+          {LU.moves.filter(m => !luKept[m.id]).map(m => (<div key={m.id} className="lu-move">
+            <b>{m.people.map(luName).join(" and ")} to #{m.no} {m.name}</b>
+            <small>{m.what} · {m.days.map(x => SC.short(x.iso) + (x.from > SC.DAY0 + 1e-6 ? ` from ${SC.clock(x.from)}` : "")).join(" · ")}</small>
+            <small className="lu-why">{m.why}</small>
+            <div className="sc-btns"><button type="button" className="mt-btn" onClick={() => keepMove(m)}>Keep</button><button type="button" className="mt-btn ghost" onClick={() => skipMove(m)}>Skip</button></div>
+          </div>))}
+        </div>
+      </section> : null}
+      <section className="lu-sec">
+        <div className="lu-h"><h3>Jobs and who's on them</h3>
+          <span className="sc-seg" role="group" aria-label="Show">{Object.entries(LUF).map(([k, t]) => <button type="button" key={k} aria-pressed={luF === k} onClick={() => setLuF(k)}>{t}</button>)}</span></div>
+        <div className="lu-key"><span><i className="lu-sim"/>Booked in Simpro</span><span><i className="lu-plan"/>Placed, or Duet's suggestion</span><span><i className="lu-none"/>Nobody on it</span><span><i className="lu-cc"/>Inspection or date set in Command Center</span></div>
+        <div className="lu-scroll"><table className="lu-t">
+          <thead><tr><th className="lu-job">Job</th>{LU.days.map(d => <th key={d} className={d === V.today ? "lu-today" : ""}>{SCAL_DOW[SC.dowOf(d)]}<small>{SC.md(d)}</small></th>)}</tr></thead>
+          <tbody>
+            {luRows.map(r => (<tr key={r.key}>
+              <td className="lu-job"><button type="button" className="lu-jn" onClick={() => openBox(r.key, "")}><span className="lu-no">#{r.no}</span> {r.name}</button>
+                <small>{r.what}{r.status ? ` · ${r.status}` : ""}{r.left != null ? ` · ${r.left} h left` : ""}</small>
+                <small>Runs it: <b>{r.foreman ? luName(r.foreman) : "No foreman set"}</b>{r.lead && r.lead !== r.foreman ? <> · leads: <b>{luName(r.lead)}</b></> : null}</small>
+                {r.flags.length ? <span className="lu-flags">{r.flags.map(f => <span key={f.t} className={"lu-flag" + (f.k === "gap" || f.k === "short" ? " hot" : "")}>{f.t}</span>)}</span> : null}</td>
+              {LU.days.map(d => <td key={d}>{luCell(r, d)}</td>)}
+            </tr>))}
+            {!luRows.length ? <tr><td colSpan={LU.days.length + 1} className="lu-empty">Nothing here.</td></tr> : null}
+            <tr className="lu-open"><td className="lu-job"><b>Open, on nothing</b><small>Residential crews</small></td>
+              {LU.days.map(d => <td key={d}><small>{(LU.open[d] || []).length ? LU.open[d].map(o => luName(o.name) + (o.from > SC.DAY0 + 1e-6 ? ` from ${SC.clock(o.from)}` : "")).join(", ") : "Nobody"}</small></td>)}</tr>
+          </tbody></table></div>
+      </section>
+      <div className="lu-two">
+        <section className="lu-sec"><div className="lu-h"><h3>Who's running what</h3></div>
+          {LU.runners.map(r => (<div key={r.foreman} className="lu-run"><b>{luName(r.foreman)}</b><small>{r.jobs.length} job{r.jobs.length === 1 ? "" : "s"}{r.stretched.length ? ` · more than one going ${r.stretched.map(SC.short).join(", ")}` : ""}</small>
+            <ul>{r.jobs.map(j => <li key={j.key}>#{j.no} {j.name} · {j.what}{j.on.length ? ` · on it ${j.on.map(SC.short).join(", ")}` : j.lead ? ` · ${luName(j.lead)} leads` : ""}</li>)}</ul></div>))}
+          {!LU.runners.length ? <small>No foreman has work on the calendar these days.</small> : null}
+        </section>
+        <section className="lu-sec"><div className="lu-h"><h3>Waiting / On hold · {LU.waiting.length}</h3><small>Nothing open drops off: everything taken off, on hold or not on a day is here.</small></div>
+          {LU.waiting.map(w => (<button type="button" key={w.key} className={"lu-wait" + (w.soon ? " soon" : "")} onClick={() => openBox(w.key, "")}>
+            <b>#{w.no} {w.name} · {w.what}</b><small>{w.why}{w.since ? ` · since ${SC.short(w.since)}` : ""}{w.next ? ` · next start ${SC.short(w.next)}` : ""}{w.soon ? " · starts within a week" : ""}</small></button>))}
+          {!LU.waiting.length ? <small>Nothing waiting.</small> : null}
+        </section>
+      </div>
+      {LU.coming.length ? <section className="lu-sec"><div className="lu-h"><h3>Coming up, no crew yet</h3></div>
+        {LU.coming.map(c => <div key={c.key} className="lu-come"><span>{SC.short(c.iso)}</span><b>#{c.no} {c.name} · {c.what}</b><small>{c.how}{c.foreman ? ` · ${luName(c.foreman)}` : ""}{c.left != null ? ` · ${c.left} h` : ""}</small></div>)}
+      </section> : null}
+      <label className="lu-guess"><input type="checkbox" checked={showGuess} onChange={e => { const v = e.target.checked; setShowGuess(v); try { localStorage.setItem("he_scal_guess", v ? "1" : "0"); } catch (_) {} }}/>Show the old auto-schedule's guesses on Week and Month</label>
+    </div>);
+
   return (
     <div className={"sc2" + (full ? " full" : "")} ref={fullRef}>
       <style>{`
@@ -53922,9 +54026,57 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
         .sc2 .sc-dh .sc-cc2{white-space:normal}
         .sc2 .sc-cwh span{flex-wrap:wrap;row-gap:2px;min-width:0}.sc2 .sc-cwh .sc-cc{margin-left:0}
         .sc2 .sc-seg{max-width:100%;overflow-x:auto}.sc2 .sc-seg button{white-space:nowrap;flex:0 0 auto}
+        /* v697 Crew Lineup */
+        .sc2 [hidden]{display:none!important}
+        .sc2 .lu{display:grid;gap:12px;min-width:0}
+        .sc2 .lu-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+        .sc2 .lu-stat{background:var(--card);border:1px solid var(--cline);border-radius:10px;padding:10px 12px;display:grid;gap:2px}
+        .sc2 .lu-stat b{font-size:22px;font-variant-numeric:tabular-nums;color:var(--cink)}.sc2 .lu-stat span{font-size:12px;color:var(--cdim)}
+        .sc2 .lu-sec{background:var(--card);border:1px solid var(--cline);border-radius:12px;padding:12px;display:grid;gap:10px;min-width:0}
+        .sc2 .lu-h{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;justify-content:space-between}
+        .sc2 .lu-h h3{margin:0;font-size:15px;color:var(--cink)}.sc2 .lu-h small{color:var(--cdim);font-size:12px}
+        .sc2 .lu-moves{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+        .sc2 .lu-move{border:1.5px dashed ${SCAL_FLAG};background:${SCAL_FLAG_SOFT};border-radius:10px;padding:10px;display:grid;gap:4px;min-width:0}
+        .sc2 .lu-move.kept{border-style:solid;background:var(--card)}
+        .sc2 .lu-move b{font-size:13.5px;color:var(--cink)}.sc2 .lu-move small{font-size:12px;color:var(--cdim)}.sc2 .lu-move .lu-why{color:${SCAL_FLAG}}
+        .sc2 .lu-key{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--cdim)}
+        .sc2 .lu-key i{display:inline-block;width:16px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+        .sc2 .lu-scroll{overflow-x:auto;border:1px solid var(--cline);border-radius:10px;-webkit-overflow-scrolling:touch}
+        .sc2 .lu-t{border-collapse:separate;border-spacing:0;width:100%;min-width:900px;font-variant-numeric:tabular-nums}
+        .sc2 .lu-t th,.sc2 .lu-t td{padding:6px;border-bottom:1px solid var(--cline);vertical-align:top;text-align:left}
+        .sc2 .lu-t thead th{background:var(--inset);font-size:12.5px;color:var(--cink);position:sticky;top:0;z-index:1}
+        .sc2 .lu-t thead th small{display:block;font-weight:400;color:var(--cdim);font-size:11px}
+        .sc2 .lu-t th.lu-today{color:var(--o)}
+        .sc2 .lu-t .lu-job{width:250px;min-width:210px;position:sticky;left:0;background:var(--card);z-index:1}
+        .sc2 .lu-t thead .lu-job{background:var(--inset);z-index:2}
+        .sc2 .lu-job small{display:block;font-size:11.5px;color:var(--cdim);margin-top:2px}
+        .sc2 .lu-jn{all:unset;cursor:pointer;font-weight:700;font-size:13px;color:var(--cink)}.sc2 .lu-jn:focus-visible{outline:2px solid var(--o)}
+        .sc2 .lu-no{color:var(--o)}
+        .sc2 .lu-flags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+        .sc2 .lu-flag{font-size:11px;font-weight:700;border-radius:6px;padding:2px 6px;background:var(--inset);color:var(--cdim)}
+        .sc2 .lu-flag.hot{background:${SCAL_FLAG_SOFT};color:${SCAL_FLAG}}
+        .sc2 .lu-cell{all:unset;box-sizing:border-box;cursor:pointer;display:grid;gap:1px;width:100%;min-height:40px;border-radius:8px;padding:5px 6px;font-size:11.5px;line-height:1.3}
+        .sc2 .lu-cell b{font-size:12px}.sc2 .lu-cell:focus-visible{outline:2px solid var(--o);outline-offset:1px}
+        .sc2 .lu-sim,.sc2 i.lu-sim{background:${SCAL_KIND.finish};color:#fff}
+        .sc2 .lu-plan,.sc2 i.lu-plan{background:${SCAL_SOFT.finish};color:#14233A;border:1.5px solid ${SCAL_KIND.finish}}
+        .sc2 .lu-none,.sc2 i.lu-none{background:#14233A;color:#fff}
+        .sc2 .lu-cc,.sc2 i.lu-cc{background:var(--card);color:${SCAL_FLAG};border:1.5px solid ${SCAL_FLAG}}
+        .sc2 .lu-dot{color:var(--cline)}
+        .sc2 .lu-open td{background:var(--inset)}.sc2 .lu-open td small{font-size:11.5px;color:var(--cdim)}
+        .sc2 .lu-open .lu-job{background:var(--inset)}
+        .sc2 .lu-empty{color:var(--cdim);font-size:12.5px}
+        .sc2 .lu-two{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+        .sc2 .lu-run{display:grid;gap:2px;font-size:12.5px}.sc2 .lu-run small{color:var(--cdim)}.sc2 .lu-run ul{margin:2px 0 0;padding-left:18px}
+        .sc2 .lu-wait{all:unset;box-sizing:border-box;cursor:pointer;display:grid;gap:2px;padding:7px 8px;border-radius:8px;border:1px solid var(--cline)}
+        .sc2 .lu-wait.soon{border-color:${SCAL_FLAG};background:${SCAL_FLAG_SOFT}}
+        .sc2 .lu-wait b{font-size:12.5px;color:var(--cink)}.sc2 .lu-wait small{font-size:11.5px;color:var(--cdim)}
+        .sc2 .lu-come{display:grid;grid-template-columns:90px 1fr;gap:2px 10px;font-size:12.5px;padding:4px 0;border-bottom:1px solid var(--cline)}
+        .sc2 .lu-come small{grid-column:2;color:var(--cdim)}.sc2 .lu-come span{color:var(--cdim)}
+        .sc2 .lu-guess{display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--cdim)}
       `}</style>
       <div className="sc-bar">
         <span className="sc-seg" role="group" aria-label="View">
+          <button type="button" aria-pressed={view === "lineup"} onClick={() => setV("lineup")}>Lineup</button>
           <button type="button" aria-pressed={view === "week"} onClick={() => setV("week")}>Week</button>
           <button type="button" aria-pressed={view === "crew"} onClick={() => setV("crew")}>Crew week</button>
           <button type="button" aria-pressed={view === "month"} onClick={() => setV("month")}>Month</button>
@@ -53963,7 +54115,7 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
           </div> : null}
         </div>);
       })() : null}
-      <div className="sc-key">
+      <div className="sc-key" hidden={view === "lineup"}>
         <span><span className="sc-sw" style={{ background: SCAL_KIND.rough }}/>Booked in Simpro</span>
         <span><span className="sc-sw" style={{ background: SCAL_SOFT.rough, border: `1.5px dashed ${SCAL_KIND.rough}` }}/>Auto-scheduled</span>
         <span><span className="sc-sw" style={{ background: "#EEF6F2", border: "2px dotted #2F7D62" }}/>Duet suggests</span>
@@ -54020,7 +54172,8 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
       {/* Koy 2026-11-20: "I need all to be easily visible, clickable, and movable". Week and Crew week are one board:
           what needs scheduling on the left (drag onto a day), the days in the middle with every job and the open
           people under each date, the day checklist and holidays on the right. */}
-      <div className={"sc-main" + (view === "week" || view === "crew" ? " board" : "")}>
+      {view === "lineup" ? lineupView() : null}
+      <div className={"sc-main" + (view === "week" || view === "crew" ? " board" : "")} hidden={view === "lineup"}>
         {view === "week" || view === "crew" ? <div className="sc-left">{needsBox}{lessonsBox}{listBox}</div> : null}
         <div className="sc-cal">{view === "months" ? monthsView() : view === "month" ? monthView() : view === "crew" ? crewWeekView() : weekView()}</div>
         <div className="sc-side">
