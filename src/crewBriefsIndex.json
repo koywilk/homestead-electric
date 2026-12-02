@@ -1,5 +1,36 @@
 [
  {
+  "v": 700,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "New: Crew Lineup",
+    "d": "The crew calendar now opens on Lineup: every job going in the next two weeks, who runs it, who's on it each day, and where crews are short or stretched."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Suggested moves",
+    "d": "Lineup suggests a few moves to cover gaps. Keep puts the move on the calendar; nothing is booked in Simpro until you tap Book in Simpro and confirm."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Nothing disappears",
+    "d": "Jobs taken off, on hold or waiting are listed under Waiting / On hold, with why and their next start."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Removed: the auto-schedule's guessed blocks",
+    "d": "no longer show on Week and Month. A switch at the bottom of Lineup brings them back."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Fixed: booking messages name both Jameses in full",
+    "d": "(James Livingston, James Coleman Christen)."
+   }
+  ]
+ },
+ {
   "v": 699,
   "heads": [
    {
@@ -506,26 +537,6 @@
     "h": "NEW on the crew calendar (admins)",
     "t": "Open job flags show on the calendar",
     "d": "A job with open flags from Claude's watches (a missing PO, open punch, missing info) now has a small purple mark on its block with how many. Tap the job and the box lists each flag. Jobs with flags th"
-   }
-  ]
- },
- {
-  "v": 678,
-  "heads": [
-   {
-    "h": "NEW on the crew calendar (office)",
-    "first": "**Each person on a job can have their own time.** People can now be on the same job for part of the day. Say two guys finish a short visit somewhere and join a crew at 11:30: they go on the job 11:30 "
-   },
-   {
-    "h": "CHANGED",
-    "first": "Full day, Half day and Custom in the job box now set everyone on that day at once."
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW on the crew calendar (office)",
-    "t": "Each person on a job can have their own time",
-    "d": "People can now be on the same job for part of the day. Say two guys finish a short visit somewhere and join a crew at 11:30: they go on the job 11:30 to 5, and everyone already there keeps their 7 to "
    }
   ]
  }
