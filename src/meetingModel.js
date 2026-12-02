@@ -318,6 +318,22 @@ const flagText = (ph, f) => {
 // every active residential job with hours or material in, grouped by crew foreman (a jr. foreman's or
 // lead's job sits with their foreman), Keegan, Daegan, Colby, then the rest A–Z, then No foreman;
 // worst total margin first. Rough / finish from the Job Costs pull; total margin and status from Simpro.
+// v701 (Koy 2026-12-02: "on the job numbers we show foreman but need to show leads in charge of the jobs as well for
+// full visibility"): who runs a job, from its people in Command Center: the foreman on it (a jr. foreman shows as one)
+// and the lead. Labels come from each person's title on the Crew Board. [{ name, label }], foreman first.
+const PEOPLE_LABEL = { foreman: "Foreman", jrforeman: "Jr. foreman", lead: "Lead" };
+function jobPeople(j, users) {
+  const out = [];
+  [["foreman", "Foreman"], ["lead", "Lead"]].forEach(([f, dflt]) => {
+    const n = String((j && j[f]) || "").trim();
+    if (!n || /^(unassigned|none|tbd|-)$/i.test(n) || out.some(o => sameName(o.name, n))) return;
+    const us = (users || []).filter(u => u && sameName(u.name, n));
+    const u = us.find(x => x.active !== false) || us[0];
+    out.push({ name: (u && u.name) || n, label: (u && PEOPLE_LABEL[u.title]) || dflt });
+  });
+  return out;
+}
+const peopleText = (ps) => (ps || []).map(p => `${firstOf(p.name)} (${String(p.label).toLowerCase()})`).join(" · ");
 function marginRows(input) {
   const { jobs = [], costs = [], totals = {}, users = [], effFS } = input || {};
   const byNo = {}; jobs.forEach(j => { const n = jobNo(j); if (n && (!byNo[n] || (byNo[n].archived && !j.archived))) byNo[n] = j; });
@@ -342,7 +358,7 @@ function marginRows(input) {
     const fm = j.foreman && !/^unassigned$/i.test(j.foreman) ? boss(j.foreman) : "";
     const total = t && typeof t.margin === "number" ? Math.round(t.margin) : null;
     const fl = flagText("Rough", rough.flags || []).concat(flagText("Finish", finish.flags || []));
-    out.push({ key: "w_" + safeKey(no), jobId: j.id, no, title: j.name || r.name || "", group: fm || "No foreman", status: cleanStatus(t && t.status) || cleanStatus(r.status),
+    out.push({ key: "w_" + safeKey(no), jobId: j.id, no, title: j.name || r.name || "", group: fm || "No foreman", people: jobPeople(j, users), status: cleanStatus(t && t.status) || cleanStatus(r.status),
       rough, finish, total, totalEst: !!(t && t.isEstimate), flags: fl, over: fl.some(f => f.over), days: [] });
   });
   out.sort((a, b) => groupRank(a.group) - groupRank(b.group) || (groupRank(a.group) === 10 ? String(a.group).localeCompare(String(b.group)) : 0)
@@ -851,4 +867,4 @@ module.exports = { SECS, ATTENDEES, WATCHES, ymd, parseYmd, anyDate, meetingDate
   bookingsByJob, buildSections, applyPrefs, carriedSteps, SEED_2026_11_10, needIdFor,
   CFG, LEAD_SECS, LEAD_OLD, TYPED, LEAD_WATCHES, buildLeadSections, rangeText, seedFor, SEED_LEAD_2026_11_11, leadRange, secHasContent, phaseOf,
   FOREMAN_SECS, marginRows, buildForemanSections, isMainGroup, STRATEGY_SECS, strategyNumbers, parkedRows, buildStrategySections,
-  PREFILL_SECS, leadSuggestions, foremanSuggestions, buildPrefill, outIn, trainingIdeas, trainingPicks, STANDARDS, appIdeas, reportRank, reportsForJob };
+  jobPeople, peopleText, PREFILL_SECS, leadSuggestions, foremanSuggestions, buildPrefill, outIn, trainingIdeas, trainingPicks, STANDARDS, appIdeas, reportRank, reportsForJob };

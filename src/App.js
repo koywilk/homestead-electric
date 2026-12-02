@@ -54878,18 +54878,49 @@ function MtgItems({ st, kind, sec, jobs, needs, people, identity, onOpenJob, act
   const list = mtgOpenItems(st, kind, sec);
   const isAdmin = st.role === "admin";
   const done = async (it) => {
-    mtgStore.upsert({ ...it, status: "done" });   // "Disappear right away"
+    // v701 (Koy: "when a note is check i dont want it to dissapear completly then we dont know what it was"): a checked
+    // item moves to Checked off under its section, crossed out, for 14 days; Uncheck puts it back on the list.
+    mtgStore.upsert({ ...it, status: "done", doneBy: st.me || (identity && identity.name) || "", doneAt: new Date().toISOString() });
     onChecked && onChecked(it);
     try { await mtgStore.act("done", { id: it.id }); } catch (e) { mtgStore.upsert(it); showToast((e && e.message) || "Didn't check it off."); }
   };
+  const checked = (st.items || []).filter(it => it && it.status === "done" && it.kind === kind && it.sec === sec)
+    .sort((a, b) => String(b.doneAt || "").localeCompare(String(a.doneAt || "")));
+  const uncheck = async (it) => {
+    mtgStore.upsert({ ...it, status: "open" });
+    try { await mtgStore.act("reopen", { id: it.id }); } catch (e) { mtgStore.upsert(it); showToast((e && e.message) || "Couldn't uncheck it."); }
+  };
+  const [showDone, setShowDone] = useState(true);
   return (
     <div className="mi-list">
       {list.map(it => <MtgItem key={it.id} it={it} jobs={jobs} needs={needs} people={people || []} isAdmin={isAdmin} me={st.me || (identity && identity.name) || ""} meId={st.meId || (identity && identity.id) || ""}
         onOpenJob={onOpenJob} onDone={done} action={action} kindLabel={MTG_LABEL[kind] || "Meeting"}/>)}
       <MtgComposer kind={kind} sec={sec} jobs={jobs} identity={identity} placeholder={placeholder}/>
+      {checked.length ? (
+        <div className="mi-done">
+          <button type="button" className="mi-doneh" aria-expanded={showDone} onClick={() => setShowDone(v => !v)}>
+            Checked off <span>{checked.length}</span><small>stays here 14 days · {showDone ? "hide" : "show"}</small>
+          </button>
+          {showDone ? checked.map(it => {
+            const d = it.doneAt ? new Date(it.doneAt) : null;
+            const job = it.jobId ? (jobs || []).find(j => j && j.id === it.jobId) : null;
+            return (
+              <div className="mi-dit" key={it.id}>
+                <span className="mi-dchk" aria-hidden="true">✓</span>
+                <div className="mi-body">
+                  <div className="mi-txt">{it.text || "Photo"}</div>
+                  <div className="mi-sub">
+                    {it.jobId ? <span className="mi-job">{job ? mtgJobLabel(job) : `${it.jobNo ? "#" + it.jobNo + " " : ""}${it.jobName || ""}`}</span> : null}
+                    <small>Checked off by {MeetingModel.firstOf(it.doneBy) || "someone"}{d && !isNaN(d) ? " · " + d.toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }) : ""}{it.by ? " · added by " + MeetingModel.firstOf(it.by) : ""}</small>
+                  </div>
+                </div>
+                <button type="button" className="mt-lnk" onClick={() => uncheck(it)}>Uncheck</button>
+              </div>);
+          }) : null}
+        </div>) : null}
     </div>);
 }
-// Undo bar for a checked-off item (a few seconds; the item also stays in the server's recent list for 15 minutes).
+// Undo bar for a checked-off item (a few seconds; it also stays under Checked off, crossed out, for 14 days).
 function MtgUndo({ item, onClose }) {
   useEffect(() => { if (!item) return undefined; const t = setTimeout(onClose, 7000); return () => clearTimeout(t); }, [item]); // eslint-disable-line
   if (!item) return null;
@@ -54933,6 +54964,15 @@ const MTG_ITEMS_CSS = `
   .mi-edit span{display:flex;gap:8px;align-items:center}
   .mi-undo{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(28px + env(safe-area-inset-bottom,0px));z-index:9200;display:flex;gap:14px;align-items:center;background:#1B2030;color:#E6EAF1;border-radius:12px;padding:10px 14px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:calc(100vw - 32px)}
   .mi-undo button{border:0;background:none;color:#8FB4FF;font:inherit;font-weight:800;cursor:pointer;padding:4px}
+  .mi-done{margin-top:6px;border-top:1px dashed var(--cline,rgba(41,33,25,.15));padding-top:4px}
+  .mi-doneh{display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;border:0;background:none;padding:6px 2px;cursor:pointer;font:inherit;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--cdim,#6E6259)}
+  .mi-doneh span{font-weight:700;letter-spacing:0;background:rgba(41,33,25,.07);border-radius:99px;padding:0 7px}
+  .mi-doneh small{font-weight:500;letter-spacing:0;text-transform:none;font-size:12px}
+  .mi-dit{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:8px;align-items:start;padding:6px 2px;border-bottom:1px solid var(--cline,rgba(41,33,25,.08))}
+  .mi-dchk{width:20px;height:20px;border-radius:6px;background:${OD_B};color:#fff;font-size:13px;line-height:20px;text-align:center;margin-top:1px}
+  .mi-dit .mi-txt{text-decoration:line-through;color:var(--cdim,#6E6259)}
+  .mi-dit .mi-job{opacity:.75;cursor:default}
+  .mi-dit .mt-lnk{padding:2px 0 0}
   .mi-picks{border:1px solid var(--cline,rgba(41,33,25,.12));border-radius:12px;padding:8px 10px;margin:6px 0;background:rgba(37,99,201,.03)}
   .mi-picks summary{cursor:pointer;font-size:13px;font-weight:700;color:${OD_B}}
   .mi-pick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--cline,rgba(41,33,25,.08));font-size:13px}
@@ -55503,6 +55543,9 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
     );
   };
 
+  // v701 (Koy: "on the job numbers we show foreman but need to show leads in charge of the jobs as well"): under each
+  // job, who runs it from its people in Command Center (the foreman or jr. foreman on it, and the lead).
+  const pplLine = (r, job) => { const ps = (r && r.people) || (job ? M.jobPeople(job, users) : []); return ps.length ? <small className="mt-ppl">{M.peopleText(ps)}</small> : null; };
   // v650 (Koy 2026-11-18): Hours and margin as the Nov 11 Doc's table. Job (number + name), Simpro status,
   // rough and finish net margin (Job Costs), total margin (Simpro), flags. Percentages only, never dollars.
   const pctTxt = (n) => n == null ? "—" : n + "%";
@@ -55522,6 +55565,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
             <tr key={r.key}>
               <td className="mt-tj">
                 <span className="mt-no">{r.no || ""}</span> {job ? <button type="button" className="mt-name" onClick={() => onOpenJob && onOpenJob(job)}>{r.title}</button> : <b>{r.title}</b>}
+                {pplLine(r, job)}
                 {notes.length ? <ul className="mt-rn">{notes.map(([nid, n]) => <li key={nid}>{n.text} <small>· {M.firstOf(n.by)}</small>{!ro ? <button type="button" className="mt-lnk" onClick={() => delRowNote(r.key, nid)}>Remove</button> : null}</li>)}</ul> : null}
                 {!ro ? (noteFor === r.key ? (
                   <div className="mt-inl">
@@ -55563,6 +55607,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
             <tr key={r.key}>
               <td className="mt-tj">
                 <span className="mt-no">{r.no || ""}</span> {job ? <button type="button" className="mt-name" onClick={() => onOpenJob && onOpenJob(job)}>{r.title}</button> : <b>{r.title}</b>}
+                {pplLine(r, job)}
                 {!r.rough && r.detail ? <small>{r.detail}</small> : null}
                 {notes.length ? <ul className="mt-rn">{notes.map(([nid, n]) => <li key={nid}>{n.text} <small>· {M.firstOf(n.by)}</small>{!ro ? <button type="button" className="mt-lnk" onClick={() => delRowNote(r.key, nid)}>Remove</button> : null}</li>)}</ul> : null}
                 {!ro && editFor === r.key ? (
@@ -55599,8 +55644,10 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
   const costHidden = new Set(Object.entries(((prefs && prefs.hidden) || {}).jobs || {}).filter(([k, h]) => h && /^w_/.test(k)).map(([k]) => k.slice(2)));
   const costExtra = (j) => {
     const key = costKey(j), title = `#${j.no} ${j.name || ""}`.trim();
+    const ccJob = (jobs || []).find(x => x && !x.deleted && String(x.simproNo || "").replace(/^#/, "").trim() === String(j.no).replace(/^#/, "").trim());
     const notes = Object.entries((md.rowNotes || {})[key] || {}).filter(([, n]) => n && n.text).sort((a, b) => String(a[1].at) < String(b[1].at) ? -1 : 1);
     return (<>
+      {ccJob ? pplLine(null, ccJob) : null}
       {notes.length ? <ul className="mt-rn">{notes.map(([nid, n]) => <li key={nid}>{n.text} <small>· {M.firstOf(n.by)}</small>{!ro ? <button type="button" className="mt-lnk" onClick={() => delRowNote(key, nid)}>Remove</button> : null}</li>)}</ul> : null}
       {ro ? <div className="mt-rowacts">{jobRepsView(j)}</div> : null}
       {!ro ? (noteFor === key ? (
@@ -55864,6 +55911,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
         .od-mtg .mt-tbl .mt-fl{font-weight:700;font-size:12.5px;min-width:200px}
         .od-mtg .mt-tbl .mt-tot{font-size:15px}
         .od-mtg .mt-dim{color:var(--cdim)}
+        .od-mtg small.mt-ppl,.od-mtg .mt-tbl td small.mt-ppl{display:block;font-size:12px;font-weight:600;color:${OD_B};margin-top:2px}
         .od-mtg .mt-pre{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:9px 14px;border-radius:14px;background:${C.slateBg};color:${C.slateInk};font-size:13px}
         .od-mtg .mt-pre small{flex-basis:100%;color:var(--cdim)}
         .od-mtg .mt-cal{margin:4px 0 10px}
@@ -67484,9 +67532,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-02 · App SW version: v700
+**Last manifest update:** 2026-12-02 · App SW version: v701
 ---
 
+- **Meetings: checked items stay, crossed out, for 14 days; the lead shows next to the foreman on every meeting job line** · 'in-flight 2026-12-02' · 'SW v701' · 'MtgItems' · 'viewItems' · 'DONE_DAYS' · 'jobPeople' · 'peopleText' · 'marginRows' · Koy (2026-12-02): *"when a note is check i dont want it to dissapear completly then we dont know what it was, and then on the job numbers we show foreman but need to show leads in charge of the jobs as well for full visibility"*. **(1)** Checking an item off moves it to **Checked off** at the bottom of its section, crossed out, with who checked it and when, for 14 days after it was checked (then it drops off the page; it stays saved). **Uncheck** puts it back on the list (anyone on the meeting). The short Undo bar stays. Removed items still go away (Undo for 15 minutes). 'meetingsApi' list now also reads items checked in the last 14 days ('meetingItems.DONE_DAYS'). **(2)** Under each job in the Lead Meeting's **Hours and margin review**, the Friday Strategy's **Job numbers** and the Foreman Meeting's **Jobs**, a blue line shows who runs it from the job's people in Command Center: the foreman on the job (a jr. foreman labeled as one) and the lead, e.g. *Louis (jr. foreman) · Gage (lead)*; labels from each person's Crew Board title. The tables are still grouped by foreman. Tests: 'scripts/meeting-items-test.js', 'scripts/meeting-model-test.js'. Guides 'meetings.html', 'dashboard.html'. **Deploy:** hosting and 'Deploy-functions: meetingsApi'. **Why it won't lose data:** read and display only; checking off and unchecking use the v699 writes unchanged; no rules or job change.
 - **Crew Lineup: one list of jobs, who runs them, who's on them each day, and where we're stretched** · 'in-flight 2026-12-02' · 'SW v700' · 'lineupOf' · 'OdScrambleCal lineupView' · 'crewBoard().short' · 'scrambleDoor guard' · Koy (2026-12-01): *"the auto scheduler is kind of ass, I'm not gonna lie. Wondering if maybe just a list of all the jobs coming up or scheduled, with who would be running them. It also would show who'd be running them but they're booked on another job so we can kind of see where we are going to be stretched out. Short crews, maybe you need to adapt and move things around if we can"*, then, after the mock-up, *"Build and deploy. I really like the mockups so let's just do it"*. **Lineup** is a new view on the crew calendar (beside Week, Crew week, Month, 4 months) and the one it opens on the first time (after that it remembers the last view picked). One row per job phase or return trip over the next 8 workdays (from the next workday after 5 PM): job number and name, phase, hours left, **Runs it** (the job's foreman) and who **leads** it day to day, then who is on it each day from Simpro bookings, blocks a person placed and Duet's proposals; the auto-schedule's guesses are not used. **Flags:** nobody on it; nothing after a day with hours left; short crew (under 4 on a job with 40 h or more, or one person alone unless a leader whose set pair is off); double-booked; a set pair split across jobs that day; someone booked who is Unassigned on the Crew Board; no material PO; a trip on a finished job (needs an open Warranty cost center). Filter chips for each. **Open, on nothing** row per day (with "from 11:00 AM" for part days). **Who's running what**: each foreman's jobs and the days more than one is going. **Waiting / On hold**: everything taken off (with why and since when), on hold, waiting, or a placed block that was empty and has passed (1383 Shaikh), with the next start and a mark when it starts within a week, so nothing open drops off. **Coming up, no crew yet**. **Suggested moves** (up to 6): an open set pair from the job's own crew onto an in-progress job with nobody, nothing ahead or under 4 that day; **Keep** saves it as a plan on the calendar (merged with the job's placed block or Duet proposal, if any), then **Book in Simpro…** opens the usual preview, and nothing goes to Simpro before its confirm; **Skip** hides that move ('meetings/scramble__prefs.lineupSkip'). The auto-schedule's guessed blocks (auto and held) are hidden on Week and Month and left out of Book this week, behind **Show the old auto-schedule's guesses** (off, per device). Phase items carry 'onHold' and trips 'jobDone'. **Pair refusals** in booking and Duet's proposals name people in full when two active people share a first name (*Louis's set pair is James Coleman Christen*). Not in this release: the connector's 'cc_read_calendar' doesn't return the lineup yet; the pair-split flag has no one-tap swap. Tests: new sections in 'scramble-cal-test' and 'scramble-door-test'. Guide 'dashboard.html'. **Deploy:** hosting and functions ('Deploy-functions: scrambleBook, duetBook, duetApi, duetRead'). **Why it won't lose data:** the lineup only reads; Keep writes a plan through the same guarded save a hand-placed block uses; Skip adds one map key to the meeting prefs doc by merge; nothing is booked in Simpro without the existing preview and confirm; no stage or status is touched.
 - **Meetings rebuilt: one running list per meeting, each page in its Google Doc's order, a Meetings tab for everyone, Add to a meeting on every screen, and My Jobs folded into My Day** · 'in-flight 2026-12-02' · 'SW v699' · 'meetingsApi' · 'functions/meetingItems.js' · 'meeting_items' · 'meeting_layouts' · 'OdMeetings' · 'MtgItems' · 'MtgComposer' · 'MtgQuickAdd' · 'MtgThisWeekCard' · 'MyJobsFold' · 'CcMeetingsView' · 'trainingPicks' · Koy (2026-12-01, from the approved mock-ups): *"the meeting tabs we are using just dnt work"*, *"anybody can type into it, put pictures"*, *"it all goes back to those Google Docs formats"*, *"keep it in the cc and dashboard somewehre, easily accessible for anyone to add anything"*, *"make each section editable, to remove or add including photos per item"*, checked items *"Disappear right away"*, *"dont prefill highlight and lowlights"*, Training *"prefilled with the latest updates to the app, say 10-15 for me to choose from"*, *"scramble is only admin as well"*, *"my jobs should be folded into my day"*, the Foreman meeting *"foremen only"*, *"Crew can add"*, then *"Build and deploy. I really like the mockups so let's just do it"*. **Who sees what:** admins all four meetings (Weekly Scramble, Lead, Foreman, Friday Strategy); foremen Lead + Foreman; jr. foremen, leads and crew the Lead Meeting (crew without Hours and margin); contractors none. Decided on the server from the Team record (live PIN, 'requireMember'). **The running list:** every section of this week's page holds items: type a line, Enter, it's on the list with your name; a job tags itself from the words ("#1383" or a distinctive name word, one tap to clear or pick another); photos by camera, pick or paste; check it off and it goes away with a short Undo; who added it (or an admin) can change the words or remove it; anyone on the meeting adds photos; Action items take who and when and Send to My Day. An item stays until someone checks it off: nothing is copied week to week (replaces "Last week's next steps" carry-over and the Scramble's sticky adds). Dollar figures are refused on every meeting but the Friday Strategy (checked as you type and again on the server, the same check Claude's foreman copy of a report uses). **Pages:** Scramble: General, Schedule, Small jobs and return trips, Waiting on, Upcoming, Watches (dashboard only), Material, Action items, plus Add to lead meeting (now straight onto the Lead list). Lead: Notes, Highlight, Lowlight, Training, Schedule, Upcoming and past due, Hours and margin review (% only), Crew out, Action items. Foreman: Jobs (Job Costs foreman view + reports), Notes, Guys, Action items (Team check is gone). Friday Strategy: unchanged sections plus the list. **Admins edit sections:** Edit sections → rename, move up / down, remove (Put back later; its items are kept), Add a section; saved per meeting for everyone ('meeting_layouts/<kind>'). Hiding or editing the app's rows is admins only now. **No suggestions:** Highlight, Lowlight and Training no longer fill themselves; admins get a Training pick list of the 15 newest crew-facing lines from the crew briefs ('src/crewBriefsIndex.json' now keeps each bolded line and its heading; office, dashboard, meeting and settings sections left out). **Where:** Command Center top bar **Meetings** (after My Day, everyone but contractors); /dashboard › Meetings (same page); My Day **Meetings this week** (each meeting you see, its open count, Open); **+ Meeting** button bottom right on every Command Center screen and the dashboard (pick meeting and section, type, photo; over a job card it starts on that job). **My Jobs into My Day:** the top-bar My Jobs link is gone; My Day has a **My jobs** fold (the same page: job number and name, margin %, hours, Job costs and Reports, Viewing as for admins); /myjobs opens the app on My Day. **Moving what's there:** the first time this week's meeting opens, its open adds and action items (this week's record, last week's not-Done action items, the sticky adds) are copied onto the list once, with ids from where they were; nothing on the old records changes and past weeks still open read only. **Locked:** the running list and layouts are server only ('firestore.rules' catch-all); the Friday Strategy's records (dollars) can no longer be read from a browser, only through 'meetingsApi' with a live admin PIN. The other meetings' old records stay as open as the rest of the app. **Not yet:** Claude's connector still writes to the old records (those lines land on the list the next time the meeting opens); 'cc_read_meeting' reads the old records. Tests: 'scripts/meeting-items-test.js' (new, prebuild), 'scripts/meeting-model-test.js'. Guides 'meetings.html' (new), 'dashboard.html', 'myday.html'. **Deploy:** hosting, rules and 'Deploy-functions: meetingsApi'. **Why it won't lose data:** old meeting records are only read (past weeks open as before); the move copies and never deletes, and only creates items that aren't there; photos keep their storage path; job records are only read; the rules change only takes away browser reads of the Friday Strategy, which the page now reads through the server.
 - **Crew calendar: a job Simpro has crew on this week counts as under way; a return trip with no date and no crew waits under Needs you** · 'in-flight 2026-12-01' · 'SW v696' · 'buildCalendar' · 'doTrip' · Koy (2026-12-01): *"D32 Pain is still not on the calendar tomorrow"* and *"Why is it scheduled if it's on hold?"* (959 Stratton return trip #3). **(1)** A rough-in or finish that Simpro has had crew on this week (up to today) is treated as in progress on the calendar, whatever its status on the job, and says so (*Booked in Simpro this week, so it's treated as under way*). 535 D32 Payne's finish still said Waiting on date while Colby and Treycen were booked on it daily, so v694's ended-block rule didn't apply and it got no forecast; now it carries on from the next workday with Simpro's last booked crew. Nothing on the job changes. **(2)** A return trip with no date and nobody set is no longer laid on a day (it used to sit held on the first open day and take two people's time); it waits under Needs you, *No date or crew set in Command Center. Pick a day or a person*, with no red marker. A trip with a date or a person is placed as before. Tests: 'scripts/scramble-cal-test.js'. Guide 'dashboard.html'. **Why it won't lose data:** layout only; no write, field, loader, rules or function-shape change.

@@ -232,13 +232,17 @@ function planUpdate(action, item, data, user, nowIso) {
       return { refused: "Unknown change." };
   }
 }
-// What a caller gets back: open items on meetings they see, newest last; plus their own checked-off and removed
-// items from the last 15 minutes (so Undo still works after a reload).
+// What a caller gets back: open items on meetings they see, newest last; checked-off items for DONE_DAYS after they
+// were checked (v701, Koy: "when a note is check i dont want it to dissapear completly then we dont know what it
+// was"), shown crossed out under their section; removed items only for 15 minutes (so Undo still works).
+const DONE_DAYS = 14;
 function viewItems(items, user, nowMs) {
   const role = roleOf(user), kinds = kindsFor(role);
-  const since = (nowMs || Date.now()) - 15 * 60e3;
+  const now = nowMs || Date.now();
+  const sinceRemoved = now - 15 * 60e3, sinceDone = now - DONE_DAYS * 864e5;
   return (items || []).filter(it => it && kinds.includes(it.kind) && (it.status === "open"
-    || ((it.status === "done" || it.status === "removed") && Date.parse(it.doneAt || it.removedAt || "") > since)))
+    || (it.status === "done" && Date.parse(it.doneAt || "") > sinceDone)
+    || (it.status === "removed" && Date.parse(it.removedAt || "") > sinceRemoved)))
     .filter(it => !((HIDDEN_FOR[role] || {})[it.kind] || []).includes(it.sec))
     .sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
 }
@@ -281,5 +285,5 @@ function importPlan(kind, recs, nowIso) {
   return out.filter(it => kind === "strategy" || !isMoney(it.text));
 }
 
-module.exports = { KINDS, LABEL, MAX_TEXT, MAX_PHOTOS, ITEM_ID, MONEY_MSG, DEFAULT_LAYOUT, HIDDEN_FOR, roleOf, kindsFor, canSee, isMoney,
+module.exports = { DONE_DAYS, KINDS, LABEL, MAX_TEXT, MAX_PHOTOS, ITEM_ID, MONEY_MSG, DEFAULT_LAYOUT, HIDDEN_FOR, roleOf, kindsFor, canSee, isMoney,
   layoutFor, planLayout, cleanPhoto, planAdd, planUpdate, isOwner, viewItems, importPlan, safeKey };

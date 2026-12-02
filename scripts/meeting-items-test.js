@@ -80,6 +80,13 @@ ok(MI.viewItems(items, crew, now).map(x => x.id).join() === "5,1", "crew: Lead i
 ok(MI.viewItems(items, keegan, now).map(x => x.id).sort().join() === "1,2,3,5", "foremen: Lead (with Hours and margin) and Foreman");
 ok(MI.viewItems(items, koy, now).length === 5 && !MI.viewItems(items, koy, now).some(x => x.id === "6"), "admins: everything open; long-checked items gone");
 
+// v701 (Koy: "when a note is check i dont want it to dissapear completly"): checked items stay 14 days, crossed out.
+const old = (days) => new Date(Date.parse(T) - days * 864e5).toISOString();
+const kept = MI.viewItems([{ id: "a", kind: "lead", sec: "notes", status: "done", doneAt: old(13), at: "1" }, { id: "b", kind: "lead", sec: "notes", status: "done", doneAt: old(15), at: "1" },
+  { id: "c", kind: "lead", sec: "notes", status: "removed", removedAt: old(1 / 24), at: "1" }, { id: "d", kind: "lead", sec: "notes", status: "removed", removedAt: old(1 / 200), at: "1" }], crew, now);
+ok(MI.DONE_DAYS === 14 && kept.map(x => x.id).join() === "a,d", "v701: checked items come back for 14 days; removed ones only for Undo (15 minutes)");
+ok(/items\.where\("doneAt", ">", sinceDone\)/.test(fs.readFileSync(path.join(__dirname, "..", "functions", "index.js"), "utf8")), "v701: meetingsApi reads the checked items of the last 14 days");
+
 // ── Section layouts ──
 let L = MI.layoutFor("lead", null, "crew");
 ok(L.secs.map(s => s.key).join() === "notes,highlight,lowlight,training,schedule,upcoming,crewout,nextsteps", "the Lead page in its Doc's order; crew don't get Hours and margin");

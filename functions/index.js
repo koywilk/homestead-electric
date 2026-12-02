@@ -7836,13 +7836,15 @@ exports.meetingsApi = functions.https.onCall(async (data) => {
   const layouts = db.collection("meeting_layouts");
   if (act === "list") {
     const since = new Date(Date.now() - 15 * 60e3).toISOString();
-    const [open, recent, ls] = await Promise.all([
+    const sinceDone = new Date(Date.now() - _mi.DONE_DAYS * 864e5).toISOString();   // v701: checked items stay shown, crossed out
+    const [open, recent, done, ls] = await Promise.all([
       items.where("status", "==", "open").limit(3000).get(),
       items.where("updatedAt", ">", since).limit(500).get(),
+      items.where("doneAt", ">", sinceDone).limit(2000).get(),
       layouts.get(),
     ]);
     const byId = new Map();
-    open.docs.concat(recent.docs).forEach(d => byId.set(d.id, { ...d.data(), id: d.id }));
+    done.docs.concat(open.docs, recent.docs).forEach(d => byId.set(d.id, { ...d.data(), id: d.id }));
     const saved = {}; ls.docs.forEach(d => { saved[d.id] = d.data(); });
     const lay = {}; kinds.forEach(k => { lay[k] = _mi.layoutFor(k, saved[k], role); });
     return { ok: true, role, kinds, me: user.name || "", meId: user.id || "", layouts: lay, items: _mi.viewItems(Array.from(byId.values()), user, Date.now()) };

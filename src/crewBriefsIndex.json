@@ -1,5 +1,21 @@
 [
  {
+  "v": 701,
+  "heads": [],
+  "items": [
+   {
+    "h": "EVERYONE (RESI AND COMMERCIAL)",
+    "t": "Checked items stay on the meeting",
+    "d": "When you tick an item on a meeting, it now moves to Checked off at the bottom of its section, crossed out, with who checked it and when. It stays there for 14 days, so everyone can still see what it w"
+   },
+   {
+    "h": "FOREMEN, JR. FOREMEN AND LEADS",
+    "t": "Who runs each job",
+    "d": "Under each job in Hours and margin review and the Foreman Meeting's Jobs, a blue line now shows the foreman on the job and the lead, like \"Louis (jr. foreman) · Gage (lead)\". It comes from the job's p"
+   }
+  ]
+ },
+ {
   "v": 700,
   "heads": [],
   "items": [
@@ -517,26 +533,6 @@
     "h": "FIXED",
     "t": "Book in Simpro looked like it did nothing",
     "d": "On a job with a long box, the booking part opened below the bottom edge where you couldn't see it. It now scrolls into view when you tap Book in Simpro. Same for Remove."
-   }
-  ]
- },
- {
-  "v": 679,
-  "heads": [
-   {
-    "h": "NEW on the crew calendar (admins)",
-    "first": "**Open job flags show on the calendar.** A job with open flags from Claude's watches (a missing PO, open punch, missing info) now has a small purple mark on its block with how many. Tap the job and th"
-   },
-   {
-    "h": "CHANGED",
-    "first": "Flags are still answered and closed in Needs you on the Claude tab. A closed flag drops off the calendar."
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW on the crew calendar (admins)",
-    "t": "Open job flags show on the calendar",
-    "d": "A job with open flags from Claude's watches (a missing PO, open punch, missing info) now has a small purple mark on its block with how many. Tap the job and the box lists each flag. Jobs with flags th"
    }
   ]
  }

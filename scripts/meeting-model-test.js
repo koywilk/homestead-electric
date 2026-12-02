@@ -195,6 +195,13 @@ ok(F.team.length === 0, "Team check starts empty");
   ok(!("highlight" in Pf.rows) && !("lowlight" in Pf.rows) && !("training" in Pf.rows), "v699: Lead prefill saves no Highlight, Lowlight or Training suggestions");
   ok(M.PREFILL_SECS.lead.length === 0 && M.PREFILL_SECS.foreman.length === 0 && M.PREFILL_SECS.scramble.length === 0, "v699: no suggestion sections on any meeting");
   ok(!("team" in M.buildPrefill("foreman", { jobs: pj, today: T, meeting: "2026-11-18", users: [], requests: [], pto: [], costs: [], totals: {} }).rows), "v699: Foreman prefill has no Team check");
+  // v701 (Koy: "need to show leads in charge of the jobs as well"): who runs a job, with Crew Board titles.
+  const pu = [{ name: "Louis Hoffman", title: "jrforeman" }, { name: "Gage Lund", title: "lead" }, { name: "Keegan Wilkinson", title: "foreman" }];
+  ok(M.peopleText(M.jobPeople({ foreman: "Louis", lead: "Gage Lund" }, pu)) === "Louis (jr. foreman) · Gage (lead)", "v701 job people: the foreman on the job (a jr. foreman says so) and the lead");
+  ok(M.jobPeople({ foreman: "Keegan Wilkinson", lead: "" }, pu).length === 1 && M.jobPeople({ foreman: "Unassigned", lead: "Gage" }, pu).map(p => p.label).join() === "Lead", "v701 job people: no blank or Unassigned, no one twice");
+  ok(M.jobPeople({ foreman: "Sam New", lead: "Pat Temp" }, []).map(p => p.label).join() === "Foreman,Lead", "v701 job people: someone not on the Crew Board keeps the job's own label");
+  const mr = M.marginRows({ jobs: [{ id: "j1", simproNo: "1291", name: "1291 Ashcraft", foreman: "Louis", lead: "Gage" }], costs: [{ no: "1291", rough_hrsUsed: 10, rough_hrsEst: 100 }], totals: {}, users: pu });
+  ok(mr.length === 1 && M.peopleText(mr[0].people) === "Louis (jr. foreman) · Gage (lead)", "v701 Hours and margin rows carry the job's foreman and lead");
   // v699: Training pick list from the crew briefs, newest first, office sections left out, 15 at most.
   const tb = [{ v: 700, items: [{ h: "OFFICE (CREW CALENDAR)", t: "Office thing", d: "x" }, { h: "FOR FOREMEN", t: "Field thing", d: "Tap it" }] },
     { v: 699, items: Array.from({ length: 20 }, (_, i) => ({ h: "EVERYONE", t: "Item " + i, d: "" })) }, { v: 698, heads: [] }];
