@@ -6035,6 +6035,7 @@ const PERMISSIONS = {
   // Change Order tracker — office only. Jeromy sends most COs and needs
   // one place to see every CO's status across every job (added 2026-05-24).
   "cos.view":               ["admin","manager"],
+  "cos.ownerOk":            ["admin"],             // Josh 2026-12-01: log "Josh/Brady OK'd this work before the CO is signed"
   "cos.setStatus":          ["admin","manager"],   // v546: Approved / Denied are office calls (they push crew). v574: Mark Work Completed on an approved CO is open to everyone
   // Coordinator Book Worklist — office/coordinators see the panel.
   "worklist.view":          ["admin","manager"],
@@ -17314,6 +17315,7 @@ function ApprovedCOsPunch({ job, onUpdate, assigneeOptions = [], phase = "rough"
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 4, fontSize: 12.5, color: C.dim }}>
                   <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 99, background: done ? C.green : "#1F7A3F18", color: done ? "#fff" : C.green }}>{done ? "Done" : "Approved"}</span>
                   {co.quoteNumber && <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", padding: "2px 7px", borderRadius: 99, background: "#3E7D7A22", color: C.teal }}>Quote #{co.quoteNumber}</span>}
+                  <CoOwnerOkBadge ok={co.ownerOk} signed={true}/>
                   {co.time && <span style={{ border: `1px solid ${C.border}`, borderRadius: 5, padding: "1px 6px", background: C.surface }}>Est. {co.time}</span>}
                   {co.coStatusDate && !done && <span>approved {co.coStatusDate}</span>}
                   <span>{co.createdBy ? `by ${first(co.createdBy)} · ` : ""}{co.createdAt || ""}</span>
@@ -17976,6 +17978,127 @@ function BidItemsPanel({simproNo, data, error, refreshing, onRefresh, stock=null
 
 // ── Change Orders ─────────────────────────────────────────────
 
+// ── Owner OK before a CO is signed (Josh, 2026-12-01 change order SOP) ──
+// Josh: "no extra work proceeds without a signature unless Brady or I approve
+// it." Admins log that OK on the CO: who OK'd it, the date, an optional note.
+// Stored on the CO as `ownerOk: { by, date, note, loggedBy, loggedAt }`
+// (date = YYYY-MM-DD). It only records the OK: it does not change the CO's
+// status, does not push crew and does not put the CO on a punch list. Once
+// the CO is signed (Approved and after) the record stays, so you can see later
+// that the work started on an owner's word.
+const CO_OWNER_OK_WHO = ["Josh", "Brady"];
+const CO_SIGNED_STATUSES = ["approved", "scheduled", "completed"];
+const coIsSigned = (co) => CO_SIGNED_STATUSES.includes((co && co.coStatus) || "");
+const coOwnerOkDate = (d) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || ""));
+  return m ? `${+m[2]}/${+m[3]}` : String(d || "");
+};
+// One badge used on the CO card header, the CO board and the approved-CO list.
+function CoOwnerOkBadge({ ok, signed }) {
+  if (!ok || !ok.by) return null;
+  return (
+    <span title={`${ok.by} OK'd this work before the CO was signed${ok.note ? ` · ${ok.note}` : ""}${ok.loggedBy ? ` · logged by ${ok.loggedBy}` : ""}`}
+      style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:11,fontWeight:800,letterSpacing:"0.04em",
+        textTransform:"uppercase",padding:"2px 8px",borderRadius:99,whiteSpace:"nowrap",
+        background:"#3E7D7A1A",color:C.teal,border:`1px solid ${C.teal}55`}}>
+      <Icon name="check" size={10} stroke={3}/>
+      {signed ? "OK'd before signing" : "OK'd to start"} · {ok.by}{ok.date ? ` · ${coOwnerOkDate(ok.date)}` : ""}
+    </span>
+  );
+}
+// The panel inside a CO card. canLog = admin. onSave(patchOrNull).
+function CoOwnerOkPanel({ co, canLog, onSave }) {
+  const ok = co.ownerOk && co.ownerOk.by ? co.ownerOk : null;
+  const signed = coIsSigned(co);
+  const [editing, setEditing] = useState(false);
+  const today = new Date().toISOString().slice(0, 10);
+  const meFirst = String((getIdentity() || {}).name || "").split(" ")[0];
+  const [who,  setWho]  = useState("");
+  const [date, setDate] = useState(today);
+  const [note, setNote] = useState("");
+  const open = () => {
+    setWho(ok ? ok.by : (CO_OWNER_OK_WHO.includes(meFirst) ? meFirst : ""));
+    setDate(ok ? (ok.date || today) : today);
+    setNote(ok ? (ok.note || "") : "");
+    setEditing(true);
+  };
+  const save = () => {
+    if (!who || !date) return;
+    const me = getIdentity();
+    onSave({ by: who, date, note: note.trim(),
+      loggedBy: (ok && ok.loggedBy) || me?.name || "",
+      loggedAt: (ok && ok.loggedAt) || new Date().toISOString() });
+    setEditing(false);
+  };
+  const box = { padding:"10px 12px", borderRadius:8, marginBottom:10, background:"#3E7D7A0D", border:`1px solid ${C.teal}40` };
+  const head = { fontSize:11, fontWeight:800, letterSpacing:"0.1em", textTransform:"uppercase", color:C.teal, marginBottom:6 };
+  const smallBtn = { background:"none", border:`1px solid ${C.border}`, borderRadius:7, color:C.dim, fontSize:12.5, padding:"4px 10px", cursor:"pointer", fontFamily:"inherit", fontWeight:600 };
+
+  if (editing) {
+    return (
+      <div style={box}>
+        <div style={head}>Owner OK to start before it's signed</div>
+        <div style={{fontSize:12,color:C.dim,marginBottom:4}}>Who OK'd it?</div>
+        <div style={{display:"flex",gap:8,marginBottom:10}}>
+          {CO_OWNER_OK_WHO.map(n => (
+            <button key={n} type="button" onClick={()=>setWho(n)}
+              style={{flex:1,minHeight:40,borderRadius:9,fontSize:13.5,fontWeight:700,fontFamily:"inherit",cursor:"pointer",
+                border:`1px solid ${who===n?C.teal:C.border}`,background:who===n?C.teal:C.card,color:who===n?"#fff":C.text}}>{n}</button>
+          ))}
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:ON_MOBILE?"1fr":"160px 1fr",gap:8,marginBottom:10}}>
+          <div>
+            <div style={{fontSize:12,color:C.dim,marginBottom:3}}>Date</div>
+            <DateInp value={date} onChange={e=>setDate(e.target.value)} style={{width:"100%",fontSize:12.5}}/>
+          </div>
+          <div>
+            <div style={{fontSize:12,color:C.dim,marginBottom:3}}>Note (optional)</div>
+            <Inp value={note} onChange={e=>setNote(e.target.value)} placeholder="e.g. OK'd by phone, GC signing Friday"/>
+          </div>
+        </div>
+        <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
+          <button type="button" onClick={()=>setEditing(false)} style={smallBtn}>Cancel</button>
+          <button type="button" disabled={!who||!date} onClick={save}
+            style={{border:"none",borderRadius:8,fontSize:13,fontWeight:700,padding:"7px 16px",fontFamily:"inherit",
+              cursor:who&&date?"pointer":"not-allowed",background:who&&date?C.teal:`${C.teal}55`,color:"#fff"}}>Save OK</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (ok) {
+    return (
+      <div style={box}>
+        <div style={head}>{signed ? "Started on an owner OK, now signed" : "OK'd to start before it's signed"}</div>
+        <div style={{fontSize:14,fontWeight:700,color:C.text}}>{ok.by} · {coOwnerOkDate(ok.date)}</div>
+        {ok.note && <div style={{fontSize:13,color:C.text,marginTop:3}}>{ok.note}</div>}
+        <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:6}}>
+          {ok.loggedBy && <span style={{fontSize:12,color:C.dim}}>logged by {ok.loggedBy}{ok.loggedAt ? ` · ${new Date(ok.loggedAt).toLocaleDateString("en-US")}` : ""}</span>}
+          {canLog && <span style={{marginLeft:"auto",display:"flex",gap:6}}>
+            <button type="button" onClick={open} style={smallBtn}>Edit</button>
+            <button type="button" onClick={async ()=>{
+              if (!await showConfirm(`Remove ${ok.by}'s OK from this change order?`)) return;
+              const prev = ok; onSave(null);
+              heUndo("Owner OK removed", () => onSave(prev));
+            }} style={smallBtn}>Remove</button>
+          </span>}
+        </div>
+      </div>
+    );
+  }
+
+  // No OK logged. Only unsigned COs need one.
+  if (signed || !["needs_sending","pending"].includes(co.coStatus || "needs_sending")) return null;
+  return (
+    <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:10}}>
+      <span style={{fontSize:12.5,color:C.dim}}>Not signed yet. No work until it's signed or Josh or Brady OKs it.</span>
+      {canLog && <button type="button" onClick={open}
+        style={{marginLeft:"auto",background:C.card,border:`1px solid ${C.teal}`,borderRadius:8,color:C.teal,fontSize:12.5,
+          fontWeight:700,padding:"6px 12px",minHeight:36,cursor:"pointer",fontFamily:"inherit"}}>+ Log owner OK to start</button>}
+    </div>
+  );
+}
+
 // ── CoQuoteNumberField ────────────────────────────────────────────────
 // Inline editable Quote # input that lives in a Change Order's header row.
 //
@@ -18081,6 +18204,7 @@ function ChangeOrders({orders, onChange, jobName, jobSimproNo, jobId, onEmail, r
   const [draftCO, setDraftCO] = useState(null);
   const [statusPickFor, setStatusPickFor] = useState(null);
   const office = can(getIdentity(), "cos.setStatus");
+  const ownerOkAdmin = can(getIdentity(), "cos.ownerOk");
   const add = () => setDraftCO({ id:uid(), desc:"", task:"", material:"", materialSource:"", time:"", sendTo:"", photos:[] });
   const submitDraft = () => {
     const d = draftCO; if (!d || !stripHtml(d.desc||"").trim()) return;
@@ -18168,6 +18292,7 @@ function ChangeOrders({orders, onChange, jobName, jobSimproNo, jobId, onEmail, r
     out.push(`Status:  ${statusLabel}`);
     if (o.quoteNumber) out.push(`Quote #: ${o.quoteNumber}`);
     if (o.sendTo)      out.push(`Send to: ${o.sendTo}`);
+    if (o.ownerOk && o.ownerOk.by) out.push(`OK'd to start before signing: ${o.ownerOk.by} · ${coOwnerOkDate(o.ownerOk.date)}${o.ownerOk.note ? ` (${o.ownerOk.note})` : ""}`);
     if (opts.includeDate && o.date) out.push(`Date:    ${o.date}`);
 
     if (desc)     { out.push("", "DESCRIPTION", desc); }
@@ -18268,6 +18393,7 @@ function ChangeOrders({orders, onChange, jobName, jobSimproNo, jobId, onEmail, r
                 {isCompleted&&<StatusPill variant="done" bordered>✓ WORK COMPLETED</StatusPill>}
                 {isCompleted&&o.punchDoneAt&&<span style={{fontSize:12,color:"#1F7A3F",fontWeight:600}}>from the punch list · {String(o.punchDoneBy||"").split(" ")[0]} · {new Date(o.punchDoneAt).toLocaleDateString("en-US")}</span>}
                 {isConverted&&<StatusPill variant="neutral" bordered>CONVERTED TO RT</StatusPill>}
+                <CoOwnerOkBadge ok={o.ownerOk} signed={coIsSigned(o)}/>
                 {/* Quote # — appears right next to the CO title so it's
                     scannable in a long list. Editable any time, click to
                     edit; the stamp tells us who quoted it and when. Click
@@ -18354,6 +18480,10 @@ function ChangeOrders({orders, onChange, jobName, jobSimproNo, jobId, onEmail, r
                     </div>
                   );
                 })()}
+
+                {/* Owner OK before signature (Josh, 2026-12-01 CO SOP) */}
+                <CoOwnerOkPanel co={o} canLog={ownerOkAdmin}
+                  onSave={(ok)=>upd(o.id,{ownerOk:ok})}/>
 
                 {/* Needs to be Sent — due date (office) */}
                 {office&&(o.coStatus||"needs_sending")==="needs_sending"&&(
@@ -67609,9 +67739,11 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-02 · App SW version: v701
+**Last manifest update:** 2026-12-02 · App SW version: v704
 ---
 
+- **Change orders: log an owner OK to start before the CO is signed (who, date, note), shown on the CO, the CO board and the approved CO list** · 'in-flight 2026-12-02' · 'SW v704' · 'CoOwnerOkPanel' · 'CoOwnerOkBadge' · 'co.ownerOk' · 'cos.ownerOk' · Josh (2026-12-01, new change order SOP): *"Can you add a way in the Command Center change order section to record when Brady or I approve extra work going ahead before the change order is signed? It should capture who approved it and the date, and show on the change order so we can see it later."* Koy: *"build this seperate"*. **Where:** each CO card in a job's Change Orders tab, under the status. **Log it:** admins only ('cos.ownerOk': admin) tap **+ Log owner OK to start** on a CO that is Needs to be Sent or Sent — Pending Approval, pick Josh or Brady, the date (today by default) and an optional note; it saves 'ownerOk: { by, date (YYYY-MM-DD), note, loggedBy, loggedAt }' on the CO. Edit and Remove (with Undo) for admins. Everyone else sees "Not signed yet. No work until it's signed or Josh or Brady OKs it." on an unsigned CO with no OK. **Shows:** a teal tag "OK'd to start · Josh · 12/2" in the CO header, on the Change Orders board card, and on the approved-CO bar on the punch list; once the CO is Approved, Scheduled or Work Completed it reads "OK'd before signing", and the panel says "Started on an owner OK, now signed". The Chat / Email CO text carries the line too. It only records: no status change, no crew push, no punch list. Guide 'changeorders.html'. **Why it won't lose data:** one new field on a CO, written through the CO list's existing 'upd' save that every other CO field uses; no loader, rules or function change.
+- **Dashboard Jobs tab: Upcoming section, every Upcoming board job with a foreman pick and who'd be with him** · 'in-flight 2026-12-02' · 'SW v702' · 'OfficeDash' · 'upFilter' · 'onUpdateUpcoming' · 'od-upc' · Koy (2026-12-02): *"All i needd here is an upcoming section with all potential upcoming jobs from the upcoming board in CC. and that way we can see all up coming and whos theyw ould be etc. I wannna be able to assign them to the foreman there too"*; mock-up first (claude.ai/artifact/FaE24nQups8bz1jwbbPZTE), then *"Okay yes looks good"*. **Where:** /dashboard › Jobs, a card under the active jobs table (Resi only). **Rows:** every row of the Upcoming board (settings/upcoming_jobs), job number then name, city, projected start (Estimated / Confirmed, red "Passed N d ago" when the date is behind today), notes, GC and last follow-up; dated rows first, soonest first, the rest in board order. Chips: All, No foreman, Has a start date. **Foreman:** a pick on each row (the app's foremen list, the same one the Upcoming board's Foreman box offers) writes the row's own 'foreman' through App's 'setUpcoming' + 'saveAllUpcoming', the exact save the Upcoming board uses, so the two always match and it carries over on Start as job. Only for 'pipeline.manage'; anyone else sees the name. A toast says who was put on which job. **With him:** that foreman's jr. foreman and lead from Settings › Team ('odCrews'). Right rail: **Upcoming by foreman** bars (No foreman taps to the filter). Guide 'dashboard.html'. **Why it won't lose data:** one field on one Upcoming row, through the board's existing debounced, own-echo-guarded save of 'settings/upcoming_jobs'; no job, loader, rules or function change.
 - **Meetings: checked items stay, crossed out, for 14 days; the lead shows next to the foreman on every meeting job line** · 'in-flight 2026-12-02' · 'SW v701' · 'MtgItems' · 'viewItems' · 'DONE_DAYS' · 'jobPeople' · 'peopleText' · 'marginRows' · Koy (2026-12-02): *"when a note is check i dont want it to dissapear completly then we dont know what it was, and then on the job numbers we show foreman but need to show leads in charge of the jobs as well for full visibility"*. **(1)** Checking an item off moves it to **Checked off** at the bottom of its section, crossed out, with who checked it and when, for 14 days after it was checked (then it drops off the page; it stays saved). **Uncheck** puts it back on the list (anyone on the meeting). The short Undo bar stays. Removed items still go away (Undo for 15 minutes). 'meetingsApi' list now also reads items checked in the last 14 days ('meetingItems.DONE_DAYS'). **(2)** Under each job in the Lead Meeting's **Hours and margin review**, the Friday Strategy's **Job numbers** and the Foreman Meeting's **Jobs**, a blue line shows who runs it from the job's people in Command Center: the foreman on the job (a jr. foreman labeled as one) and the lead, e.g. *Louis (jr. foreman) · Gage (lead)*; labels from each person's Crew Board title. The tables are still grouped by foreman. Tests: 'scripts/meeting-items-test.js', 'scripts/meeting-model-test.js'. Guides 'meetings.html', 'dashboard.html'. **Deploy:** hosting and 'Deploy-functions: meetingsApi'. **Why it won't lose data:** read and display only; checking off and unchecking use the v699 writes unchanged; no rules or job change.
 - **Crew Lineup: one list of jobs, who runs them, who's on them each day, and where we're stretched** · 'in-flight 2026-12-02' · 'SW v700' · 'lineupOf' · 'OdScrambleCal lineupView' · 'crewBoard().short' · 'scrambleDoor guard' · Koy (2026-12-01): *"the auto scheduler is kind of ass, I'm not gonna lie. Wondering if maybe just a list of all the jobs coming up or scheduled, with who would be running them. It also would show who'd be running them but they're booked on another job so we can kind of see where we are going to be stretched out. Short crews, maybe you need to adapt and move things around if we can"*, then, after the mock-up, *"Build and deploy. I really like the mockups so let's just do it"*. **Lineup** is a new view on the crew calendar (beside Week, Crew week, Month, 4 months) and the one it opens on the first time (after that it remembers the last view picked). One row per job phase or return trip over the next 8 workdays (from the next workday after 5 PM): job number and name, phase, hours left, **Runs it** (the job's foreman) and who **leads** it day to day, then who is on it each day from Simpro bookings, blocks a person placed and Duet's proposals; the auto-schedule's guesses are not used. **Flags:** nobody on it; nothing after a day with hours left; short crew (under 4 on a job with 40 h or more, or one person alone unless a leader whose set pair is off); double-booked; a set pair split across jobs that day; someone booked who is Unassigned on the Crew Board; no material PO; a trip on a finished job (needs an open Warranty cost center). Filter chips for each. **Open, on nothing** row per day (with "from 11:00 AM" for part days). **Who's running what**: each foreman's jobs and the days more than one is going. **Waiting / On hold**: everything taken off (with why and since when), on hold, waiting, or a placed block that was empty and has passed (1383 Shaikh), with the next start and a mark when it starts within a week, so nothing open drops off. **Coming up, no crew yet**. **Suggested moves** (up to 6): an open set pair from the job's own crew onto an in-progress job with nobody, nothing ahead or under 4 that day; **Keep** saves it as a plan on the calendar (merged with the job's placed block or Duet proposal, if any), then **Book in Simpro…** opens the usual preview, and nothing goes to Simpro before its confirm; **Skip** hides that move ('meetings/scramble__prefs.lineupSkip'). The auto-schedule's guessed blocks (auto and held) are hidden on Week and Month and left out of Book this week, behind **Show the old auto-schedule's guesses** (off, per device). Phase items carry 'onHold' and trips 'jobDone'. **Pair refusals** in booking and Duet's proposals name people in full when two active people share a first name (*Louis's set pair is James Coleman Christen*). Not in this release: the connector's 'cc_read_calendar' doesn't return the lineup yet; the pair-split flag has no one-tap swap. Tests: new sections in 'scramble-cal-test' and 'scramble-door-test'. Guide 'dashboard.html'. **Deploy:** hosting and functions ('Deploy-functions: scrambleBook, duetBook, duetApi, duetRead'). **Why it won't lose data:** the lineup only reads; Keep writes a plan through the same guarded save a hand-placed block uses; Skip adds one map key to the meeting prefs doc by merge; nothing is booked in Simpro without the existing preview and confirm; no stage or status is touched.
 - **Meetings rebuilt: one running list per meeting, each page in its Google Doc's order, a Meetings tab for everyone, Add to a meeting on every screen, and My Jobs folded into My Day** · 'in-flight 2026-12-02' · 'SW v699' · 'meetingsApi' · 'functions/meetingItems.js' · 'meeting_items' · 'meeting_layouts' · 'OdMeetings' · 'MtgItems' · 'MtgComposer' · 'MtgQuickAdd' · 'MtgThisWeekCard' · 'MyJobsFold' · 'CcMeetingsView' · 'trainingPicks' · Koy (2026-12-01, from the approved mock-ups): *"the meeting tabs we are using just dnt work"*, *"anybody can type into it, put pictures"*, *"it all goes back to those Google Docs formats"*, *"keep it in the cc and dashboard somewehre, easily accessible for anyone to add anything"*, *"make each section editable, to remove or add including photos per item"*, checked items *"Disappear right away"*, *"dont prefill highlight and lowlights"*, Training *"prefilled with the latest updates to the app, say 10-15 for me to choose from"*, *"scramble is only admin as well"*, *"my jobs should be folded into my day"*, the Foreman meeting *"foremen only"*, *"Crew can add"*, then *"Build and deploy. I really like the mockups so let's just do it"*. **Who sees what:** admins all four meetings (Weekly Scramble, Lead, Foreman, Friday Strategy); foremen Lead + Foreman; jr. foremen, leads and crew the Lead Meeting (crew without Hours and margin); contractors none. Decided on the server from the Team record (live PIN, 'requireMember'). **The running list:** every section of this week's page holds items: type a line, Enter, it's on the list with your name; a job tags itself from the words ("#1383" or a distinctive name word, one tap to clear or pick another); photos by camera, pick or paste; check it off and it goes away with a short Undo; who added it (or an admin) can change the words or remove it; anyone on the meeting adds photos; Action items take who and when and Send to My Day. An item stays until someone checks it off: nothing is copied week to week (replaces "Last week's next steps" carry-over and the Scramble's sticky adds). Dollar figures are refused on every meeting but the Friday Strategy (checked as you type and again on the server, the same check Claude's foreman copy of a report uses). **Pages:** Scramble: General, Schedule, Small jobs and return trips, Waiting on, Upcoming, Watches (dashboard only), Material, Action items, plus Add to lead meeting (now straight onto the Lead list). Lead: Notes, Highlight, Lowlight, Training, Schedule, Upcoming and past due, Hours and margin review (% only), Crew out, Action items. Foreman: Jobs (Job Costs foreman view + reports), Notes, Guys, Action items (Team check is gone). Friday Strategy: unchanged sections plus the list. **Admins edit sections:** Edit sections → rename, move up / down, remove (Put back later; its items are kept), Add a section; saved per meeting for everyone ('meeting_layouts/<kind>'). Hiding or editing the app's rows is admins only now. **No suggestions:** Highlight, Lowlight and Training no longer fill themselves; admins get a Training pick list of the 15 newest crew-facing lines from the crew briefs ('src/crewBriefsIndex.json' now keeps each bolded line and its heading; office, dashboard, meeting and settings sections left out). **Where:** Command Center top bar **Meetings** (after My Day, everyone but contractors); /dashboard › Meetings (same page); My Day **Meetings this week** (each meeting you see, its open count, Open); **+ Meeting** button bottom right on every Command Center screen and the dashboard (pick meeting and section, type, photo; over a job card it starts on that job). **My Jobs into My Day:** the top-bar My Jobs link is gone; My Day has a **My jobs** fold (the same page: job number and name, margin %, hours, Job costs and Reports, Viewing as for admins); /myjobs opens the app on My Day. **Moving what's there:** the first time this week's meeting opens, its open adds and action items (this week's record, last week's not-Done action items, the sticky adds) are copied onto the list once, with ids from where they were; nothing on the old records changes and past weeks still open read only. **Locked:** the running list and layouts are server only ('firestore.rules' catch-all); the Friday Strategy's records (dollars) can no longer be read from a browser, only through 'meetingsApi' with a live admin PIN. The other meetings' old records stay as open as the rest of the app. **Not yet:** Claude's connector still writes to the old records (those lines land on the list the next time the meeting opens); 'cc_read_meeting' reads the old records. Tests: 'scripts/meeting-items-test.js' (new, prebuild), 'scripts/meeting-model-test.js'. Guides 'meetings.html' (new), 'dashboard.html', 'myday.html'. **Deploy:** hosting, rules and 'Deploy-functions: meetingsApi'. **Why it won't lose data:** old meeting records are only read (past weeks open as before); the move copies and never deletes, and only creates items that aren't there; photos keep their storage path; job records are only read; the rules change only takes away browser reads of the Friday Strategy, which the page now reads through the server.
@@ -72120,6 +72252,7 @@ function ChangeOrderTracker({ jobs = [], identity, onSelectJob, onUpdateCO, getP
           createdBy:    co.createdBy || "",
           submittedAt:  co.submittedAt || "",
           submittedBy:  co.submittedBy || "",
+          ownerOk:      co.ownerOk && co.ownerOk.by ? co.ownerOk : null,
           desc:         stripHtml(co.desc || "") || stripHtml(co.task || "") || "",
           quoteNumber:  co.quoteNumber || "",
           quoteAddedBy: co.quoteAddedBy || "",
@@ -72617,6 +72750,7 @@ function ChangeOrderTracker({ jobs = [], identity, onSelectJob, onUpdateCO, getP
                             Draft — not submitted
                           </span>
                         )}
+                        {!isWalk && <CoOwnerOkBadge ok={co.ownerOk} signed={coIsSigned(co)}/>}
                         {/* Walk date — EDITABLE. The deleted RedlineWalkBoard card
                             carried the only date editor in the app; rendering it as
                             static text here would have made a mistyped or defaulted
