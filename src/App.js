@@ -55052,6 +55052,51 @@ function MtgTrainingPicks({ st, kind }) {
         </div>))}
     </details>);
 }
+// v709: phones. The + Meeting button steps out of the way (Koy 2026-12-02: "this meeting pop up blocks things in the app on a phone"):
+// it hides while anything is being typed in (keyboard up) and while the page is scrolled down, and comes back on the first
+// scroll up, at the top of a list, or when typing stops. Computers (no touch, wide window) keep it showing all the time.
+function mtgIsTypingEl(el) {
+  if (!el || el === document.body || el === document.documentElement) return false;
+  if (el.isContentEditable) return true;
+  const t = (el.tagName || "").toUpperCase();
+  if (t === "TEXTAREA" || t === "SELECT") return true;
+  if (t !== "INPUT") return false;
+  return !/^(button|submit|reset|checkbox|radio|range|color|file|image|hidden)$/i.test(el.type || "text");
+}
+function mtgFabTuckOn() {
+  try { return ON_MOBILE || (window.matchMedia && window.matchMedia("(pointer:coarse)").matches) || window.innerWidth < 760; } catch (e) { return ON_MOBILE; }
+}
+function useMtgFabTuck() {
+  const [typing, setTyping] = useState(false);
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    if (!mtgFabTuckOn()) return undefined;
+    const tops = new WeakMap();
+    const check = () => setTyping(mtgIsTypingEl(document.activeElement));
+    const onIn = e => { if (mtgIsTypingEl(e.target)) setTyping(true); };
+    const onOut = () => { setTimeout(check, 0); };
+    const onScroll = e => {
+      const el = e.target === document || e.target === window ? (document.scrollingElement || document.documentElement) : e.target;
+      if (!el || typeof el.scrollTop !== "number" || (el.closest && el.closest(".mi-sheet"))) return;
+      const top = el.scrollTop, prev = tops.has(el) ? tops.get(el) : top;
+      tops.set(el, top);
+      if (top <= 4) { setAway(false); return; }
+      const d = top - prev;
+      if (d > 6) setAway(true);
+      else if (d < -6) setAway(false);
+    };
+    document.addEventListener("focusin", onIn, true);
+    document.addEventListener("focusout", onOut, true);
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    check();
+    return () => {
+      document.removeEventListener("focusin", onIn, true);
+      document.removeEventListener("focusout", onOut, true);
+      document.removeEventListener("scroll", onScroll, { capture: true, passive: true });
+    };
+  }, []);
+  return typing || away;
+}
 // The Add to a meeting button: bottom right on Command Center, My Day and the dashboard (never on share links).
 // Pick the meeting and section, type, add a photo. Opened over a job card, it starts on that job.
 function MtgQuickAdd({ identity, jobs, job, place }) {
@@ -55063,13 +55108,16 @@ function MtgQuickAdd({ identity, jobs, job, place }) {
   const k = kinds.includes(kind) ? kind : (kinds.includes("lead") ? "lead" : kinds[0] || "");
   const secs = ((st.layouts[k] && st.layouts[k].secs) || []).filter(s => !(k === "foreman" && (s.key === "jobs" || s.key === "guys")));
   const s = secs.some(x => x.key === sec) ? sec : ((secs.find(x => x.key === "notes" || x.key === "general") || secs[0] || {}).key || "");
+  const tucked = useMtgFabTuck();
   if (!kinds.length) return null;
   // Phones: bottom left, clear of My Day's round "+" (bottom right). Computers: above the office's Simpro pill.
   const bottom = place === "dash" ? 24 : (ON_MOBILE ? 24 : 84);
   const side = ON_MOBILE && place !== "dash" ? "left:16px" : "right:18px";
   return (<>
     <style>{MTG_ITEMS_CSS + `
-      .mi-fab{position:fixed;${side};bottom:calc(${bottom}px + env(safe-area-inset-bottom,0px));z-index:8990;display:inline-flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:11px 16px;background:${OD_B};color:#fff;font:700 13.5px/1 'DM Sans',system-ui,sans-serif;box-shadow:0 8px 22px rgba(37,99,201,.35);cursor:pointer}
+      .mi-fab{position:fixed;${side};bottom:calc(${bottom}px + env(safe-area-inset-bottom,0px));z-index:8990;display:inline-flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:11px 16px;background:${OD_B};color:#fff;font:700 13.5px/1 'DM Sans',system-ui,sans-serif;box-shadow:0 8px 22px rgba(37,99,201,.35);cursor:pointer;transition:opacity .16s ease,transform .16s ease}
+      .mi-fab.tuck{opacity:0;transform:translateY(18px);pointer-events:none}
+      @media (max-width:700px){.mi-fab{padding:9px 13px;font-size:12.5px;gap:5px}}
       .mi-sheet-bg{position:fixed;inset:0;z-index:9100;background:rgba(16,20,28,.45);display:flex;align-items:flex-end;justify-content:center}
       .mi-sheet{width:min(560px,100%);max-height:88vh;overflow:auto;background:#fff;color:#292119;border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 40px rgba(0,0,0,.25);font-family:'DM Sans',system-ui,sans-serif;--cline:rgba(41,33,25,.14);--cdim:#6E6259;--card:#fff;--cink:#292119}
       @media (min-width:700px){.mi-sheet-bg{align-items:center}.mi-sheet{border-radius:18px}}
@@ -55082,7 +55130,7 @@ function MtgQuickAdd({ identity, jobs, job, place }) {
       .mi-close{float:right;border:0;background:none;font-size:22px;line-height:1;cursor:pointer;color:#6E6259}
       .mi-sheet .mt-lnk{border:0;background:none;color:${OD_B};font-weight:700;font-size:12px;cursor:pointer}
     `}</style>
-    <button type="button" className="mi-fab" onClick={() => { setOpen(true); mtgStore.refresh(identity); }} aria-label="Add to a meeting"><Icon name="plus" size={15} stroke={2.5}/>Meeting</button>
+    <button type="button" className={"mi-fab" + (tucked && !open ? " tuck" : "")} aria-hidden={tucked && !open ? "true" : undefined} tabIndex={tucked && !open ? -1 : undefined} onClick={() => { setOpen(true); mtgStore.refresh(identity); }} aria-label="Add to a meeting"><Icon name="plus" size={15} stroke={2.5}/>Meeting</button>
     {open ? (
       <div className="mi-sheet-bg" onClick={() => setOpen(false)}>
         <div className="mi-sheet" role="dialog" aria-modal="true" aria-label="Add to a meeting" onClick={e => e.stopPropagation()}>
@@ -67684,8 +67732,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-02 · App SW version: v707
+**Last manifest update:** 2026-12-02 · App SW version: v709
 ---
+
+- **Phones: the + Meeting button steps out of the way** · 'in-flight 2026-12-02' · 'SW v709' · 'useMtgFabTuck' · 'mtgIsTypingEl' · 'MtgQuickAdd' · Koy 2026-12-02: *"this meeting pop up blocks things in the app on a phone"* (his screenshot: the blue + Meeting button sat on top of a job note's text editor with the keyboard up). On phones and touch screens (or any window under 760 px) the button now hides while anything is being typed in (a text box, a select, or a rich editor such as job notes) and while a list or page is scrolled down, so the last rows and the bottom buttons can be reached; it comes back on the first scroll up, at the top of the page, or when typing stops. It is also a little smaller on phones. Hidden means not tappable, so taps go to what is under it. Computers are unchanged. Test 'scripts/meeting-fab-tuck-test.js' (21 checks, prebuild: drives the real hook in jsdom with React). Guide 'meetings.html'. **Why it won't lose data:** display only; no save path, rules, function or data shape changed.
 
 - **Share links double-check with the server before saying "not available"** · 'in-flight 2026-12-02' · 'SW v707' · 'confirmShareMissing' · 'shareDocState' · Keegan texted Braden (the GC super) the questions link for 1224 Jimenez Residence; Braden's iPhone showed *"This questions form is not available."* Koy and a fresh browser opened the same link fine, and the job and the "Braden" link were on the server the whole time (job made March, link made 1:14 pm, Braden opened it 1:22 pm). The page had trusted one "no such job" answer from the phone's live listener. Now every share page that reads a job (questions, punch rough / finish / QC, job note, home runs, loads, lighting collab, plan changes) checks a "no such job" with one direct server read, with a retry: the job is there → the page shows it; the server says it's gone → "not available"; the read can't reach the server → the weak-signal screen with Retry, never a dead end. Test 'scripts/sharedoc-test.js' (49 checks, now also drives the double-check). **Why it won't lose data:** read only; no save path, rules, function or data shape changed.
 
