@@ -8064,6 +8064,39 @@ exports.claudeWork = functions.https.onCall(async (data) => {
   // SW v689: "Everything Claude runs" (functions/claudeInventory.json); Koy-only rows go to Koy alone.
   return { ...work, inventory: _claudeInventory.inventoryFor(user) };
 });
+// ─── Sheets in the Claude section (SW v715) ──────────────────────────────────
+// Koy, 2026-12-03: "lets just make it so i paste every link i guess and so i can paste nore links in
+// the futre without having to update the dashboard and re deploy". His links live in one server-only
+// doc, claude_sheets/koy (firestore.rules: no browser access), so no link is in the app or the repo.
+// Gate: a live admin PIN, then Koy's own record only. Actions: list, add { text, title }, rename
+// { id, title }, remove { id }. Rules in functions/claudeSheets.js (scripts/claude-sheets-test.js).
+// Deploy ONLY this one:
+//   FUNCTIONS_DISCOVERY_TIMEOUT=120 firebase deploy --only functions:claudeSheets --project homestead-electric
+const _claudeSheets = require("./claudeSheets.js");
+exports.claudeSheets = functions.https.onCall(async (data) => {
+  const user = await requireAdmin(data);
+  if (!_claudeSheets.mayUse(user)) throw new functions.https.HttpsError("permission-denied", "Sheets are Koy's alone.");
+  const ref = db.collection("claude_sheets").doc("koy");
+  const act = String((data && data.action) || "list");
+  if (act === "list") {
+    const s = await ref.get();
+    return { ok: true, items: _claudeSheets.listOf(s.exists ? s.data() : null) };
+  }
+  if (!["add", "rename", "remove"].includes(act)) throw new functions.https.HttpsError("invalid-argument", "Unknown sheets action.");
+  const nowIso = new Date().toISOString();
+  const newId = () => "sh_" + require("crypto").randomBytes(6).toString("hex");
+  let out = null;
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const cur = s.exists ? s.data() : null;
+    const p = act === "add" ? _claudeSheets.planAdd(cur, data, nowIso, newId)
+      : act === "rename" ? _claudeSheets.planRename(cur, data, nowIso) : _claudeSheets.planRemove(cur, data);
+    if (p.refused) { out = { ok: false, refused: p.refused }; return; }
+    tx.set(ref, _claudeSheets.toDoc(p.items, nowIso, user.name));
+    out = { ok: true, items: _claudeSheets.listOf({ items: p.items }), added: p.added || 0, skipped: p.skipped || 0, bad: p.bad || [] };
+  });
+  return out;
+});
 exports.claudeFlagAnswer = functions.runWith({ timeoutSeconds: 120 }).https.onCall(async (data) => {
   const user = await requireAdmin(data);
   if (!user || user.id !== "koy") throw new functions.https.HttpsError("permission-denied", "Only Koy answers these.");

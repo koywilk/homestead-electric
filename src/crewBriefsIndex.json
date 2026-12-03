@@ -1,5 +1,10 @@
 [
  {
+  "v": 715,
+  "heads": [],
+  "items": []
+ },
+ {
   "v": 714,
   "heads": [],
   "items": [
@@ -390,17 +395,6 @@
     "h": "OFFICE (THE DASHBOARD, ADMINS ONLY)",
     "t": "Reports fold by job",
     "d": "On the Claude tab, Reports now shows one folded row per job, newest job number at the top, with the kinds of report inside listed on the row. Tap a job to see its reports. Koy's request."
-   }
-  ]
- },
- {
-  "v": 690,
-  "heads": [],
-  "items": [
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "Tape Light fills in from the FieldInk plan",
-    "d": "When tape is drawn on a job's FieldInk plan, the Tape Light tab now shows a folded From FieldInk box at the top with every run, its feet and the driver it needs. Tap Add on a run, or Add all new, and "
    }
   ]
  }

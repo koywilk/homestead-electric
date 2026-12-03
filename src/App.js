@@ -50344,7 +50344,7 @@ const OD_SIMPRO_PO_SHEET = "1pxs9kEDbcN5w3_bnGBV4z9DWSpqQhdHuDEexhrt1Rpw";   // 
 const OD_GDOC = (id) => `https://docs.google.com/document/d/${id}/edit`;
 const OD_GFOLDER = (id) => `https://drive.google.com/drive/folders/${id}`;
 const OD_DOCS = [
-  { k: "bonus",   koyOnly: true, title: "Koy Bonus Tracker", when: "Josh's sheet, shared with you", by: "Google Sheets", what: "Your bonus progress", url: "https://docs.google.com/spreadsheets/d/1YXBY_Obc-halWetukFMaZG0WgPT8tV6JAeosTDgoCHQ/edit", sheet: true },
+  // v715: the Koy Bonus Tracker card moved to Claude › Sheets, served by the server to Koy alone (its link is no longer in the bundle).
   { k: "monday",    title: "Monday Scramble prep", when: "Mondays 3:00 PM", by: "Claude routine", what: "Prefilled from last week, calendar, approved COs, bids", url: OD_GFOLDER("17WmRG9qdErbJcvl4vDShRjSduJOZARZ0"), folder: true, latest: "monday" },
   { k: "wednesday", title: "Wednesday Lead Meeting prep", when: "Tuesdays 4:00 PM", by: "App (foremanMeetingPrep)", what: "Hours vs bid shows only margins that moved since last week", url: OD_GFOLDER("1tAFxgYFL7su4xDviMDvPo0Xe355tGaRR"), folder: true, latest: "wednesday" },
   { k: "friday",    title: "Friday Strategy prep", when: "Fridays 6:00 AM", by: "App (strategyPrep)", what: "Next week's schedule gaps, blocked jobs, money and QC — paste it into Josh's meeting notes", url: OD_GFOLDER("1q107o80DtOadifPymLZzzImSMQBf74_3"), folder: true, latest: "friday" },
@@ -50793,6 +50793,81 @@ function OdRatingsRelease({ identity }) {
     <OdItem color={st.needsRelease ? OD_B : OD_G} icon="star" tag="Team rating" title={st.needsRelease ? "Release crew ratings to My Day" : "Crew ratings on My Day"} sub={msg || sub}
       when={st.needsRelease ? (busy ? "Releasing…" : armed ? "Yes, release" : "Release") : null} onClick={st.needsRelease ? release : null}/>
   </>);
+}
+// Sheets in the Claude section (SW v715). Koy, 2026-12-03: "lets just make it so i paste every link i guess and so i
+// can paste nore links in the futre without having to update the dashboard and re deploy". The links live only on the
+// server (claude_sheets/koy, no browser access) and come and go through the claudeSheets callable, which checks the
+// live admin PIN and then Koy's own record. Nothing here is in the app bundle. Paste one link (optional name), or
+// several, one per line ("Name | link" or just the link). Rename and Remove on each row.
+const OD_SHEET_KIND = { sheet: ["fileText", "Google Sheet"], doc: ["fileText", "Google Doc"], slides: ["fileText", "Google Slides"], folder: ["folder", "Drive folder"], email: ["mail", "Gmail"], file: ["fileText", "Drive file"] };
+function OdSheets({ identity }) {
+  const [open, setOpen] = useState(false);
+  const [st, setSt] = useState(undefined);   // undefined loading · null not deployed · { ok:false, err } · { ok, items }
+  const [text, setText] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [edit, setEdit] = useState(null);    // { id, title } while renaming
+  const [q, setQ] = useState("");
+  const call = useCallback((payload) => gcAdminCallable("claudeSheets", identity)(payload), [identity]);
+  const load = useCallback(() => {
+    call({ action: "list" }).then(r => setSt((r && r.data) || { ok: false, err: "Try again." }),
+      e => { const code = String((e && e.code) || ""); setSt(/not-found|unimplemented|internal/.test(code) ? null : { ok: false, err: (e && e.message) || "Couldn't reach it." }); });
+  }, [call]);
+  useEffect(() => { load(); }, [load]);
+  const run = async (payload, done) => {
+    if (busy) return;
+    setBusy(true); setMsg("");
+    try {
+      const d = (await call(payload)).data || {};
+      if (d.ok) { setSt(d); if (done) done(d); } else setMsg(d.refused || "Couldn't save. Try again.");
+    } catch (e) { setMsg((e && e.message) || "Couldn't save. Try again."); }
+    setBusy(false);
+  };
+  const add = () => run({ action: "add", text, title: name }, (d) => {
+    setText(""); setName("");
+    setMsg([d.added ? `Added ${d.added}.` : "", d.skipped ? `${d.skipped} already on the list.` : "", d.bad && d.bad.length ? `${d.bad.length} line${d.bad.length > 1 ? "s" : ""} not a Google link, left out.` : ""].filter(Boolean).join(" "));
+  });
+  const many = text.split(/\r?\n/).filter(l => l.trim()).length > 1;
+  const items = st && st.ok ? st.items || [] : [];
+  const qq = q.trim().toLowerCase();
+  const shown = items.filter(it => !qq || it.title.toLowerCase().includes(qq)).slice().sort((a, b) => a.title.localeCompare(b.title));
+  return (
+    <div className="od-white od-pad">
+      <button type="button" className="od-ct od-fold" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        <Icon name={open ? "chevronDown" : "chevronRight"} size={14} stroke={2.5}/>Sheets<small>your links · only you see these</small>
+        {st && st.ok ? <span className="od-fold-n">{items.length}</span> : null}
+      </button>
+      {open ? <div className="od-fold-body">
+        {st === undefined ? <div className="od-sub">Loading…</div>
+          : st === null ? <div className="od-sub">Sheets show here once this version's server part is live.</div>
+          : st.ok === false ? <div className="od-sub">Couldn't load Sheets: {st.err} <button type="button" className="od-mini-btn" onClick={load}>Try again</button></div>
+          : <>
+            <div className="od-sheets-add">
+              <textarea className="od-q" rows={many ? 4 : 1} value={text} onChange={e => setText(e.target.value)} placeholder="Paste a Google Sheets, Docs, Drive or Gmail link (or several, one per line)" aria-label="Paste a link"/>
+              {!many ? <input className="od-q" type="text" value={name} onChange={e => setName(e.target.value)} placeholder="Name (optional)" aria-label="Name for the link" maxLength={120}/> : null}
+              <button type="button" className="od-mini-btn od-sheets-go" disabled={busy || !text.trim()} onClick={add}>{busy ? "Saving…" : "Add"}</button>
+            </div>
+            {msg ? <div className="od-sub" role="status">{msg}</div> : null}
+            {items.length > 8 ? <input className="od-q" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Find a sheet by name" aria-label="Find a sheet"/> : null}
+            {shown.length ? <div className="od-list">{shown.map(it => { const k = OD_SHEET_KIND[it.kind] || OD_SHEET_KIND.file; return (
+              <Fragment key={it.id}>
+                <OdItem color={OD_B} icon={k[0]} tag={k[1]} title={it.title} sub={it.addedAt ? `added ${new Date(it.addedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}
+                  when="Open" onClick={() => { try { window.open(it.link, "_blank", "noopener,noreferrer"); } catch (e) {} }}/>
+                {edit && edit.id === it.id ? <div className="od-sheets-edit">
+                    <input className="od-q" type="text" value={edit.title} maxLength={120} onChange={e => setEdit({ id: it.id, title: e.target.value })} aria-label="New name" autoFocus/>
+                    <button type="button" className="od-mini-btn" disabled={busy || !edit.title.trim()} onClick={() => run({ action: "rename", id: it.id, title: edit.title }, () => setEdit(null))}>Save</button>
+                    <button type="button" className="od-mini-btn" onClick={() => setEdit(null)}>Cancel</button>
+                  </div>
+                  : <div className="od-sheets-edit">
+                    <button type="button" className="od-mini-btn" onClick={() => setEdit({ id: it.id, title: it.title })}>Rename</button>
+                    <button type="button" className="od-mini-btn" disabled={busy} onClick={() => { if (window.confirm(`Remove "${it.title}" from Sheets? The sheet itself stays in Google.`)) run({ action: "remove", id: it.id }); }}>Remove</button>
+                  </div>}
+              </Fragment>); })}</div>
+              : <div className="od-sub">{items.length ? "No sheet matches." : "No links yet. Paste one above."}</div>}
+          </>}
+      </div> : null}
+    </div>);
 }
 // One report, read inside the Claude tab (SW v616). The body is markdown drawn as plain React
 // text by src/reportMd.js: headings, paragraphs, lists, tables and bold. No HTML, no links.
@@ -56557,6 +56632,13 @@ function odDashCss() {
         .odash .od-chips button[aria-pressed="true"]{background:var(--o);border-color:transparent;color:var(--on-o)}
         .odash .od-frow{display:flex;gap:8px;flex-wrap:wrap}
         .odash .od-frow .od-q{flex:1;min-width:180px}
+        .odash .od-sheets-add{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin:4px 0 8px}
+        .odash .od-sheets-add textarea{flex:2 1 280px;border-radius:14px;resize:vertical;min-height:38px}
+        .odash .od-sheets-add input{flex:1 1 160px}
+        .odash .od-sheets-go{background:${OD_A};color:#fff;border-color:transparent;padding:9px 16px}
+        .odash .od-sheets-go:disabled{opacity:.5;cursor:default}
+        .odash .od-sheets-edit{display:flex;gap:6px;align-items:center;margin:-2px 0 8px 44px;flex-wrap:wrap}
+        .odash .od-sheets-edit input{flex:1 1 200px;max-width:360px}
         .odash .od-q{width:100%;border:1px solid var(--cline);background:var(--card);border-radius:999px;padding:9px 14px;font:inherit;font-size:13px;color:var(--cink);outline:none;color-scheme:light}
         .odash .od-q:focus{border-color:var(--o)}
         .odash .od-dayh{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--cdim);padding:12px 0 2px;border-bottom:1px solid var(--cline)}
@@ -57384,7 +57466,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   const ahead = (days) => d.sched.filter(s => s.at >= d.t0 && s.at < odAddDays(d.t0, days));
   const greet = d.now.getHours() < 12 ? "Good morning" : d.now.getHours() < 17 ? "Good afternoon" : "Good evening";
   const me = odFirst(identity && identity.name) || "there";
-  // v543: other admins open the page too; Koy's own docs (bonus tracker, 90-day plan) show only for him.
+  // v543: other admins open the page too; Koy's own docs (90-day plan; v715: the bonus tracker is in Claude › Sheets, served to Koy alone) show only for him.
   const isKoy = !!identity && identity.id === "koy";
   const dateLine = d.now.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
   const onApp = d.people.filter(p => p.status === "active").length;
@@ -58607,6 +58689,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           when="Open" onClick={() => { try { window.open(OD_ONE_ON_ONES_URL, "_blank", "noopener,noreferrer"); } catch (e) {} }}/>
         <OdRatingsRelease identity={identity}/>
       </div></div> : null}
+      {/* v715: Sheets, the links Koy pastes himself, kept on the server for his login only (OdSheets). */}
+      {isKoy && !claudeOwners ? <OdSheets identity={identity}/> : null}
       {/* v633: Needs you (Koy's view: every open flag, answered in place) and Automations (every routine). */}
       {claudeWork === null ? <div className="od-white od-pad">Needs you and Automations show here once the new Claude functions are deployed.</div>
         : claudeWork && claudeWork.ok === false ? <div className="od-white od-pad">Couldn't load Needs you and Automations: {claudeWork.err || "try Refresh"}</div>
@@ -67961,8 +68045,12 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-03 · App SW version: v713
+**Last manifest update:** 2026-12-03 · App SW version: v715
 ---
+
+- **Claude › Sheets: one tap to every Google Sheet shared with Koy, served to Koy alone** · 'in-flight 2026-12-03' · 'SW v715' · 'functions/claudeSheets.js' · 'sheetsFor' · 'claudeWork' · Koy 2026-12-02 (relayed from his main chat): *"i dont want everyone able to access my bonus tracker as example"*, with a Sheets panel in the Claude section. **Sheets** (Koy's view, a fold under One-on-Ones): Generator Tracker, Material Forecast 2026 (CED American Fork), Store Charges With No PO, Shop Inventory, Koy Bonus Tracker, Builder Scorecard, Team Goals 2026-2027, Project Managing Sheet, Foreman Profit Share, the three QC System Templates, and Josh's weekly Change Order Chase emails (a Gmail search link). Ids checked against Koy's Drive 2026-12-03. **Locked on the server:** the list lives in 'functions/claudeSheets.js' and goes out only through 'claudeWork' (live admin PIN, admin tier) and only to Koy's own record (id koy); every other admin and caller gets an empty list. The **Koy Bonus Tracker card is gone from Automations' 'OD_DOCS'**, so its link is no longer in the public app bundle; the bonus tracker and Profit Share are marked Private to you. Before the server part is live the panel says so. Test 'scripts/claude-sheets-test.js' (prebuild: every named sheet, clean links only, no rows for any non-Koy viewer, private marks, claudeWork sends it, bonus and Profit Share links not in src/App.js); 'odash-model-test' updated for the moved card. Guide 'dashboard.html'. Deploy-functions: claudeWork. **Why it won't lose data:** read-only; no save path, rules, data shape or job write changed; claudeWork only gains one read-only field.
+
+- **Dashboard Jobs: sorted by the closest date, with a Sort by picker** · 'in-flight 2026-12-03' · 'SW v714' · 'OfficeDash' · 'jobsSort' · 'SORTS' · Koy 2026-12-02: *"Now in the Jobs tab of the dashboard, can we have it auto-sort by closest date and then maybe have different options to sort by person, etc. ... Closest date should be the main one so we can see what's coming up the fastest and next"*. The Jobs table opens sorted by each job's next date (the soonest start, inspection or return trip on the schedule, today on), soonest first, jobs with no date last; inside crew folds too. A **Sort by** picker under the filter box: Closest date (default), Foreman, Job number, Stage, Margin % (low first), Hours vs bid (most over first), Last work. Margin is the whole-job actual margin and Hours is rough + finish hours used of the bid, both from the Job Costs pull (settings/phaseCosts + goalsSimpro, read once when the tab opens, the same join the Job Costs view uses); with either picked each row shows its figure under the job name. Percentages only, so Foreman view is unchanged. Column headers still sort. Test 'odash-model-test.js'. Guide 'dashboard.html'. **Why it won't lose data:** display only; two reads of docs the dashboard already reads, no write.
 
 - **Meetings: a copy of the whole meeting every week (Past meetings)** · 'in-flight 2026-12-03' · 'SW v713' · 'meetingSnapshots' · 'meeting_snapshots' · 'itemsAt' · 'buildSnapshot' · 'viewSnapshot' · 'MtgPastItems' · Koy 2026-12-02: *"Is there any way to store the past meetings somewhere so we can go back and see them and don't lose them forever?"* then *"No, like copies of the whole meeting"*. A scheduled function (every 30 minutes) saves meeting_snapshots/<kind>_<date> once each meeting is over (the v712 switch times): the sections as named, the list as it stood at the meeting (open items, then what was checked off that week, with who, when and photos), and that week's record (the rows saved for the meeting, notes, Guys lines, hides). The Foreman Meeting also keeps the Job Costs page as it stood (<id>__costs), shown in the foreman view (%, hours). Never overwritten. Read through meetingsApi ('snapshots', 'snapshot') with each meeting's who-sees-what; crew get no Hours and margin, as live. The week picker is now "Week · past meetings": a past week opens its copy, read only. A week from before the copies were kept is made on first open from what's saved, and marked so. On the meeting's own day the saved rows are refreshed once, so the copy shows them as at the meeting. Weeks before the running list (before Nov 30) keep their old page. Server only (firestore.rules catch-all). Test 'scripts/meeting-items-test.js'. Guide 'meetings.html'. **Why it won't lose data:** only adds copies in a new collection; nothing existing is changed or deleted; the meeting-day refresh rewrites only that week's saved rows (prefill), as Save again does.
 

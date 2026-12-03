@@ -318,6 +318,13 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // claude_sheets/koy (SW v715): the links Koy pastes into Claude › Sheets (his bonus tracker, Profit
+    // Share and the rest). Server-only, like the reports: read and changed only through the claudeSheets
+    // callable (live admin PIN, then Koy's own record). Same as the catch-all; spelled out so nobody opens it.
+    match /claude_sheets/{id} {
+      allow read, write: if false;
+    }
+
     // ── RATE YOUR CREW (SW v645, 2026-11-16) ──────────────────────────────────
     // Foremen, leads and jr. foremen rate their crew from a standalone page
     // (/rate/?r=<token>), not from inside the app. The page can WRITE answers
