@@ -9093,16 +9093,33 @@ exports.yearReviewNightly = functions.runWith({ timeoutSeconds: 540, memory: "1G
     return null;
   });
 // A person's own year + the team page.
+// Koy turns the year on for the crew from Crew stats (Koy, Dec 3: "i want a real preview with real
+// numbers for ... everybody's year review so I can see them all first before it goes live").
+// Until then only the office gets it back; once on, it pops up once on each phone.
+const yrLiveRef = () => db.collection("yearReview").doc("_live");
+async function yrLiveOf(year) {
+  const s = await yrLiveRef().get();
+  const v = s.exists ? (s.data() || {})[String(year)] : null;
+  return v && v.on ? v : null;
+}
+const yrIsOffice = (user) => user.id === "koy" || gcAdminAccessOf(user) === "admin";
 exports.myYearReview = functions.https.onCall(async (data) => {
   const user = await requireMember(data);
-  const doc = await yrRead(yrYearOf(data));
-  return _yr.forMember(doc, String(user.id || ""));
+  const year = yrYearOf(data);
+  const [doc, live] = await Promise.all([yrRead(year), yrLiveOf(year)]);
+  if (!live && !yrIsOffice(user)) return { ok: true, ready: false, live: false };
+  return { ..._yr.forMember(doc, String(user.id || "")), live: !!live };
 });
 // Everyone, for the dashboard's Crew stats (admin access only). mode "rebuild" runs the build now.
 exports.yearReviewAll = functions.runWith({ timeoutSeconds: 300, memory: "1GB" }).https.onCall(async (data) => {
   const user = await requireAdmin(data);
-  if (!(user.id === "koy" || gcAdminAccessOf(user) === "admin")) throw new functions.https.HttpsError("permission-denied", "Crew stats are for the office.");
+  if (!yrIsOffice(user)) throw new functions.https.HttpsError("permission-denied", "Crew stats are for the office.");
   const year = yrYearOf(data);
-  const doc = data && data.mode === "rebuild" ? await buildYearReview(year) : await yrRead(year);
-  return _yr.forAdmin(doc);
+  const mode = data && data.mode;
+  if (mode === "golive" || mode === "hide") {
+    await yrLiveRef().set({ [year]: { on: mode === "golive", at: new Date().toISOString(), by: String(user.name || "") } }, { merge: true });
+  }
+  const doc = mode === "rebuild" ? await buildYearReview(year) : await yrRead(year);
+  const live = await yrLiveOf(year);
+  return { ..._yr.forAdmin(doc), live: !!live, liveAt: live ? live.at || "" : "", liveBy: live ? live.by || "" : "" };
 });

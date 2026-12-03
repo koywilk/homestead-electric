@@ -12,9 +12,8 @@
 // only; no dollar figure exists in this data. The callables are passed in by App.js.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
-// The day each year's review opens for the crew (it pops up once, then lives on My Day).
-// The office can open it any time.
-export const YIR_OPENS = { "2026": "2026-12-15" };
+// The crew gets it once Koy turns it on from Crew stats (the server says live); it pops up once per
+// phone, then lives on My Day. The office can open it any time, before and after.
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const M1 = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
 const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -208,12 +207,11 @@ export function YearReviewDeck({ data, onClose, title }) {
   );
 }
 
-// My Day: the way back in. Shows from the opening day (the office sees it any time), pops up once.
+// My Day: the way back in. Shows once Koy turns it on (the office sees it any time), pops up once.
 export function YearReviewMyDay({ identity, call, office, accent = "#2F5BD9", soft = "#EAF0FC", text = "#111", dim = "#666" }) {
   const [data, setData] = useState(undefined);
   const [open, setOpen] = useState(false);
   const uid = identity && identity.id;
-  const today = denverDay();
   useEffect(() => {
     if (!uid) return;
     let live = true;
@@ -221,10 +219,9 @@ export function YearReviewMyDay({ identity, call, office, accent = "#2F5BD9", so
     return () => { live = false; };
   }, [uid]); // eslint-disable-line
   const year = data && data.year;
-  const opens = year && YIR_OPENS[year];
-  const live = !!data && (office || (opens && today >= opens));
+  const live = !!data && (office || !!data.live);
   useEffect(() => {
-    if (!live || office) return;
+    if (!live || office || !data.live) return;
     const k = `he_yir_seen_${year}_${uid}`;
     if (!store.get(k)) { store.set(k, "1"); setOpen(true); }
   }, [live]); // eslint-disable-line
@@ -269,7 +266,7 @@ export function CrewStats({ identity, call }) {
   const load = (mode) => {
     setBusy(true); setErr("");
     return call("yearReviewAll", identity)(mode ? { mode } : {}).then(r => { setD(r && r.data && r.data.ok ? r.data : null); setBusy(false); },
-      (e) => { setBusy(false); setErr(mode ? "Refresh didn't finish. Try again in a minute." : "Couldn't load crew stats. Check your signal."); if (!mode) setD(null); });
+      (e) => { setBusy(false); setErr(mode === "rebuild" ? "Refresh didn't finish. Try again in a minute." : mode ? "That didn't save. Try again." : "Couldn't load crew stats. Check your signal."); if (!mode) setD(null); });
   };
   useEffect(() => { load(); }, []); // eslint-disable-line
   const people = useMemo(() => {
@@ -286,12 +283,17 @@ export function CrewStats({ identity, call }) {
   const th = { position: "sticky", top: 0, background: "var(--pan, #fff)", textAlign: "left", fontSize: 11.5, padding: "8px 8px", whiteSpace: "nowrap", cursor: "pointer", borderBottom: "1px solid var(--line, #ddd)" };
   const td = { padding: "7px 8px", fontSize: 13, whiteSpace: "nowrap", borderBottom: "1px solid var(--line, #eee)", fontVariantNumeric: "tabular-nums" };
   const tile = (v, l) => <div style={{ border: "1px solid var(--line, #ddd)", borderRadius: 12, padding: "10px 12px", minWidth: 0 }}><div style={{ fontSize: 22, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{v}</div><div style={{ fontSize: 12, opacity: .75 }}>{l}</div></div>;
+  const liveAt = d.liveAt ? new Date(d.liveAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   const built = d.builtAt ? new Date(d.builtAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   return (
     <div className="od-pad" style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <h3 style={{ margin: 0, fontSize: 17, flex: 1, minWidth: 0 }}>Crew stats · {d.year} so far</h3>
         <span style={{ fontSize: 12, opacity: .7 }}>Updated {built} · every night at 2:30 AM</span>
+        <span style={{ fontSize: 12, fontWeight: 700, padding: "4px 9px", borderRadius: 999, border: "1px solid var(--line, #ddd)" }}>{d.live ? `Live for the crew${liveAt ? " since " + liveAt : ""}` : "Hidden from the crew"}</span>
+        {d.live
+          ? <button type="button" className="od-btn" disabled={busy} style={{ background: "transparent", color: "inherit" }} onClick={() => { if (window.confirm("Hide Year in Review from the crew again? It leaves My Day until you turn it back on.")) load("hide"); }}>Hide from crew</button>
+          : <button type="button" className="od-btn" disabled={busy} onClick={() => { if (window.confirm("Turn on Year in Review for the crew? It pops up once for each of them the next time they open the app, and stays on My Day after.")) load("golive"); }}>Turn on for the crew</button>}
         <button type="button" className="od-btn" disabled={busy} onClick={() => load("rebuild")}>{busy ? "Refreshing… about a minute" : "Refresh now"}</button>
       </div>
       {err ? <div role="alert" style={{ fontSize: 13, color: "#C0392B" }}>{err}</div> : null}

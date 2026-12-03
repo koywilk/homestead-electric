@@ -66,12 +66,11 @@ function matcher(users) {
   };
 }
 
-// Who gets a year: active field people and Koy, not contractors, not the commercial division,
-// not the office (title admin), with time on a job this year.
+// Who gets a year: active field people and Koy, not contractors, not the office (title admin), with
+// time on a job this year. Commercial too (Koy, Dec 3: "I want the commercial guys to get it either way").
 function eligible(u) {
   if (!u || !u.id || u.active === false) return false;
   if (String(u.access || "") === "contractor") return false;
-  if (String(u.division || "") === "commercial") return false;
   if (u.id === "koy") return true;
   return ["crew", "lead", "jrforeman", "foreman"].includes(String(u.title || ""));
 }

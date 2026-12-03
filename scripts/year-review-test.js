@@ -12,7 +12,7 @@ eq(YR.reviewYear("2027-01-10"), "2026", "January looks back");
 eq(YR.reviewYear("2026-12-15"), "2026", "December is this year");
 ok(YR.eligible({ id: "koy", name: "Koy" }), "Koy has a year");
 ok(!YR.eligible({ id: "j", name: "Josh", title: "admin" }), "office has none");
-ok(!YR.eligible({ id: "z", name: "Zane", title: "foreman", division: "commercial" }), "commercial has none");
+ok(YR.eligible({ id: "z", name: "Zane", title: "foreman", division: "commercial" }), "commercial gets one too (Koy, Dec 3)");
 ok(!YR.eligible({ id: "p", name: "Paul", title: "foreman", access: "contractor" }), "contractors have none");
 
 const users = [
@@ -34,7 +34,7 @@ const schedules = [
   row("Koy Wilkinson", "activity", "41", 6, "2026-03-02"), row("Koy Wilkinson", "job", "929-2", 3, "2026-03-02"),
   row("Koy Wilkinson", "quote", "3172-1", 2, "2026-03-10"),
   row("Koy Wilkinson", "job", "929-2", 9, "2025-12-31"), row("Koy Wilkinson", "job", "929-2", 9, "2026-12-20"),
-  // commercial and inactive people are skipped
+  // commercial counts, inactive people are skipped
   row("Zane Watkins", "job", "1438-1", 10, "2026-03-02"), row("Old Guy", "job", "1438-1", 10, "2026-03-02"),
 ];
 const jobs = [{
@@ -57,7 +57,7 @@ const jobs = [{
 }];
 const doc = YR.build({ year: 2026, today: "2026-12-02", users, schedules, jobs, simJobs: { "1438": { name: "Miller Residence - Alpine", city: "ALPINE" }, "929": { name: "Cowdrey", city: "provo" } }, jobsClosed: 3 });
 const K = doc.people.k, A = doc.people.a, Koy = doc.people.koy;
-eq(Object.keys(doc.people).sort(), ["a", "k", "koy"], "only eligible people with time");
+eq(Object.keys(doc.people).sort(), ["a", "k", "koy", "z"], "only eligible people with time");
 eq([K.hours, K.jobHours, K.days, K.jobs], [48, 48, 5, 2], "Keegan's hours skip lunch and PTO");
 eq([K.otWeeks, K.otHours, K.friSat], [1, 8, 1], "one 48-hour week, one Friday");
 eq(K.top[0], { n: "1438", name: "Miller Residence - Alpine", h: 44, d: 4 }, "top job with its Simpro name");
@@ -74,14 +74,14 @@ eq(A.ran.jobs, 1, "the lead ran it too");
 eq(K.crew, "Keegan Wilkinson", "a foreman is his own crew");
 eq(A.crew, "Keegan Wilkinson", "a lead sits with his foreman");
 eq(doc.team.crewInsp["Keegan Wilkinson"], { roughPass: 1, finalPass: 1, fail: 1 }, "inspections by crew");
-eq([doc.team.hours, doc.team.jobsWorked, doc.team.jobsClosed, doc.team.trips, doc.team.cos], [71, 2, 3, 1, 1], "team totals");
-eq(doc.team.bigCrewDay.ppl, 2, "two people, one job, one day");
+eq([doc.team.hours, doc.team.jobsWorked, doc.team.jobsClosed, doc.team.trips, doc.team.cos], [81, 2, 3, 1, 1], "team totals");
+eq(doc.team.bigCrewDay.ppl, 3, "three people, one job, one day");
 const mine = YR.forMember(doc, "a");
 ok(mine.me && mine.me.id === "a" && !("people" in mine), "a member gets his own year, not everyone's");
 eq(mine.ranks.jobHours, 2, "Austin is second for hours on jobs");
 ok(mine.leaders.punch[0].name === "Austin Schut", "the team page's top three");
 const all = YR.forAdmin(doc);
-eq(all.people.length, 3, "the office sees everyone");
+eq(all.people.length, 4, "the office sees everyone");
 ok(all.people.every(p => p.ranks && p.ranks.jobHours >= 1), "with every rank");
 eq(YR.forMember(null, "a"), { ok: true, ready: false }, "not built yet");
 ok(!JSON.stringify(doc).includes("$"), "no dollar figure anywhere");
