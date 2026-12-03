@@ -86,6 +86,71 @@ function weekFor(kind, ms) {
 }
 const forWeekOf = (it) => (it && /^\d{4}-\d{2}-\d{2}$/.test(String(it.forWeek || "")) ? it.forWeek : weekFor(it && it.kind, Date.parse((it && it.at) || "")));
 
+// ── Copies of past meetings (SW v713, Koy 2026-12-02: "Is there any way to store the past meetings somewhere so we
+// can go back and see them and don't lose them forever?" → "No, like copies of the whole meeting") ──────────────
+// When a meeting is over (the cut-over above), a copy of the whole page is saved: its sections as they were named,
+// the list as it stood (open at the meeting, and what was checked off that week, with photos), and that week's
+// record (the app's rows saved for the meeting, notes, the Guys lines, hides). meeting_snapshots/<kind>_<date>,
+// server only; read through meetingsApi with the meeting's own who-sees-what.
+// The moment a meeting is over, as a time (Denver wall clock → UTC ms; works across summer time).
+function cutoverMs(kind, ymd) {
+  const c = CUTOVER[kind] || CUTOVER.lead;
+  const [y, m, d] = String(ymd).split("-").map(Number);
+  const want = Date.UTC(y, m - 1, d, 0, c[1]);
+  let t = want + 7 * 3600e3;
+  for (let i = 0; i < 3; i++) {
+    const p = denverParts(t), got = Date.UTC(p.y, p.m - 1, p.d, 0, p.min);
+    if (got === want) break;
+    t += want - got;
+  }
+  return t;
+}
+// The newest meeting of this kind that is already over.
+function lastHeld(kind, ms) {
+  const t = Number.isFinite(ms) ? ms : Date.now();
+  const w = meetingOfWeek(kind, t);
+  return t >= cutoverMs(kind, w) ? w : addDays(w, -7);
+}
+// The list as it stood at the meeting of `ymd`: open = added before it was over, for that week or earlier, and not
+// checked off or removed before the week started; done = checked off between last week's meeting and this one.
+function itemsAt(items, kind, ymd) {
+  const end = cutoverMs(kind, ymd), start = cutoverMs(kind, addDays(ymd, -7));
+  const ms = (x) => { const v = Date.parse(x || ""); return Number.isFinite(v) ? v : NaN; };
+  const keep = (it, state) => ({ id: it.id, sec: it.sec, text: it.text || "", state, jobId: it.jobId || "", jobNo: it.jobNo || "", jobName: it.jobName || "",
+    who: it.who || "", due: it.due || "", photos: Array.isArray(it.photos) ? it.photos : [], by: it.by || "", at: it.at || "",
+    doneBy: state === "done" ? (it.doneBy || "") : "", doneAt: state === "done" ? (it.doneAt || "") : "", sentAt: it.sentAt || "", pick: it.pick || "" });
+  const open = [], done = [];
+  (items || []).forEach(it => {
+    if (!it || it.kind !== kind) return;
+    const at = ms(it.at), dn = ms(it.doneAt), rm = ms(it.removedAt);
+    if (!(at < end) || forWeekOf(it) > ymd) return;
+    if (it.status === "done" && dn >= start && dn < end) { done.push(keep(it, "done")); return; }
+    if (it.status === "removed" && rm < end) return;
+    if (it.status === "done" && dn < start) return;
+    if (it.status === "done" && dn < end) return;
+    open.push(keep(it, "open"));
+  });
+  const by = (a, b) => String(a.at).localeCompare(String(b.at));
+  return open.sort(by).concat(done.sort((a, b) => String(a.doneAt).localeCompare(String(b.doneAt))));
+}
+const SNAP_RECORD_KEYS = ["prefill", "notes", "guys", "rowNotes", "hidden", "edits", "photos", "actions", "carried", "added"];
+function buildSnapshot({ kind, ymd, items, layoutSaved, record, nowIso, rebuilt }) {
+  const rec = {};
+  if (record && typeof record === "object") SNAP_RECORD_KEYS.forEach(k => { if (record[k] != null) rec[k] = record[k]; });
+  return { kind, date: ymd, label: LABEL[kind] || "", secs: layoutFor(kind, layoutSaved, "admin").secs, items: itemsAt(items, kind, ymd),
+    record: JSON.parse(JSON.stringify(rec)), takenAt: nowIso, rebuilt: !!rebuilt };
+}
+// What one person may see of a copy: the meeting's own rule, and sections hidden for their role left out.
+function viewSnapshot(snap, user) {
+  if (!snap) return null;
+  const role = roleOf(user);
+  if (!canSee(role, snap.kind)) return null;
+  const hide = ((HIDDEN_FOR[role] || {})[snap.kind]) || [];
+  const rec = { ...(snap.record || {}) };
+  if (hide.length && rec.prefill && rec.prefill.rows) { const r = { ...rec.prefill.rows }; hide.forEach(k => { delete r[k]; }); rec.prefill = { ...rec.prefill, rows: r }; }
+  return { ...snap, secs: (snap.secs || []).filter(x => !hide.includes(x.key)), items: (snap.items || []).filter(it => !hide.includes(it.sec)), record: rec };
+}
+
 // ── Who ────────────────────────────────────────────────────────────────────────
 const LEGACY_ACCESS = { admin: "admin", justin: "admin", jeromy: "manager", foreman: "standard", lead: "limited", crew: "limited" };
 const accessOf = (u) => (!u ? "limited" : u.access ? u.access : (LEGACY_ACCESS[u.role] || "limited"));
@@ -332,5 +397,5 @@ function importPlan(kind, recs, nowIso) {
   return out.filter(it => kind === "strategy" || !isMoney(it.text));
 }
 
-module.exports = { CUTOVER, denverParts, meetingOfWeek, weekFor, forWeekOf, addDays, DONE_DAYS, KINDS, LABEL, MAX_TEXT, MAX_PHOTOS, ITEM_ID, MONEY_MSG, DEFAULT_LAYOUT, HIDDEN_FOR, roleOf, kindsFor, canSee, isMoney,
+module.exports = { cutoverMs, lastHeld, itemsAt, buildSnapshot, viewSnapshot, CUTOVER, denverParts, meetingOfWeek, weekFor, forWeekOf, addDays, DONE_DAYS, KINDS, LABEL, MAX_TEXT, MAX_PHOTOS, ITEM_ID, MONEY_MSG, DEFAULT_LAYOUT, HIDDEN_FOR, roleOf, kindsFor, canSee, isMoney,
   layoutFor, planLayout, cleanPhoto, planAdd, planUpdate, isOwner, viewItems, importPlan, safeKey };

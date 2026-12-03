@@ -55032,6 +55032,35 @@ function MtgUndo({ item, onClose }) {
       <button type="button" onClick={async () => { onClose(); mtgStore.upsert({ ...item, status: "open" }); try { await mtgStore.act("reopen", { id: item.id }); } catch (e) { showToast((e && e.message) || "Couldn't undo."); } }}>Undo</button>
     </div>);
 }
+// v713: a past meeting's list, read only: what was open at the meeting, then what got checked off that week.
+function MtgPastItems({ items, jobs, onOpenJob }) {
+  const [lb, setLb] = useState(null);
+  if (!items || !items.length) return <div className="mt-empty">Nothing on the list.</div>;
+  const day = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }) : ""; };
+  return (
+    <div className="mi-list">
+      {items.map(it => {
+        const job = it.jobId ? (jobs || []).find(j => j && j.id === it.jobId) : null;
+        const ph = (Array.isArray(it.photos) ? it.photos : []).filter(p => p && odMtgPhotoUrl(p.url));
+        const done = it.state === "done";
+        return (
+          <div className={done ? "mi-dit" : "mi-it"} key={it.id} style={done ? { gridTemplateColumns: "26px minmax(0,1fr)" } : undefined}>
+            {done ? <span className="mi-dchk" aria-label="Checked off">✓</span> : <span className="mi-chk" aria-label="Open at the meeting" style={{ cursor: "default" }}/>}
+            <div className="mi-body">
+              <div className="mi-txt">{it.text || "Photo"}</div>
+              <div className="mi-sub">
+                {it.jobId ? (job ? <button type="button" className="mi-job" onClick={() => onOpenJob && onOpenJob(job)}>{mtgJobLabel(job)}</button> : <span className="mi-job">{it.jobNo ? "#" + it.jobNo + " " : ""}{it.jobName}</span>) : null}
+                <small>{MeetingModel.firstOf(it.by) || "Someone"}{it.at ? " · " + day(it.at) : ""}{it.who ? " · " + MeetingModel.firstOf(it.who) + (it.due ? " by " + it.due.slice(5).replace("-", "/") : "") : ""}{done ? " · checked off by " + (MeetingModel.firstOf(it.doneBy) || "someone") + (it.doneAt ? " " + day(it.doneAt) : "") : ""}</small>
+              </div>
+              {ph.length ? <div className="mi-phs">{ph.map((p, i) => <span key={p.storagePath || i}><button type="button" className="mi-th" onClick={() => setLb(p)} aria-label={`Open photo ${i + 1}`}><img src={odMtgPhotoUrl(p.url)} alt={p.name || "Photo"} loading="lazy"/></button></span>)}</div> : null}
+            </div>
+          </div>);
+      })}
+      {lb ? <div className="mt-lbx-bg" onClick={() => setLb(null)} style={{ position: "fixed", inset: 0, zIndex: 9300, background: "rgba(10,14,20,.85)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <img src={odMtgPhotoUrl(lb.url)} alt={lb.name || "Photo"} style={{ maxWidth: "94vw", maxHeight: "88vh", borderRadius: 8 }}/>
+      </div> : null}
+    </div>);
+}
 // The shared look of the running list (used inside .od-mtg and the Add to a meeting sheet).
 const MTG_ITEMS_CSS = `
   .mi-list{display:flex;flex-direction:column;gap:2px;margin:6px 0 2px}
@@ -55312,6 +55341,25 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
   const [calOpen, setCalOpen] = useState(true);       // v651: the calendar fold, open by default
   const timers = useRef({});
   const ro = week !== thisWeek;
+  // v713 (Koy 2026-12-02: "copies of the whole meeting"): a past week opens its saved copy (meeting_snapshots, taken
+  // when the meeting was over): the sections as they were, the list as it stood with what got checked off, and that
+  // week's saved rows and notes. Read through meetingsApi, with the meeting's own who-sees-what. Read only.
+  const past = ro && week < thisWeek && week >= "2026-11-30";   // the running list started with v699 (Dec 1); older weeks keep their own page
+  const [snapDates, setSnapDates] = useState([]);
+  const [snapRes, setSnapRes] = useState(undefined);   // undefined = reading · null = none · { snapshot, costs }
+  useEffect(() => {
+    let dead = false; setSnapDates([]);
+    mtgCall("snapshots", { kind }).then(d => { if (!dead) setSnapDates(Array.isArray(d.dates) ? d.dates : []); }, () => {});
+    return () => { dead = true; };
+  }, [kind]); // eslint-disable-line
+  useEffect(() => {
+    if (!past) { setSnapRes(undefined); return undefined; }
+    let dead = false; setSnapRes(undefined);
+    mtgCall("snapshot", { kind, date: week }).then(d => { if (!dead) setSnapRes(d && d.snapshot ? { snapshot: d.snapshot, costs: d.costs || null } : null); }, () => { if (!dead) setSnapRes(null); });
+    return () => { dead = true; };
+  }, [past, kind, week]); // eslint-disable-line
+  const snap = past && snapRes && snapRes.snapshot ? snapRes.snapshot : null;
+  const SNAP = !!snap;
   const mid = M.meetingId(week, kind), prevDate = M.prevMeetingDate(week), pid = M.meetingId(prevDate, kind), prefsId = kind + "__prefs";
   // v684: job reports on the Foreman Meeting (Koy: "have each foremans job reports made for their jobs available to
   // dive into", "Every active job"). The Claude tab's Reports, read through the same live-PIN callable claudeReports,
@@ -55465,7 +55513,11 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
       .then(() => { if (!auto) say("Prefilled."); }, e => say("Didn't prefill: " + ((e && e.message) || "check the connection")));
   };
   useEffect(() => {
-    if (strat || ro || !prefillReady || mdoc === undefined || (mdoc && mdoc.prefill && mdoc.prefill.at) || autoPrefilled.current[mid]) return;
+    // v713: on the meeting's own day, a copy saved on an earlier day is saved again, so the week's copy shows the rows
+    // as they were at the meeting (the copy of the whole meeting is taken from it once the meeting is over).
+    const savedDay = mdoc && mdoc.prefill && mdoc.prefill.at ? M.ymd(new Date(mdoc.prefill.at)) : "";
+    const stale = !!savedDay && week === M.ymd(new Date()) && savedDay < week;
+    if (strat || ro || !prefillReady || mdoc === undefined || (savedDay && !stale) || autoPrefilled.current[mid]) return;
     autoPrefilled.current[mid] = true;
     savePrefill(true);
   }, [mid, prefillReady, mdoc, ro, strat]); // eslint-disable-line
@@ -55628,7 +55680,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
     );
   };
 
-  const md = mdoc || {};
+  const md = SNAP ? { ...(mdoc || {}), ...(snap.record || {}) } : (mdoc || {});
   // v666: the saved prefill. A past week reads every section from it (what that meeting saw); this week only
   // the suggestion sections do, so they hold still mid-meeting. Before the first prefill lands, live rows show.
   const pre = !strat && md.prefill && md.prefill.rows ? md.prefill.rows : null;
@@ -55914,18 +55966,19 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
   // sections) and every section holds the running list. A past week keeps the page it had, read only.
   const lay = st.layouts[kind];
   const NEW = !ro && !!lay;
+  const LIST = NEW || SNAP;   // v713: a past week's copy is laid out like the live page, read only
   // v650: the Lead sections Koy cut still show, last, for a week that has something typed in them.
-  const secList = NEW ? lay.secs.filter(x => place === "dash" || x.key !== "watches").map(x => [x.key, x.title, x]) : kind === "lead" ? cfg.secs.concat(M.LEAD_OLD.filter(([k]) => M.secHasContent(md, k))) : cfg.secs;
+  const secList = SNAP ? (snap.secs || []).filter(x => place === "dash" || x.key !== "watches").map(x => [x.key, x.title, x]) : NEW ? lay.secs.filter(x => place === "dash" || x.key !== "watches").map(x => [x.key, x.title, x]) : kind === "lead" ? cfg.secs.concat(M.LEAD_OLD.filter(([k]) => M.secHasContent(md, k))) : cfg.secs;
   const sections = secList.map(([sec, label, so], i) => {
-    const typedNew = NEW && !!(so && so.typed);
-    const typed = !NEW && wed && M.TYPED.includes(sec);
+    const typedNew = LIST && !!(so && so.typed);
+    const typed = !LIST && wed && M.TYPED.includes(sec);
     const base = sec === "nextsteps" || typedNew ? [] : rowsFor(sec);
-    const items = NEW ? mtgOpenItems(st, kind, sec) : [];
+    const items = NEW ? mtgOpenItems(st, kind, sec) : SNAP ? (snap.items || []).filter(it => it && it.sec === sec) : [];
     // v657: the Friday Strategy keeps its hides and adds on the week's own record. v666: so do the typed sections' suggestions.
     const prefHid = (prefs && prefs.hidden) || {};
     const typedHid = typed ? { ...prefHid, [sec]: { ...(prefHid[sec] || {}), ...((md.hidden || {})[sec] || {}) } } : prefHid;
     // v699: this week, adds are the running list (the old adds were moved onto it), so only the hides apply here.
-    const { rows, hiddenCount } = sec === "nextsteps" || typedNew ? { rows: [], hiddenCount: 0 } : NEW ? M.applyPrefs(base, sec, { hidden: (strat ? md.hidden : prefHid) || {}, added: {} })
+    const { rows, hiddenCount } = sec === "nextsteps" || typedNew ? { rows: [], hiddenCount: 0 } : LIST ? M.applyPrefs(base, sec, { hidden: (strat ? md.hidden : prefHid) || {}, added: {} })
       : M.applyPrefs(base, sec, strat ? { hidden: md.hidden || {}, added: md.added || {} } : typed ? { hidden: typedHid, added: md.added || {} } : prefs);
     const hid = ((strat ? md.hidden : typedHid) || {})[sec] || {};
     const hiddenRows = Object.entries(hid).filter(([, h]) => h).map(([k, h]) => ({ key: k, title: (base.find(r => r.key === k) || {}).title || (h && h.title) || k }));
@@ -55933,8 +55986,8 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
     const n = typedNew ? items.length : costsSec ? null : sec === "nextsteps" ? carried.length : kind === "lead" && sec === "schedule" ? new Set(rows.filter(r => !r.empty).map(r => r.no || r.key)).size : rows.length;
     const nNotes = Object.keys(md.rowNotes || {}).filter(k => costsSec ? /^w_/.test(k) : rows.some(r => r.key === k)).reduce((s, k) => s + Object.values(md.rowNotes[k] || {}).filter(x => x && x.text).length, 0)
       + (String((md.notes || {})[sec] || "").trim() ? 1 : 0);
-    const nActs = NEW ? 0 : Object.values(md.actions || {}).filter(a => a && a.sec === sec && a.text).length;
-    const nItems = NEW && !typedNew ? items.length : 0;
+    const nActs = LIST ? 0 : Object.values(md.actions || {}).filter(a => a && a.sec === sec && a.text).length;
+    const nItems = LIST && !typedNew ? items.length : 0;
     let badge = "";
     if (sec === "schedule") { const k = rows.filter(r => r.detail === "Nothing booked in Simpro this week").length; badge = k ? `${k} not booked` : ""; }
     if (sec === "trips") { const k = rows.filter(r => /^Needs/.test(r.tag)).length; badge = k ? `${k} need a crew or date` : ""; }
@@ -55962,7 +56015,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
       if (sec === "needsdate" || sec === "moved") badge = bad ? `${bad} need a date` : "";
       if (sec === "numbers") { const k = rows.filter(r => r.total != null && r.total < 0).length, o = rows.filter(r => r.over).length; badge = [k ? `${k} losing money` : "", o ? `${o} over bid` : ""].filter(Boolean).join(" · "); }
     }
-    if (NEW && sec === "nextsteps") badge = "";
+    if (LIST && sec === "nextsteps") badge = "";
     const isOpen = open.has(sec);
     const noteVal = drafts[sec] != null ? drafts[sec] : ((md.notes || {})[sec] || "");
     const legacyNote = NEW && (String((md.notes || {})[sec] || "").trim() || drafts[sec] != null);
@@ -55983,7 +56036,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
             {kind === "lead" && sec === "upcoming" ? <div className="mt-src">Rough and finish starts in Command Center and the Upcoming list, six weeks out.</div> : null}
             {kind === "lead" && sec === "hours" ? <div className="mt-src">Every active job, by foreman, worst total margin first. Rough and finish net margin from the Job Costs page{leadSrc.costsAt ? " (" + odMtgAt(leadSrc.costsAt) + ")" : ""}; total margin and status straight from Simpro{leadSrc.totalsAt ? " (" + odMtgAt(leadSrc.totalsAt) + ")" : ""}. A phase shows "not started" until it has 10% of its bid hours. Flags: over is past the bid, close is 90% or more. Percentages only.</div> : null}
             {kind === "foreman" && sec === "team" ? <div className="mt-src">This week's notes on the team: morale, wins and problems. Type "#1291" to tie one to a job.</div> : null}
-            {typedNew ? <div className="mt-src">{sec === "nextsteps" ? "Type an action item, then pick who and when and send it to their My Day." : "Type a line and press Enter. It stays until someone checks it off. A job tags itself from the words; + Photo on any item."}</div> : null}
+            {typedNew && !SNAP ? <div className="mt-src">{sec === "nextsteps" ? "Type an action item, then pick who and when and send it to their My Day." : "Type a line and press Enter. It stays until someone checks it off. A job tags itself from the words; + Photo on any item."}</div> : null}
             {NEW && kind === "lead" && sec === "training" && isAdminM ? <MtgTrainingPicks st={st} kind={kind}/> : null}
             {costsSec ? <div className="mt-src">The Job Costs page in its foreman view, the same numbers the dashboard shows: percentages and hours, no dollars. + Note under a job adds a line to this week's meeting; Hide takes it off this list.</div> : null}
             {kind === "foreman" && sec === "guys" ? <div className="mt-src">Each foreman's crew from Settings › Team. A line on how each is doing this week.</div> : null}
@@ -56006,7 +56059,8 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
                   <div className="mt-rt">{c.status ? <span className={"mt-pill " + (c.status === "done" ? "ok" : "bad")}>{c.status === "done" ? "Done" : "Not done"}</span> : null}</div>
                 </div>
               )) : <div className="mt-empty">Nothing carried from {prevDate.slice(5).replace("-", "/")}.</div>
-            ) : costsSec ? jobsView() : (rows.length ? (kind === "foreman" && sec === "guys" ? guysView(rows) : kind === "lead" && sec === "hours" ? hoursView(sec, rows) : strat && sec === "numbers" ? numbersView(sec, rows) : (kind === "lead" || strat) && (sec === "schedule" || sec === "oncal") ? scheduleView(sec, rows) : rows.map(r => rowView(sec, r)))
+            ) : costsSec ? (SNAP ? (snapRes.costs && snapRes.costs.costsDoc ? <OdJobCosts jobs={jobs} users={users} identity={identity} onOpenJob={onOpenJob} embed={{ hidden: costHidden, pre: { costsDoc: snapRes.costs.costsDoc, costsGoals: snapRes.costs.costsGoals } }}/>
+              : <div className="mt-empty">No copy of the Job Costs page was kept for this week.</div>) : jobsView()) : (rows.length ? (kind === "foreman" && sec === "guys" ? guysView(rows) : kind === "lead" && sec === "hours" ? hoursView(sec, rows) : strat && sec === "numbers" ? numbersView(sec, rows) : (kind === "lead" || strat) && (sec === "schedule" || sec === "oncal") ? scheduleView(sec, rows) : rows.map(r => rowView(sec, r)))
               : <div className="mt-empty">{typed ? (preSecs.includes(sec) ? "Nothing from the app this week. Add an item or type in the notes below." : "Nothing yet. Add an item or type in the notes below.") : (sec === "hours" || sec === "numbers") && wed && !leadSrc.costs.length ? "Reading the Job Costs pull…" : strat && !(md.prefill && md.prefill.rows) ? "Not prefilled yet for this Friday." : "Nothing here this week."}</div>)}
             {sec !== "nextsteps" && hiddenRows.length ? (
               <div className="mt-hid">
@@ -56014,6 +56068,11 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
                 {showHidden[sec] ? hiddenRows.map(h => <div key={h.key} className="mt-hidr"><span>{h.title}</span>{!ro && isAdminM ? <button type="button" className="mt-lnk" onClick={() => unhideRow(sec, h.key)}>Unhide</button> : null}</div>) : null}
               </div>
             ) : null}
+            {SNAP ? (<>
+              <MtgPastItems items={items} jobs={jobs} onOpenJob={onOpenJob}/>
+              {String((md.notes || {})[sec] || "").trim() ? <div className="mt-box"><span className="mt-lab">Notes</span><div className="mi-txt">{md.notes[sec]}</div></div> : null}
+              {photosOf("sec_" + sec).length ? photoStrip("sec_" + sec) : null}
+            </>) : null}
             {NEW ? (<>
               {noComposer ? null : <MtgItems st={st} kind={kind} sec={sec} jobs={jobs} needs={needs} people={people} identity={identity} onOpenJob={onOpenJob}
                 action={sec === "nextsteps"} placeholder={sec === "nextsteps" ? "Action item…" : `Add to ${label}…`} onChecked={setUndoItem}/>}
@@ -56030,7 +56089,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
                 <button type="button" className="mt-btn ghost" onClick={() => addItem(sec)}>Add</button>
               </div>
             ) : null}
-            {NEW ? null : <div className="mt-box">
+            {LIST ? null : <div className="mt-box">
               <span className="mt-lab">Section notes</span>
               <textarea value={noteVal} disabled={ro} onChange={e => typeNotes(sec, e.target.value)} onBlur={() => flushNotes(sec)} placeholder={ro ? "" : "Type notes for this section…"} aria-label={`${label} notes`}/>
               {photoStrip("sec_" + sec)}
@@ -56045,7 +56104,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
 
   const seedWeek = kind === "lead" ? "2026-11-11" : kind === "foreman" || kind === "strategy" ? thisWeek : "2026-11-10";
   // v676: a week ahead shows once it has a record (Claude can add items to next week's Lead / Foreman / Friday Strategy).
-  const weekOpts = Array.from(new Set([thisWeek, seedWeek, ...weeks])).filter(w => w <= thisWeek || kind !== "scramble").sort().reverse();
+  const weekOpts = Array.from(new Set([thisWeek, seedWeek, ...weeks, ...snapDates])).filter(w => w <= thisWeek || kind !== "scramble").sort().reverse();
   if (st.loaded && !st.err && !kindsAll.length) return <div className="od-mtg"><div className="mt-ro">Meetings are for the Homestead team.</div></div>;
   return (
     <div className="od-mtg">
@@ -56177,15 +56236,17 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
           <div className="mt-sub">{cfg.when} · {cfg.who} · type into any section; it stays until someone checks it off</div>
         </div>
         {!ro && isAdminM && lay ? <button type="button" className={"mt-btn ghost" + (editSecs ? " on" : "")} aria-pressed={editSecs} onClick={() => setEditSecs(e => !e)}>{editSecs ? "Done editing sections" : "Edit sections"}</button> : null}
-        <label className="mt-wk">Meeting week
+        <label className="mt-wk">Week · past meetings
           <select value={week} onChange={e => setWeek(e.target.value)} aria-label="Meeting week">
-            {weekOpts.map(w => <option key={w} value={w}>{(strat ? "Fri " : wed ? "Wed " : "Tue ") + w.slice(5).replace("-", "/") + (w === thisWeek ? " · this week" : w > thisWeek ? " · coming up" : " · read only")}</option>)}
+            {weekOpts.map(w => <option key={w} value={w}>{(strat ? "Fri " : wed ? "Wed " : "Tue ") + w.slice(5).replace("-", "/") + (w === thisWeek ? " · this week" : w > thisWeek ? " · coming up" : " · past meeting")}</option>)}
           </select>
         </label>
       </div>
       {ro ? (week > thisWeek
         ? <div className="mt-ro"><b>{week.slice(5).replace("-", "/")} meeting, coming up.</b> Items added ahead of time show here. It opens for editing that week.</div>
-        : <div className="mt-ro"><b>{week.slice(5).replace("-", "/")} meeting, read only.</b> Notes and action items as saved that week. The rows are always today's.</div>) : null}
+        : <div className="mt-ro"><b>{week.slice(5).replace("-", "/")} meeting, read only.</b> {snapRes === undefined ? "Opening the saved copy…" : SNAP
+          ? `The copy saved ${odMtgAt(snap.takenAt)}${snap.rebuilt ? " (made later from what was kept)" : ", once the meeting was over"}: the list as it stood, what got checked off that week, and the rows saved for the meeting.`
+          : "Notes and action items as saved that week. The rows are always today's."}</div>) : null}
       {msg ? <div className="mt-msg" role="status">{msg}</div> : null}
       {mdoc === undefined ? <div className="mt-empty">Opening this week's meeting…</div> : null}
       {strat && mdoc !== undefined ? <div className="mt-pre">
@@ -67864,8 +67925,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-03 · App SW version: v712
+**Last manifest update:** 2026-12-03 · App SW version: v713
 ---
+
+- **Meetings: a copy of the whole meeting every week (Past meetings)** · 'in-flight 2026-12-03' · 'SW v713' · 'meetingSnapshots' · 'meeting_snapshots' · 'itemsAt' · 'buildSnapshot' · 'viewSnapshot' · 'MtgPastItems' · Koy 2026-12-02: *"Is there any way to store the past meetings somewhere so we can go back and see them and don't lose them forever?"* then *"No, like copies of the whole meeting"*. A scheduled function (every 30 minutes) saves meeting_snapshots/<kind>_<date> once each meeting is over (the v712 switch times): the sections as named, the list as it stood at the meeting (open items, then what was checked off that week, with who, when and photos), and that week's record (the rows saved for the meeting, notes, Guys lines, hides). The Foreman Meeting also keeps the Job Costs page as it stood (<id>__costs), shown in the foreman view (%, hours). Never overwritten. Read through meetingsApi ('snapshots', 'snapshot') with each meeting's who-sees-what; crew get no Hours and margin, as live. The week picker is now "Week · past meetings": a past week opens its copy, read only. A week from before the copies were kept is made on first open from what's saved, and marked so. On the meeting's own day the saved rows are refreshed once, so the copy shows them as at the meeting. Weeks before the running list (before Nov 30) keep their old page. Server only (firestore.rules catch-all). Test 'scripts/meeting-items-test.js'. Guide 'meetings.html'. **Why it won't lose data:** only adds copies in a new collection; nothing existing is changed or deleted; the meeting-day refresh rewrites only that week's saved rows (prefill), as Save again does.
 
 - **Meetings: once a meeting is over, adds go on next week's** · 'in-flight 2026-12-03' · 'SW v712' · 'weekFor' · 'forWeek' · 'mtgLandsOn' · 'mtgLaterItems' · Koy 2026-12-02 (a crew member texted that an add for next week landed on this week's): *"how about if the meeting is over, so at 7am it goes to the next weeks automatically if someone is adding stuff"* and *"need this to be as easy as possible to add to"*. Every meeting item is now for one week's meeting ('forWeek', set by the server on Denver time). A meeting counts as over at Lead Wed 7:00 AM, Foreman Wed 8:00 AM, Scramble Tue 5:00 PM, Strategy Fri 9:00 AM; after that, adds go on next week's. The box and the + Meeting sheet say where an add goes ("Goes on next week · Wed 12/9"); the toast says it again. Each section lists next week's items under a Next week heading until the new week starts (Monday). Items saved before v712 get their week from when they were added, the same rule. Move to this week / Move to next week under an item (who added it, or an admin; meetingsApi action 'week'). My Day's Meetings card counts next week's separately. Test 'scripts/meeting-items-test.js' (cut-overs, summer time, old items, the move). Guide 'meetings.html'. **Why it won't lose data:** adds one field ('forWeek', plus movedBy / movedAt on a move) to new or moved items; nothing is deleted or rewritten, no rules change, old items are only read.
 
