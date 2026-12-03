@@ -16,6 +16,22 @@
   ]
  },
  {
+  "v": 711,
+  "heads": [],
+  "items": [
+   {
+    "h": "DASHBOARD",
+    "t": "New: the dashboard is now six sections in a sidebar",
+    "d": "Today, Jobs, Money, Quality, Meetings and Claude, with a My Day link at the bottom. On a phone the sections run across the top. Nothing was taken away: People and Activity are under Today, the Schedul"
+   },
+   {
+    "h": "DASHBOARD",
+    "t": "New: tap filters on the Jobs table",
+    "d": "Upcoming, Starts in 2 weeks, Needs a date, Past their date, and Waiting on GC, inspection or us."
+   }
+  ]
+ },
+ {
   "v": 710,
   "heads": [],
   "items": [
@@ -384,27 +400,6 @@
     "h": "FIXED on My Jobs",
     "t": "More reports reach your jobs",
     "d": "Finish plans with hours, percentages, cost center names, PO numbers and dates can now be shown to foremen. Reports with dollar amounts still stay with the owners."
-   }
-  ]
- },
- {
-  "v": 687,
-  "heads": [
-   {
-    "h": "NEW for admins: see anyone's My Jobs page",
-    "first": "**Admins now have My Jobs in the top bar.** Open it and use **Viewing as** at the top to pick any foreman, jr. foreman or lead. You see their page exactly as they see it: their jobs (a foreman's whole"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW for admins: see anyone's My Jobs page",
-    "t": "Admins now have My Jobs in the top bar",
-    "d": "Open it and use Viewing as at the top to pick any foreman, jr. foreman or lead. You see their page exactly as they see it: their jobs (a foreman's whole crew), margin and hours, job costs and reports."
-   },
-   {
-    "h": "NEW for admins: see anyone's My Jobs page",
-    "t": "Only admins see the picker",
-    "d": "Foremen, jr. foremen and leads still see only their own page. Nothing on it can be changed from there."
    }
   ]
  }

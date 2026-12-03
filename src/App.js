@@ -50309,6 +50309,17 @@ function PlansCard({ identity, users = [] }) {
 // import (one My Day task through the stamped needs write) and Run now on the
 // Wednesday / Friday meeting-prep docs (their existing test-trigger callables).
 const OD_TABS = [["overview","Overview"],["jobs","Jobs"],["activity","Activity"],["links","Shared links"],["schedule","Schedule"],["quality","Quality"],["people","People"],["meetings","Meetings"],["cc","Automations"],["claude","Claude"],["goals","Goals"],["costs","Job Costs"]];
+// v711 (Koy 2026-12-02, "Build it", from the dashboard mock-up): six sections in a sidebar, plus a My Day link.
+// Every old tab lives on inside a section as a view, so nothing is lost; the stored tab key still works.
+const OD_SECTIONS = [
+  { key: "today",    label: "Today",    icon: "zap",       views: [["overview", "Today"], ["people", "People"], ["activity", "Activity"]] },
+  { key: "jobs",     label: "Jobs",     icon: "hardHat",   views: [["jobs", "Jobs"], ["schedule", "Calendar"]] },
+  { key: "money",    label: "Money",    icon: "dollarSign", views: [["costs", "Job Costs"], ["goals", "Goals"]] },
+  { key: "quality",  label: "Quality",  icon: "checkCircle", views: [["quality", "Quality"]] },
+  { key: "meetings", label: "Meetings", icon: "users",     views: [["meetings", "Meetings"]] },
+  { key: "claude",   label: "Claude",   icon: "sliders",   views: [["claude", "Claude"], ["cc", "Automations"], ["links", "Shared links"]] },
+];
+const odSectionOf = (tab) => OD_SECTIONS.find(s => s.views.some(v => v[0] === tab)) || OD_SECTIONS[0];
 const OD_TABS_MONEY = new Set(["goals"]);   // v569: hidden in Foreman view (the Goals tab is mostly revenue)
 // Automations tab (v533; tab key stays "cc" so a remembered tab still opens):
 // what Koy's two Claude Routines produced, read from where they already put it.
@@ -50362,9 +50373,10 @@ function odAgo(at, now) {
 // neutral counts); OD_O stays as the orange category (starts, punch). OD_WARN is the
 // caution colour that replaced amber. Every value must stay distinct from OD_R/OD_O/OD_G
 // because ATTN_SEV keys severity by colour.
-const OD_O = "#B4531A", OD_G = "#18804A", OD_R = "#C43B3B", OD_B = "#2563C9", OD_P = "#6A4FC8", OD_WARN = "#B23A6E";
-// v562 (Koy, Brand A): the page accent is Homestead copper (#8E6336, 5.3:1 on white, same for white on it); OD_B stays the blue DATA colour (to-do).
-const OD_A = "#8E6336", OD_SLATE = "#5B6B84", OD_CYAN = "#127A90", OD_GREY = "#6B7487", OD_ON_A = "#fff";
+const OD_O = "#4F46E5", OD_G = "#18804A", OD_R = "#C43B3B", OD_B = "#2563C9", OD_P = "#6A4FC8", OD_WARN = "#B23A6E";
+// v562 (Koy, Brand A): the page accent was Homestead copper. v711 (Koy 2026-12-03 on the new dashboard: "i hate the brown"):
+// the accent is a deep blue (7.6:1 on white), and the dashboard's warm browns and tans are cool greys.
+const OD_A = "#1E4FAF", OD_SLATE = "#5B6B84", OD_CYAN = "#127A90", OD_GREY = "#6B7487", OD_ON_A = "#fff";
 // v645 (Koy 2026-11-17, "I want them in the dashboard of the CC"): the meeting and planning artifacts,
 // shown as one folded block on the Overview tab. EDIT THIS LIST to add, remove or reorder a link; the
 // count on the block header follows it. They are private claude.ai pages (Koy's account), so each
@@ -50642,7 +50654,7 @@ function OdRing({ pct, color, size = 36, label }) {
   const r = size/2 - 4, C2 = 2*Math.PI*r, p = Math.max(0, Math.min(1, pct || 0));
   return (
     <svg className="spark" width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label}>
-      <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="rgba(41,33,25,.1)" strokeWidth="5"/>
+      <circle cx={size/2} cy={size/2} r={r} fill="none" stroke="rgba(27,33,45,.1)" strokeWidth="5"/>
       {p > 0 && <circle cx={size/2} cy={size/2} r={r} fill="none" stroke={color} strokeWidth="5" strokeLinecap="round" strokeDasharray={`${(C2*p).toFixed(1)} ${C2.toFixed(1)}`} transform={`rotate(-90 ${size/2} ${size/2})`}/>}
     </svg>
   );
@@ -50697,7 +50709,7 @@ function OdLine({ vals, labels, color, min, max, ticks, fmt, target, targetLabel
   return (
     <svg className="od-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} fontFamily="inherit">
       <defs><linearGradient id={gid} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={color} stopOpacity=".26"/><stop offset="1" stopColor={color} stopOpacity="0"/></linearGradient></defs>
-      {ticks.map(t => <g key={t}><line x1={L} x2={W-R} y1={y(t)} y2={y(t)} stroke="rgba(41,33,25,.09)"/><text x={L-8} y={y(t)+4} textAnchor="end" fontSize="11.5" fill={C.dim}>{fmt(t)}</text></g>)}
+      {ticks.map(t => <g key={t}><line x1={L} x2={W-R} y1={y(t)} y2={y(t)} stroke="rgba(27,33,45,.09)"/><text x={L-8} y={y(t)+4} textAnchor="end" fontSize="11.5" fill={C.dim}>{fmt(t)}</text></g>)}
       {target != null && <g><line x1={L} x2={W-R} y1={y(target)} y2={y(target)} stroke={OD_B} strokeWidth="1.2" strokeDasharray="4 4"/><text x={L+4} y={y(target)-5} fontSize="11.5" fill={OD_B}>{targetLabel}</text></g>}
       {pts.length > 1 && <path d={`${d} L${pts[pts.length-1][0]} ${y(min)} L${pts[0][0]} ${y(min)}Z`} fill={`url(#${gid})`}/>}
       {pts.length > 1 && <path d={d} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round"/>}
@@ -51709,7 +51721,7 @@ function odModel({ jobs, users, needs, upcoming, foreman = "", coordinator = "",
   const noCrewJobs = active.filter(j => !crewOfJob(j));
   return { now, today, t0, secs, foremen: roster, roster, fmName, allLive, live, up, active, allActive, crews, crewOf, crewOfJob, owns, crewPick, leadsNamed, crewGroups, noCrewJobs, secOf, secIdx, bySec, prepOpen, isDone, events, evById, inRange, evToday, evYest, perDay, info, lastAct, sched, nextOf,
     openPunch, openCOs, coWaiting, coBy, coOnDone, coBilled, coBilledOf, closedSim, simDoneOpen, billedThenMore, laborEarly, techDiff, liveIds, everyLive, simOf, leftOf, billedPct, fullyBilled, quoteOf, syncLog, syncWeek, openRTs, rtSum, openQs, qcRows, byForeman, firsts, allAtts, fails, in90, fp90, insp30, months, failGroups, failOpenG, failClosed, notRebooked, failStatus, failGroupOf,
-    overdue, lateOf, needsDate, scans, scanInfo, notReady, notReadyIds, attn, attnBy, moneyOf, coAge,
+    overdue, startsPast, lateOf, needsDate, scans, scanInfo, notReady, notReadyIds, attn, attnBy, moneyOf, coAge,
     people, teamN, shortName, foremenP, noForemanJobs, techsOf, suggestFm, coordOf, coordinators, upNoDate, noFmGroups, noFmText, whyNoFm, offTeam, troubleOf, openNeeds, load, timeOff, ptoList, ptoWeek, offToday, busy, busyRange };
 }
 
@@ -54279,8 +54291,8 @@ function ForecastScrambleCal({ jobs, upcoming = [], users = [], identity, onOpen
   return (
     <div className="fsc od-mtg">
       <style>{`
-        .fsc{--inset:rgba(41,33,25,.045);--line:rgba(41,33,25,.1);--ink:#292119;--dim:#6B6157;--card:${C.card};--cink:#292119;--cdim:#6B6157;--cline:#E6DFD3;
-          --o:${OD_A};--o-ink:#7E5730;color:var(--ink);color-scheme:light;padding:14px 26px 6px;display:flex;flex-direction:column;gap:10px}
+        .fsc{--inset:rgba(27,33,45,.045);--line:rgba(27,33,45,.1);--ink:#1C2029;--dim:#5D6571;--card:${C.card};--cink:#1C2029;--cdim:#5D6571;--cline:#E2E5EA;
+          --o:${OD_A};--o-ink:#1A3F8C;color:var(--ink);color-scheme:light;padding:14px 26px 6px;display:flex;flex-direction:column;gap:10px}
         .fsc *{box-sizing:border-box}
         .fsc select,.fsc input,.fsc textarea{font:inherit;color:var(--cink);border:1px solid var(--cline);background:var(--card);border-radius:10px;padding:7px 10px;font-size:13px;min-width:0;color-scheme:light}
         .fsc .mt-name{all:unset;cursor:pointer;font-weight:700;font-size:14px;color:var(--cink)}.fsc .mt-name:hover{text-decoration:underline}
@@ -55023,55 +55035,55 @@ function MtgUndo({ item, onClose }) {
 // The shared look of the running list (used inside .od-mtg and the Add to a meeting sheet).
 const MTG_ITEMS_CSS = `
   .mi-list{display:flex;flex-direction:column;gap:2px;margin:6px 0 2px}
-  .mi-it{display:grid;grid-template-columns:26px minmax(0,1fr);gap:8px;align-items:start;padding:8px 2px;border-bottom:1px solid var(--cline,rgba(41,33,25,.1))}
+  .mi-it{display:grid;grid-template-columns:26px minmax(0,1fr);gap:8px;align-items:start;padding:8px 2px;border-bottom:1px solid var(--cline,rgba(27,33,45,.1))}
   .mi-it.busy{opacity:.6}
   .mi-chk{width:20px;height:20px;margin-top:2px;border-radius:6px;border:2px solid ${OD_B};background:transparent;cursor:pointer;padding:0}
   .mi-chk:hover{background:rgba(37,99,201,.12)}
   .mi-txt{font-size:14px;line-height:1.4;white-space:pre-wrap;word-break:break-word}
   .mi-sub{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:3px}
-  .mi-sub small{font-size:12px;color:var(--cdim,#6E6259)}
+  .mi-sub small{font-size:12px;color:var(--cdim,#5D6571)}
   .mi-job{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:12px;font-weight:700;border:0;border-radius:999px;padding:2px 9px;background:rgba(37,99,201,.1);color:${OD_B};cursor:pointer}
   .mi-job button{border:0;background:none;color:inherit;font-size:14px;line-height:1;cursor:pointer;padding:0 0 0 2px}
   .mi-tools{display:flex;gap:12px;align-items:center;margin-top:4px;flex-wrap:wrap}
   .mi-tools .mt-lnk{padding:0}
   .mi-act{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px}
   .mi-phs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.mi-phs span{position:relative}
-  .mi-phs img{width:84px;height:63px;object-fit:cover;border-radius:8px;border:1px solid var(--cline,rgba(41,33,25,.1));display:block}
+  .mi-phs img{width:84px;height:63px;object-fit:cover;border-radius:8px;border:1px solid var(--cline,rgba(27,33,45,.1));display:block}
   .mi-phs .mi-th{border:0;padding:0;background:none;cursor:zoom-in;display:block}
   .mi-phs span>button:not(.mi-th){position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:999px;border:0;background:#22303F;color:#fff;font-size:13px;line-height:20px;cursor:pointer;padding:0}
   .mi-comp{display:flex;flex-direction:column;gap:6px;padding:8px 0 2px}
   .mi-in{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:end}
-  .mi-in textarea{width:100%;box-sizing:border-box;min-height:40px;max-height:160px;resize:vertical;font:inherit;font-size:14px;border:1px solid var(--cline,rgba(41,33,25,.15));border-radius:10px;padding:9px 10px;background:var(--card,#fff);color:var(--cink,#292119)}
+  .mi-in textarea{width:100%;box-sizing:border-box;min-height:40px;max-height:160px;resize:vertical;font:inherit;font-size:14px;border:1px solid var(--cline,rgba(27,33,45,.15));border-radius:10px;padding:9px 10px;background:var(--card,#fff);color:var(--cink,#1C2029)}
   .mi-in textarea[aria-invalid="true"]{border-color:${OD_R}}
-  .mi-cam{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--cline,rgba(41,33,25,.15));color:${OD_B};cursor:pointer;background:var(--card,#fff)}
+  .mi-cam{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--cline,rgba(27,33,45,.15));color:${OD_B};cursor:pointer;background:var(--card,#fff)}
   .mi-cam input{position:absolute;inset:0;opacity:0;cursor:pointer}
   .mi-add{height:40px;border:0;border-radius:10px;padding:0 16px;font:inherit;font-weight:700;font-size:13.5px;background:${OD_B};color:#fff;cursor:pointer}
   .mi-add:disabled{opacity:.45;cursor:default}
   .mi-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  .mi-jobin{font:inherit;font-size:12.5px;border:1px solid var(--cline,rgba(41,33,25,.15));border-radius:999px;padding:4px 10px;min-width:0;width:220px;max-width:100%;background:var(--card,#fff);color:var(--cink,#292119)}
+  .mi-jobin{font:inherit;font-size:12.5px;border:1px solid var(--cline,rgba(27,33,45,.15));border-radius:999px;padding:4px 10px;min-width:0;width:220px;max-width:100%;background:var(--card,#fff);color:var(--cink,#1C2029)}
   .mi-err{font-size:12.5px;font-weight:700;color:${OD_R}}
-  .mi-wk{font-size:12px;font-weight:700;border-radius:999px;padding:3px 9px;background:rgba(41,33,25,.06);color:var(--cdim,#6E6259)}
+  .mi-wk{font-size:12px;font-weight:700;border-radius:999px;padding:3px 9px;background:rgba(27,33,45,.06);color:var(--cdim,#5D6571)}
   .mi-wk.next{background:rgba(37,99,201,.1);color:${OD_B}}
   .mi-later{margin-top:8px;border-top:1px dashed rgba(37,99,201,.35);padding-top:4px}
   .mi-laterh{padding:6px 2px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:${OD_B}}
   .mi-laterh span{font-weight:700;letter-spacing:0;background:rgba(37,99,201,.1);border-radius:99px;padding:0 7px;margin-left:4px}
-  .mi-edit{display:flex;flex-direction:column;gap:6px}.mi-edit textarea{font:inherit;font-size:14px;border:1px solid var(--cline,rgba(41,33,25,.15));border-radius:10px;padding:8px 10px;min-height:60px}
+  .mi-edit{display:flex;flex-direction:column;gap:6px}.mi-edit textarea{font:inherit;font-size:14px;border:1px solid var(--cline,rgba(27,33,45,.15));border-radius:10px;padding:8px 10px;min-height:60px}
   .mi-edit span{display:flex;gap:8px;align-items:center}
   .mi-undo{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(28px + env(safe-area-inset-bottom,0px));z-index:9200;display:flex;gap:14px;align-items:center;background:#1B2030;color:#E6EAF1;border-radius:12px;padding:10px 14px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:calc(100vw - 32px)}
   .mi-undo button{border:0;background:none;color:#8FB4FF;font:inherit;font-weight:800;cursor:pointer;padding:4px}
-  .mi-done{margin-top:6px;border-top:1px dashed var(--cline,rgba(41,33,25,.15));padding-top:4px}
-  .mi-doneh{display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;border:0;background:none;padding:6px 2px;cursor:pointer;font:inherit;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--cdim,#6E6259)}
-  .mi-doneh span{font-weight:700;letter-spacing:0;background:rgba(41,33,25,.07);border-radius:99px;padding:0 7px}
+  .mi-done{margin-top:6px;border-top:1px dashed var(--cline,rgba(27,33,45,.15));padding-top:4px}
+  .mi-doneh{display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;border:0;background:none;padding:6px 2px;cursor:pointer;font:inherit;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--cdim,#5D6571)}
+  .mi-doneh span{font-weight:700;letter-spacing:0;background:rgba(27,33,45,.07);border-radius:99px;padding:0 7px}
   .mi-doneh small{font-weight:500;letter-spacing:0;text-transform:none;font-size:12px}
-  .mi-dit{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:8px;align-items:start;padding:6px 2px;border-bottom:1px solid var(--cline,rgba(41,33,25,.08))}
+  .mi-dit{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:8px;align-items:start;padding:6px 2px;border-bottom:1px solid var(--cline,rgba(27,33,45,.08))}
   .mi-dchk{width:20px;height:20px;border-radius:6px;background:${OD_B};color:#fff;font-size:13px;line-height:20px;text-align:center;margin-top:1px}
-  .mi-dit .mi-txt{text-decoration:line-through;color:var(--cdim,#6E6259)}
+  .mi-dit .mi-txt{text-decoration:line-through;color:var(--cdim,#5D6571)}
   .mi-dit .mi-job{opacity:.75;cursor:default}
   .mi-dit .mt-lnk{padding:2px 0 0}
-  .mi-picks{border:1px solid var(--cline,rgba(41,33,25,.12));border-radius:12px;padding:8px 10px;margin:6px 0;background:rgba(37,99,201,.03)}
+  .mi-picks{border:1px solid var(--cline,rgba(27,33,45,.12));border-radius:12px;padding:8px 10px;margin:6px 0;background:rgba(37,99,201,.03)}
   .mi-picks summary{cursor:pointer;font-size:13px;font-weight:700;color:${OD_B}}
-  .mi-pick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--cline,rgba(41,33,25,.08));font-size:13px}
-  .mi-pick small{display:block;color:var(--cdim,#6E6259);font-size:12px}
+  .mi-pick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--cline,rgba(27,33,45,.08));font-size:13px}
+  .mi-pick small{display:block;color:var(--cdim,#5D6571);font-size:12px}
   .mi-pick .on{font-size:12px;font-weight:700;color:${OD_B}}
   @media (max-width:560px){.mi-in{grid-template-columns:minmax(0,1fr) auto}.mi-in .mi-add{grid-column:1 / -1}}
   @media (max-width:820px){.mi-undo{bottom:calc(96px + env(safe-area-inset-bottom,0px))}}
@@ -55165,15 +55177,15 @@ function MtgQuickAdd({ identity, jobs, job, place }) {
       .mi-fab.tuck{opacity:0;transform:translateY(18px);pointer-events:none}
       @media (max-width:700px){.mi-fab{padding:9px 13px;font-size:12.5px;gap:5px}}
       .mi-sheet-bg{position:fixed;inset:0;z-index:9100;background:rgba(16,20,28,.45);display:flex;align-items:flex-end;justify-content:center}
-      .mi-sheet{width:min(560px,100%);max-height:88vh;overflow:auto;background:#fff;color:#292119;border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 40px rgba(0,0,0,.25);font-family:'DM Sans',system-ui,sans-serif;--cline:rgba(41,33,25,.14);--cdim:#6E6259;--card:#fff;--cink:#292119}
+      .mi-sheet{width:min(560px,100%);max-height:88vh;overflow:auto;background:#fff;color:#1C2029;border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 40px rgba(0,0,0,.25);font-family:'DM Sans',system-ui,sans-serif;--cline:rgba(27,33,45,.14);--cdim:#5D6571;--card:#fff;--cink:#1C2029}
       @media (min-width:700px){.mi-sheet-bg{align-items:center}.mi-sheet{border-radius:18px}}
       .mi-sheet h3{margin:0 0 4px;font-size:18px}
-      .mi-sheet .mi-hint{font-size:12.5px;color:#6E6259;margin:0 0 10px}
+      .mi-sheet .mi-hint{font-size:12.5px;color:#5D6571;margin:0 0 10px}
       .mi-row{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
-      .mi-row button{border:1px solid rgba(41,33,25,.16);background:#fff;border-radius:999px;padding:7px 12px;font:inherit;font-size:13px;font-weight:700;color:#5B5048;cursor:pointer}
+      .mi-row button{border:1px solid rgba(27,33,45,.16);background:#fff;border-radius:999px;padding:7px 12px;font:inherit;font-size:13px;font-weight:700;color:#5B5048;cursor:pointer}
       .mi-row button[aria-pressed="true"]{background:${OD_B};border-color:${OD_B};color:#fff}
-      .mi-sheet select{font:inherit;font-size:14px;border:1px solid rgba(41,33,25,.16);border-radius:10px;padding:8px 10px;margin:0 0 6px;width:100%;background:#fff;color:#292119}
-      .mi-close{float:right;border:0;background:none;font-size:22px;line-height:1;cursor:pointer;color:#6E6259}
+      .mi-sheet select{font:inherit;font-size:14px;border:1px solid rgba(27,33,45,.16);border-radius:10px;padding:8px 10px;margin:0 0 6px;width:100%;background:#fff;color:#1C2029}
+      .mi-close{float:right;border:0;background:none;font-size:22px;line-height:1;cursor:pointer;color:#5D6571}
       .mi-sheet .mt-lnk{border:0;background:none;color:${OD_B};font-weight:700;font-size:12px;cursor:pointer}
     `}</style>
     <button type="button" className={"mi-fab" + (tucked && !open ? " tuck" : "")} aria-hidden={tucked && !open ? "true" : undefined} tabIndex={tucked && !open ? -1 : undefined} onClick={() => { setOpen(true); mtgStore.refresh(identity); }} aria-label="Add to a meeting"><Icon name="plus" size={15} stroke={2.5}/>Meeting</button>
@@ -56128,7 +56140,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
         .od-mtg .mt-lnk.dim{color:var(--cdim);font-weight:600}
         .od-mtg .mt-btn{border:0;border-radius:999px;padding:7px 14px;font-weight:700;font-size:12.5px;cursor:pointer;background:var(--o);color:#fff;white-space:nowrap}
         .od-mtg .mt-btn.ghost{background:var(--card);border:1px solid var(--cline);color:var(--o-ink)}.od-mtg .mt-btn:disabled{opacity:.5;cursor:default}
-        .od-mtg .mt-box{border:1px dashed var(--cline);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:#FDFBF8}
+        .od-mtg .mt-box{border:1px dashed var(--cline);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:#F8FAFC}
         .od-mtg .mt-lab{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--cdim)}
         .od-mtg textarea{width:100%;min-height:64px;resize:vertical}
         .od-mtg textarea:disabled{background:var(--inset)}
@@ -56240,19 +56252,40 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
 // same .odash / .jc / .od-rep look. Only module-level tokens are read, when it is called.
 function odDashCss() {
   return `
-        .odash{--pan:rgba(255,255,255,.66);--inset:rgba(41,33,25,.045);--line:rgba(41,33,25,.1);--ink:#292119;--dim:#6B6157;--faint:${C.faint};
-          --card:${C.card};--card-solid:${C.card};--cink:#292119;--cdim:#6B6157;--cline:#E6DFD3;--hov:rgba(142,99,54,.07);--trk:rgba(41,33,25,.08);
-          --o:${OD_A};--on-o:${OD_ON_A};--o-soft:rgba(142,99,54,.12);--o-ink:#7E5730;
+        .odash{--pan:rgba(255,255,255,.66);--inset:rgba(27,33,45,.045);--line:rgba(27,33,45,.1);--ink:#1C2029;--dim:#5D6571;--faint:${C.faint};
+          --card:${C.card};--card-solid:${C.card};--cink:#1C2029;--cdim:#5D6571;--cline:#E2E5EA;--hov:rgba(37,99,201,.07);--trk:rgba(27,33,45,.08);
+          --o:${OD_A};--on-o:${OD_ON_A};--o-soft:rgba(37,99,201,.12);--o-ink:#1A3F8C;
           color:var(--ink);border-radius:22px;padding:14px;margin:0 auto;max-width:1400px;color-scheme:light;
-          background:radial-gradient(55% 45% at 12% 6%,rgba(142,99,54,.10),transparent 70%),radial-gradient(45% 40% at 92% 96%,rgba(142,99,54,.05),transparent 70%),linear-gradient(180deg,#FBF9F5,#F2EDE4)}
+          background:radial-gradient(55% 45% at 12% 6%,rgba(37,99,201,.10),transparent 70%),radial-gradient(45% 40% at 92% 96%,rgba(37,99,201,.05),transparent 70%),linear-gradient(180deg,#F8FAFC,#EEF2F7)}
         .odash *{box-sizing:border-box}
         .odash button{font:inherit;color:inherit}
         .odash .od-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+        .odash .od-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 12px}
+        .odash .od-kpi{display:flex;flex-direction:column;gap:2px;padding:14px 16px;text-align:left;font:inherit;color:var(--ink);border-radius:14px}
+        .odash button.od-kpi{cursor:pointer;border:1px solid var(--line)}
+        .odash .od-kpi small{font-size:13px;font-weight:700;color:var(--dim)}.odash .od-kpi b{font-size:28px;line-height:1.15;font-weight:800}.odash .od-kpi b.bad{color:${OD_R}}
+        .odash .od-kpi span{font-size:13px;color:var(--dim)}.odash .od-kpi.myd{background:rgba(37,99,201,.08)}.odash .od-kpi.myd span{color:${OD_B};font-weight:700}
+        @media (max-width:700px){.odash .od-kpis{grid-template-columns:minmax(0,1fr)}}
+        .odash .od-shell{display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:start}
+        .odash .od-body{min-width:0}
+        .odash .od-side{position:sticky;top:10px;display:flex;flex-direction:column;gap:2px;background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:12px 8px}
+        .odash .od-brand{font-weight:800;font-size:15px;padding:4px 12px 12px;color:var(--ink)}.odash .od-brand small{display:block;font-weight:500;font-size:12px;color:var(--dim)}
+        .odash .od-side button{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border:0;border-radius:10px;background:transparent;color:var(--ink);font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;text-align:left}
+        .odash .od-side button:hover{background:var(--inset)}
+        .odash .od-side button.on{background:rgba(37,99,201,.1);color:${OD_B}}
+        .odash .od-side .od-myday{margin-top:10px;border-top:1px solid var(--line);border-radius:0 0 10px 10px;padding-top:14px;color:${OD_B}}
+        .odash .od-side .od-myday svg:last-child{margin-left:auto;opacity:.7}
+        .odash .od-side button:focus-visible{outline:2px solid ${OD_B};outline-offset:1px}
+        .odash .od-sech{margin:0;font-size:15px;font-weight:800;color:var(--ink);padding:6px 4px}
+        @media (max-width:980px){.odash .od-shell{grid-template-columns:minmax(0,1fr);gap:10px}
+          .odash .od-side{position:static;flex-direction:row;overflow-x:auto;padding:6px;scrollbar-width:none}.odash .od-side::-webkit-scrollbar{display:none}
+          .odash .od-brand{display:none}.odash .od-side button{flex:none;padding:8px 12px}
+          .odash .od-side .od-myday{margin:0 0 0 6px;border-top:0;border-left:1px solid var(--line);border-radius:0 10px 10px 0;padding-top:8px}}
         .odash .od-tabs{display:flex;gap:4px;background:var(--inset);border:1px solid var(--line);border-radius:999px;padding:4px;overflow-x:auto;max-width:100%;scrollbar-width:none}
         .odash .od-tabs::-webkit-scrollbar{display:none}
         .odash .od-tabs button{border:0;background:transparent;color:var(--dim);border-radius:999px;padding:8px 15px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
         .odash .od-tabs button:hover{color:var(--ink)}
-        .odash .od-tabs button[aria-selected="true"]{background:var(--o);color:var(--on-o);box-shadow:0 6px 14px -6px rgba(142,99,54,.45)}
+        .odash .od-tabs button[aria-selected="true"]{background:${OD_B};color:#fff;box-shadow:0 6px 14px -6px rgba(37,99,201,.45)}
         .odash .od-help{display:inline-flex;align-items:center}
         .odash .od-fv{display:inline-flex;align-items:center;gap:6px;flex:none;height:34px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:var(--inset);color:var(--dim);font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}
         .odash .od-fv:hover{color:var(--ink)}
@@ -56261,7 +56294,7 @@ function odDashCss() {
         .odash .od-fvbar svg{flex:none;color:var(--o)}
         .odash .od-help > span > span{display:none}
         .odash .od-help button{width:34px;height:34px;justify-content:center;background:var(--inset)!important;border:1px solid var(--line)!important;color:var(--o)!important}
-        .odash .od-help button:hover{border-color:rgba(142,99,54,.45)!important}
+        .odash .od-help button:hover{border-color:rgba(37,99,201,.45)!important}
         .odash .live{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dim);white-space:nowrap}
         .odash .od-top .live{margin-left:auto}
         .odash .od-asof{display:flex;align-items:center;gap:6px;justify-content:flex-end;font-size:11.5px;color:var(--dim);margin:-2px 0 6px}
@@ -56270,38 +56303,38 @@ function odDashCss() {
         .odash .od-ctrl .live{display:none}
         .odash .od-fpanel{display:contents}
         .odash .od-fbtn{display:none;align-items:center;gap:7px;border:1px solid var(--line);background:var(--inset);color:var(--ink);border-radius:999px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer}
-        .odash .od-fbtn[aria-expanded="true"]{border-color:rgba(142,99,54,.45);color:var(--o-ink)}
+        .odash .od-fbtn[aria-expanded="true"]{border-color:rgba(37,99,201,.45);color:var(--o-ink)}
         .odash .od-fbtn .ct{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--o);color:var(--on-o);font-size:11.5px;font-weight:800}
         .odash .od-ctrl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
         .odash .od-sel{background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:7px 12px;font:inherit;font-size:12.5px;font-weight:600;max-width:220px;color-scheme:light}
         .odash .od-sel.light{background:var(--card);border-color:var(--cline);color:var(--cink);color-scheme:light}
         .odash .od-seg{display:inline-flex;background:var(--inset);border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
         .odash .od-seg button{border:0;background:transparent;color:var(--dim);border-radius:999px;padding:5px 11px;font-size:12px;font-weight:700;cursor:pointer}
-        .odash .od-seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(41,33,25,.14)}
+        .odash .od-seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(27,33,45,.14)}
         .odash .od-seg.off{opacity:.45}.odash .od-seg.off button{cursor:default}
         .odash .od-find{position:relative;flex:1;min-width:200px;max-width:380px;margin-left:auto}
         .odash .od-find input{width:100%;background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:8px 14px;font:inherit;font-size:12.5px;outline:none}
         .odash .od-find input::placeholder{color:var(--faint)}
-        .odash .od-find .hits{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:20;background:var(--card);color:var(--cink);border:1px solid var(--cline);border-radius:14px;box-shadow:0 18px 40px -12px rgba(41,33,25,.28);overflow:hidden}
+        .odash .od-find .hits{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:20;background:var(--card);color:var(--cink);border:1px solid var(--cline);border-radius:14px;box-shadow:0 18px 40px -12px rgba(27,33,45,.28);overflow:hidden}
         .odash .od-find .hits button{display:flex;flex-direction:column;align-items:flex-start;width:100%;border:0;background:transparent;padding:9px 14px;text-align:left;cursor:pointer;border-bottom:1px solid var(--cline)}
         .odash .od-find .hits button:hover{background:var(--hov)}
         .odash .od-find .hits b{font-size:13px}.odash .od-find .hits small{font-size:11.5px;color:var(--cdim)}
         .odash .od-grid{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:14px;align-items:start}
-        .odash .od-panel{background:var(--pan);border:1px solid rgba(41,33,25,.08);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:16px;min-width:0;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+        .odash .od-panel{background:var(--pan);border:1px solid rgba(27,33,45,.08);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:16px;min-width:0;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
         .odash .od-head{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}
         .odash .od-head h1{margin:0;font-family:'Bebas Neue','DM Sans',sans-serif;font-size:28px;font-weight:400;letter-spacing:.06em;color:var(--ink)}
         .odash .od-head p{margin:3px 0 0;font-size:12.5px;color:var(--dim)}
-        .odash .od-warn{margin-left:auto;font-size:11.5px;font-weight:700;color:#8A3A12;background:rgba(180,83,26,.09);border:1px solid rgba(180,83,26,.32);border-radius:12px;padding:5px 10px;max-width:420px}
+        .odash .od-warn{margin-left:auto;font-size:11.5px;font-weight:700;color:#8A3A12;background:rgba(79,70,229,.09);border:1px solid rgba(79,70,229,.32);border-radius:12px;padding:5px 10px;max-width:420px}
         .odash .od-warn.wide{margin:0;max-width:none;font-size:12.5px;font-weight:600;line-height:1.5}
         .odash .od-inlink{all:unset;cursor:pointer;font-weight:700;text-decoration:underline}
         .odash .od-clear{margin-left:auto;border:1px solid var(--line);background:var(--inset);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer}
-        .odash .od-white{background:var(--card);color:var(--cink);border-radius:18px;border:1px solid var(--cline);text-align:left;box-shadow:0 1px 2px rgba(41,33,25,.05),0 12px 26px -20px rgba(41,33,25,.28)}
-        .odash .od-needyou{border-color:rgba(196,59,59,.28);box-shadow:inset 3px 0 0 ${OD_R},0 1px 2px rgba(41,33,25,.05)}
+        .odash .od-white{background:var(--card);color:var(--cink);border-radius:18px;border:1px solid var(--cline);text-align:left;box-shadow:0 1px 2px rgba(27,33,45,.05),0 12px 26px -20px rgba(27,33,45,.28)}
+        .odash .od-needyou{border-color:rgba(196,59,59,.28);box-shadow:inset 3px 0 0 ${OD_R},0 1px 2px rgba(27,33,45,.05)}
         .odash .od-pad{padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
         .odash .od-minis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
         .odash .od-mini{padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0;transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s}
         .odash .od-tap{cursor:pointer}
-        .odash .od-tap:hover{transform:translateY(-4px);border-color:rgba(142,99,54,.35);box-shadow:0 18px 30px -18px rgba(41,33,25,.35)}
+        .odash .od-tap:hover{transform:translateY(-4px);border-color:rgba(37,99,201,.35);box-shadow:0 18px 30px -18px rgba(27,33,45,.35)}
         .odash .od-mini .t{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12.5px;font-weight:700}
         .odash .od-mini .t i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 15%,transparent);flex:none}
         .odash .od-mini .b{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;margin-top:auto;flex-wrap:wrap}
@@ -56361,13 +56394,13 @@ function odDashCss() {
         .odash .od-attn .n{font-size:15px;font-weight:800;font-variant-numeric:tabular-nums}
         .odash .od-busy{margin-top:auto;display:flex;flex-direction:column;gap:2px;border-top:1px dashed var(--cline);padding-top:10px}
         .odash .od-busy small{font-size:11.5px;color:var(--cdim)}
-        .odash .od-today{border-color:rgba(142,99,54,.35);box-shadow:inset 3px 0 0 ${OD_A},0 1px 2px rgba(41,33,25,.05)}
+        .odash .od-today{border-color:rgba(37,99,201,.35);box-shadow:inset 3px 0 0 ${OD_A},0 1px 2px rgba(27,33,45,.05)}
         .odash .od-crews{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
         .odash .od-crewcol{border:1px solid var(--cline);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}
         .odash .od-crewcol .h{font-weight:700;font-size:12.5px;display:flex;justify-content:space-between;gap:8px}.odash .od-crewcol .h small{font-weight:500;color:var(--cdim);font-size:11.5px;text-align:right}
         .odash .od-cj{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:3px;border-top:1px dashed var(--cline);padding-top:6px;color:var(--cink)}.odash .od-cj:disabled{cursor:default}.odash .od-cj:not(:disabled):hover b{text-decoration:underline}
         .odash .od-cj b{font-size:12.5px}.odash .od-cj span{display:flex;flex-wrap:wrap;gap:4px}
-        .odash .od-cj em{font-style:normal;font-size:11.5px;background:var(--inset);border-radius:999px;padding:2px 8px}.odash .od-cj em.lead{background:rgba(142,99,54,.14);color:var(--o-ink);font-weight:700}
+        .odash .od-cj em{font-style:normal;font-size:11.5px;background:var(--inset);border-radius:999px;padding:2px 8px}.odash .od-cj em.lead{background:rgba(37,99,201,.14);color:var(--o-ink);font-weight:700}
         .odash .od-fold{border-top:1px dashed var(--cline);padding-top:8px}.odash .od-fold.od-white{border-top:1px solid var(--cline);padding-top:16px}
         .odash .od-fold summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px;color:var(--cink)}.odash .od-fold summary::-webkit-details-marker{display:none}
         .odash .od-fold summary::before{content:"";width:0;height:0;border:5px solid transparent;border-left:7px solid var(--cdim);margin-right:2px;transition:transform .15s}.odash .od-fold[open] summary::before{transform:rotate(90deg)}
@@ -56469,8 +56502,8 @@ function odDashCss() {
         .odash .od-row{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 4px;border:0;border-bottom:1px solid var(--cline);background:transparent;text-align:left;cursor:pointer;width:100%;color:var(--cink)}
         .odash .od-rowa{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--cline)}
         .odash .od-rowa>.od-row{border-bottom:0;flex:1;min-width:0}
-        .odash .od-act{flex:none;border:1px solid rgba(142,99,54,.35);background:#fff;color:#7E5730;border-radius:999px;padding:8px 12px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;min-height:40px;white-space:nowrap}
-        .odash .od-act:hover{background:rgba(142,99,54,.06)}
+        .odash .od-act{flex:none;border:1px solid rgba(37,99,201,.35);background:#fff;color:#1A3F8C;border-radius:999px;padding:8px 12px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;min-height:40px;white-space:nowrap}
+        .odash .od-act:hover{background:rgba(37,99,201,.06)}
         .odash .od-act:focus-visible{outline:2px solid ${OD_A};outline-offset:2px}
         .odash .od-edit{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0 4px}
         .odash .od-edit label{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:${C.dim}}
@@ -56484,7 +56517,7 @@ function odDashCss() {
         .odash .od-move .btns button{font:inherit;font-size:14px;font-weight:700;border-radius:999px;padding:10px 16px;min-height:44px;cursor:pointer}
         .odash .od-move .pri{background:${OD_A};color:#fff;border:0}
         .odash .od-move .pri:disabled{opacity:.45;cursor:default}
-        .odash .od-move .sec{background:#fff;color:#7E5730;border:1px solid rgba(142,99,54,.35)}
+        .odash .od-move .sec{background:#fff;color:#1A3F8C;border:1px solid rgba(37,99,201,.35)}
         .odash .od-move small{color:${C.faint};font-size:12px}
         @media (max-width:600px){.odash .od-rowa{flex-wrap:wrap}.odash .od-rowa>.od-row{flex-basis:100%}.odash .od-rowa>.od-act{margin:0 0 10px 42px}}
         .odash .od-row:disabled{cursor:default}
@@ -56496,7 +56529,7 @@ function odDashCss() {
         .odash .od-row .m small{font-size:12px;color:var(--cdim);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
         .odash .od-row .t{font-size:11.5px;color:var(--cdim);white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right}
         .odash .od-pulse{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
-        .odash .od-person{display:flex;align-items:center;gap:10px;background:var(--card);color:var(--cink);border-radius:14px;padding:10px 12px;min-width:0;border:1px solid var(--cline);box-shadow:0 1px 2px rgba(41,33,25,.05);text-align:left;cursor:pointer}
+        .odash .od-person{display:flex;align-items:center;gap:10px;background:var(--card);color:var(--cink);border-radius:14px;padding:10px 12px;min-width:0;border:1px solid var(--cline);box-shadow:0 1px 2px rgba(27,33,45,.05);text-align:left;cursor:pointer}
         .odash .od-person:hover{background:var(--hov)}
         .odash .od-person > div{min-width:0;flex:1}
         .odash .od-person b{display:block;font-size:13px}
@@ -56508,7 +56541,7 @@ function odDashCss() {
         .odash .od-nav button{border:1px solid var(--cline);background:var(--inset);border-radius:999px;min-width:30px;height:28px;padding:0 10px;display:grid;place-items:center;font-size:12px;font-weight:700;cursor:pointer;color:var(--cink)}
         .odash .od-weekwrap{overflow-x:auto}
         .odash .od-week{display:grid;grid-template-columns:repeat(7,minmax(96px,1fr));gap:6px;min-width:700px}
-        .odash .od-week .col{background:rgba(41,33,25,.035);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px;min-height:120px}
+        .odash .od-week .col{background:rgba(27,33,45,.035);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px;min-height:120px}
         .odash .od-week .col.today{background:var(--o-soft)}
         .odash .od-week.multi .col{min-height:92px}
         .odash .od-week.multi .none{margin-top:8px}
@@ -56552,7 +56585,7 @@ function odDashCss() {
         .odash .od-pfold .hd .cv.on{transform:rotate(90deg)}
         .odash .od-pfold .hd b{font-size:13.5px;white-space:nowrap}
         .odash .od-pfold .hd small{color:var(--dim);font-size:12px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-        .odash .od-pfold .hd .n{background:rgba(142,99,54,.12);color:${OD_A};font-weight:800;font-size:12px;border-radius:999px;padding:2px 9px;flex:none}
+        .odash .od-pfold .hd .n{background:rgba(37,99,201,.12);color:${OD_A};font-weight:800;font-size:12px;border-radius:999px;padding:2px 9px;flex:none}
         .odash .od-pfold .rows{display:flex;flex-direction:column;gap:6px;padding:0 0 10px 20px}
         .odash .od-pfold.rail{margin-top:12px}
         .odash .od-pfold.rail .hd{padding:8px 0}
@@ -56564,7 +56597,7 @@ function odDashCss() {
         .odash .od-prow .td em{font-style:normal;color:var(--dim);font-size:12px}
         .odash .od-prow .ver{font-weight:800;font-size:11.5px;border-radius:999px;padding:2px 8px;color:${OD_R};background:rgba(196,59,59,.1);white-space:nowrap}
         .odash .od-prow .ver.ok{color:${OD_G};background:rgba(24,128,74,.1)}
-        .odash .od-prow .ver.none{color:var(--dim);background:rgba(41,33,25,.06)}
+        .odash .od-prow .ver.none{color:var(--dim);background:rgba(27,33,45,.06)}
         .odash .od-note{margin:8px 0 0;font-size:12px;color:var(--dim)}
         .odash .od-status{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:13px;margin-top:8px;color:var(--dim)}
         .odash .od-status b{color:${OD_G}}
@@ -56619,7 +56652,7 @@ function odDashCss() {
         .odash .od-empty{color:var(--cdim);font-size:12.5px;padding:10px 2px}
         .odash .od-empty.dark{color:var(--dim)}
         .od-sheet-wrap{position:fixed;inset:0;z-index:300;background:rgba(27,33,45,.34);display:flex;justify-content:flex-end;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
-        .od-sheet{width:min(560px,100%);height:100%;background:#FBF9F5;color:#292119;border-left:1px solid #E6DFD3;display:flex;flex-direction:column;box-shadow:-20px 0 50px -20px rgba(41,33,25,.35);animation:odIn .22s cubic-bezier(.2,.8,.2,1)}
+        .od-sheet{width:min(560px,100%);height:100%;background:#F8FAFC;color:#1C2029;border-left:1px solid #E2E5EA;display:flex;flex-direction:column;box-shadow:-20px 0 50px -20px rgba(27,33,45,.35);animation:odIn .22s cubic-bezier(.2,.8,.2,1)}
         @keyframes odIn{from{transform:translateX(40px);opacity:0}to{transform:none;opacity:1}}
         .od-sheet-h{display:flex;align-items:flex-start;gap:10px;padding:calc(16px + env(safe-area-inset-top,0px)) 18px 14px;border-bottom:1px solid ${C.border};background:${C.card}}
         .od-sheet-h .tt{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -56638,7 +56671,7 @@ function odDashCss() {
         .od-sheet .od-rows{display:flex;flex-direction:column}
         .od-sheet .od-row{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 2px;border:0;border-bottom:1px solid ${C.border};background:transparent;text-align:left;cursor:pointer;width:100%;color:${C.text};font:inherit}
         .od-sheet .od-row:disabled{cursor:default}
-        .od-sheet .od-row:not(:disabled):hover{background:rgba(142,99,54,.06)}
+        .od-sheet .od-row:not(:disabled):hover{background:rgba(37,99,201,.06)}
         .od-sheet .od-row .k{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--c);background:color-mix(in srgb,var(--c) 15%,transparent)}
         .od-sheet .od-row .m{min-width:0;display:flex;flex-direction:column}
         .od-sheet .od-row .m b{font-size:13px;overflow:hidden;text-overflow:ellipsis}
@@ -57474,6 +57507,15 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const b = d.busy;
     main = (<>
       <div className="od-head"><div><h1>{greet}, {me}</h1><p>{dateLine} · {greetLine}{fmLabel ? ` · ${fmLabel} only` : ""}</p></div></div>
+      {(() => { // v711: the three numbers the mock-up leads with. Read-only, from what this tab already builds.
+        const decN = needYou.reduce((n, x) => n + (x.n || 0), 0);
+        const outToday = d.ptoWeek.filter(p => p.start <= d.today && (p.end || p.start) >= d.today);
+        return (<div className="od-kpis">
+          <button type="button" className="od-white od-kpi myd" onClick={() => openApp("/?view=myday")}><small>Decisions waiting</small><b>{decN}</b><span>Open My Day <Icon name="external" size={11}/></span></button>
+          <div className="od-white od-kpi"><small>Out today</small><b>{outToday.length}</b><span>{outToday.length ? outToday.map(p => odFirst(p.name)).join(", ") : "Nobody out"}</span></div>
+          <div className="od-white od-kpi"><small>Active jobs, nobody scheduled</small><b className={!todayStrip.empty && todayStrip.unscheduled.length ? "bad" : ""}>{todayStrip.empty ? "–" : todayStrip.unscheduled.length}</b>
+            <span>{todayStrip.empty ? "Nothing on the planner today" : todayStrip.unscheduled.slice(0, 4).map(j => j.simproNo ? "#" + j.simproNo : j.name).join(", ") || "Everyone has a job"}</span></div>
+        </div>); })()}
       <details className="od-white od-pad od-fold od-arts">
         <summary>Meeting and planning artifacts<small>opens in Claude, sign-in required</small><span className="cnt">{OD_ARTIFACTS.length}</span></summary>
         <div className="od-arts-list">
@@ -57604,7 +57646,18 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const quiet21 = (j) => { const s = d.secOf(j), la = d.lastAct[j.id]; return !!s && OD_UNDERWAY.includes(s.key) && (!la || d.now - la > 21*OD_DAY); };
     const doneCoJobs = d.live.filter(j => d.isDone(j) && d.info[j.id] && d.info[j.id].openCos.length);
     const quietJobs = d.active.filter(quiet21);
-    const base = jobsStage === "__doneco" ? doneCoJobs : jobsStage === "__quiet" ? quietJobs : d.active.filter(j => !jobsStage || (d.secOf(j) && d.secOf(j).key === jobsStage));
+    // v711 (dashboard mock-up, Koy "Build it"): Upcoming, starts, needs a date, past their date and waiting-on are
+    // tap filters on the one table, not tabs. Same lists the Schedule calendar and Needs attention already build.
+    const t14 = new Date(d.t0.getTime() + 14 * OD_DAY);
+    const idsOf = (rows) => new Set(rows.filter(x => x && x.job).map(x => x.job.id));
+    const soonIds = idsOf(d.sched.filter(x => x.type === "start" && x.at >= d.t0 && x.at < t14));
+    const pastIds = idsOf([...(d.startsPast || []), ...d.overdue.filter(x => x.type === "rt")]);
+    const noDateIds = idsOf(d.needsDate);
+    const WAIT_CHIP = { __wgc: "gc", __winsp: "insp", __wus: "us" };
+    const jobFilt = { __soon: j => soonIds.has(j.id), __past: j => pastIds.has(j.id), __nodate: j => noDateIds.has(j.id),
+      ...Object.fromEntries(Object.entries(WAIT_CHIP).map(([c, k]) => [c, j => odJobWaiting(j, { users, needs, now: d.now }).some(x => x.k === k)])) };
+    const base = jobsStage === "__doneco" ? doneCoJobs : jobsStage === "__quiet" ? quietJobs : jobFilt[jobsStage] ? d.active.filter(jobFilt[jobsStage])
+      : jobsStage === "__up" ? [] : d.active.filter(j => !jobsStage || (d.secOf(j) && d.secOf(j).key === jobsStage));
     let list = base.filter(j => !jq || `${j.name || ""} ${j.simproNo || ""} ${j.address || ""} ${j.gc || ""} ${j.foreman || ""} ${j.lead || ""}`.toLowerCase().includes(jq));
     // v580 audit: Punch column out; Days in stage (from the date the job records for entering it,
     // blank when it records none) and Waiting on (GC · Inspection · Us) in, both sortable. Memoised per render.
@@ -57695,6 +57748,11 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         {d.bySec.map(s => <button type="button" key={s.key} aria-pressed={jobsStage === s.key} onClick={() => setJobsStage(jobsStage === s.key ? "" : s.key)} style={{ "--c": s.color }}><i/>{s.label} <span>{s.jobs.length}</span></button>)}
         {doneCoJobs.length > 0 && <button type="button" aria-pressed={jobsStage === "__doneco"} onClick={() => setJobsStage(jobsStage === "__doneco" ? "" : "__doneco")} style={{ "--c": OD_B }}><i/>Finished, COs open <span>{doneCoJobs.length}</span></button>}
       </div>
+      <div className="od-chips od-chips2" aria-label="Schedule and waiting-on filters">
+        {[mode !== "commercial" && ["__up", "Upcoming", upAll.length, OD_B], ["__soon", "Starts in 2 weeks", d.active.filter(jobFilt.__soon).length, OD_B], ["__nodate", "Needs a date", d.active.filter(jobFilt.__nodate).length, OD_O],
+          ["__past", "Past their date", d.active.filter(jobFilt.__past).length, OD_R], ["__wgc", "Waiting on GC", d.active.filter(jobFilt.__wgc).length, OD_R], ["__winsp", "Waiting on inspection", d.active.filter(jobFilt.__winsp).length, OD_O], ["__wus", "Waiting on us", d.active.filter(jobFilt.__wus).length, OD_SLATE]]
+          .filter(Boolean).map(([k, l, n, c]) => <button type="button" key={k} aria-pressed={jobsStage === k} onClick={() => setJobsStage(jobsStage === k ? "" : k)} style={{ "--c": c }}><i/>{l} <span>{n}</span></button>)}
+      </div>
       {d.crewPick ? <div className="od-white od-pad">
         <div className="od-ct">{d.crewPick.label}<small>from Settings › Team · each count is every active job they run, as foreman or as lead · tap a person for their list</small></div>
         <div className="od-crewstrip">{d.crewPick.people.map(n => { const mine = d.allActive.filter(j => d.owns(j, n)), asF = mine.filter(j => sameName(j.foreman, n)).length, asL = mine.length - asF; const u = d.people.find(p => sameName(p.name, n)); const isFm = sameName(n, d.crewPick.foreman);
@@ -57703,7 +57761,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             <span className="n">{mine.length}<small>{mine.length === 1 ? "job" : "jobs"}</small></span>
             <small className="s">{mine.length ? `${asF} as foreman · ${asL} as lead` : "not named on a job"}{upFor(n) ? ` · ${upFor(n)} upcoming` : ""}</small></button>); })}</div>
       </div> : null}
-      <div className="od-white od-pad">
+      {jobsStage !== "__up" && <div className="od-white od-pad">
         <input className="od-q" type="search" value={jobsQ} onChange={e => setJobsQ(e.target.value)} placeholder="Filter by job, number, address, GC, foreman or lead" aria-label="Filter jobs"/>
         <div className="od-tablewrap">
           <div className="od-table jobs">
@@ -57726,8 +57784,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             {!list.length && <div className="od-empty">No jobs match.</div>}
           </div>
         </div>
-      </div>
-      {mode !== "commercial" && <div className="od-white od-pad od-upc">
+      </div>}
+      {mode !== "commercial" && (!jobsStage || jobsStage === "__up") && <div className="od-white od-pad od-upc">
         <div className="od-ct">Upcoming<small>{odPlural(upAll.length, "job")} on the Upcoming board{fmLabel ? ` · ${fmLabel.replace(/ \(foreman or lead\)$/, "")}` : ""} · {upNoFm.length} with no foreman · {upDated.length} with a start date</small></div>
         <div className="od-chips">
           <button type="button" aria-pressed={upFilter === "all"} onClick={() => setUpFilter("all")}>All <span>{upAll.length}</span></button>
@@ -58884,10 +58942,19 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   return (
     <div className={"odash" + (fview ? " fview" : "")} ref={odRoot} key={fview ? "fview" : "full"}>
       <style>{odDashCss()}</style>
+      <div className="od-shell">
+      <nav className="od-side" aria-label="Dashboard sections">
+        <div className="od-brand">Homestead<small>Office dashboard</small></div>
+        {OD_SECTIONS.map(sec => { const on = odSectionOf(tab).key === sec.key; const first = sec.views.find(([k]) => !(fview && OD_TABS_MONEY.has(k)));
+          return first ? <button type="button" key={sec.key} className={on ? "on" : ""} aria-current={on ? "page" : undefined} onClick={() => { if (!on) pickTab(sec.views.some(([k]) => k === tabPicked) ? tabPicked : first[0]); }}><Icon name={sec.icon} size={17}/><span>{sec.label}</span></button> : null; })}
+        <button type="button" className="od-myday" onClick={() => openApp("/?view=myday")}><Icon name="myday" size={17}/><span>My Day</span><Icon name="external" size={12}/></button>
+      </nav>
+      <div className="od-body">
       <div className="od-top">
-        <div className="od-tabs" role="tablist" aria-label="Dashboard views">
-          {OD_TABS.filter(([k]) => !(fview && OD_TABS_MONEY.has(k))).map(([k, l]) => <button type="button" role="tab" key={k} aria-selected={tab === k} onClick={() => pickTab(k)}>{l}</button>)}
-        </div>
+        {(() => { const sec = odSectionOf(tab), vs = sec.views.filter(([k]) => !(fview && OD_TABS_MONEY.has(k)));
+          return vs.length > 1 ? <div className="od-tabs" role="tablist" aria-label={`${sec.label} views`}>
+            {vs.map(([k, l]) => <button type="button" role="tab" key={k} aria-selected={tab === k} onClick={() => pickTab(k)}>{l}</button>)}
+          </div> : <h2 className="od-sech">{sec.label}</h2>; })()}
         <button type="button" className="od-fv" aria-pressed={fview} onClick={() => pickFview(!fview)}
           title={fview ? "Foreman view is on: no dollar amounts. Tap to show everything." : "Foreman view: hide every dollar amount before showing a foreman"}>
           <Icon name={fview ? "eyeOff" : "eye"} size={14}/><span className="t">Foreman view</span></button>
@@ -58929,6 +58996,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         <div className="od-panel">{main}</div>
         {tab === "costs" || tab === "meetings" ? null : <div className="od-panel">{right}</div>}
       </div>
+      </div>
+      </div>
       {sheetEl}
     </div>
   );
@@ -58957,7 +59026,7 @@ if (IS_DASH_PAGE) {
     if (t) t.setAttribute("content", "Dashboard");
     // v542: a light page — the phone's status bar matches it, not the crew app's dark one.
     const th = document.querySelector('meta[name="theme-color"]');
-    if (th) th.setAttribute("content", "#F7F4EE");
+    if (th) th.setAttribute("content", "#F3F5F8");
   } catch (e) {}
 }
 function DashPage({ ok, jobs, allJobs, users, needs, upcoming, identity, mode, setMode, canCommercial, onUpdateJob, onOpenJob, actions, onUpdateUpcoming, canManageUpcoming, foremenList }) {
@@ -58968,21 +59037,21 @@ function DashPage({ ok, jobs, allJobs, users, needs, upcoming, identity, mode, s
   return (
     <div className="od-page">
       <style>{`
-        .od-page{min-height:100vh;background:#F7F4EE;color:#292119;font-family:'DM Sans',sans-serif;padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(24px + env(safe-area-inset-bottom,0px))}
+        .od-page{min-height:100vh;background:#F3F5F8;color:#1C2029;font-family:'DM Sans',sans-serif;padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(24px + env(safe-area-inset-bottom,0px))}
         .od-page-h{max-width:1400px;margin:0 auto 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-        .od-brand{display:inline-flex;align-items:center;gap:12px;font-family:'Bebas Neue','DM Sans',sans-serif;font-size:26px;letter-spacing:.08em;line-height:1;color:#292119}
+        .od-brand{display:inline-flex;align-items:center;gap:12px;font-family:'Bebas Neue','DM Sans',sans-serif;font-size:26px;letter-spacing:.08em;line-height:1;color:#1C2029}
         .od-brand .wm{display:flex;flex-direction:column;gap:4px}
-        .od-brand .mk{width:44px;height:44px;border-radius:11px;object-fit:cover;flex:none;box-shadow:0 8px 20px -12px rgba(41,33,25,.5)}
-        .od-brand .sub{font-family:'DM Sans',sans-serif;font-size:11px;letter-spacing:.18em;font-weight:700;color:#7E5730;text-transform:uppercase}
+        .od-brand .mk{width:44px;height:44px;border-radius:11px;object-fit:cover;flex:none;box-shadow:0 8px 20px -12px rgba(27,33,45,.5)}
+        .od-brand .sub{font-family:'DM Sans',sans-serif;font-size:11px;letter-spacing:.18em;font-weight:700;color:#1A3F8C;text-transform:uppercase}
         .od-page-r{margin-left:auto;display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
-        .od-mode{display:inline-flex;background:${C.card};border:1px solid rgba(41,33,25,.12);border-radius:999px;padding:3px;gap:2px}
+        .od-mode{display:inline-flex;background:${C.card};border:1px solid rgba(27,33,45,.12);border-radius:999px;padding:3px;gap:2px}
         .od-mode button{border:0;border-radius:999px;padding:6px 12px;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;background:transparent;color:${C.dim}}
         .od-mode button[aria-pressed="true"]{background:${OD_A};color:#fff}
-        .od-app{color:${C.text};background:${C.card};font-size:13.5px;font-weight:700;text-decoration:none;border:1px solid rgba(41,33,25,.14);border-radius:999px;padding:6px 12px;white-space:nowrap}
-        .od-app:hover{border-color:rgba(142,99,54,.45)}
+        .od-app{color:${C.text};background:${C.card};font-size:13.5px;font-weight:700;text-decoration:none;border:1px solid rgba(27,33,45,.14);border-radius:999px;padding:6px 12px;white-space:nowrap}
+        .od-app:hover{border-color:rgba(37,99,201,.45)}
         .od-app .s{display:none}
         .od-add{display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-family:inherit;line-height:1.2}
-        .od-add:hover{border-color:rgba(142,99,54,.45)}
+        .od-add:hover{border-color:rgba(37,99,201,.45)}
         .od-bell{display:inline-flex}.od-bell button{background:${C.card}!important;min-width:32px;min-height:32px;justify-content:center}
         .od-page-h button:focus-visible,.od-page-h a:focus-visible{outline:2px solid ${OD_A};outline-offset:2px}
         .od-private{max-width:520px;margin:40px auto;background:${C.card};border:1px solid ${C.border};color:${C.text};border-radius:16px;padding:20px}
@@ -59044,7 +59113,7 @@ if (IS_MYJOBS_PAGE) {
     const t = document.querySelector('meta[name="apple-mobile-web-app-title"]');
     if (t) t.setAttribute("content", "My Jobs");
     const th = document.querySelector('meta[name="theme-color"]');
-    if (th) th.setAttribute("content", "#F7F4EE");
+    if (th) th.setAttribute("content", "#F3F5F8");
   } catch (e) {}
 }
 const mjStageOf = (j) => { try { const sec = (isCommercial(j) ? COMM_STAGE_SECTIONS : STAGE_SECTIONS).find(x => x.test(j)); return sec ? sec.label : ""; } catch (e) { return ""; } };
@@ -67799,6 +67868,8 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 ---
 
 - **Meetings: once a meeting is over, adds go on next week's** · 'in-flight 2026-12-03' · 'SW v712' · 'weekFor' · 'forWeek' · 'mtgLandsOn' · 'mtgLaterItems' · Koy 2026-12-02 (a crew member texted that an add for next week landed on this week's): *"how about if the meeting is over, so at 7am it goes to the next weeks automatically if someone is adding stuff"* and *"need this to be as easy as possible to add to"*. Every meeting item is now for one week's meeting ('forWeek', set by the server on Denver time). A meeting counts as over at Lead Wed 7:00 AM, Foreman Wed 8:00 AM, Scramble Tue 5:00 PM, Strategy Fri 9:00 AM; after that, adds go on next week's. The box and the + Meeting sheet say where an add goes ("Goes on next week · Wed 12/9"); the toast says it again. Each section lists next week's items under a Next week heading until the new week starts (Monday). Items saved before v712 get their week from when they were added, the same rule. Move to this week / Move to next week under an item (who added it, or an admin; meetingsApi action 'week'). My Day's Meetings card counts next week's separately. Test 'scripts/meeting-items-test.js' (cut-overs, summer time, old items, the move). Guide 'meetings.html'. **Why it won't lose data:** adds one field ('forWeek', plus movedBy / movedAt on a move) to new or moved items; nothing is deleted or rewritten, no rules change, old items are only read.
+
+- **Dashboard in six sections: a sidebar with Today, Jobs, Money, Quality, Meetings and Claude, a My Day link, Today numbers and Jobs tap filters** · 'in-flight 2026-12-03' · 'SW v711' · 'OD_SECTIONS' · 'odSectionOf' · 'OfficeDash' · Koy 2026-12-02 on the dashboard mock-up (claude.ai/artifact/1bazrFwkfSCJZjbyrYFLHb): *"Build it"*. **Sidebar:** the twelve tabs become six sections in a left sidebar (a scrolling row across the top under 980 px): **Today** (Today = the old Overview, People, Activity), **Jobs** (the jobs table, Calendar = the old Schedule), **Money** (Job Costs, Goals; Goals still hides in Foreman view), **Quality**, **Meetings**, **Claude** (Claude, Automations, Shared links). A section with more than one view shows a small picker at the top; the stored tab key still opens the same view. **My Day** at the foot of the sidebar opens '/?view=myday'. The picked view is blue (the page's one accent). **Today:** three numbers lead: decisions waiting (the Needs you counts added up; tap opens My Day), out today (approved time off), active jobs nobody is scheduled on today (from the Crew Planner strip). **Jobs:** a second chip row of tap filters on the one table: Upcoming (shows the Upcoming list in place of the table), Starts in 2 weeks (the Schedule's start entries), Needs a date ('needsDate'), Past their date (passed starts and return trips), Waiting on GC / inspection / us ('odJobWaiting'). The Upcoming list shows under All and under its chip. Nothing was removed: every old tab is a view. **Colour** (Koy on the preview: *"looking really good, i hate the brown though"*): the copper accent 'OD_A' is now a deep blue (#1E4FAF), the rust 'OD_O' is indigo, and the page's warm browns and tans (background glow, ink, lines, the meeting panels and the standalone page) are cool greys. Guide 'dashboard.html'. **Why it won't lose data:** display only; no save path, rules, function or data shape changed.
 
 - **Dashboard: Where it is matches the job card; Upcoming jobs follow their foreman** · 'in-flight 2026-12-03' · 'SW v710' · 'odPhase' · 'odPhaseByStatus' · 'odUpcomingFor' · 'upcomingFor' · 'MyJobsPage' · Koy 2026-12-02: *"the jobs statuss are not correct, stratton for example says finish in progress but inside of the job card on finish it sats awaiting start date"*, then *"yes match job card"*, and *"also need to make it when a foreman is assigned an upcoming jobs it assigns to them in their filter and view"*. **Status:** 'odPhase' no longer moves a job to Rough / Finish in progress because daily updates or closed punch exist under a not-started status (959 Stratton Residence: finish Awaiting Start Date, finish updates and punch done 9/18, read "Finish in progress"). The stage is now what the card's rough / finish status gives ('odPhaseByStatus'); the logged work is a separate 'behind' flag '{ phase, at, note }' shown as a small **Work logged** pill beside the status, in the Active jobs list and the job panel, and in Needs attention › Status is behind the work logged. The "Rough done, finish next" and "Rough not started" notes lead with the card's own words ("Finish: Awaiting Start Date"). Starts in the schedule keep their old meaning (logged work still counts as started, read from 'behind'). **Upcoming:** with a foreman, crew or No foreman picked in the dashboard filter, the Jobs tab's Upcoming section shows only those rows ('odUpcomingFor'); Foremen cards and the crew strip show "N upcoming"; My Jobs (and the My jobs fold on My Day) has a read-only **Upcoming** group: job number and name, projected start, Estimated / Confirmed. Tests: 'odash-model-test.js' (Stratton shape, rough-behind, a real Finish in progress, filter by person / crew / No foreman), 'my-jobs-test.js'. Guides 'dashboard.html', 'myday.html'. **Why it won't lose data:** display only; no save path, stage or status write, rules, function or data shape changed.
 
