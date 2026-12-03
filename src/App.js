@@ -56260,6 +56260,10 @@ function odDashCss() {
         .odash *{box-sizing:border-box}
         .odash button{font:inherit;color:inherit}
         .odash .od-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+        .odash .od-sortby{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 4px;font-size:13px;font-weight:700;color:var(--dim)}
+        .odash .od-sortby select{font:inherit;font-size:14px;font-weight:600;color:var(--ink);min-height:38px;border:1px solid var(--line);border-radius:10px;padding:4px 10px;background:#fff}
+        .odash .od-sortby small{font-weight:500}
+        .odash .od-table .c small.cst{display:block;color:${OD_B};font-weight:700}
         .odash .od-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 12px}
         .odash .od-kpi{display:flex;flex-direction:column;gap:2px;padding:14px 16px;text-align:left;font:inherit;color:var(--ink);border-radius:14px}
         .odash button.od-kpi{cursor:pointer;border:1px solid var(--line)}
@@ -56962,7 +56966,27 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   // v581: folded groups on the Schedule / Quality tabs (every new group starts closed, per device session only).
   const [fold, setFold] = useState(() => new Set());
   const flipFold = (k) => setFold(prev => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; });
-  const [jobsSort, setJobsSort] = useState({ key: "last", dir: -1 });
+  // v714 (Koy 2026-12-02: "auto-sort by closest date ... Closest date should be the main one"): soonest next date first.
+  const [jobsSort, setJobsSort] = useState({ key: "next", dir: 1 });
+  // v714: the Job Costs pull (settings/phaseCosts + goalsSimpro), read once when the Jobs tab opens, for the
+  // Margin % and Hours vs bid sorts. Read-only; same docs the Job Costs view reads.
+  const [jobsCost, setJobsCost] = useState(null);
+  useEffect(() => {
+    if (tab !== "jobs" || jobsCost) return undefined;
+    let dead = false;
+    Promise.all([getDoc(doc(db, "settings", "phaseCosts")), getDoc(doc(db, "settings", "goalsSimpro"))]).then(([pc, gs]) => {
+      if (dead) return;
+      const rows = pc.exists() && Array.isArray((pc.data() || {}).rows) ? pc.data().rows : [];
+      const goals = gs.exists() ? ((gs.data() || {}).jobs || null) : null;
+      const out = {};
+      odCostsJoin(rows, jobs, goals).forEach(r => {
+        const pct = odCostsJobPct(r), est = (r.rough_hrsEst || 0) + (r.finish_hrsEst || 0), used = (r.rough_hrsUsed || 0) + (r.finish_hrsUsed || 0);
+        out[String(r.no)] = { m: pct.all_mAct != null && isFinite(pct.all_mAct) ? pct.all_mAct : null, h: est > 0 ? used / est : null };
+      });
+      setJobsCost(out);
+    }, () => { if (!dead) setJobsCost({}); });
+    return () => { dead = true; };
+  }, [tab]); // eslint-disable-line
   const [jobsCrewOpen, setJobsCrewOpen] = useState(() => new Set());   // v571: which crew folds are open on the Jobs tab
   const [actQOpen, setActQOpen] = useState(() => new Set());           // v580: which Open-questions folds are open on Activity
   const [jobsStage, setJobsStage] = useState("");
@@ -57664,14 +57688,19 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const waitCache = {}, daysCache = {};
     const waitOf = (j) => waitCache[j.id] || (waitCache[j.id] = odJobWaiting(j, { users, needs, now: d.now }));
     const daysOf = (j) => (j.id in daysCache) ? daysCache[j.id] : (daysCache[j.id] = odDaysInStage(j, d.secOf(j), d.now));
+    const costOf = (j) => (jobsCost && jobsCost[String(j.simproNo || "").trim()]) || null;
+    const noOf = (j) => { const n = parseInt(String(j.simproNo || "").replace(/^#/, ""), 10); return isFinite(n) ? n : 9e9; };
     const val = {
+      no: j => noOf(j), margin: j => { const c = costOf(j); return c && c.m != null ? c.m : 9e9; }, hrs: j => { const c = costOf(j); return c && c.h != null ? c.h : -1; },
       name: j => String(j.name || "").toLowerCase(), foreman: j => String(j.foreman || "~").toLowerCase(), stage: j => d.secIdx(j),
       days: j => { const x = daysOf(j); return x ? x.days : -1; }, wait: j => { const w = waitOf(j); return w.length ? OD_WAIT_RANK[w[0].k] : 9; },
       cos: j => d.info[j.id].openCos.length, next: j => d.nextOf[j.id] ? d.nextOf[j.id].at.getTime() : 9e15, last: j => d.lastAct[j.id] ? d.lastAct[j.id].getTime() : 0,
     };
-    const f = val[jobsSort.key] || val.last;
+    const f = val[jobsSort.key] || val.next;
     list = list.slice().sort((a, b) => { const x = f(a), y = f(b); return (x < y ? -1 : x > y ? 1 : 0) * jobsSort.dir; });
-    const sortBy = (key) => setJobsSort(s => ({ key, dir: s.key === key ? -s.dir : (key === "last" || key === "days" || key === "cos" ? -1 : 1) }));
+    const sortBy = (key) => setJobsSort(s => ({ key, dir: s.key === key ? -s.dir : (key === "last" || key === "days" || key === "cos" || key === "hrs" ? -1 : 1) }));
+    // v714 sort picker. Each pick's natural order: soonest date, A to Z, lowest job #, stage order, lowest margin, most over its hours.
+    const SORTS = [["next", "Closest date", 1], ["foreman", "Foreman", 1], ["no", "Job number", 1], ["stage", "Stage", 1], ["margin", "Margin % (low first)", 1], ["hrs", "Hours vs bid (most over first)", -1], ["last", "Last work", -1]];
     const H = ({ k, children }) => <button type="button" className={"th" + (jobsSort.key === k ? " on" : "")} onClick={() => sortBy(k)}>{children}{jobsSort.key === k ? (jobsSort.dir > 0 ? " ↑" : " ↓") : ""}</button>;
     // v571: with nothing picked, the table folds into crews (a job once: its foreman's crew, else its lead's), counts on the header, closed until tapped.
     const grouped = !foreman && !jq && !jobsStage && d.crews.length > 0;
@@ -57763,6 +57792,13 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       </div> : null}
       {jobsStage !== "__up" && <div className="od-white od-pad">
         <input className="od-q" type="search" value={jobsQ} onChange={e => setJobsQ(e.target.value)} placeholder="Filter by job, number, address, GC, foreman or lead" aria-label="Filter jobs"/>
+        <label className="od-sortby"><span>Sort by</span>
+          <select value={SORTS.some(x => x[0] === jobsSort.key) ? jobsSort.key : ""} onChange={e => { const x = SORTS.find(y => y[0] === e.target.value); if (x) setJobsSort({ key: x[0], dir: x[2] }); }} aria-label="Sort jobs by">
+            {SORTS.some(x => x[0] === jobsSort.key) ? null : <option value="">Column you tapped</option>}
+            {SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+          {(jobsSort.key === "margin" || jobsSort.key === "hrs") && !jobsCost ? <small>reading Job Costs…</small> : null}
+        </label>
         <div className="od-tablewrap">
           <div className="od-table jobs">
             <div className="tr hd"><H k="name">Job</H><H k="foreman">Foreman · Lead</H><H k="stage">Where it is</H><H k="days">Days in stage</H><H k="wait">Waiting on</H><H k="cos">COs</H><H k="next">Next date</H><H k="last">Last work</H></div>
@@ -57771,7 +57807,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                 <span className="c nm"><b>{x.hdr}</b><small>{x.sub}</small></span><span className="c">{x.n} {x.n === 1 ? "job" : "jobs"}</span><span className="c st"></span><span className="c num"></span><span className="c">{x.waiting ? `${x.waiting} waiting` : "—"}</span><span className="c num"></span><span className="c"></span><span className="c">{x.open ? "Hide" : "Show"}</span>
               </button>) : ((j) => { const s = d.secOf(j), nx = d.nextOf[j.id], la = d.lastAct[j.id], co = coCell(j), pw = planWaitingOn(j), nr = d.notReadyIds.has(j.id), wt = waitText(j, s), inote = inspNote(j, s), ds = daysOf(j), w = waitOf(j); return (
               <button type="button" className="tr" key={j.id} onClick={() => openJob(j)}>
-                <span className="c nm"><b>{j.name}</b><small>{[j.simproNo && "#" + j.simproNo, j.address].filter(Boolean).join(" · ")}</small>{pw.length ? <small className="flag">{pw.length > 1 ? `${pw.length} plans waiting` : "Plan waiting"}</small> : null}</span>
+                <span className="c nm"><b>{j.name}</b><small>{[j.simproNo && "#" + j.simproNo, j.address].filter(Boolean).join(" · ")}</small>{(jobsSort.key === "margin" || jobsSort.key === "hrs") && jobsCost ? <small className="cst">{(() => { const c = costOf(j); if (!c) return "Not in Job Costs"; return jobsSort.key === "margin" ? (c.m != null ? `Margin ${Math.round(c.m * 100)}%` : "No margin yet") : (c.h != null ? `Hours ${Math.round(c.h * 100)}% of bid` : "No hours bid"); })()}</small> : null}{pw.length ? <small className="flag">{pw.length > 1 ? `${pw.length} plans waiting` : "Plan waiting"}</small> : null}</span>
                 <span className="c">{j.foreman || "—"}{j.lead && !sameName(j.lead, j.foreman) ? <small className="ld">lead {odFirst(j.lead)}</small> : null}</span>
                 <span className="c st"><em className="pill" style={{ "--c": s ? s.color : OD_GREY }}>{s ? s.label : "—"}</em>{s && s.behind ? <small className="bh" title={s.behind.note}>Work logged {odShort(s.behind.at)}</small> : null}{s && s.note ? <small>{s.note}</small> : null}{inote ? <small>{inote}</small> : null}{wt ? <small>{wt}</small> : null}{d.prepOpen(j) && s && s.key !== "prep" ? <small>Prep not finished</small> : null}</span>
                 <span className="c num">{ds ? <>{ds.days} d<small>{ds.src} {odShort(ds.at)}</small></> : "—"}</span>

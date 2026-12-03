@@ -566,5 +566,8 @@ if (require.main === module) {
     assert.strictEqual(X.odSectionOf("schedule").key, "jobs", "the Schedule calendar sits under Jobs");
     assert.strictEqual(X.odSectionOf("nope").key, "today", "an unknown key falls back to Today");
   }
+  // v714: the Jobs table opens sorted by the closest date, and the picker offers Koy's sorts.
+  assert.ok(/useState\(\{ key: "next", dir: 1 \}\)/.test(src), "Jobs opens sorted soonest date first");
+  assert.ok(/const SORTS = \[\["next", "Closest date", 1\], \["foreman", "Foreman", 1\], \["no", "Job number", 1\], \["stage", "Stage", 1\], \["margin", "Margin % \(low first\)", 1\], \["hrs", "Hours vs bid \(most over first\)", -1\]/.test(src), "the sort picker's options");
   console.log("odash-model-test: all checks passed");
 }
