@@ -9002,3 +9002,86 @@ exports.crewScoresRelease = functions.runWith({ timeoutSeconds: 120 }).https.onC
   functions.logger.info("crewScoresRelease", { roundId: r.roundId, people: r.people, by: user.name });
   return { ok: true, ..._myScores.releaseStatus(answers, today, current, { roundId: r.roundId, startsOn: r.startsOn, endsOn: r.endsOn, people: r.people, releasedAt: nowIso, releasedBy: user.name }) };
 });
+
+// ─── Year in Review + Crew stats (SW v719) ───────────────────────────────────
+// Koy, 2026-12-03: each guy gets his own Year in Review in the app with a way back in, and Koy
+// gets "a view of all of the stats and everyone ranking in the dashboard ... literally every
+// trackable statistic shown, including for me". One server-only doc per year, yearReview/<year>,
+// rebuilt every night from Simpro time + the jobs (punch, return trips, inspections, change
+// orders) and on Koy's Refresh. Phones never read it (rules: false); myYearReview gives a person
+// their own year plus the team page (his own live PIN), yearReviewAll gives the office everyone
+// (admin PIN, admin access only; foremen are refused). Hours and counts only: no dollar figure is
+// read or written. Pure logic + tests: functions/yearReview.js, scripts/year-review-test.js.
+const _yr = require("./yearReview.js");
+const yrDenverDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+async function yrPaged(pathOf, maxPages) {
+  let rows = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const r = await simproReqWithRetry("GET", pathOf(page));
+    if (!r.ok || !Array.isArray(r.data)) { if (page === 1) throw new Error(`Simpro ${r.status} on ${pathOf(page).split("?")[0]}`); break; }
+    rows = rows.concat(r.data);
+    if (r.data.length < 250) break;
+  }
+  return rows;
+}
+async function yrSimJobs(nums) {
+  const out = {}, siteOf = {};
+  for (let i = 0; i < nums.length; i += 60) {
+    const ids = nums.slice(i, i + 60).join(",");
+    const r = await simproReqWithRetry("GET", `/jobs/?ID=in(${ids})&columns=ID,Name,Site&pageSize=250`);
+    (Array.isArray(r.data) ? r.data : []).forEach(j => { out[String(j.ID)] = { name: String(j.Name || ""), city: "" }; if (j.Site && j.Site.ID) siteOf[String(j.ID)] = String(j.Site.ID); });
+  }
+  const sites = Array.from(new Set(Object.values(siteOf))), city = {};
+  for (let i = 0; i < sites.length; i += 60) {
+    const r = await simproReqWithRetry("GET", `/sites/?ID=in(${sites.slice(i, i + 60).join(",")})&columns=ID,Address&pageSize=250`);
+    (Array.isArray(r.data) ? r.data : []).forEach(s => { city[String(s.ID)] = String((s.Address && s.Address.City) || ""); });
+  }
+  Object.entries(siteOf).forEach(([n, sid]) => { if (out[n]) out[n].city = city[sid] || ""; });   // city only, never the street
+  return out;
+}
+async function buildYearReview(year) {
+  const today = yrDenverDay();
+  const to = year < today.slice(0, 4) ? `${year}-12-31` : today;
+  const [users, jobsSnap, schedules, closed] = await Promise.all([
+    getUsers(),
+    db.collection("jobs").get(),
+    yrPaged(p => `/schedules/?pageSize=250&page=${p}&Date=between(${year}-01-01,${to})&columns=ID,Type,Reference,TotalHours,Date,Staff`, 80),
+    yrPaged(p => `/jobs/?pageSize=250&page=${p}&CompletedDate=between(${year}-01-01,${to})&columns=ID`, 10).catch(() => null),
+  ]);
+  const jobs = jobsSnap.docs.map(d => { const j = d.data() && d.data().data; return j ? { ...applyPunchTicks(j), id: d.id } : null; }).filter(Boolean);
+  const nums = Array.from(new Set(schedules.filter(s => s && s.Type === "job").map(s => String(s.Reference || "").split("-")[0]).filter(n => /^\d{1,7}$/.test(n))));
+  const simJobs = await yrSimJobs(nums);
+  const doc = _yr.build({ year, today: to, users, schedules, jobs, simJobs, jobsClosed: closed ? closed.length : null });
+  const builtAt = new Date().toISOString();
+  await db.collection("yearReview").doc(String(year)).set({ ...doc, builtAt });
+  functions.logger.info("yearReview built", { year, people: Object.keys(doc.people).length, rows: schedules.length, jobs: jobs.length });
+  return { ...doc, builtAt };
+}
+async function yrRead(year) {
+  const s = await db.collection("yearReview").doc(String(year)).get();
+  return s.exists ? s.data() : null;
+}
+const yrYearOf = (data) => { const y = String((data && data.year) || ""); return /^20\d{2}$/.test(y) ? y : _yr.reviewYear(yrDenverDay()); };
+exports.yearReviewNightly = functions.runWith({ timeoutSeconds: 540, memory: "1GB" })
+  .pubsub.schedule("30 2 * * *").timeZone(TZ)
+  .onRun(async () => {
+    const today = yrDenverDay(), year = today.slice(0, 4);
+    await buildYearReview(year);
+    // Early January: finish last year with its last days of December, once.
+    if (today.slice(5) <= "01-03") await buildYearReview(String(+year - 1));
+    return null;
+  });
+// A person's own year + the team page.
+exports.myYearReview = functions.https.onCall(async (data) => {
+  const user = await requireMember(data);
+  const doc = await yrRead(yrYearOf(data));
+  return _yr.forMember(doc, String(user.id || ""));
+});
+// Everyone, for the dashboard's Crew stats (admin access only). mode "rebuild" runs the build now.
+exports.yearReviewAll = functions.runWith({ timeoutSeconds: 300, memory: "1GB" }).https.onCall(async (data) => {
+  const user = await requireAdmin(data);
+  if (!(user.id === "koy" || gcAdminAccessOf(user) === "admin")) throw new functions.https.HttpsError("permission-denied", "Crew stats are for the office.");
+  const year = yrYearOf(data);
+  const doc = data && data.mode === "rebuild" ? await buildYearReview(year) : await yrRead(year);
+  return _yr.forAdmin(doc);
+});

@@ -1,0 +1,89 @@
+// scripts/year-review-test.js — Year in Review / Crew stats (SW v719). Runs the exact file the
+// Cloud Functions ship (functions/yearReview.js) on a small hand-made year.
+const assert = require("assert");
+const YR = require("../functions/yearReview.js");
+let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
+const eq = (a, b, m) => { assert.deepStrictEqual(a, b, m); n++; };
+
+eq(YR.ymd("4/22/2026"), "2026-04-22", "M/D/YYYY");
+eq(YR.ymd("2026-04-02T10:00:00Z"), "2026-04-02", "ISO");
+eq(YR.ymd("junk"), "", "junk");
+eq(YR.reviewYear("2027-01-10"), "2026", "January looks back");
+eq(YR.reviewYear("2026-12-15"), "2026", "December is this year");
+ok(YR.eligible({ id: "koy", name: "Koy" }), "Koy has a year");
+ok(!YR.eligible({ id: "j", name: "Josh", title: "admin" }), "office has none");
+ok(!YR.eligible({ id: "z", name: "Zane", title: "foreman", division: "commercial" }), "commercial has none");
+ok(!YR.eligible({ id: "p", name: "Paul", title: "foreman", access: "contractor" }), "contractors have none");
+
+const users = [
+  { id: "koy", name: "Koy Wilkinson" },
+  { id: "k", name: "Keegan Wilkinson", title: "foreman" },
+  { id: "a", name: "Austin Schut", title: "lead", foremanId: "k" },
+  { id: "z", name: "Zane Watkins", title: "foreman", division: "commercial" },
+  { id: "x", name: "Old Guy", title: "crew", active: false },
+];
+const row = (name, Type, Reference, TotalHours, Date) => ({ Type, Reference, TotalHours, Date, Staff: { Name: name } });
+const schedules = [
+  // Keegan: a 44-hour week on 1438 with Austin, a Friday, lunch and PTO that don't count
+  row("Keegan Wilkinson", "job", "1438-1", 11, "2026-03-02"), row("Keegan Wilkinson", "job", "1438-1", 11, "2026-03-03"),
+  row("Keegan Wilkinson", "job", "1438-1", 11, "2026-03-04"), row("Keegan Wilkinson", "job", "1438-1", 11, "2026-03-05"),
+  row("Keegan Wilkinson", "job", "929-2", 4, "2026-03-06"), row("Keegan Wilkinson", "activity", "42", 1, "2026-03-06"),
+  row("Keegan Wilkinson", "activity", "7", 10, "2026-03-09"),
+  row("Austin Schut", "job", "1438-1", 10, "2026-03-02"), row("Austin Schut", "job", "1438-1", 10, "2026-03-03"),
+  // Koy: office time counts as work, a quote counts, last year and next week don't
+  row("Koy Wilkinson", "activity", "41", 6, "2026-03-02"), row("Koy Wilkinson", "job", "929-2", 3, "2026-03-02"),
+  row("Koy Wilkinson", "quote", "3172-1", 2, "2026-03-10"),
+  row("Koy Wilkinson", "job", "929-2", 9, "2025-12-31"), row("Koy Wilkinson", "job", "929-2", 9, "2026-12-20"),
+  // commercial and inactive people are skipped
+  row("Zane Watkins", "job", "1438-1", 10, "2026-03-02"), row("Old Guy", "job", "1438-1", 10, "2026-03-02"),
+];
+const jobs = [{
+  id: "j1", simproNo: "1438", name: "Miller", foreman: "Keegan Wilkinson", lead: "Austin Schut",
+  roughPunch: { main: { general: [
+    { done: true, checkedBy: "Keegan Wilkinson", checkedAt: "4/22/2026", photos: ["p"] },
+    { done: true, checkedBy: "Keegan", checkedAt: "2026-05-01" },
+    { done: true, checkedBy: "Keegan Wilkinson", checkedAt: "12/30/2025" },
+    { done: false, checkedBy: "Keegan Wilkinson", checkedAt: "4/22/2026", addedBy: "Koy", addedAt: "2026-04-01" },
+  ], rooms: [{ items: [{ done: true, checkedBy: "Austin Schut", checkedAt: "4/23/2026" }] }] },
+    extra_ext_1: { general: [{ done: true, checkedBy: "Austin Schut", checkedAt: "4/24/2026" }] } },
+  finishPunch: { upper: [], main: [], basement: [] },
+  returnTrips: [
+    { status: "complete", assignedTo: "Keegan Wilkinson", signedOffDate: "5/13/2026", signedOffBy: "Koy Wilkinson", photos: [1, 2], punch: [{ done: true, checkedBy: "Austin Schut", checkedAt: "5/6/2026" }] },
+    { status: "scheduled", assignedTo: "Keegan Wilkinson", statusDate: "5/20/2026" },
+  ],
+  roughInspectionResult: "pass", roughInspectionDate: "2026-04-30",
+  finalInspectionAttempts: [{ result: "fail", date: "2026-10-01" }, { result: "pass", date: "2026-10-08" }],
+  changeOrders: [{ createdAt: "8/10/2026", createdBy: "Koy" }, { date: "01/02/25" }],
+}];
+const doc = YR.build({ year: 2026, today: "2026-12-02", users, schedules, jobs, simJobs: { "1438": { name: "Miller Residence - Alpine", city: "ALPINE" }, "929": { name: "Cowdrey", city: "provo" } }, jobsClosed: 3 });
+const K = doc.people.k, A = doc.people.a, Koy = doc.people.koy;
+eq(Object.keys(doc.people).sort(), ["a", "k", "koy"], "only eligible people with time");
+eq([K.hours, K.jobHours, K.days, K.jobs], [48, 48, 5, 2], "Keegan's hours skip lunch and PTO");
+eq([K.otWeeks, K.otHours, K.friSat], [1, 8, 1], "one 48-hour week, one Friday");
+eq(K.top[0], { n: "1438", name: "Miller Residence - Alpine", h: 44, d: 4 }, "top job with its Simpro name");
+eq(K.mates[0], { id: "a", name: "Austin Schut", d: 2 }, "Austin, two days together");
+eq(K.cities.map(c => c.c), ["Alpine", "Provo"], "cities in title case, hours order");
+eq([K.punch, K.punchPh.rough, K.punchPhotos], [2, 2, 1], "Keegan: 2 this year, short name counted, 2025 skipped");
+eq([A.punch, A.punchPh.trip], [3, 1], "Austin: room, extra floor and trip punch");
+eq([K.trips, K.tripPhotos, Koy.tripsSigned], [1, 2, 1], "complete trips only; Koy signed it off");
+eq(Koy.punchAdded, 1, "items Koy added");
+eq(Koy.cosMade, 1, "change order by Koy, this year only");
+eq([Koy.hours, Koy.office, Koy.quote, Koy.jobHours], [11, 6, 2, 3], "Koy: office and quote count, other years don't");
+eq(K.ran, { jobs: 1, roughPass: 1, finalPass: 1, fails: 1, cos: 1, q: 0 }, "Keegan ran 1438: rough pass, final fail then pass");
+eq(A.ran.jobs, 1, "the lead ran it too");
+eq(K.crew, "Keegan Wilkinson", "a foreman is his own crew");
+eq(A.crew, "Keegan Wilkinson", "a lead sits with his foreman");
+eq(doc.team.crewInsp["Keegan Wilkinson"], { roughPass: 1, finalPass: 1, fail: 1 }, "inspections by crew");
+eq([doc.team.hours, doc.team.jobsWorked, doc.team.jobsClosed, doc.team.trips, doc.team.cos], [71, 2, 3, 1, 1], "team totals");
+eq(doc.team.bigCrewDay.ppl, 2, "two people, one job, one day");
+const mine = YR.forMember(doc, "a");
+ok(mine.me && mine.me.id === "a" && !("people" in mine), "a member gets his own year, not everyone's");
+eq(mine.ranks.jobHours, 2, "Austin is second for hours on jobs");
+ok(mine.leaders.punch[0].name === "Austin Schut", "the team page's top three");
+const all = YR.forAdmin(doc);
+eq(all.people.length, 3, "the office sees everyone");
+ok(all.people.every(p => p.ranks && p.ranks.jobHours >= 1), "with every rank");
+eq(YR.forMember(null, "a"), { ok: true, ready: false }, "not built yet");
+ok(!JSON.stringify(doc).includes("$"), "no dollar figure anywhere");
+
+console.log(`year-review-test: ${n} checks passed`);

@@ -561,7 +561,8 @@ if (require.main === module) {
   // v711: the six sections hold every old tab exactly once, so nothing is lost.
   {
     const keys = X.OD_SECTIONS.flatMap(s => s.views.map(v => v[0]));
-    eq(X.OD_SECTIONS.map(s => s.key), ["today", "jobs", "money", "quality", "meetings", "claude"], "six sections, in the mock-up's order");
+    // v719: Crew stats is a seventh section, after Quality (Koy 2026-12-03, "a view of all of the stats ... in the dashboard").
+    eq(X.OD_SECTIONS.map(s => s.key), ["today", "jobs", "money", "quality", "stats", "meetings", "claude"], "seven sections: the mock-up's six plus Crew stats");
     eq(keys.slice().sort(), X.OD_TABS.map(t => t[0]).sort(), "every old tab is a view in one section");
     assert.strictEqual(new Set(keys).size, keys.length, "no tab in two sections");
     assert.strictEqual(X.odSectionOf("schedule").key, "jobs", "the Schedule calendar sits under Jobs");

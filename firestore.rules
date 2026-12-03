@@ -454,6 +454,12 @@ service cloud.firestore {
     match /myGoals/{id} {
       allow read, write: if false;
     }
+    // Year in Review / Crew stats (v719): one doc per year with every person's hours and counts.
+    // Server-only: myYearReview (his own live PIN) and yearReviewAll (admin PIN) read it with the
+    // admin SDK; the nightly yearReviewNightly writes it.
+    match /yearReview/{id} {
+      allow read, write: if false;
+    }
 
     // ── EVERYTHING ELSE ───────────────────────────────────────────────────────
     // Deny all access to any other collection by default.

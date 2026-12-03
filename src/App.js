@@ -1,5 +1,6 @@
 // BUILD_v9_FIXED
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment, Component, createContext, useContext } from "react";
+import { YearReviewMyDay, CrewStats } from "./YearReview";   // v719 Year in Review + Crew stats
 import { createPortal } from "react-dom";
 import { Analytics } from "@vercel/analytics/react";
 import { initializeApp } from "firebase/app";
@@ -50402,7 +50403,7 @@ function PlansCard({ identity, users = [] }) {
 // (planFileByHand / planDismissByHand callables, name + PIN), Ask <foreman> to
 // import (one My Day task through the stamped needs write) and Run now on the
 // Wednesday / Friday meeting-prep docs (their existing test-trigger callables).
-const OD_TABS = [["overview","Overview"],["jobs","Jobs"],["activity","Activity"],["links","Shared links"],["schedule","Schedule"],["quality","Quality"],["people","People"],["meetings","Meetings"],["cc","Automations"],["claude","Claude"],["goals","Goals"],["costs","Job Costs"]];
+const OD_TABS = [["overview","Overview"],["jobs","Jobs"],["activity","Activity"],["links","Shared links"],["schedule","Schedule"],["quality","Quality"],["people","People"],["meetings","Meetings"],["cc","Automations"],["claude","Claude"],["goals","Goals"],["costs","Job Costs"],["stats","Crew stats"]];
 // v711 (Koy 2026-12-02, "Build it", from the dashboard mock-up): six sections in a sidebar, plus a My Day link.
 // Every old tab lives on inside a section as a view, so nothing is lost; the stored tab key still works.
 const OD_SECTIONS = [
@@ -50410,6 +50411,8 @@ const OD_SECTIONS = [
   { key: "jobs",     label: "Jobs",     icon: "hardHat",   views: [["jobs", "Jobs"], ["schedule", "Calendar"]] },
   { key: "money",    label: "Money",    icon: "dollarSign", views: [["costs", "Job Costs"], ["goals", "Goals"]] },
   { key: "quality",  label: "Quality",  icon: "checkCircle", views: [["quality", "Quality"]] },
+  // v719 (Koy 2026-12-03): "a view of all of the stats and everyone ranking in the dashboard".
+  { key: "stats",    label: "Crew stats", icon: "star",    views: [["stats", "Crew stats"]] },
   { key: "meetings", label: "Meetings", icon: "users",     views: [["meetings", "Meetings"]] },
   { key: "claude",   label: "Claude",   icon: "sliders",   views: [["claude", "Claude"], ["cc", "Automations"], ["links", "Shared links"]] },
 ];
@@ -58438,6 +58441,9 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   } else if (tab === "meetings") {
     // v648: the Weekly Scramble (OdMeetings above). Full width, like Job Costs.
     main = <OdMeetings jobs={jobs} needs={needs} upcoming={upcoming} users={users} identity={identity} flags={claudeWork} onOpenJob={openJob} onGoTab={pickTab} money={!fview}/>;
+  } else if (tab === "stats") {
+    // v719: every stat for everyone, from yearReview/<year> (yearReviewAll, admin PIN). Full width.
+    main = <CrewStats identity={identity} call={gcAdminCallable}/>;
   } else if (tab === "people") {
     // v582 (dashboard audit): the team by crew with what each person is on today, from the Crew Planner.
     // Gone: the activity heat map, the "On the app, no job touched" list and the My Day load card; the
@@ -59242,7 +59248,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       {/* v626: the app's own data is live; the Simpro figures are this morning's copy. Say when. */}
       <div className={"od-asof" + (simAsOf.stale ? " old" : "")} role={simAsOf.stale ? "alert" : undefined}><Icon name={simAsOf.stale ? "alertTriangle" : "clock"} size={12}/><span>{simAsOf.text}</span></div>
       {fview ? <div className="od-fvbar"><Icon name="eyeOff" size={14}/><span><b>Foreman view.</b> No dollar amounts on this page; hours and percentages only.</span></div> : null}
-      {tab !== "cc" && tab !== "claude" && tab !== "meetings" && (
+      {tab !== "cc" && tab !== "claude" && tab !== "meetings" && tab !== "stats" && (
         <div className={"od-ctrl" + (filtersOpen ? " open" : "")}>
           <button type="button" className="od-fbtn" aria-expanded={filtersOpen} aria-controls="od-fpanel" onClick={() => setFiltersOpen(o => !o)}>
             <Icon name="filter" size={14}/>Filters{nFilters ? <span className="ct" aria-label={`${nFilters} on`}>{nFilters}</span> : null}
@@ -59270,9 +59276,9 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           </div>
         </div>
       )}
-      <div className={"od-grid" + (tab === "costs" || tab === "meetings" ? " one" : "")}>
+      <div className={"od-grid" + (tab === "costs" || tab === "meetings" || tab === "stats" ? " one" : "")}>
         <div className="od-panel">{main}</div>
-        {tab === "costs" || tab === "meetings" ? null : <div className="od-panel">{right}</div>}
+        {tab === "costs" || tab === "meetings" || tab === "stats" ? null : <div className="od-panel">{right}</div>}
       </div>
       </div>
       </div>
@@ -68142,9 +68148,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-03 · App SW version: v718
+**Last manifest update:** 2026-12-03 · App SW version: v719
 ---
 
+- **Year in Review on My Day and Crew stats on the dashboard: every person's year in hours and counts, rebuilt nightly** · 'in-flight 2026-12-03' · 'SW v719' · 'src/YearReview.js' · 'YearReviewMyDay' · 'YearReviewDeck' · 'CrewStats' · 'functions/yearReview.js' · 'yearReviewNightly' · 'myYearReview' · 'yearReviewAll' · 'yearReview/<year>' · Koy, 2026-12-03, after the claude.ai mock-up on real data: *"Add any and all that you can think of. I want it to be as jam-packed with information as possible"*, *"lets give them a way to get back into it after they close it if they wanna see again. i also would love a view of all of the stats and everyone ranking in the dashboard, that i can always trakc and view"*, *"for the dashboard view i want literally every trackable statistic shown, including for me"*. **Data:** one server-only doc per year, 'yearReview/<year>', built every night at 2:30 AM Denver ('yearReviewNightly') and on Refresh now, from Simpro time (Jan 1 to today; jobs, quotes, In Office Work and Toolbox count as work, lunch / PTO / holidays / sick don't), every job doc (punch trees after applyPunchTicks by checkedBy / checkedAt, return trips complete by assignedTo / signedOffBy, inspections pass / fail this year, change orders, foreman / lead) and Simpro job names + the site's city (never the street). **Who:** active crew, lead, jrforeman, foreman and Koy; not contractors, not the commercial division, not the office. **Per person:** hours (on jobs, office, quotes, toolbox), days, jobs, average and longest day, 10+ hour days, weeks worked and weeks in a row, weeks over 40 and hours past 40, Fridays / Saturdays, solo days, top 5 jobs, first job, most days on one job, crewmates (top 5 and count), towns, punch checked off by phase / month / top job / photos, punch added, return trips (finished, jobs, photos, signed off), jobs ran with inspections passed / failed, change orders and questions on them, change orders started, and a rank on 12 stats. **Team:** hours by month and weekday, top 5 jobs, most people on one job and on one job in a day, towns, punch by month and top jobs, return trips, change orders, jobs closed in Simpro, inspections by crew, each crew's biggest job, top-three leaders. **My Day:** a 'Your <year> Year in Review' row (with the team rating rows) that opens a full-screen swipe deck (You / Team, about 12 + 10 cards, badges from real ranks, a share card); it shows to the crew from 'YIR_OPENS' (2026-12-15), pops up once per person per year, and stays on My Day as the way back in; the office sees it any time. **Dashboard:** a new 'Crew stats' section (sidebar, star): team tiles, leaderboards, one sortable table with 40+ columns for everyone incl. Koy with each person's rank, hours and punch by month for everyone, tap a name for their deck, Refresh now. **Access:** phones never read 'yearReview' (rules false); 'myYearReview' takes the person's own live PIN and returns only their year + the team page; 'yearReviewAll' takes the admin PIN and admin access (foremen refused). Hours and counts only, no dollar or margin figure exists in this data. Test 'scripts/year-review-test.js' (prebuild, 35 checks). Guides 'myday.html', 'dashboard.html'. Deploy-functions: yearReviewNightly,myYearReview,yearReviewAll. **Why it won't lose data:** the only write is the new server-only 'yearReview/<year>' doc; no job, need, settings or user doc, existing rule or data shape changed; Simpro and the jobs are read, never written.
 - **Claude › Sheets: Koy pastes his own links; kept on the server for his login alone** · 'in-flight 2026-12-03' · 'SW v718' · 'OdSheets' · 'functions/claudeSheets.js' · 'claudeSheets' · 'claude_sheets/koy' · Koy 2026-12-02 (relayed): *"i dont want everyone able to access my bonus tracker as example"*; 2026-12-03: *"lets just make it so i paste every link i guess and so i can paste nore links in the futre without having to update the dashboard and re deploy"*. **Sheets** (Claude section, Koy's view, a fold under One-on-Ones): paste a Google Sheets, Docs, Slides, Drive or Gmail link with an optional name and press **Add**, or paste several, one per line ('Name | link', 'Name, link' or just the link). Each row opens in a new tab and has **Rename** and **Remove** (asks first; the sheet stays in Google). The same file twice is one row; lines that aren't Google links are left out and counted. A find box shows past 8 links. **Locked on the server:** the links are kept in one doc, 'claude_sheets/koy', which 'firestore.rules' closes to every browser; the new callable 'claudeSheets' (list / add / rename / remove, in a transaction) takes a live admin PIN and then Koy's own record (id koy), so no other admin, foreman or crew member can read or change them, and no link is in the app or the repo. Adding links needs no app update. The **Koy Bonus Tracker card left Automations' 'OD_DOCS'**, so its link is no longer in the app bundle. Not changed here (Koy's separate pick): the open team list with PINs and the open Job Costs dollars. Test 'scripts/claude-sheets-test.js' (prebuild, 11 checks: Google links only, one row per file, names, rename and remove, Koy-only, the callable's gate and transaction, the rules block, no bonus link in src/App.js); 'odash-model-test' updated. Guide 'dashboard.html'. Deploy-functions: claudeSheets. **Why it won't lose data:** the only new write is the claude_sheets/koy doc, through the server, in a transaction; no job, need or settings doc, rule for an existing collection, or data shape changed.
 
 - **My Day: From Claude at the top, one card per job, answered right there** · 'in-flight 2026-12-03' · 'SW v717' · 'MyDayFromClaude' · 'src/myDayClaude.js' · 'fromClaudeCards' · 'claudeWork' · 'claudeFlagAnswer' · Koy (main chat, 2026-12-02 10:26pm, on the mock-up claude.ai/artifact/E5D3Y8DY45fiCXYHcdQPcs): *"correct build the mock up i though t we already had this planced"*. Why: Needs you on the Claude tab had 113 open flags and wasn't getting checked; My Day is where he works. **What:** My Day opens with a **From Claude** section above everything else: the open Needs you flags (the same admin-PIN 'claudeWork' read as the Claude tab), one card per job number with the job number and name (tap it to open the job), then one line per flag with where it came from and how long it has been open, and the flag's own buttons (Yes / No on a change with the change shown field by field, Schedule it, Add to my tasks, Done, Dismiss, a typed answer when the routine asked for one). The answer goes through 'claudeFlagAnswer' exactly as Needs you does (same confirm before a change or a My Day task), so routines reading 'cc_list_flags' see it unchanged. A flag with no job number goes on one **No job** card, always last. Newest news first; the first 6 jobs and 3 lines per job show, with Show more. A card goes away once every flag on it is answered. **No double listing:** a flag whose key starts with 'myday-need_' and whose task is still open on My Day isn't shown under From Claude; the task row gets a blue **Claude flagged this too** pill instead (the flag still shows if that task is done). **Badge:** the My Day tab badge adds one per From Claude card. **Who:** only the record the server lets answer flags ('canAnswer', Koy); 'claudeWork' already refuses anyone but an admin. **Needs you** on the Claude tab is unchanged for this release (removing it waits on Koy's OK). Blue accent only; no dollar figures (flag titles never carry them). Buttons 44 px on phones. 'OdFlag' gains a 'compact' prop (no meta, job or plain-button help lines; the card says those). Test 'scripts/myday-claude-test.js' (prebuild). Guide 'myday.html'. **Why it won't lose data:** display plus the existing flag answer call; no new write path, no rules or function change, no data shape change.
@@ -85225,7 +85232,7 @@ function App() {
           focusEntry={mydayFocus[userKeyOf(identity)] || null} onSaveFocus={(entry) => saveMyDayFocus(userKeyOf(identity), entry)}
           prioMap={mydayPrio} onSetPrio={saveMyDayPrio}
           jumpNeedId={mydayJump} onJumped={() => setMydayJump(null)} msgsJump={officeJump} msgCounts={officeMsgCounts(officeMsgs)}
-          roleSlot={myLadderKey || myLadderLevel ? <>{myLadderKey ? <TeamRatingCard identity={identity}/> : null}{myLadderLevel ? <MyRoleCard level={myLadderLevel} onOpen={() => setRoleOpen(true)}/> : null}</> : null}
+          roleSlot={myLadderKey || myLadderLevel || !isContractor ? <>{!isContractor ? <YearReviewMyDay identity={identity} call={memberCallable} office={canOpenDash(myLiveRec || identity)} accent={RL_ACC} soft={RL_SOFT} text={C.text} dim={C.dim}/> : null}{myLadderKey ? <TeamRatingCard identity={identity}/> : null}{myLadderLevel ? <MyRoleCard level={myLadderLevel} onOpen={() => setRoleOpen(true)}/> : null}</> : null}
           phonesSlot={getAccess(identity) !== "contractor" ? <TeamPhoneCard identity={identity}/> : null}
           pinsSlot={announcePins.length > 0 ? <AnnouncePins pins={announcePins} identity={identity} onOpen={(bid) => setAnnounceOpen(bid)}/> : null}
           messagesSlot={(officeMsgs.length || canBroadcast(identity)) ? <OfficeMessages msgs={officeMsgs} identity={identity} onOpen={(bid) => setAnnounceOpen(bid)} jump={officeJump}/> : null}
