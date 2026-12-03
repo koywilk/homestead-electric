@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* claude-sheets-test.js — gate for the Sheets panel in the dashboard's Claude section (SW v715).
+/* claude-sheets-test.js — gate for the Sheets panel in the dashboard's Claude section (SW v718).
  *
  * Koy, 2026-12-02: "i dont want everyone able to access my bonus tracker as example"; 2026-12-03:
  * "lets just make it so i paste every link i guess and so i can paste nore links in the futre without

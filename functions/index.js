@@ -8064,7 +8064,7 @@ exports.claudeWork = functions.https.onCall(async (data) => {
   // SW v689: "Everything Claude runs" (functions/claudeInventory.json); Koy-only rows go to Koy alone.
   return { ...work, inventory: _claudeInventory.inventoryFor(user) };
 });
-// ─── Sheets in the Claude section (SW v715) ──────────────────────────────────
+// ─── Sheets in the Claude section (SW v718) ──────────────────────────────────
 // Koy, 2026-12-03: "lets just make it so i paste every link i guess and so i can paste nore links in
 // the futre without having to update the dashboard and re deploy". His links live in one server-only
 // doc, claude_sheets/koy (firestore.rules: no browser access), so no link is in the app or the repo.

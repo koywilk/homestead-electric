@@ -377,8 +377,8 @@ if (require.main === module) {
   assert.strictEqual(X.canOpenDash({ id: "u2", name: "Keegan Wilkinson", access: "manager" }), false, "managers do not");
   assert.strictEqual(X.canOpenDash({ id: "u3", name: "Old Admin", access: "admin", active: false }), false, "a deactivated admin does not");
   assert.strictEqual(X.canOpenDash(null), false);
-  assert.ok(X.OD_DOCS.filter(x => x.koyOnly).map(x => x.k).join() === "ninety", "Koy's own doc tiles are marked (v715: the bonus tracker moved to Claude › Sheets, kept on the server)");
-  assert.ok(!X.OD_DOCS.some(x => /bonus/i.test(x.k + " " + x.title)), "the bonus tracker card is not in the bundle (v715)");
+  assert.ok(X.OD_DOCS.filter(x => x.koyOnly).map(x => x.k).join() === "ninety", "Koy's own doc tiles are marked (v718: the bonus tracker moved to Claude › Sheets, kept on the server)");
+  assert.ok(!X.OD_DOCS.some(x => /bonus/i.test(x.k + " " + x.title)), "the bonus tracker card is not in the bundle (v718)");
 
   // 12. v626 TRUTH FIXES (dashboard audit 2026-11-11)
   //  Time off typed 10/14/2026 must read as out this week and off today.

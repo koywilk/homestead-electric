@@ -1,8 +1,29 @@
 [
  {
-  "v": 715,
+  "v": 718,
   "heads": [],
   "items": []
+ },
+ {
+  "v": 715,
+  "heads": [],
+  "items": [
+   {
+    "h": "EVERYONE (RESI AND COMMERCIAL)",
+    "t": "New: Partially picked up on POs",
+    "d": "Keegan's request. When only part of a supplier order came, tick Partially picked up on the PO card (between Order sent and Picked up). The item lines show up underneath: tap the ones that did NOT come"
+   },
+   {
+    "h": "EVERYONE (RESI AND COMMERCIAL)",
+    "t": "Orders list shows partial POs too",
+    "d": "On the job's Bid Items tab, the Orders list now shows Partial and the lines still waiting."
+   },
+   {
+    "h": "FIXES",
+    "t": "Shop pick list: a line listed twice now ticks on its own",
+    "d": "A PO with the same line more than once (like three \"118ft 10-2 cut\" lines) used to tick all of them at once. Each one is its own tap now. Ticks you already made still show the same."
+   }
+  ]
  },
  {
   "v": 714,
@@ -379,22 +400,6 @@
     "h": "PANELIZED LIGHTING (LUTRON JOBS)",
     "t": "Everything else is under More",
     "d": "The plan changes log, share links, the FieldInk inbox, the full Loads list, Wallbox Devices, keypads, and adding or removing panels and modules are all still there. Tap More at the bottom of the tab. "
-   }
-  ]
- },
- {
-  "v": 691,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (THE DASHBOARD, ADMINS ONLY)",
-    "t": "Shared links tab on the Dashboard",
-    "d": "One place that lists every share link out on the active jobs: question links (one per person, plus the everyone link), punch links, the generator link, the home runs live view, the loads, lighting and"
-   },
-   {
-    "h": "OFFICE (THE DASHBOARD, ADMINS ONLY)",
-    "t": "Reports fold by job",
-    "d": "On the Claude tab, Reports now shows one folded row per job, newest job number at the top, with the kinds of report inside listed on the row. Tap a job to see its reports. Koy's request."
    }
   ]
  }

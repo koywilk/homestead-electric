@@ -318,7 +318,7 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // claude_sheets/koy (SW v715): the links Koy pastes into Claude › Sheets (his bonus tracker, Profit
+    // claude_sheets/koy (SW v718): the links Koy pastes into Claude › Sheets (his bonus tracker, Profit
     // Share and the rest). Server-only, like the reports: read and changed only through the claudeSheets
     // callable (live admin PIN, then Koy's own record). Same as the catch-all; spelled out so nobody opens it.
     match /claude_sheets/{id} {
