@@ -25,6 +25,7 @@ import CrewBriefsIndex from "./crewBriefsIndex.json";   // v666: crew briefs (pr
 import ScrambleCal from "./scrambleCal";   // v651: the Scramble calendar (all crews, Simpro bookings, forecasts, not-yet-booked list)
 import JobsiteDay from "./jobsiteDay";   // v653: the My jobsite card on My Day (Louis Hoffman via Koy, 2026-11-19)
 import MyJobsModel from "./myJobs";   // v686: the My Jobs page (/myjobs) for foremen, jr. foremen and leads (Koy, 2026-11-25)
+import MyDayClaudeModel from "./myDayClaude";   // v717: My Day's "From Claude" section (Koy, 2026-12-02)
 import JobShape from "./jobShape";   // v608: blankJob / blankQuickJob + row factories, Projects one-liners, gcRunningToggle, jobSectionPatch — shared with duetApi (D9 ship 9)
 import { syncPostHogIdentity, trackDash, heTrack, heCaptureError } from "./posthog";
 import { readableInk } from "./a11y";
@@ -51118,7 +51119,9 @@ function odRoutineGroup(r) {
 }
 const OD_ROUTINE_GROUP_LABEL = Object.fromEntries(OD_ROUTINE_GROUPS.map(g => [g[0], g[1]]).concat([["other", "Other"], ["off", "Off or paused"]]));
 // One open flag, read and answered in place. busy = the answer in flight; onAnswer(choice, text).
-function OdFlag({ f, label, canAnswer, busy, msg, onAnswer, onOpenJob }) {
+// v717 compact (My Day "From Claude"): the card above already names the job and where the flag came from, so the meta
+// line, the job line and the help under plain buttons are left off. Buttons, changes and the answer path are the same.
+function OdFlag({ f, label, canAnswer, busy, msg, onAnswer, onOpenJob, compact = false }) {
   const [txt, setTxt] = useState("");
   const changes = odFlagChanges(f.proposal);
   const hasChange = changes.length > 0;
@@ -51128,8 +51131,8 @@ function OdFlag({ f, label, canAnswer, busy, msg, onAnswer, onOpenJob }) {
   const canTask = !hasChange && !/^myday-/i.test(String(f.key || ""));
   return (
     <div className="od-rep-body od-flagbox">
-      <div className="od-flag-meta">{[f.kindLabel, f.routine && `from ${f.routine}`, f.channel && `posted in ${f.channel}`, `open ${f.daysOpen} d`, f.seen > 1 && `seen ${f.seen} times`].filter(Boolean).join(" · ")}</div>
-      {f.jobNo || f.jobName ? <div className="od-flag-job">{onOpenJob ? <button type="button" className="od-mini-btn" onClick={onOpenJob}>Open {label}</button> : <b>{label}</b>}</div> : null}
+      {compact ? null : <div className="od-flag-meta">{[f.kindLabel, f.routine && `from ${f.routine}`, f.channel && `posted in ${f.channel}`, `open ${f.daysOpen} d`, f.seen > 1 && `seen ${f.seen} times`].filter(Boolean).join(" · ")}</div>}
+      {!compact && (f.jobNo || f.jobName) ? <div className="od-flag-job">{onOpenJob ? <button type="button" className="od-mini-btn" onClick={onOpenJob}>Open {label}</button> : <b>{label}</b>}</div> : null}
       {f.reopenedWhy ? <p><b>Back again:</b> {f.reopenedWhy}</p> : null}
       {f.detail ? <p className="od-flag-detail">{f.detail}</p> : null}
       {hasChange ? <>
@@ -51156,7 +51159,7 @@ function OdFlag({ f, label, canAnswer, busy, msg, onAnswer, onOpenJob }) {
           <button type="button" className="od-mini-btn" disabled={!!busy} onClick={() => onAnswer("done")}>Done</button>
           <button type="button" className="od-mini-btn" disabled={!!busy} onClick={() => onAnswer("dismiss")}>Dismiss</button>
         </div>
-        {!stuck ? <div className="od-flag-help">{hasChange
+        {!stuck && (!compact || hasChange) ? <div className="od-flag-help">{hasChange
           ? "Yes makes the change above. No drops it. Done: you already took care of it. Dismiss: hide it."
           : [canSchedule && "Schedule it: crew schedule posts a booking for your OK.", canTask && "Add to my tasks: puts it on your My Day.", "Done: you already took care of it.", "Dismiss: hide it."].filter(Boolean).join(" ")}</div> : null}
         {!stuck && f.ask && f.ask !== "yes_no" ? <div className="od-frow od-flag-ans">
@@ -54903,6 +54906,7 @@ const STRAT_SRC = {
   schedule: "The crew calendar, opened on next week: Simpro bookings, kept plans and the auto-schedule. Under it, every job booked next week, then every job in progress with nobody booked (phase %, last update, punch, questions, what it waits on, crew or NO CREW).",
   starts: "Next week's rough and finish starts. AT RISK when nobody is booked, no lead, Job Prep not 5 of 5, or no material PO on the phase.",
   trips: "Every open return trip in Command Center: what it's for, material and PO numbers, booked or not. Approved change orders not on a trip are listed too.",
+  qcs: "Every active job whose rough or finish QC walk is due and not booked or done: the card says QC Needs to be Scheduled or Failed, or rough is Complete or finish at 90% with no QC status. Foreman and how long it has waited, longest first. Set the walk on the job card's QC status.",
   needsdate: "Return trips past their date and not finished, jobs Simpro calls Job - Scheduled with nothing booked next week, and anything taken off the crew calendar and left open.",
   moved: "Start, inspection, QC, scan and return-trip dates that changed since last Friday, then dates that passed with nothing logged.",
   oncal: "Inspections, QC walks, scans, booked return trips, and walks and meetings on Koy's calendar, by day.",
@@ -68143,8 +68147,9 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 - **Claude › Sheets: Koy pastes his own links; kept on the server for his login alone** · 'in-flight 2026-12-03' · 'SW v718' · 'OdSheets' · 'functions/claudeSheets.js' · 'claudeSheets' · 'claude_sheets/koy' · Koy 2026-12-02 (relayed): *"i dont want everyone able to access my bonus tracker as example"*; 2026-12-03: *"lets just make it so i paste every link i guess and so i can paste nore links in the futre without having to update the dashboard and re deploy"*. **Sheets** (Claude section, Koy's view, a fold under One-on-Ones): paste a Google Sheets, Docs, Slides, Drive or Gmail link with an optional name and press **Add**, or paste several, one per line ('Name | link', 'Name, link' or just the link). Each row opens in a new tab and has **Rename** and **Remove** (asks first; the sheet stays in Google). The same file twice is one row; lines that aren't Google links are left out and counted. A find box shows past 8 links. **Locked on the server:** the links are kept in one doc, 'claude_sheets/koy', which 'firestore.rules' closes to every browser; the new callable 'claudeSheets' (list / add / rename / remove, in a transaction) takes a live admin PIN and then Koy's own record (id koy), so no other admin, foreman or crew member can read or change them, and no link is in the app or the repo. Adding links needs no app update. The **Koy Bonus Tracker card left Automations' 'OD_DOCS'**, so its link is no longer in the app bundle. Not changed here (Koy's separate pick): the open team list with PINs and the open Job Costs dollars. Test 'scripts/claude-sheets-test.js' (prebuild, 11 checks: Google links only, one row per file, names, rename and remove, Koy-only, the callable's gate and transaction, the rules block, no bonus link in src/App.js); 'odash-model-test' updated. Guide 'dashboard.html'. Deploy-functions: claudeSheets. **Why it won't lose data:** the only new write is the claude_sheets/koy doc, through the server, in a transaction; no job, need or settings doc, rule for an existing collection, or data shape changed.
 
+- **My Day: From Claude at the top, one card per job, answered right there** · 'in-flight 2026-12-03' · 'SW v717' · 'MyDayFromClaude' · 'src/myDayClaude.js' · 'fromClaudeCards' · 'claudeWork' · 'claudeFlagAnswer' · Koy (main chat, 2026-12-02 10:26pm, on the mock-up claude.ai/artifact/E5D3Y8DY45fiCXYHcdQPcs): *"correct build the mock up i though t we already had this planced"*. Why: Needs you on the Claude tab had 113 open flags and wasn't getting checked; My Day is where he works. **What:** My Day opens with a **From Claude** section above everything else: the open Needs you flags (the same admin-PIN 'claudeWork' read as the Claude tab), one card per job number with the job number and name (tap it to open the job), then one line per flag with where it came from and how long it has been open, and the flag's own buttons (Yes / No on a change with the change shown field by field, Schedule it, Add to my tasks, Done, Dismiss, a typed answer when the routine asked for one). The answer goes through 'claudeFlagAnswer' exactly as Needs you does (same confirm before a change or a My Day task), so routines reading 'cc_list_flags' see it unchanged. A flag with no job number goes on one **No job** card, always last. Newest news first; the first 6 jobs and 3 lines per job show, with Show more. A card goes away once every flag on it is answered. **No double listing:** a flag whose key starts with 'myday-need_' and whose task is still open on My Day isn't shown under From Claude; the task row gets a blue **Claude flagged this too** pill instead (the flag still shows if that task is done). **Badge:** the My Day tab badge adds one per From Claude card. **Who:** only the record the server lets answer flags ('canAnswer', Koy); 'claudeWork' already refuses anyone but an admin. **Needs you** on the Claude tab is unchanged for this release (removing it waits on Koy's OK). Blue accent only; no dollar figures (flag titles never carry them). Buttons 44 px on phones. 'OdFlag' gains a 'compact' prop (no meta, job or plain-button help lines; the card says those). Test 'scripts/myday-claude-test.js' (prebuild). Guide 'myday.html'. **Why it won't lose data:** display plus the existing flag answer call; no new write path, no rules or function change, no data shape change.
+- **Friday Strategy: QCs to schedule, filled in by itself** · 'in-flight 2026-12-03' · 'SW v716' · 'qcRowsFor' · 'qcSinceFrom' · 'qcJobs' · 'strategyMeetingPrefill' · Koy 2026-12-02: *"QCs are slipping. please add a section for qcs needing to be scheudled to fridays meeting that pulls those in auto"*. A new section on the Friday Strategy, right after Return trips needed, filled by the Thursday 9 PM prefill (and Prefill again): every active job (finished-but-not-invoiced included) whose rough or finish QC walk is due and not booked or done per the job card: QC status Needs to be scheduled, Failed (re-walk after fixes), or no QC status once rough is Complete (before finish starts) or finish is at 90%. Each row: job number and name, Rough QC / Finish QC, why, foreman, and how long it has waited, from the job change log (job_events: when the QC status last became Needs or Failed, else when the phase went Complete / 90%); longest first; 14 days or more, or no date, shows red. The Top of the meeting counts them. Saved in the week's prefill, so the past-meetings copy (v713) keeps it. Read only: no QC status or stage write. Test 'scripts/strategy-meeting-test.js'. Guide 'dashboard.html'. **Why it won't lose data:** read only; it adds rows to the meeting's prefill and reads the change log.
 - **Partially picked up on supplier POs: tap the lines that didn't come; a line listed twice ticks on its own (shop pick list too)** · 'in-flight 2026-12-02' · 'SW v715' · 'src/poLines.js' · 'PoLines.lineSlots' · 'PoLines.toggleSlot' · 'PoLines.isPartialPO' · 'JobOrdersSummary' · Keegan (feedback, 2026-11-30): *"A partially picked up check box option on PO's so it's easier to track what PO's we're still waiting for stuff in"*; Koy chose checkbox + note, then (2026-12-01) *"you should just be able to select what is still waiting not have to type it again"*; mock-up docs/mockups/po-partial-pickup.html built from real Oak Hill 5 POs. **Where:** Material Tracking supplier cards (not Shop; Shop already has the found checklist), Rough, Finish and commercial Materials. **How:** a 'Partially picked up' tick between Order sent and Picked up stamps 'partial' / 'partialBy' / 'partialAt'; the card's own item lines (htmlToLines) become tap rows saved as 'waitingLines' { <line text>#<copy no>: true }; optional 'waitingNote'. Orange 'Partial · waiting on items' pill and stripe, sorts with the open cards at the top, folded card reads 'Waiting on N: …'. The job's Orders list (Bid Items) shows Partial with the waiting lines. Picked up or Delivered to shop closes it; the picks stay as read-only history. Un-ticking keeps the picks (mis-tap). **Twin-line fix:** the Shop pick list keyed ticks by line text alone, so 'PO 7288's three '-118ft 10-2 cut' lines ticked together; both lists now key by text + copy number. Ticks saved before v715 (plain text key) still read as before; the first tap on one splits it per copy. 'lineKey' removed (no other users). Gate 'scripts/po-lines-test.js' in prebuild. Guides rough.html, finish.html, materials.html, biditems.html. **Why it won't lose data:** new fields on a PO card, saved through the same Material Tracking 'upd' path as Picked up; the Duet tick/edit writers and the Simpro pull all spread '{...c, ...patch}', so they keep the new fields; no rules or function change. **Known gap:** the Simpro pull's receipt auto-pickup (simproPull.js, linked/Simpro-made cards only) can still mark a partial card Picked up; there is no all-jobs list of partial POs yet.
-
 - **Dashboard Jobs: sorted by the closest date, with a Sort by picker** · 'in-flight 2026-12-03' · 'SW v714' · 'OfficeDash' · 'jobsSort' · 'SORTS' · Koy 2026-12-02: *"Now in the Jobs tab of the dashboard, can we have it auto-sort by closest date and then maybe have different options to sort by person, etc. ... Closest date should be the main one so we can see what's coming up the fastest and next"*. The Jobs table opens sorted by each job's next date (the soonest start, inspection or return trip on the schedule, today on), soonest first, jobs with no date last; inside crew folds too. A **Sort by** picker under the filter box: Closest date (default), Foreman, Job number, Stage, Margin % (low first), Hours vs bid (most over first), Last work. Margin is the whole-job actual margin and Hours is rough + finish hours used of the bid, both from the Job Costs pull (settings/phaseCosts + goalsSimpro, read once when the tab opens, the same join the Job Costs view uses); with either picked each row shows its figure under the job name. Percentages only, so Foreman view is unchanged. Column headers still sort. Test 'odash-model-test.js'. Guide 'dashboard.html'. **Why it won't lose data:** display only; two reads of docs the dashboard already reads, no write.
 
 - **Meetings: a copy of the whole meeting every week (Past meetings)** · 'in-flight 2026-12-03' · 'SW v713' · 'meetingSnapshots' · 'meeting_snapshots' · 'itemsAt' · 'buildSnapshot' · 'viewSnapshot' · 'MtgPastItems' · Koy 2026-12-02: *"Is there any way to store the past meetings somewhere so we can go back and see them and don't lose them forever?"* then *"No, like copies of the whole meeting"*. A scheduled function (every 30 minutes) saves meeting_snapshots/<kind>_<date> once each meeting is over (the v712 switch times): the sections as named, the list as it stood at the meeting (open items, then what was checked off that week, with who, when and photos), and that week's record (the rows saved for the meeting, notes, Guys lines, hides). The Foreman Meeting also keeps the Job Costs page as it stood (<id>__costs), shown in the foreman view (%, hours). Never overwritten. Read through meetingsApi ('snapshots', 'snapshot') with each meeting's who-sees-what; crew get no Hours and margin, as live. The week picker is now "Week · past meetings": a past week opens its copy, read only. A week from before the copies were kept is made on first open from what's saved, and marked so. On the meeting's own day the saved rows are refreshed once, so the copy shows them as at the meeting. Weeks before the running list (before Nov 30) keep their old page. Server only (firestore.rules catch-all). Test 'scripts/meeting-items-test.js'. Guide 'meetings.html'. **Why it won't lose data:** only adds copies in a new collection; nothing existing is changed or deleted; the meeting-day refresh rewrites only that week's saved rows (prefill), as Save again does.
@@ -75965,7 +75970,104 @@ function myDayCategories(rows) {
     .sort((a, b) => ((b.urgent > 0) - (a.urgent > 0)) || (a.top - b.top) || (b.overdue - a.overdue) || a.label.localeCompare(b.label));
 }
 
-function MyDay({ roleSlot = null, phonesSlot = null, pinsSlot = null, messagesSlot = null, meetingsSlot = null, myJobsSlot = null, qcTracker = null, prioMap = {}, onSetPrio, identity, users = [], jobs = [], needs = [], onPatchNeed, onSaveNeed, onAddNeedUpdate, onEditNeedUpdate, onAddNeedPhotos, onRemoveNeedPhoto, photoBusyIds = null, onOpenJob, onTogglePunch, onAssignPunch, onUpdateJob, onGoHome, onOpenCrew, onOpenBoard, openQuickAdd, canCreate = false, canBoard = false, redlineWalks = [], onUpdateRedline, onOpenCOs, focusEntry = null, onSaveFocus, jumpNeedId = null, onJumped, msgsJump = null, msgCounts = null }) {
+// ── My Day: From Claude (SW v717) ───────────────────────────────────────────
+// Koy (main chat, 2026-12-02 10:26pm, on claude.ai/artifact/E5D3Y8DY45fiCXYHcdQPcs): "correct build the mock up".
+// The open Needs you flags, one card per job (number and name), at the top of My Day. Each flag keeps the
+// same buttons and answer as Needs you (OdFlag + claudeFlagAnswer, his record only, the same confirm before a
+// change or a My Day task), so the routines reading cc_list_flags see his answers unchanged. A card goes
+// away once every flag on it is answered. Grouping lives in src/myDayClaude.js. No dollar figures here: flag
+// titles never carry them (cc_post_flags refuses dollars). Blue accent only.
+const MDC_CARDS_FIRST = 6, MDC_FLAGS_FIRST = 3;
+function MyDayFromClaude({ cards = [], jobs = [], identity, onOpenJob, onAnswered }) {
+  const [allCards, setAllCards] = useState(false);
+  const [openCards, setOpenCards] = useState({});   // card key → show all its flags
+  const [busy, setBusy] = useState(null);
+  const [msg, setMsg] = useState({});
+  if (!cards.length) return null;
+  const answer = (f, choice, text) => {
+    if (busy) return;
+    if (choice === "yes" && (f.proposal || []).length) {
+      const n = f.proposal.length;
+      if (!window.confirm(`Make ${n > 1 ? `these ${n} changes` : "this change"} in Command Center now?`)) return;
+    }
+    if (choice === "task" && !window.confirm(`Add this to your My Day?\n\n${f.title}${f.jobNo || f.jobName ? `\nJob: ${[f.jobNo, f.jobName].filter(Boolean).join(" ")}` : ""}`)) return;
+    setBusy(f.id); setMsg(m => ({ ...m, [f.id]: "Working…" }));
+    gcAdminCallable("claudeFlagAnswer", identity)({ id: f.id, choice, text: text || "", seenAt: f.updatedAt }).then(
+      r => { const x = (r && r.data) || {}; setBusy(null);
+        if (x.refused) { setMsg(m => ({ ...m, [f.id]: x.refused })); return; }
+        const lb = odClaudeJobLabel(f, jobs).label;
+        toast.success(x.status === "applied" ? `${lb}: done, the change is in Command Center.` : x.status === "tasked" ? `${lb}: added to your My Day.`
+          : x.status === "toSchedule" ? `${lb}: sent to crew schedule. It posts a booking for your OK at its next check.` : x.status === "failed" ? `${lb}: stopped part way. Open it again to see why.` : `${lb}: cleared.`);
+        setMsg(m => { const o = { ...m }; delete o[f.id]; return o; });
+        if (onAnswered) onAnswered(f, x.status); },
+      e => { setMsg(m => ({ ...m, [f.id]: (e && e.message) || "Couldn't save. Try again." })); setBusy(null); });
+  };
+  const shown = allCards ? cards : cards.slice(0, MDC_CARDS_FIRST);
+  return (
+    <section className="mdc" aria-labelledby="mdc-h">
+      <style>{`
+        .mdc{background:${C.card};border:1px solid ${C.border};border-radius:14px;margin:0 0 12px;overflow:hidden}
+        .mdc-sh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid ${C.border}}
+        .mdc-sh h2{font-size:16px;margin:0;font-weight:700;color:${C.text}}
+        .mdc-c{background:${C.steelBg};color:${C.blue};font-size:13px;font-weight:700;border-radius:99px;padding:1px 9px}
+        .mdc-why{margin-left:auto;font-size:13px;color:${C.faint}}
+        .mdc-item{padding:12px 16px;border-bottom:1px solid ${C.border}}
+        .mdc-item:last-of-type{border-bottom:0}
+        .mdc-top{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+        .mdc-job{font-weight:700;font-size:15px;color:${C.text};background:none;border:0;padding:0;font-family:inherit;text-align:left;cursor:default}
+        button.mdc-job{cursor:pointer;text-decoration:underline;text-decoration-color:${C.muted};text-underline-offset:2px}
+        .mdc-job span{font-weight:500;color:${C.dim}}
+        .mdc-tag{font-size:12px;border:1px solid ${C.border};color:${C.dim};border-radius:6px;padding:1px 7px;white-space:nowrap}
+        .mdc-fl{margin-top:8px}
+        .mdc-line{font-size:14.5px;color:${C.text};line-height:1.4}
+        .mdc-from{font-size:12px;color:${C.faint};margin-top:1px}
+        .mdc .od-flagbox{margin-top:4px;font-size:13.5px;line-height:1.45;color:${C.text};overflow-wrap:anywhere}
+        .mdc .od-flagbox p{margin:4px 0}.mdc .od-flag-detail{white-space:pre-wrap;color:${C.dim}}
+        .mdc .od-flag-bad{color:${C.text};font-weight:600}
+        .mdc .od-flag-help,.mdc .od-rep-foot{font-size:12.5px;color:${C.faint};margin-top:6px;line-height:1.4}
+        .mdc .od-rep-tl{font-size:11.5px;font-weight:700;color:${C.faint};text-transform:uppercase;letter-spacing:.04em;margin:8px 0 4px}
+        .mdc .od-rep-tw{overflow-x:auto;-webkit-overflow-scrolling:touch}.mdc table{border-collapse:collapse;font-size:12.5px;min-width:100%}
+        .mdc th,.mdc td{border-bottom:1px solid ${C.border};padding:4px 6px;text-align:left;vertical-align:top}.mdc th{color:${C.faint};white-space:nowrap;width:30%}
+        .mdc .od-ct-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+        .mdc .od-mini-btn,.mdc-more{font:inherit;font-size:14px;font-weight:600;min-height:38px;padding:6px 14px;border-radius:9px;border:1px solid ${C.border};background:${C.card};color:${C.text};cursor:pointer}
+        .mdc .od-mini-btn.od-yes{background:${C.blue};border-color:${C.blue};color:#fff}
+        .mdc .od-mini-btn:disabled{opacity:.55;cursor:default}
+        .mdc .od-mini-btn:focus-visible,.mdc-more:focus-visible,button.mdc-job:focus-visible{outline:3px solid ${C.blue};outline-offset:2px}
+        .mdc .od-flag-ans{display:flex;gap:8px;align-items:center;margin-top:8px}
+        .mdc .od-q{flex:1;min-width:0;border:1px solid ${C.border};background:${C.card};border-radius:9px;padding:8px 12px;font:inherit;font-size:14px;color:${C.text};min-height:38px;box-sizing:border-box}
+        .mdc-more{color:${C.blue};border-color:${C.steelLine};background:${C.steelBg};margin-top:8px}
+        .mdc-foot{padding:10px 16px 14px}
+        @media(max-width:720px){.mdc .od-mini-btn,.mdc-more,.mdc .od-q{min-height:44px}.mdc-why{margin-left:0;flex-basis:100%}}
+      `}</style>
+      <div className="mdc-sh"><h2 id="mdc-h">From Claude</h2><span className="mdc-c">{cards.length}</span><span className="mdc-why">One card per job, gone once it's answered</span></div>
+      {shown.map(c => {
+        const lb = odClaudeJobLabel({ jobId: c.jobId, jobNo: c.jobNo, jobName: c.jobName }, jobs);
+        const noJob = c.key === "nojob";
+        const no = noJob ? "" : (lb.label.match(/^\d+/) || [c.jobNo])[0];
+        const nm = noJob ? "No job" : lb.label.slice(no.length).trim();
+        const many = c.flags.length > MDC_FLAGS_FIRST && !openCards[c.key];
+        const fl = many ? c.flags.slice(0, MDC_FLAGS_FIRST) : c.flags;
+        const head = <>{no ? `${no} ` : ""}<span>{nm}</span></>;
+        return (
+          <div className="mdc-item" key={c.key}>
+            <div className="mdc-top">
+              {lb.job && onOpenJob ? <button type="button" className="mdc-job" onClick={() => onOpenJob(lb.job.id)} title="Open the job">{head}</button> : <div className="mdc-job">{head}</div>}
+              {c.flags.length > 1 ? <span className="mdc-tag">{c.flags.length} things</span> : c.flags[0].kindLabel && c.flags[0].kindLabel !== "Other" ? <span className="mdc-tag">{c.flags[0].kindLabel}</span> : null}
+            </div>
+            {fl.map(f => (
+              <div className="mdc-fl" key={f.id}>
+                <div className="mdc-line">{MyDayClaudeModel.flagLine(f)}</div>
+                <div className="mdc-from">{[f.routine && `From ${f.routine}`, f.daysOpen > 0 ? `open ${f.daysOpen} d` : "new today"].filter(Boolean).join(" · ")}</div>
+                <OdFlag compact f={f} label={lb.label} canAnswer busy={busy === f.id} msg={msg[f.id]} onAnswer={(ch, t) => answer(f, ch, t)}/>
+              </div>))}
+            {many ? <button type="button" className="mdc-more" onClick={() => setOpenCards(o => ({ ...o, [c.key]: true }))}>Show {c.flags.length - MDC_FLAGS_FIRST} more on this job</button> : null}
+          </div>);
+      })}
+      {cards.length > MDC_CARDS_FIRST ? <div className="mdc-foot"><button type="button" className="mdc-more" onClick={() => setAllCards(a => !a)}>{allCards ? "Show fewer" : `Show all ${cards.length} jobs`}</button></div> : null}
+    </section>);
+}
+
+function MyDay({ claudeSlot = null, claudeFlagged = null, roleSlot = null, phonesSlot = null, pinsSlot = null, messagesSlot = null, meetingsSlot = null, myJobsSlot = null, qcTracker = null, prioMap = {}, onSetPrio, identity, users = [], jobs = [], needs = [], onPatchNeed, onSaveNeed, onAddNeedUpdate, onEditNeedUpdate, onAddNeedPhotos, onRemoveNeedPhoto, photoBusyIds = null, onOpenJob, onTogglePunch, onAssignPunch, onUpdateJob, onGoHome, onOpenCrew, onOpenBoard, openQuickAdd, canCreate = false, canBoard = false, redlineWalks = [], onUpdateRedline, onOpenCOs, focusEntry = null, onSaveFocus, jumpNeedId = null, onJumped, msgsJump = null, msgCounts = null }) {
   const [winW, setWinW] = useState(window.innerWidth);
   useEffect(() => { const h = () => setWinW(window.innerWidth); window.addEventListener("resize", h); return () => window.removeEventListener("resize", h); }, []);
   // v505 (Koy, screenshot 2026-10-06: the New-for-you row crushed to one word per line): judge
@@ -76138,7 +76240,7 @@ function MyDay({ roleSlot = null, phonesSlot = null, pinsSlot = null, messagesSl
       } catch (e) { toast.error("Couldn't decide: " + (e?.message || "")); }
     };
     return { key, kind: "need", needKind: k, bucket: needBucket(n, todayYmd), title: n.text || "(no text)",
-      prio: needPriority(n), dueYmd: n.dueDate || "",
+      prio: needPriority(n), dueYmd: n.dueDate || "", claudeFlagged: !!(claudeFlagged && claudeFlagged[n.id]),   // v717: Claude flagged this task too (shown once, here)
       tag: isTimeOff ? "Time off" : k === "bodies" ? "Bodies" : k === "task" ? "Task" : "Need", tagColor: isTimeOff ? C.purple : k === "task" ? C.teal : C.orange,
       sub: [n.jobName, from ? `from ${first(from)}` : ""].filter(Boolean),
       assignee, canReassign, nudge,
@@ -76841,6 +76943,7 @@ function MyDay({ roleSlot = null, phonesSlot = null, pinsSlot = null, messagesSl
             {r.state === "verify" && <span style={{ fontSize: 12, fontWeight: 700, color: C.green }}>done by {first(r.who)}{r.age ? ` · ${r.age}` : ""} · verify</span>}
             {r.snoozeBack && <span style={{ fontSize: 12, fontWeight: 700, color: C.faint }}>back {myDayDueWord({ bucket: "later", dueYmd: r.snoozeBack }, todayYmd)}</span>}
             {r.youAsked && <span style={{ fontSize: 12, fontWeight: 700, color: C.faint }}>you asked</span>}
+            {r.claudeFlagged && <span title="Claude raised this too. It shows here once instead of under From Claude." style={{ fontSize: 12, fontWeight: 700, borderRadius: 99, padding: "1px 8px", background: C.steelBg, border: `1px solid ${C.steelLine}`, color: C.blue }}>Claude flagged this too</span>}
             {r.photos && r.photos.length > 0 && expKey !== r.key && <span style={{ fontSize: 12, color: C.faint }}>{r.photos.length} photo{r.photos.length === 1 ? "" : "s"}</span>}
           </div>
           {r.latest && (
@@ -77356,6 +77459,7 @@ function MyDay({ roleSlot = null, phonesSlot = null, pinsSlot = null, messagesSl
       </div>
       {(searchOpen || qOn) && <input ref={searchRef} type="search" autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search tasks or jobs" aria-label="Search tasks or jobs"
         style={{ width: "100%", boxSizing: "border-box", fontFamily: "inherit", fontSize: 15, padding: "0 12px", minHeight: 44, borderRadius: 10, border: `1px solid ${C.border}`, background: C.card, color: C.text, marginBottom: 8 }} />}
+      {claudeSlot}
       <JobsiteDayCard me={me} title={myTitle} jobs={jobs} users={users} onTogglePunch={onTogglePunch} onAssignPunch={onAssignPunch} onOpenJob={onOpenJob} />
       {roleSlot}
       {phonesSlot}
@@ -82295,7 +82399,27 @@ function App() {
   }, [needs, jobs, allJobs]);
   // Redline walks are a residential process — none on the commercial side.
   const redlineWalksForMode = mode === "commercial" ? [] : redlineWalks;
-  const mydayBadge = useMemo(() => mydayBadgeCount(needsForMode, identity, localYmd()), [needsForMode, identity]);
+  const mydayBadgeTasks = useMemo(() => mydayBadgeCount(needsForMode, identity, localYmd()), [needsForMode, identity]);
+  // v717 (Koy 2026-12-02 on the My Day mock-up: "correct build the mock up"): My Day's "From Claude" section.
+  // The open Needs you flags, read through the same admin-PIN claudeWork as the Claude tab, shown only to the
+  // record the server lets answer them (canAnswer: Koy). Read when the app opens and each time My Day opens,
+  // and again after an answer. One card per job; the badge adds one per card.
+  const mdcWho = myLiveRec && myLiveRec.pin ? myLiveRec : identity;
+  const mdcAdmin = !!identity && getAccess(myLiveRec || identity) === "admin";
+  const [mdcWork, setMdcWork] = useState(null);
+  const [mdcTick, setMdcTick] = useState(0);
+  const mdcOnMyDay = view === "myday";
+  useEffect(() => {
+    if (!mdcAdmin) { setMdcWork(null); return undefined; }
+    let dead = false;
+    gcAdminCallable("claudeWork", mdcWho)({}).then(r => { const d = r && r.data;
+      if (!dead && d && d.ok) setMdcWork({ open: Array.isArray(d.open) ? d.open : [], canAnswer: !!d.canAnswer }); }, () => {});
+    return () => { dead = true; };
+  }, [mdcAdmin, mdcWho && mdcWho.name, mdcOnMyDay, mdcTick]); // eslint-disable-line
+  const mdc = useMemo(() => (mdcWork && mdcWork.canAnswer
+    ? MyDayClaudeModel.fromClaudeCards(mdcWork.open, needsForMode, { jobNoOf: (f) => { const j = f.jobId ? allJobs.find(x => x && x.id === f.jobId) : null; return (j && j.simproNo) || ""; } })
+    : null), [mdcWork, needsForMode, allJobs]);
+  const mydayBadge = mydayBadgeTasks + (mdc ? mdc.count : 0);
   const [moreOpen, setMoreOpen] = useState(false);  // top-nav "More" dropdown
   const [morePos, setMorePos] = useState({top:0,right:8});  // fixed-pos anchor (nav has overflow:auto, can't use absolute)
   const [activeForeman, setActiveForeman] = useState(null);
@@ -83844,7 +83968,7 @@ function App() {
           ? [{key:"subcontractors", label:"My Jobs"}]
           : NAV_MAIN_TABS.filter(t=>navTabVisible(t,myLiveRec,mode))
               .map(t=>t.key==="contractors"?{...t,badge:gcInboxOpen,badgeTitle:gcInboxOpen+" contractor request"+(gcInboxOpen===1?"":"s")+" waiting"}  // v433: list lives in NAV_MAIN_TABS (usage report reads it too)
-                    :t.key==="myday"?{...t,badge:mydayBadge,badgeTitle:mydayBadge+" task"+(mydayBadge===1?"":"s")+" overdue, due today or urgent"}   // v446
+                    :t.key==="myday"?{...t,badge:mydayBadge,badgeTitle:(mdc&&mdc.count?`${mydayBadgeTasks} task${mydayBadgeTasks===1?"":"s"} overdue, due today or urgent · ${mdc.count} job${mdc.count===1?"":"s"} from Claude`:mydayBadge+" task"+(mydayBadge===1?"":"s")+" overdue, due today or urgent")}   // v446
                     :t)
         ).map(({key,label,icon,badge,badgeTitle})=>{
           const active = view===key;
@@ -85089,6 +85213,9 @@ function App() {
 
       {view==="myday"&&can(identity,"myday.view")&&(
         <MyDay identity={identity} users={users} jobs={jobs} needs={needsForMode} onAddNeedUpdate={addNeedUpdate} onEditNeedUpdate={editNeedUpdate}
+          claudeSlot={mdc && mdc.count ? <MyDayFromClaude cards={mdc.cards} jobs={allJobs} identity={mdcWho} onOpenJob={openJobById}
+            onAnswered={(f, st) => { setMdcWork(w => (w ? { ...w, open: w.open.filter(g => g.id !== f.id || st === "failed") } : w)); setMdcTick(t => t + 1); }}/> : null}
+          claudeFlagged={mdc ? mdc.mirrored : null}
           qcTracker={mode!=="commercial"&&(can(myLiveRec,"resi.head")||can(myLiveRec,"qc.own")) ? <QCView embedded jobs={jobs} identity={identity} onSelectJob={(j)=>setSelected(j)} onPatchJob={(jobId,patch)=>{ const j=allJobs.find(x=>x.id===jobId); if(j){ const updated={...j,...patch}; updateJob(updated,patch); } }}/> : null}
           onAddNeedPhotos={addNeedPhotos} onRemoveNeedPhoto={removeNeedPhoto} photoBusyIds={needPhotoBusy}
           onPatchNeed={patchNeed} onSaveNeed={saveNeed} onOpenJob={openJobById} onTogglePunch={togglePunchItemDone} onAssignPunch={assignPunchItem} onUpdateJob={updateJob}

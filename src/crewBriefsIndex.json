@@ -5,6 +5,38 @@
   "items": []
  },
  {
+  "v": 717,
+  "heads": [
+   {
+    "h": "REMOVED OR CHANGED",
+    "first": "The My Day tab number now also counts Koy's From Claude cards."
+   }
+  ],
+  "items": [
+   {
+    "h": "MY DAY (KOY)",
+    "t": "New: From Claude at the top of Koy's My Day",
+    "d": "Everything Claude's watches flag for Koy now shows on My Day, one card per job with the job number and name. Each item has its own buttons (Done, Dismiss, Add to my tasks, Schedule it, or Yes / No on "
+   },
+   {
+    "h": "MY DAY (KOY)",
+    "t": "New: Claude flagged this too",
+    "d": "When Claude flags something that's already a task on My Day, it isn't listed twice. The task gets a small blue pill instead."
+   }
+  ]
+ },
+ {
+  "v": 716,
+  "heads": [],
+  "items": [
+   {
+    "h": "MEETINGS (OFFICE)",
+    "t": "New: QCs to schedule on the Friday Strategy",
+    "d": "It fills itself Thursday night with every job whose rough or finish QC walk is due and not booked yet, with the foreman and how long it's been waiting, longest first."
+   }
+  ]
+ },
+ {
   "v": 715,
   "heads": [],
   "items": [
@@ -338,68 +370,6 @@
     "h": "SETTINGS (CREW BOARD)",
     "t": "Residential or Commercial",
     "d": "Tap a person on the Crew Board and pick Residential or Commercial. Commercial people are left off the residential crew calendar."
-   }
-  ]
- },
- {
-  "v": 693,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (THE WEEKLY SCRAMBLE)",
-    "t": "Add to lead meeting",
-    "d": "There's a new card at the bottom of the Weekly Scramble on the Meetings tab. Pick Notes, Highlight, Lowlight, Training or Action items, type it, and tap Add. It shows on that week's Wednesday Lead Mee"
-   },
-   {
-    "h": "OFFICE (THE WEEKLY SCRAMBLE)",
-    "t": "Undo and the list",
-    "d": "Under the card, Added this week shows everything the Scramble sent over. Undo takes back only your own item, unless it's already on someone's My Day."
-   },
-   {
-    "h": "OFFICE (THE WEEKLY SCRAMBLE)",
-    "t": "No dollar figures",
-    "d": "Leads and foremen see the Lead Meeting, so the card won't take dollar amounts. Margin %, hours and days are fine. The same item twice in one section is also stopped."
-   },
-   {
-    "h": "LEADS AND FOREMEN",
-    "t": "Items from Tuesday on Wednesday's meeting",
-    "d": "On the Lead Meeting you'll now see items the office added during Tuesday's Scramble, tagged Added with who put them there. Nothing else on the Lead Meeting changed."
-   }
-  ]
- },
- {
-  "v": 692,
-  "heads": [],
-  "items": [
-   {
-    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
-    "t": "The Panelized Lighting tab is simpler",
-    "d": "It now opens on three numbers: Pulled, Still to pull, and Not on a module. The line above them says how many panel loads the job has. Only panel loads are on this screen (tape on a panel counts). Regu"
-   },
-   {
-    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
-    "t": "Tick loads pulled right there",
-    "d": "Every load has a box in front of it: load number, name, room. Tick it when the wire is pulled and the Pulled number goes up."
-   },
-   {
-    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
-    "t": "One card per module is the pull list",
-    "d": "Once loads are on modules, each module has its own card, like \"LCP 1 · Module 1 · dimming · 4 of 4 zones\", with a bubble like \"3 of 4 pulled\". A card stays open while something on it still needs pulli"
-   },
-   {
-    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
-    "t": "Not on a module yet",
-    "d": "Loads that still need a module are listed with an Auto-fill button. Auto-fill puts each one on the next open zone that fits and adds modules when it needs to. Every placement is one tap to change."
-   },
-   {
-    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
-    "t": "Fix on the plan",
-    "d": "If something was drawn on the plan with no load number (usually a loose run of tape), it shows in an orange box with its room. It is not counted. Open the plan in FieldInk and tie it to a load, and th"
-   },
-   {
-    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
-    "t": "Everything else is under More",
-    "d": "The plan changes log, share links, the FieldInk inbox, the full Loads list, Wallbox Devices, keypads, and adding or removing panels and modules are all still there. Tap More at the bottom of the tab. "
    }
   ]
  }
