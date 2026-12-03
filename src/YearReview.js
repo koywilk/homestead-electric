@@ -75,10 +75,23 @@ const Bars = ({ arr, hi }) => { const m = Math.max(1, ...arr); return <><div cla
 const HBars = ({ items }) => { const m = Math.max(1, ...items.map(x => x[1])); return <div className="yir-hb">{items.map(([l, v, s], i) => <div key={i}><div className="l"><span>{l}</span><b>{s}</b></div><div className="t"><i style={{ width: `${Math.max(2, Math.round(v / m * 100))}%` }}/></div></div>)}</div>; };
 
 const BADGES = [["jobHours", "Workhorse", "hours on jobs"], ["punch", "Punch Closer", "punch items checked off"], ["trips", "Trip Runner", "return trips finished"], ["jobs", "Job Hopper", "jobs worked"],
-  ["cityCount", "Road Warrior", "towns worked in"], ["weekStreak", "Iron Streak", "weeks in a row"], ["friSat", "Friday Regular", "Fridays and Saturdays worked"], ["mateCount", "Crew Mixer", "different crewmates"], ["punchAdded", "Eagle Eye", "punch items added"]];
+  ["cityCount", "Road Warrior", "towns worked in"], ["weekStreak", "Iron Streak", "weeks in a row"], ["friSat", "Friday Regular", "Fridays and Saturdays worked"], ["mateCount", "Crew Mixer", "different crewmates"], ["punchAdded", "Eagle Eye", "punch items added"],
+  ["acts", "Paper Trail", "things logged in Command Center"], ["updates", "Reporter", "daily updates posted"], ["punchAssignedDone", "Go-To", "assigned punch items closed"],
+  ["qAnswered", "Answer Desk", "questions answered"], ["homeRuns", "Home Run Hitter", "home runs pulled"], ["loadsPulled", "Wire Puller", "switch legs and loads pulled"],
+  ["matPickedUp", "Parts Runner", "material pickups"], ["notes", "Note Taker", "job notes written"], ["tasksDone", "Closer", "tasks finished"]];
+// Every other thing Command Center saves with a name and a date (the server counts them in functions/yearReview.js ACT_KEYS).
+const ACT_LABELS = [["updates", "Daily updates posted"], ["statusUpdates", "Job status updates"], ["notes", "Job notes written"], ["notesPromoted", "Note lines turned into COs, trips or material"],
+  ["qAsked", "Questions asked"], ["qAnswered", "Questions answered"], ["qReplies", "Question replies"],
+  ["punchAssigned", "Punch items assigned to you"], ["punchAssignedDone", "Assigned punch you closed"], ["punchVoided", "Punch items voided"],
+  ["tripsRequested", "Return trips requested"], ["coSubmitted", "Change orders sent to the office"], ["coQuotes", "Quote numbers added to COs"], ["coPunchDone", "CO work marked done"],
+  ["inspLogged", "Inspection results logged"], ["matCards", "Material cards made"], ["matOrdered", "Material ordered"], ["poSent", "POs sent"], ["matPickedUp", "Material pickups"], ["matDelivered", "Material dropped at the shop"],
+  ["tempPeds", "Temp pedestals picked up"], ["homeRuns", "Home runs pulled"], ["loadsPulled", "Switch legs and loads pulled"], ["tapeOrdered", "Tape light drivers ordered"], ["tapeInstalled", "Tape light drivers installed"],
+  ["lutron", "Lutron changes logged"], ["tasksMade", "Tasks made"], ["tasksGiven", "Tasks handed to someone"], ["tasksDone", "Tasks finished"],
+  ["meetingAdds", "Meeting items added"], ["meetingDone", "Meeting items closed"], ["walks", "Redline walks"], ["ideas", "Ideas sent in"], ["announcements", "Announcements sent"]];
+const sv = (p, k) => Number((p && (k in p ? p[k] : p.act && p.act[k])) || 0);
 function badgesOf(me, ranks) {
   const out = [];
-  for (const [k, name, what] of BADGES) { const r = ranks && ranks[k]; if (me[k] > 0 && r && r <= 3) out.push({ r, name: r > 1 ? `${name} · #${r}` : name, text: `${r === 1 ? "Most" : ord(r) + " most"} ${what} on the team: ${fmt(me[k])}` }); }
+  for (const [k, name, what] of BADGES) { const r = ranks && ranks[k]; if (sv(me, k) > 0 && r && r <= 3) out.push({ r, name: r > 1 ? `${name} · #${r}` : name, text: `${r === 1 ? "Most" : ord(r) + " most"} ${what} on the team: ${fmt(sv(me, k))}` }); }
   if (me.office >= 100) out.push({ r: 4, name: "Both Sides", text: `${fmt(me.jobHours)} hours on jobs and ${fmt(me.office)} in the office` });
   if (me.ran && me.ran.roughPass + me.ran.finalPass > 0) out.push({ r: 4, name: "Passed It", text: `${me.ran.roughPass + me.ran.finalPass} inspections passed on jobs you ran` });
   if (me.tenPlusDays >= 50) out.push({ r: 5, name: "Long Hauler", text: `${me.tenPlusDays} days of 10 hours or more` });
@@ -120,7 +133,11 @@ function personCards(d) {
     cards.push(<><div className="yir-k">Punch by month</div><h2>{MON[pb]} was your punch month</h2><div className="yir-sub">{fmt(p.punchMonth[pb])} items checked off in {MON[pb]}. Command Center check-offs start in April 2026.</div><Bars arr={p.punchMonth} hi={pb}/></>); }
   if (p.ran && p.ran.jobs) cards.push(<><div className="yir-k">Jobs you ran</div><h2>Your name on the job</h2><div className="yir-big">{p.ran.jobs}</div><div className="yir-sub">jobs worked this year with you as foreman or lead.</div>
     <div className="yir-rows"><Row l="Rough inspections passed" v={p.ran.roughPass}/><Row l="Final inspections passed" v={p.ran.finalPass}/><Row l="Change orders on those jobs" v={p.ran.cos}/><Row l="Questions answered on those jobs" v={fmt(p.ran.q)}/></div></>);
-  cards.push(<><div className="yir-k">Where you rank</div><h2>Out of {n} on the crews</h2><div className="yir-grid">{BADGES.map(([k, , what]) => <div key={k}><small>{what}</small><b>#{r[k] || "-"} · {fmt(p[k])}</b></div>)}</div></>);
+  const acts = ACT_LABELS.filter(([k]) => p.act && p.act[k]);
+  if (acts.length) cards.push(<><div className="yir-k">Behind the scenes</div><h2>What you logged in Command Center</h2><div className="yir-big">{fmt(p.acts)}</div>
+    <div className="yir-sub">updates, notes, questions, material, tasks and more, with your name on them.</div>
+    <div className="yir-rows">{acts.map(([k, l]) => <Row key={k} l={l} v={fmt(p.act[k])}/>)}</div></>);
+  cards.push(<><div className="yir-k">Where you rank</div><h2>Out of {n} on the crews</h2><div className="yir-grid">{BADGES.map(([k, , what]) => <div key={k}><small>{what}</small><b>#{r[k] || "-"} · {fmt(sv(p, k))}</b></div>)}</div></>);
   const b = badgesOf(p, r);
   cards.push(<><div className="yir-k">Your badges</div><h2>Earned in {d.year}</h2><div className="yir-grid">{b.map((x, i) => <div key={i}><b>{x.name}</b><small>{x.text}</small></div>)}</div></>);
   cards.push(<><div className="yir-k">Share it</div><h2>Your {d.year} card</h2>
@@ -150,6 +167,8 @@ function teamCards(d) {
     <div className="yir-rows">{T.punchJobs.map((x, i) => <Row key={i} l={i ? "Then" : "Most on one job"} v={`${x.n} · ${fmt(x.c)}`}/>)}</div></>);
   const crews = Object.entries(T.crewInsp || {});
   if (crews.length) cards.push(<><div className="yir-k">Inspections</div><h2>Passed this year</h2><div className="yir-rows">{crews.map(([c, v]) => <Row key={c} l={`${first(c)}'s crew`} v={`${v.roughPass} rough · ${v.finalPass} final${v.fail ? ` · ${v.fail} failed` : ""}`}/>)}</div></>);
+  const tacts = ACT_LABELS.filter(([k]) => k !== "punchAssigned" && T.act && T.act[k]);
+  if (tacts.length) cards.push(<><div className="yir-k">Behind the scenes</div><h2>What the team logged</h2><div className="yir-rows">{tacts.map(([k, l]) => <Row key={k} l={l.replace(" to you", "").replace("you closed", "closed")} v={fmt(T.act[k])}/>)}</div></>);
   cards.push(<><div className="yir-k">Leaderboards</div><h2>Top three</h2><div className="yir-grid">{BADGES.map(([k, , what]) => (L[k] || []).length ? <div key={k}><small>{what}</small>{L[k].map((x, i) => <b key={i} style={{ fontWeight: i ? 500 : 700 }}>{first(x.name)} {fmt(x.v)}</b>)}</div> : null)}</div></>);
   if ((T.crewBig || []).length) cards.push(<><div className="yir-k">Biggest job by crew</div><h2>Each crew's big one</h2><div className="yir-rows">{T.crewBig.map(x => <Row key={x.crew} l={`${first(x.crew)}'s crew`} v={`${job(x.n, x.name)} · ${fmt(x.h)} h`}/>)}</div></>);
   return cards;
@@ -236,6 +255,7 @@ const COLS = [
   ["punchAdded", "Punch added"], ["punchPhotos", "Punch photos"], ["trips", "Trips finished"], ["tripJobs", "Trip jobs"], ["tripPhotos", "Trip photos"], ["tripsSigned", "Trips signed off"],
   ["rj", "Jobs ran", (p) => p.ran.jobs], ["rr", "Rough passed", (p) => p.ran.roughPass], ["rf", "Final passed", (p) => p.ran.finalPass], ["rx", "Insp. fails", (p) => p.ran.fails],
   ["rc", "COs on jobs ran", (p) => p.ran.cos], ["rq", "Questions answered", (p) => p.ran.q], ["cosMade", "COs started"],
+  ["acts", "Logged in CC"], ...ACT_LABELS.map(([k, l]) => [k, l.replace(" to you", "").replace("you closed", "closed"), (p) => (p.act && p.act[k]) || 0]),
   ["top", "Top job", (p) => p.top[0] ? `${p.top[0].n} · ${fmt(p.top[0].h)} h` : "", "t"], ["mate", "Most days with", (p) => p.mates[0] ? `${first(p.mates[0].name)} · ${p.mates[0].d}` : "", "t"],
   ["city", "Top town", (p) => (p.cities[0] && p.cities[0].c) || "", "t"], ["first", "First day", (p) => p.firstDate, "t"], ["last", "Last day", (p) => p.lastDate, "t"],
 ];
@@ -307,7 +327,7 @@ export function CrewStats({ identity, call }) {
           <thead><tr><th style={th}>Name</th>{MON.map(m => <th key={m} style={th}>{m}</th>)}</tr></thead>
           <tbody>{people.map(p => <tr key={p.id}><td style={{ ...td, fontWeight: 700 }}>{p.name}</td>{p.punchMonth.map((v, i) => <td key={i} style={td}>{v ? fmt(v) : ""}</td>)}</tr>)}</tbody>
         </table></div></details>
-      <div style={{ fontSize: 12, opacity: .7, lineHeight: 1.5 }}>Hours, days, jobs, crewmates, towns and weeks come from Simpro time. Punch, return trips, inspections and change orders come from Command Center. Punch check-offs there start in April 2026. Not tracked per person yet: photos someone added, change orders sent from the field, FieldInk marks, clock-in accuracy. Hours and counts only.</div>
+      <div style={{ fontSize: 12, opacity: .7, lineHeight: 1.5 }}>Hours, days, jobs, crewmates, towns and weeks come from Simpro time. Punch, return trips, inspections and change orders come from Command Center. Punch check-offs there start in April 2026. Updates, notes, questions, material, tasks, meetings and the rest count whatever has a name and a date on it; Claude's own writes count for Koy. Not tracked per person yet: who added photos, who a return trip or punch item was assigned by, QC and CO status changes, FieldInk marks, clock-in accuracy. Hours and counts only.</div>
       {deck ? <YearReviewDeck data={{ year: d.year, count: d.people.length, me: deck, ranks: deck.ranks, team: d.team, leaders: d.leaders, self: false }} onClose={() => setDeck(null)} title={`${deck.name} · ${d.year}`}/> : null}
     </div>
   );

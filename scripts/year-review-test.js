@@ -86,4 +86,54 @@ ok(all.people.every(p => p.ranks && p.ranks.jobHours >= 1), "with every rank");
 eq(YR.forMember(null, "a"), { ok: true, ready: false }, "not built yet");
 ok(!JSON.stringify(doc).includes("$"), "no dollar figure anywhere");
 
+// Everything else with a name and a date (Koy, Dec 3): updates, assigned punch, materials, tasks...
+const job2 = {
+  id: "j2", simproNo: "929", name: "Cowdrey", foreman: "Keegan Wilkinson",
+  roughUpdates: [{ addedBy: "Keegan Wilkinson", createdAt: "2026-06-01T15:00:00Z" }, { addedBy: "Keegan", date: "2026-06-02" }, { addedBy: "Keegan Wilkinson", createdAt: "2025-06-01T15:00:00Z" }],
+  finishUpdates: [{ addedBy: "Austin Schut", createdAt: "2026-09-01T15:00:00Z" }],
+  statusUpdateHistory: [{ by: "Koy", at: "2026-07-01T00:00:00Z" }], statusUpdateBy: "Koy", statusUpdateAt: "2026-07-01T00:00:00Z",
+  jobNotes: [{ createdBy: "Koy Wilkinson", createdAt: "2026-05-01T00:00:00Z", lines: [{ promoted: { promotedBy: "Koy", promotedAt: "2026-05-02T00:00:00Z" } }, { text: "x" }] }],
+  roughQuestions: { main: [{ addedBy: "Austin Schut", addedAt: "2026-03-01T00:00:00Z", answeredBy: "Keegan Wilkinson", answeredAt: "2026-03-02T00:00:00Z" },
+    { addedBy: "Austin Schut", addedAt: "2026-03-01T00:00:00Z", answeredBy: "Some Designer", answeredVia: "link", answeredAt: "2026-03-03T00:00:00Z" }] },
+  finishPunch: { main: { general: [
+    { assignedTo: "Austin Schut", addedAt: "2026-08-01", done: true, checkedBy: "Austin Schut", checkedAt: "8/5/2026" },
+    { assignedTo: "Austin Schut", addedAt: "2026-08-01" },
+    { assignedTo: "Austin Schut" },
+    { voidedBy: "Keegan Wilkinson", voidedAt: "8/9/2026" },
+  ] } },
+  changeOrders: [{ createdAt: "2026-04-01", submittedBy: "Keegan Wilkinson", submittedAt: "2026-04-02T00:00:00Z", quoteAddedBy: "Koy", quoteAddedAt: "4/3/2026", punchDoneBy: "Austin Schut", punchDoneAt: "2026-04-10T00:00:00Z" }],
+  returnTrips: [{ requestedBy: "Keegan Wilkinson", createdAt: "2026-10-01T00:00:00Z", status: "scheduled" }],
+  roughInspectionAttempts: [{ result: "pass", date: "5/5/2026", by: "Koy Wilkinson" }],
+  roughMaterials: [{ createdBy: "Keegan Wilkinson", createdAt: "2026-02-01T00:00:00Z", orderedBy: "Koy", orderedAt: "2/2/2026", poSentBy: "Koy", poSentAt: "2/2/2026", pickedUpBy: "Austin Schut", pickedUpAt: "2/4/2026", deliveredToShopBy: "Koy", deliveredToShopAt: "2/3/2026" }],
+  tempPedReturnedBy: "Austin Schut", tempPedReturnedAt: "6/6/2026",
+  homeRuns: { main: [{ status: "Pulled", statusBy: "Austin Schut", statusAt: "3/3/2026" }, { status: "Not pulled", statusBy: "Austin Schut", statusAt: "3/3/2026" }], extraFloors: [{ key: "x" }], x: [{ status: "Pulled", statusBy: "Austin Schut", statusAt: "3/4/2026" }] },
+  panelizedLighting: { loads: [{ pulledBy: "Austin Schut", pulledAt: "3/5/2026" }], cp4Loads: { main: [{ pulledBy: "Austin Schut", pulledAt: "3/6/2026" }] },
+    lutronRooms: [{ items: [{ addedBy: "Keegan Wilkinson", addedAt: "2026-03-07T00:00:00Z" }] }] },
+  tapeLights: [{ driverOrderedBy: "Koy", driverOrderedAt: "3/8/2026", driverInstalledBy: "Austin Schut", driverInstalledAt: "3/9/2026" }],
+};
+const doc2 = YR.build({ year: 2026, today: "2026-12-02", users, schedules, jobs: [job2], simJobs: {},
+  needs: [{ createdBy: "Koy Wilkinson", createdAt: "2026-04-01T00:00:00Z", assignedBy: "Koy Wilkinson", assignedTo: "Keegan Wilkinson", assignedAt: "2026-04-01T00:00:00Z", doneBy: "Keegan Wilkinson", doneAt: "2026-04-03T00:00:00Z" },
+    { createdBy: "Keegan Wilkinson", createdAt: "2026-04-01T00:00:00Z", assignedBy: "Keegan Wilkinson", assignedTo: "Keegan Wilkinson" }],
+  meetingItems: [{ by: "Austin Schut", at: "2026-11-04T00:00:00Z", doneBy: "Koy", doneAt: "2026-11-05T00:00:00Z" }],
+  walks: [{ walkedBy: "Koy Wilkinson", walkDate: "2026-05-05" }], suggestions: [{ submittedBy: "Austin Schut", submittedAt: "2026-07-07T00:00:00Z" }],
+  broadcasts: [{ by: "Koy Wilkinson", at: "2026-08-08T00:00:00Z" }],
+  qThreads: [{ questionThreads: { rough_main_q1: [{ by: "Keegan Wilkinson", at: "2026-03-02T01:00:00Z" }] } }] });
+const K2 = doc2.people.k.act, A2 = doc2.people.a.act, Y2 = doc2.people.koy.act;
+eq(K2.updates, 2, "Keegan's daily updates, first name too, last year skipped");
+eq(A2.updates, 1, "Austin's finish update");
+eq([A2.punchAssigned, A2.punchAssignedDone], [2, 1], "punch assigned to Austin: undated item skipped");
+eq(K2.punchVoided, 1, "voided punch");
+eq([K2.coSubmitted, Y2.coQuotes, A2.coPunchDone], [1, 1, 1], "change order steps");
+eq([K2.tripsRequested, Y2.inspLogged], [1, 1], "trip requested, inspection logged");
+eq([A2.qAsked, K2.qAnswered, K2.qReplies], [2, 1, 1], "questions: the designer's link answer isn't counted");
+eq([Y2.notes, Y2.notesPromoted, Y2.statusUpdates], [1, 1, 1], "notes and status updates");
+eq([K2.matCards, Y2.matOrdered, Y2.poSent, A2.matPickedUp, Y2.matDelivered], [1, 1, 1, 1, 1], "material steps");
+eq([A2.tempPeds, A2.homeRuns, A2.loadsPulled, K2.lutron, Y2.tapeOrdered, A2.tapeInstalled], [1, 2, 2, 1, 1, 1], "temp ped, home runs, loads, lighting");
+eq([Y2.tasksMade, Y2.tasksGiven, K2.tasksDone, K2.tasksMade, K2.tasksGiven], [1, 1, 1, 1, undefined], "tasks: handing one to yourself doesn't count as given");
+eq([A2.meetingAdds, Y2.meetingDone, Y2.walks, A2.ideas, Y2.announcements], [1, 1, 1, 1, 1], "meetings, walks, ideas, announcements");
+eq(doc2.team.act.updates, 3, "team total of updates");
+eq(doc2.people.a.acts, Object.values(A2).reduce((x, y) => x + y, 0), "one total of everything");
+eq(YR.ranksOf(doc2, "a").homeRuns, 1, "ranked on new counts");
+ok(YR.leaders(doc2).updates[0].name === "Keegan Wilkinson", "leaders on new counts");
+
 console.log(`year-review-test: ${n} checks passed`);

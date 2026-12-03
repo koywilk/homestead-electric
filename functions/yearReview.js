@@ -115,7 +115,18 @@ function inspections(job, year) {
 //   jobs:      job objects (punch ticks already laid over), each with simproNo
 //   simJobs:   { <jobNo>: { name, city } }
 //   jobsClosed: Simpro count of jobs with a completed date this year (or null)
-function build({ year, today, users, schedules, jobs, simJobs, jobsClosed }) {
+// Everything else Command Center saves with a name and a date (Koy, Dec 3: "there are more things that
+// could be tracked, like daily updates, punch list items assigned to other people"). One count per
+// person per key; the labels live in src/YearReview.js (ACT_LABELS).
+const ACT_KEYS = ["updates", "statusUpdates", "notes", "notesPromoted", "qAsked", "qAnswered", "qReplies",
+  "punchAssigned", "punchAssignedDone", "punchVoided", "tripsRequested", "coSubmitted", "coQuotes", "coPunchDone",
+  "inspLogged", "matCards", "matOrdered", "poSent", "matPickedUp", "matDelivered", "tempPeds", "homeRuns", "loadsPulled",
+  "tapeOrdered", "tapeInstalled", "lutron", "tasksMade", "tasksGiven", "tasksDone", "meetingAdds", "meetingDone",
+  "walks", "ideas", "announcements"];
+const arr = (x) => (Array.isArray(x) ? x : []);
+const valsOf = (o) => (o && typeof o === "object" && !Array.isArray(o) ? Object.values(o) : []);
+
+function build({ year, today, users, schedules, jobs, simJobs, jobsClosed, needs, meetingItems, walks, suggestions, broadcasts, qThreads }) {
   year = String(year);
   const toDay = String(today || "");
   const team = (users || []).filter(u => u && u.name && u.active !== false);
@@ -171,16 +182,63 @@ function build({ year, today, users, schedules, jobs, simJobs, jobsClosed }) {
 
   // ── Command Center: punch, return trips, inspections, change orders, jobs run ──
   const C = {};
-  for (const u of people) C[u.id] = { punch: 0, ph: { rough: 0, finish: 0, qc: 0, trip: 0 }, pJob: {}, pMonth: Array(MONTHS).fill(0), pPhotos: 0, added: 0, trips: 0, tripJobs: new Set(), tripPhotos: 0, tripsSigned: 0, ran: new Set(), roughPass: 0, finalPass: 0, inspFail: 0, cosMade: 0, cosOnRun: 0, qOnRun: 0 };
+  for (const u of people) C[u.id] = { punch: 0, ph: { rough: 0, finish: 0, qc: 0, trip: 0 }, act: {}, pJob: {}, pMonth: Array(MONTHS).fill(0), pPhotos: 0, added: 0, trips: 0, tripJobs: new Set(), tripPhotos: 0, tripsSigned: 0, ran: new Set(), roughPass: 0, finalPass: 0, inspFail: 0, cosMade: 0, cosOnRun: 0, qOnRun: 0 };
   const teamPunchMonth = Array(MONTHS).fill(0), teamPunchJob = {};
   let teamPunch = 0, teamPunchPhotos = 0, teamTrips = 0, teamCOs = 0;
   const crewInsp = {};
   const jobLabel = {};
+  const teamAct = {};
+  const act = (key, name, date) => {
+    if (!name) return;
+    const d = ymd(date);
+    if (!inYear(d, year)) return;
+    teamAct[key] = (teamAct[key] || 0) + 1;
+    const u = match(name);
+    if (u && C[u.id]) C[u.id].act[key] = (C[u.id].act[key] || 0) + 1;
+  };
   for (const job of jobs || []) {
     if (!job) continue;
     const n = clean(job.simproNo);
     if (n && job.name && !jobLabel[n]) jobLabel[n] = clean(job.name);
+    // Daily updates, status updates, notes, questions
+    for (const k of ["roughUpdates", "finishUpdates"]) for (const x of arr(job[k])) x && act("updates", x.addedBy, x.createdAt || x.date);
+    const hist = arr(job.statusUpdateHistory);
+    if (hist.length) for (const x of hist) x && act("statusUpdates", x.by, x.at);
+    else act("statusUpdates", job.statusUpdateBy, job.statusUpdateAt);
+    for (const nt of arr(job.jobNotes)) {
+      if (!nt) continue;
+      act("notes", nt.createdBy, nt.createdAt);
+      for (const l of arr(nt.lines)) { const pr = l && (l.promoted || l); if (pr) act("notesPromoted", pr.promotedBy, pr.promotedAt); }
+    }
+    for (const k of ["roughQuestions", "finishQuestions"]) for (const list of valsOf(job[k])) for (const q of arr(list)) {
+      if (!q) continue;
+      act("qAsked", q.addedBy || q.crewName, q.addedAt);
+      if (!["link", "gc"].includes(String(q.answeredVia || ""))) act("qAnswered", q.answeredBy, q.answeredAt);
+    }
+    // Change orders, return trips, inspections, materials, temp ped, home runs, lighting
+    for (const co of arr(job.changeOrders)) {
+      if (!co) continue;
+      act("coSubmitted", co.submittedBy, co.submittedAt); act("coQuotes", co.quoteAddedBy, co.quoteAddedAt); act("coPunchDone", co.punchDoneBy, co.punchDoneAt);
+    }
+    for (const rt of arr(job.returnTrips)) rt && act("tripsRequested", rt.requestedBy, rt.createdAt);
+    for (const k of ["roughInspectionAttempts", "finalInspectionAttempts"]) for (const a of arr(job[k])) a && act("inspLogged", a.by, a.date);
+    for (const k of ["roughMaterials", "finishMaterials"]) for (const m of arr(job[k])) {
+      if (!m) continue;
+      act("matCards", m.createdBy, m.createdAt); act("matOrdered", m.orderedBy, m.orderedAt); act("poSent", m.poSentBy, m.poSentAt);
+      act("matPickedUp", m.pickedUpBy, m.pickedUpAt); act("matDelivered", m.deliveredToShopBy, m.deliveredToShopAt);
+    }
+    act("tempPeds", job.tempPedReturnedBy, job.tempPedReturnedAt);
+    for (const [k, list] of Object.entries(job.homeRuns && typeof job.homeRuns === "object" ? job.homeRuns : {})) {
+      if (k === "extraFloors") continue;
+      for (const h of arr(list)) if (h && norm(h.status) === "pulled") act("homeRuns", h.statusBy, h.statusAt);
+    }
+    const pl = job.panelizedLighting || {};
+    for (const l of arr(pl.loads).concat(...valsOf(pl.cp4Loads).map(arr))) l && act("loadsPulled", l.pulledBy, l.pulledAt);
+    for (const r of arr(pl.lutronRooms)) for (const it of arr(r && r.items)) it && act("lutron", it.addedBy, it.addedAt);
+    for (const t of arr(job.tapeLights)) { if (!t) continue; act("tapeOrdered", t.driverOrderedBy, t.driverOrderedAt); act("tapeInstalled", t.driverInstalledBy, t.driverInstalledAt); }
     for (const { i, phase } of punchItems(job)) {
+      if (i.assignedTo) { act("punchAssigned", i.assignedTo, i.checkedAt || i.addedAt); if (i.done) act("punchAssignedDone", i.assignedTo, i.checkedAt); }
+      act("punchVoided", i.voidedBy, i.voidedAt);
       const added = ymd(i.addedAt);
       if (inYear(added, year)) { const a = match(i.addedBy); if (a && C[a.id]) C[a.id].added += 1; }
       if (!i.done) continue;
@@ -226,6 +284,18 @@ function build({ year, today, users, schedules, jobs, simJobs, jobsClosed }) {
       for (const x of insp) { if (x.pass && x.kind === "rough") ci.roughPass += 1; if (x.pass && x.kind === "final") ci.finalPass += 1; if (x.fail) ci.fail += 1; }
     }
   }
+  // Tasks, meetings, redline walks, ideas, announcements, question replies (their own collections)
+  for (const t of needs || []) {
+    if (!t) continue;
+    act("tasksMade", t.createdBy, t.createdAt);
+    if (t.assignedBy && norm(t.assignedBy) !== norm(t.assignedTo)) act("tasksGiven", t.assignedBy, t.assignedAt || t.createdAt);
+    act("tasksDone", t.doneBy, t.doneAt);
+  }
+  for (const m of meetingItems || []) { if (!m) continue; act("meetingAdds", m.by, m.at); act("meetingDone", m.doneBy, m.doneAt); }
+  for (const w of walks || []) w && act("walks", w.walkedBy, w.walkDate || w.createdAt);
+  for (const x of suggestions || []) x && act("ideas", x.submittedBy, x.submittedAt);
+  for (const b of broadcasts || []) b && act("announcements", b.by, b.at);
+  for (const th of qThreads || []) for (const list of valsOf(th && th.questionThreads)) for (const r of arr(list)) r && act("qReplies", r.by, r.at);
   const nameOf = (n) => jobName(n) || jobLabel[n] || "";
 
   // ── Per person ──
@@ -273,6 +343,8 @@ function build({ year, today, users, schedules, jobs, simJobs, jobsClosed }) {
       trips: c.trips, tripJobs: c.tripJobs.size, tripPhotos: c.tripPhotos, tripsSigned: c.tripsSigned,
       ran: { jobs: c.ran.size, roughPass: c.roughPass, finalPass: c.finalPass, fails: c.inspFail, cos: c.cosOnRun, q: c.qOnRun },
       cosMade: c.cosMade,
+      act: ACT_KEYS.reduce((o, k) => (c.act[k] ? Object.assign(o, { [k]: c.act[k] }) : o), {}),
+      acts: ACT_KEYS.reduce((a, k) => a + (c.act[k] || 0), 0),
     };
   }
 
@@ -296,26 +368,28 @@ function build({ year, today, users, schedules, jobs, simJobs, jobsClosed }) {
       cities: Object.keys(teamCity).length, topCities: top(teamCity, 8).map(([ct, h]) => ({ c: ct, h: Math.round(h) })),
       punch: teamPunch, punchMonth: teamPunchMonth, punchPhotos: teamPunchPhotos,
       punchJobs: top(teamPunchJob, 3).map(([n, k]) => ({ n, name: nameOf(n), c: k })),
-      trips: teamTrips, cos: teamCOs, crewInsp, crewBig,
+      trips: teamTrips, cos: teamCOs, crewInsp, crewBig, act: teamAct,
     },
   };
 }
 
 // What one person may see: their own year in full, and the team page (names appear only in the
 // top-three lists, which the whole crew already sees on the team cards).
-const RANK_KEYS = ["jobHours", "hours", "days", "jobs", "punch", "trips", "cityCount", "weekStreak", "friSat", "mateCount", "otHours", "punchAdded"];
+const RANK_KEYS = ["jobHours", "hours", "days", "jobs", "punch", "trips", "cityCount", "weekStreak", "friSat", "mateCount", "otHours", "punchAdded",
+  "acts", "updates", "punchAssignedDone", "qAnswered", "matPickedUp", "homeRuns", "loadsPulled", "notes", "tasksDone"];
+const statOf = (p, k) => num(p && (k in p ? p[k] : p.act && p.act[k]));
 function ranksOf(doc, id) {
   const all = Object.values((doc && doc.people) || {});
   const me = doc && doc.people && doc.people[id];
   if (!me) return {};
   const r = {};
-  for (const k of RANK_KEYS) r[k] = 1 + all.filter(p => num(p[k]) > num(me[k])).length;
+  for (const k of RANK_KEYS) r[k] = 1 + all.filter(p => statOf(p, k) > statOf(me, k)).length;
   return r;
 }
 function leaders(doc) {
   const all = Object.values((doc && doc.people) || {});
   const r = {};
-  for (const k of RANK_KEYS) r[k] = all.slice().sort((a, b) => num(b[k]) - num(a[k])).slice(0, 3).filter(p => num(p[k]) > 0).map(p => ({ name: p.name, v: p[k] }));
+  for (const k of RANK_KEYS) r[k] = all.slice().sort((a, b) => statOf(b, k) - statOf(a, k)).slice(0, 3).filter(p => statOf(p, k) > 0).map(p => ({ name: p.name, v: statOf(p, k) }));
   return r;
 }
 function forMember(doc, id) {
@@ -336,4 +410,4 @@ function reviewYear(today) {
   return +m[2] <= 2 ? String(+m[1] - 1) : m[1];
 }
 
-module.exports = { build, forMember, forAdmin, ranksOf, leaders, reviewYear, ymd, eligible, punchItems, inspections, RANK_KEYS };
+module.exports = { build, forMember, forAdmin, ranksOf, leaders, reviewYear, ymd, eligible, punchItems, inspections, RANK_KEYS, ACT_KEYS };

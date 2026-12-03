@@ -9039,6 +9039,21 @@ async function yrSimJobs(nums) {
   Object.entries(siteOf).forEach(([n, sid]) => { if (out[n]) out[n].city = city[sid] || ""; });   // city only, never the street
   return out;
 }
+// A whole collection as plain objects (the {data:{...}} envelope opened when asked); Timestamps become
+// ISO strings so the year math can read them. A missing or unreadable collection counts as empty.
+async function yrDocs(name, envelope) {
+  try {
+    const snap = await db.collection(name).get();
+    return snap.docs.map(d => {
+      const raw = d.data() || {};
+      const x = envelope ? raw.data : raw;
+      if (!x || typeof x !== "object") return null;
+      const o = { ...x };
+      for (const k of Object.keys(o)) if (o[k] && typeof o[k].toDate === "function") o[k] = o[k].toDate().toISOString();
+      return o;
+    }).filter(Boolean);
+  } catch (e) { functions.logger.warn("yearReview: couldn't read " + name, { err: String(e && e.message || e) }); return []; }
+}
 async function buildYearReview(year) {
   const today = yrDenverDay();
   const to = year < today.slice(0, 4) ? `${year}-12-31` : today;
@@ -9051,7 +9066,13 @@ async function buildYearReview(year) {
   const jobs = jobsSnap.docs.map(d => { const j = d.data() && d.data().data; return j ? { ...applyPunchTicks(j), id: d.id } : null; }).filter(Boolean);
   const nums = Array.from(new Set(schedules.filter(s => s && s.Type === "job").map(s => String(s.Reference || "").split("-")[0]).filter(n => /^\d{1,7}$/.test(n))));
   const simJobs = await yrSimJobs(nums);
-  const doc = _yr.build({ year, today: to, users, schedules, jobs, simJobs, jobsClosed: closed ? closed.length : null });
+  // Other collections with a name + date on them (tasks, meetings, walks, ideas, announcements, question replies).
+  const [needs, meetingItems, walks, suggestions, broadcasts, qThreads] = await Promise.all([
+    yrDocs("needs", true), yrDocs("meeting_items"), yrDocs("redlineWalks", true),
+    yrDocs("suggestions"), yrDocs("broadcasts"), yrDocs("homeowner_requests"),
+  ]);
+  const doc = _yr.build({ year, today: to, users, schedules, jobs, simJobs, jobsClosed: closed ? closed.length : null,
+    needs, meetingItems, walks, suggestions, broadcasts, qThreads });
   const builtAt = new Date().toISOString();
   await db.collection("yearReview").doc(String(year)).set({ ...doc, builtAt });
   functions.logger.info("yearReview built", { year, people: Object.keys(doc.people).length, rows: schedules.length, jobs: jobs.length });
