@@ -1,5 +1,21 @@
 [
  {
+  "v": 710,
+  "heads": [],
+  "items": [
+   {
+    "h": "DASHBOARD",
+    "t": "Fixed: job status on the dashboard now matches the job card",
+    "d": "A job whose finish says Awaiting Start Date no longer shows Finish in progress just because some finish work was logged. Logged work shows as a small Work logged tag next to the status instead."
+   },
+   {
+    "h": "DASHBOARD",
+    "t": "New: Upcoming jobs follow their foreman",
+    "d": "Once a foreman is picked on an Upcoming job, it shows when you filter the dashboard to him, on his foreman card, and in an Upcoming group on his My jobs in My Day."
+   }
+  ]
+ },
+ {
   "v": 709,
   "heads": [],
   "items": [
@@ -404,22 +420,6 @@
     "h": "NEW for foremen, jr. foremen and leads: My Jobs",
     "t": "Put it on your home screen",
     "d": "Open My Jobs in Safari, tap Share, then Add to Home Screen. The new My Jobs icon opens straight to your jobs."
-   }
-  ]
- },
- {
-  "v": 685,
-  "heads": [
-   {
-    "h": "FIXED on the crew calendar (office)",
-    "first": "**A job's box now opens on the day you tapped.** Before, if you tapped a day that Simpro has a job booked but that isn't one of the job's planned days, the box opened on the first planned day instead,"
-   }
-  ],
-  "items": [
-   {
-    "h": "FIXED on the crew calendar (office)",
-    "t": "A job's box now opens on the day you tapped",
-    "d": "Before, if you tapped a day that Simpro has a job booked but that isn't one of the job's planned days, the box opened on the first planned day instead, with different people and times on it, and untic"
    }
   ]
  }

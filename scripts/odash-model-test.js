@@ -94,7 +94,7 @@ function makeSandbox(extra = {}) {
     ...extra,
   };
   vm.createContext(sb);
-  vm.runInContext(code + "\n;globalThis.__x = { odModel, odPlanModel, odDocStatus, odSimAsOf, odFeedProblems, odLaborEarly, OD_BEFORE_FINISH, odWorkDaysSince, odStageDiffs, odRtInfo, odPhase, OD_NOFM, OD_NOCOORD, OD_COORDS, odStartPatch, odSyncUndo, OD_DOCS, canOpenDash, odGoalsParse, odGoalsModel, odGoalsSheetAge, odGoalDue, odGoalStatus, odGoalsMeasures, OD_GOALS_SHEET, OD_GOAL_LIVE, odCostsJoin, odCostsSummary, odCostsCrew, odCostsJobPct, odCostsMargins, odCostsJosh, OD_COST_DONE, odCrews, odCostsByCrew, odCostsPeople, odGoalWarranty, odGoalCoHours, odGoalStoreRuns, odGoalHoursWeekly, odCostsRoughOverruns, odCostsOwners, odCostsCoHours, OD_P2_PENDING, odMondayKey, odSimproStaffByDay, odStartCoverage, odCalDays, odInspCalled, odInspToCall, odTimeOffByDay, odFirstPassByForeman, OD_RT_CAUSES, odRtCause, odRtCauses, odReinspByDate, odPlannerMonday, odPlannerDayIdx, odPlannerPerson, odClock, odBlockSpan, odTodayByPerson, odTodayText, odPeopleByCrew, OD_TIER, OD_TIER_LABEL, odPrevRun, odOpenQuestions, odQuestionSide, odSplitQuestions, odJobWaiting, odDaysInStage, OD_WAIT_LABEL, OD_WAIT_RANK, odTodayByCrew, odWeekBounds, odStartsUnconfirmedWeek, odMoneyAtRisk };", sb, { filename: "odash-extract.js" });
+  vm.runInContext(code + "\n;globalThis.__x = { odModel, odPlanModel, odDocStatus, odSimAsOf, odFeedProblems, odLaborEarly, OD_BEFORE_FINISH, odWorkDaysSince, odStageDiffs, odRtInfo, odPhase, OD_NOFM, OD_NOCOORD, OD_COORDS, odStartPatch, odSyncUndo, OD_DOCS, canOpenDash, odGoalsParse, odGoalsModel, odGoalsSheetAge, odGoalDue, odGoalStatus, odGoalsMeasures, OD_GOALS_SHEET, OD_GOAL_LIVE, odCostsJoin, odCostsSummary, odCostsCrew, odCostsJobPct, odCostsMargins, odCostsJosh, OD_COST_DONE, odCrews, odCostsByCrew, odCostsPeople, odGoalWarranty, odGoalCoHours, odGoalStoreRuns, odGoalHoursWeekly, odCostsRoughOverruns, odCostsOwners, odCostsCoHours, OD_P2_PENDING, odMondayKey, odSimproStaffByDay, odStartCoverage, odCalDays, odInspCalled, odInspToCall, odTimeOffByDay, odFirstPassByForeman, OD_RT_CAUSES, odRtCause, odRtCauses, odReinspByDate, odPlannerMonday, odPlannerDayIdx, odPlannerPerson, odClock, odBlockSpan, odTodayByPerson, odTodayText, odPeopleByCrew, OD_TIER, OD_TIER_LABEL, odPrevRun, odOpenQuestions, odQuestionSide, odSplitQuestions, odJobWaiting, odDaysInStage, OD_WAIT_LABEL, OD_WAIT_RANK, odTodayByCrew, odWeekBounds, odStartsUnconfirmedWeek, odMoneyAtRisk, odUpcomingFor, OD_NOFM_X: OD_NOFM };", sb, { filename: "odash-extract.js" });
   return sb.__x;
 }
 module.exports = { makeSandbox };
@@ -533,6 +533,29 @@ if (require.main === module) {
     assert.deepStrictEqual([c30.length, ymd(c30[29])], [30, "12/12"], "30 days crosses the month end");
     assert.deepStrictEqual([ymd(X.odCalDays(t0, 1, 30)[0]), ymd(X.odCalDays(t0, -1, 14)[0])], ["12/13", "10/30"], "the arrows move a whole span, with no gap or overlap");
     assert.strictEqual(X.odCalDays(t0, 0, 99).length, 7, "an unknown span falls back to 7");
+  }
+  // v710: the stage is what the job card says; work logged under a not-started status is a flag, not the stage.
+  {
+    const stratton = { id: "s959", name: "Stratton Residence", simproNo: "959", foreman: "Keegan", roughStatus: "complete", finishStatus: "waiting_date",
+      finishUpdates: [{ createdAt: "2026-09-10T15:00:00Z" }, { createdAt: "2026-09-12T15:00:00Z" }, { createdAt: "2026-09-15T15:00:00Z" }],
+      finishPunch: { main: [{ text: "a", done: true, checkedAt: "2026-09-18T15:00:00Z" }] } };
+    const p = X.odPhase(stratton, "2026-12-02");
+    assert.strictEqual(p.key, "between", "Stratton's finish card says Awaiting Start Date: not Finish in progress");
+    assert.ok(/^Finish: Awaiting Start Date/.test(p.note), "the note uses the card's own words: " + p.note);
+    assert.ok(p.behind && p.behind.phase === "finish" && /Work logged/.test(p.behind.note) && /Awaiting Start Date/.test(p.behind.note), "the work logged is a separate flag");
+    assert.ok(!p.stale, "no stale stage any more");
+    const roughOnly = { id: "r1", name: "R", roughStatus: "waiting_date", finishStatus: "", roughUpdates: [{ createdAt: "2026-11-30T15:00:00Z" }] };
+    const r = X.odPhase(roughOnly, "2026-12-02");
+    assert.ok(r.key !== "rough" && r.behind && r.behind.phase === "rough", "rough work logged under Awaiting Start Date flags, keeps the card's stage: " + r.key);
+    const real = X.odPhase({ id: "f1", name: "F", roughStatus: "complete", finishStatus: "inprogress", finishStage: "40%" }, "2026-12-02");
+    assert.ok(real.key === "finish" && !real.behind, "a real Finish In Progress is unchanged");
+    // Upcoming follows its foreman.
+    const up = [{ id: "a", name: "1984 - Young Residence", foreman: "Keegan Smith" }, { id: "b", name: "2001 Lot 4", foreman: "Daegan" }, { id: "c", name: "2002 Lot 5", foreman: "" }, { id: "d", name: "2003 Lot 6", foreman: "Louis Hoffman" }];
+    const ids = (rows) => rows.map(u => u.id).join(",");
+    assert.strictEqual(ids(X.odUpcomingFor(up, "", null)), "a,b,c,d", "nothing picked: every row");
+    assert.strictEqual(ids(X.odUpcomingFor(up, "Keegan", null)), "a", "a person: his rows only");
+    assert.strictEqual(ids(X.odUpcomingFor(up, X.OD_NOFM_X, null)), "c", "No foreman: rows with none");
+    assert.strictEqual(ids(X.odUpcomingFor(up, "crew:d", { people: ["Daegan", "Louis Hoffman"] })), "b,d", "a crew: rows whose foreman is on it");
   }
   console.log("odash-model-test: all checks passed");
 }

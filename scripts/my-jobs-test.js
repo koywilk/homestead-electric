@@ -91,5 +91,15 @@ ok(/<MyJobsPage identity=\{myLiveRec\} signedIn=\{identity\}/.test(app), "the pa
 ok(/const callAs = identity && identity\.pin && !identity\._standIn \? identity : \(signedIn && signedIn\.pin \? signedIn : identity\);/.test(app), "calls go out with a record that has a PIN, never the stand-in");
 ok(/if \(!callAs \|\| !callAs\.pin\) return undefined;/.test(app) && /\}, \[callKey, repTick\]\);/.test(app), "no call without a PIN, and the list is read again when the record changes");
 
+// v710: Upcoming board rows follow their foreman onto My Jobs, read-only, dated first.
+{
+  const up = [{ id: "a", name: "2001 Lot 4", foreman: "Keegan", projectedStart: "" }, { id: "b", name: "#1984 - Young Residence", foreman: "keegan smith", projectedStart: "1/12/2027", startConfirmed: true }, { id: "c", name: "Peterson", foreman: "Daegan" }];
+  const r = MJ.upcomingFor(["Keegan Smith", "Austin"], up);
+  ok(r.map(x => x.id).join(",") === "b,a", "his rows, dated first");
+  ok(r[0].no === "1984" && r[0].name === "Young Residence" && r[0].confirmed === true, "number and name split, confirmed carried");
+  ok(MJ.upcomingFor([], up).length === 0 && MJ.upcomingFor(["X"], null).length === 0, "nobody or no board: nothing");
+  ok(/<MyJobsFold identity=\{myLiveRec\} signedIn=\{identity\} users=\{users\} allJobs=\{allJobs\} upcoming=\{upcoming\}/.test(app), "My Day's fold gets the Upcoming board");
+}
+
 if (fails) { console.error(`\nmy-jobs-test: ${fails} failed`); process.exit(1); }
 console.log("\nmy-jobs-test: all passed");

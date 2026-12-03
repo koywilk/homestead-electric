@@ -56,6 +56,25 @@ function jobsFor(people, jobs) {
   const num = (j) => { const n = parseInt(String(j.simproNo || "").replace(/^#/, ""), 10); return isFinite(n) ? n : -1; };
   return out.sort((a, b) => num(b.job) - num(a.job) || String(a.job.name).localeCompare(String(b.job.name)));
 }
+// v710 (Koy 2026-12-02: "when a foreman is assigned an upcoming jobs it assigns to them in their filter and
+// view"): the Upcoming board rows (settings/upcoming_jobs) whose foreman pick is one of `people`, read-only.
+// The job number comes off the front of the row's name, the way the dashboard's Upcoming section reads it.
+// → [{ id, no, name, projectedStart, confirmed, person }] dated rows first (soonest first), then board order.
+function upcomingFor(people, upcoming) {
+  const out = [];
+  (upcoming || []).forEach((u, i) => {
+    if (!u) return;
+    const person = (people || []).find(p => sameName(u.foreman, p));
+    if (!person) return;
+    const raw = String(u.name || "").trim();
+    const m = raw.match(/^#?\s*(\d{3,6})\b\s*[-–:]?\s*(.*)$/);
+    const ps = String(u.projectedStart || "").trim();
+    const t = ps ? Date.parse(ps) : NaN;
+    out.push({ id: u.id || "up" + i, no: m ? m[1] : "", name: m ? (m[2] || raw) : raw, projectedStart: ps, confirmed: !!u.startConfirmed, person, _t: isFinite(t) ? t : null, _i: i });
+  });
+  return out.sort((a, b) => (a._t != null && b._t != null) ? a._t - b._t : a._t != null ? -1 : b._t != null ? 1 : a._i - b._i)
+    .map(({ _t, _i, ...r }) => r);
+}
 function myJobsFor(identity, users, jobs) {
   const rec = recordOf(identity, users);
   const p = peopleFor(rec, users);
@@ -107,4 +126,4 @@ function reportName(r) {
   return i > 0 && /^\s*#?\d+/.test(t) ? t.slice(i + 2) : (t || (r && r.typeLabel) || "Report");
 }
 
-module.exports = { sameName, titleOf, recordOf, peopleFor, isLiveJob, jobsFor, myJobsFor, showsMyJobsLink, isAdminRec, viewablePeople, REPORT_GROUPS, reportGroupOf, reportsByGroup, reportName };
+module.exports = { sameName, titleOf, recordOf, peopleFor, isLiveJob, jobsFor, myJobsFor, upcomingFor, showsMyJobsLink, isAdminRec, viewablePeople, REPORT_GROUPS, reportGroupOf, reportsByGroup, reportName };

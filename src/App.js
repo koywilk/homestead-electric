@@ -50602,9 +50602,9 @@ function odBuildSchedule(jobs, upcoming, today) {
     if (j.quickJob) { if (j.quickJobStatus === "scheduled" && j.quickJobDate) add(j.quickJobDate, "start", "Quick job", j, { confirmed: true }); return; }
     if (j.tempPed) { if (j.tempPedStatus === "scheduled" && j.tempPedScheduledDate) add(j.tempPedScheduledDate, "start", "Temp ped set", j, { confirmed: true }); return; }
     const rs = effRS(j), fs = effFS(j), rp = parseStage(j.roughStage), fp = parseStage(j.finishStage);
-    // Work logged under a not-started status counts as started (odPhase "stale").
-    const roughStarted = !OD_NOT_STARTED.includes(rs) || rp > 0 || (phase.stale && ["rough","finish"].includes(phase.key)),
-      finishStarted = !OD_NOT_STARTED.includes(fs) || fp > 0 || (phase.stale && phase.key === "finish");
+    // Work logged under a not-started status counts as started (odPhase's `behind` flag; v710 moved it off the stage).
+    const roughStarted = !OD_NOT_STARTED.includes(rs) || rp > 0 || !!phase.behind,
+      finishStarted = !OD_NOT_STARTED.includes(fs) || fp > 0 || !!(phase.behind && phase.behind.phase === "finish");
     if (j.roughProjectedStart && !roughStarted)
       add(j.roughProjectedStart, "start", "Rough start", j, { confirmed: !!j.roughStartConfirmed || ["scheduled","date_confirmed"].includes(rs) });
     if (j.finishProjectedStart && !finishStarted)
@@ -51186,9 +51186,19 @@ function odPhase(j, today) {
     sbv2WalkPunch(j[punchKey], it => { if (it && it.done && !it.voided) bump(it.checkedAtTs || it.checkedAt); });
     return m;
   };
-  const behind = (at, st) => `Work logged ${odShort(at)}, status still "${odStatusLabel(st)}"`;
-  if (OD_NOT_STARTED.includes(fs) && !["inprogress","waiting"].includes(rs)) { const at = worked("finishUpdates", "finishPunch"); if (at) return { ...ph("finish", behind(at, fs)), stale: true }; }
-  if (OD_NOT_STARTED.includes(rs) && OD_NOT_STARTED.includes(fs)) { const at = worked("roughUpdates", "roughPunch"); if (at) return { ...ph("rough", behind(at, rs)), stale: true }; }
+  // v710 (Koy 2026-12-02: "stratton for example says finish in progress but inside of the job card on finish
+  // it sats awaiting start date" → "yes match job card"): the stage is always what the job card's rough/finish
+  // status says. Work logged under a not-started status is its own `behind` flag ({ phase, at, note }), shown
+  // as a small pill beside the status and in "Status is behind the work logged", never as the status itself.
+  // Display only: nothing here writes a stage or status.
+  const behindNote = (at, st) => `Work logged ${odShort(at)}, status still "${odStatusLabel(st)}"`;
+  let behindOf = null;
+  if (OD_NOT_STARTED.includes(fs) && !["inprogress","waiting"].includes(rs)) { const at = worked("finishUpdates", "finishPunch"); if (at) behindOf = { phase: "finish", at, note: behindNote(at, fs) }; }
+  if (!behindOf && OD_NOT_STARTED.includes(rs) && OD_NOT_STARTED.includes(fs)) { const at = worked("roughUpdates", "roughPunch"); if (at) behindOf = { phase: "rough", at, note: behindNote(at, rs) }; }
+  const r = odPhaseByStatus(j, today, rs, fs, ph);
+  return behindOf && !["complete", "punchList"].includes(r.key) ? { ...r, behind: behindOf } : r;
+}
+function odPhaseByStatus(j, today, rs, fs, ph) {
   const due = (v) => { const at = odDate(v); return at && localYmd(at) <= today ? at : null; };
   const when = (v, ok) => { const at = odDate(v); return at ? `${ok ? "confirmed" : "projected"} ${odShort(at)}${localYmd(at) < today ? " (date passed)" : ""}` : ""; };
   if (isPunchListJob(j, fs)) return ph("punchList", punchListLine(punchListOpen(j)));   // v624, the Job Board's Punch List
@@ -51205,7 +51215,7 @@ function odPhase(j, today) {
     }
     const at = ["scheduled", "date_confirmed"].includes(fs) && due(j.finishProjectedStart);
     if (at) return ph("finishDue", `Set for ${odShort(at)}, finish status not moved to In Progress`);
-    return ph("between", when(j.finishProjectedStart) ? `Finish ${when(j.finishProjectedStart, j.finishStartConfirmed)}` : fs === "waiting_date" || !fs ? "Waiting on a finish date" : "");
+    return ph("between", [`Finish: ${fs ? odStatusLabel(fs) : "no status set"}`, when(j.finishProjectedStart, j.finishStartConfirmed)].filter(Boolean).join(" · "));
   }
   if (rs === "inprogress") return ph("rough", parseStage(j.roughStage) ? `${parseStage(j.roughStage)}%` : "");
   if (rs === "waiting") return ph("roughHold");
@@ -51213,7 +51223,7 @@ function odPhase(j, today) {
   if (at) return ph("roughDue", `Set for ${odShort(at)}, rough status not moved to In Progress`);
   if (!prepClearedToStart(j)) return ph("prep");
   if (!rs) return ph("noStatus", j.roughProjectedStart ? `Rough projected ${j.roughProjectedStart}` : "");
-  return ph("roughNext", when(j.roughProjectedStart) ? `Rough ${when(j.roughProjectedStart, j.roughStartConfirmed)}` : rs === "waiting_date" || !rs ? "Waiting on a rough date" : "");
+  return ph("roughNext", [`Rough: ${rs ? odStatusLabel(rs) : "no status set"}`, when(j.roughProjectedStart, j.roughStartConfirmed)].filter(Boolean).join(" · "));
 }
 // A return trip's date lives in rtStatusDate (scheduledDate is always empty in
 // live data); with status "needs" that same field is the schedule-by date.
@@ -51254,6 +51264,18 @@ function odCrews(users) {
   const crewOfJob = (j) => (j && (crewOf(j.foreman) || crewOf(j.lead))) || null;
   const owns = (j, name) => !!j && !!String(name || "").trim() && (sameName(j.foreman, name) || sameName(j.lead, name));
   return { crews, crewOf, crewOfJob, owns };
+}
+// v710 Upcoming follows its foreman (Koy 2026-12-02: "when a foreman is assigned an upcoming jobs it assigns to
+// them in their filter and view"). Rows of the Upcoming board (settings/upcoming_jobs) that belong to the
+// dashboard's current pick: a person → rows whose `foreman` is that person; a crew → rows whose foreman is on
+// that crew; "No foreman" → rows with none; nothing picked → every row. Read-only.
+function odUpcomingFor(upcoming, pick, crew) {
+  const rows = (upcoming || []).filter(u => u && !u.archived);
+  const fmOf = (u) => String((u && u.foreman) || "").trim();
+  if (!pick) return rows;
+  if (pick === OD_NOFM) return rows.filter(u => !fmOf(u));
+  if (crew) return rows.filter(u => fmOf(u) && crew.people.some(n => sameName(n, fmOf(u))));
+  return rows.filter(u => fmOf(u) && sameName(fmOf(u), pick));
 }
 // Job Costs by crew (v571, strict since v572): the joined rows (foreman = Simpro technician, lead = Job
 // Board lead) grouped once per job into its technician's crew, else its lead's. Koy 2026-10-28: "louis gets
@@ -51484,7 +51506,7 @@ function odModel({ jobs, users, needs, upcoming, foreman = "", coordinator = "",
   active.forEach(j => {
     if (j.quickJob || j.tempPed) return;
     const s = secOf(j);
-    if (s && s.stale) return;                 // work already logged: the status-behind line owns it
+    if (s && s.behind) return;                // work already logged: the status-behind line owns it
     const rs = effRS(j), fs = effFS(j);
     const row = (what, ph) => needsDate.push({ job: j, what, by: needsBy(j, ph), last: lastAct[j.id] || null });
     if (["","waiting_date"].includes(rs) && !j.roughProjectedStart) row("Rough start", "rough");
@@ -51544,7 +51566,7 @@ function odModel({ jobs, users, needs, upcoming, foreman = "", coordinator = "",
   // Needs attention
   const attnAll = [
     { k: "stale", label: "Status is behind the work logged", color: OD_WARN, icon: "alertTriangle",
-      rows: active.filter(j => secOf(j) && secOf(j).stale).map(j => ({ title: j.name, sub: secOf(j).note, job: j, color: OD_WARN })) },
+      rows: active.filter(j => secOf(j) && secOf(j).behind).map(j => ({ title: j.name, sub: `${secOf(j).behind.note} · card says ${secOf(j).label}`, job: j, color: OD_WARN })) },
     { k: "coOld", label: "Change orders waiting on the GC 60+ days", color: OD_R, icon: "changeorders",
       rows: (() => {
         const old = openCOs.filter(x => x.co.coStatus === "pending").map(x => ({ ...x, at: coAge(x.co) })).filter(x => x.at && now - x.at > 60*OD_DAY);
@@ -51581,7 +51603,7 @@ function odModel({ jobs, users, needs, upcoming, foreman = "", coordinator = "",
     { k: "needsDate", label: "Needs a date", color: OD_WARN, icon: "calendar",
       rows: needsDate.map(n => ({ title: n.job.name, sub: [n.what, n.job.foreman || "No foreman", n.last ? `last work ${odAgo(n.last, now)}` : "no work logged", n.by].filter(Boolean).join(" · "), job: n.job, color: OD_WARN })) },
     { k: "quiet", label: "In progress, no update in 5+ days", color: OD_WARN, icon: "clock",
-      rows: active.filter(j => secOf(j) && OD_UNDERWAY.includes(secOf(j).key) && !secOf(j).stale && (!lastAct[j.id] || now - lastAct[j.id] > 5*OD_DAY))
+      rows: active.filter(j => secOf(j) && OD_UNDERWAY.includes(secOf(j).key) && !secOf(j).behind && (!lastAct[j.id] || now - lastAct[j.id] > 5*OD_DAY))
         .sort((a, b) => (lastAct[a.id] || 0) - (lastAct[b.id] || 0))
         .map(j => ({ title: j.name, sub: `${secOf(j).label} · ${j.foreman || "No foreman"} · last work logged ${lastAct[j.id] ? odAgo(lastAct[j.id], now) : "never"}`, job: j, color: OD_WARN })) },
     { k: "serious", label: "Serious punch items open", color: OD_R, icon: "openitems",
@@ -55179,19 +55201,21 @@ function MtgThisWeekCard({ identity, onOpen }) {
     </div>);
 }
 // My Day: My Jobs, folded in (Koy 2026-12-01: "my jobs should be folded into my day"). The same page, closed until tapped.
-function MyJobsFold({ identity, signedIn, users, allJobs, onOpenJob }) {
+function MyJobsFold({ identity, signedIn, users, allJobs, upcoming = [], onOpenJob }) {
   const [open, setOpen] = useState(false);
   if (!identity || !MyJobsModel.showsMyJobsLink(identity)) return null;
-  const n = MyJobsModel.myJobsFor(identity, users, allJobs).rows.filter(r => !mjIsDone(r.job)).length;
+  const mjf = MyJobsModel.myJobsFor(identity, users, allJobs);
+  const n = mjf.rows.filter(r => !mjIsDone(r.job)).length;
+  const upN = mjf.rec && mjf.rec.name ? MyJobsModel.upcomingFor([String(mjf.rec.name).trim(), ...mjf.crew], upcoming).length : 0;   // v710
   return (
     <details open={open} onToggle={e => setOpen(e.currentTarget.open)} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, margin: "10px 0" }}>
       <summary style={{ listStyle: "none", cursor: "pointer", padding: "12px 14px", display: "flex", alignItems: "center", gap: 8, minHeight: 44 }}>
         <Icon name="hardHat" size={15}/><b style={{ fontSize: 15 }}>My jobs</b>
         <span style={{ fontSize: 12, fontWeight: 700, borderRadius: 99, padding: "1px 8px", background: C.bg, color: C.dim }}>{n}</span>
-        <small style={{ color: C.dim, fontSize: 12 }}>Job costs and reports, % and hours</small>
+        <small style={{ color: C.dim, fontSize: 12 }}>{upN ? `${upN} upcoming · ` : ""}Job costs and reports, % and hours</small>
         <span style={{ marginLeft: "auto", color: C.dim }}><Icon name="chevronDown" size={16}/></span>
       </summary>
-      {open ? <div style={{ padding: "0 4px 8px" }}><OdBoundary><MyJobsPage embedded identity={identity} signedIn={signedIn} users={users} allJobs={allJobs} onOpenJob={onOpenJob}/></OdBoundary></div> : null}
+      {open ? <div style={{ padding: "0 4px 8px" }}><OdBoundary><MyJobsPage embedded identity={identity} signedIn={signedIn} users={users} allJobs={allJobs} upcoming={upcoming} onOpenJob={onOpenJob}/></OdBoundary></div> : null}
     </details>);
 }
 
@@ -56551,6 +56575,7 @@ function odDashCss() {
         .odash .od-mini-btn:hover{background:var(--hov)}
         .odash .od-table .c small{color:var(--cdim);font-size:11.5px}
         .odash .od-table .c small.flag{display:block;color:${OD_R};font-weight:700}
+        .odash .od-table .c small.bh{display:inline-block;width:max-content;margin:3px 0 0;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:rgba(178,58,110,.1);color:${OD_WARN}}
         .odash .od-table .c small.sp{display:block;font-weight:600;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .odash .od-table .c.num{display:flex;flex-direction:column}
         .odash .od-table .c.st small{display:block;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -57416,7 +57441,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const coOld = d.attnBy.coOld, risk = odMoneyAtRisk(coOld.rows);
     // Foremen: one roster; with a foreman picked, only that card. Worst trouble first.
     // v571: a crew pick shows everyone on that crew who runs a job (as foreman or lead); a person pick works for a lead too.
-    const crewPeople = (c) => d.people.filter(p => c.people.some(n => sameName(n, p.name)) && d.allActive.some(j => d.owns(j, p.name)));
+    const upN = (name) => mode === "commercial" ? 0 : odUpcomingFor(upcoming, name, null).length;   // v710
+    const crewPeople = (c) => d.people.filter(p => c.people.some(n => sameName(n, p.name)) && (d.allActive.some(j => d.owns(j, p.name)) || upN(p.name) > 0));
     const shownForemen = (foreman === OD_NOFM ? [] : d.crewPick ? crewPeople(d.crewPick) : foreman ? d.people.filter(p => sameName(p.name, foreman)) : d.foremenP)
       .map(p => ({ p, t: d.troubleOf(p.name) })).sort((a, b) => (b.t.total - a.t.total) || (b.p.todayN - a.p.todayN));
     const postedN = shownForemen.filter(x => x.p.todayN > 0).length;
@@ -57503,7 +57529,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         </div>
         <div className="od-stack">
           <OdMini title="Active jobs" color={OD_A} icon="hardHat" hint={stageCap + (d.closedSim.length ? ` · ${d.closedSim.length} closed in Simpro not counted` : "")} value={d.active.length} sub={`${d.active.filter(j => d.secOf(j) && OD_UNDERWAY.includes(d.secOf(j).key)).length} with work underway`}
-            onClick={() => openList("Active jobs", "Grouped by where the work is", d.bySec.flatMap(s => s.jobs.map(j => ({ title: j.name, sub: [s.label + (d.secOf(j).note ? " " + d.secOf(j).note : ""), j.foreman || "No foreman", d.prepOpen(j) && s.key !== "prep" && "prep not finished"].filter(Boolean).join(" · "), right: d.info[j.id].punch.length ? `${d.info[j.id].punch.length} punch` : "", color: s.color, job: j }))))}>
+            onClick={() => openList("Active jobs", "Grouped by where the work is", d.bySec.flatMap(s => s.jobs.map(j => ({ title: j.name, sub: [s.label + (d.secOf(j).note ? " " + d.secOf(j).note : ""), d.secOf(j).behind && `work logged ${odShort(d.secOf(j).behind.at)}`, j.foreman || "No foreman", d.prepOpen(j) && s.key !== "prep" && "prep not finished"].filter(Boolean).join(" · "), right: d.info[j.id].punch.length ? `${d.info[j.id].punch.length} punch` : "", color: s.color, job: j }))))}>
             <OdBars vals={d.bySec.slice(0, 7).map(s => s.jobs.length)} color={OD_A} hi={0} label={d.bySec.map(s => `${s.label} ${s.jobs.length}`).join(", ")}/>
           </OdMini>
           <details className="od-white od-pad od-fold">
@@ -57521,7 +57547,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           const hot = i === 0 && p.todayN && !t.total;
           return (
             <button type="button" className={"od-white od-crew od-tap" + (hot ? " hot" : "")} key={p.u.id || p.name} aria-label={`${p.name}: ${odPlural(fj.length, "active job")}, ${op} open punch${t.text ? ", " + t.text : ""}${p.status === "active" ? `, ${odPlural(p.todayN, "thing")} logged today` : ""}. Open their panel`} onClick={() => openPerson(p.name)}>
-              <div><b>{p.name}</b>{pc && !d.crewPick ? <small className="od-crewtag">{pc.label}</small> : null}<p>{odPlural(fj.length, "active job")} · {op} open punch{p.lastJob ? ` · last on ${p.lastJob}` : ""}</p>
+              <div><b>{p.name}</b>{pc && !d.crewPick ? <small className="od-crewtag">{pc.label}</small> : null}<p>{odPlural(fj.length, "active job")}{upN(p.name) ? ` · ${upN(p.name)} upcoming` : ""} · {op} open punch{p.lastJob ? ` · last on ${p.lastJob}` : ""}</p>
                 {t.text ? <p className="trouble">{t.text}</p> : null}
                 <span className="day">{p.status === "active" ? (p.todayN ? `${odPlural(p.todayN, "thing")} logged today` : `Opened ${odPlural(p.openedN || p.jobsToday || 1, "job")} today, nothing logged`) : p.status === "off" ? "Off today · approved" : p.last ? `Last on a job ${odWhen({ at: p.last, dateOnly: p.lastDateOnly }, d.now)}` : "Not seen in 30 days"}</span></div>
               <OdBars vals={p.days7} color={hot ? OD_ON_A : OD_A} hi={6} label={`${p.name}: things logged per day, last 7 days: ${p.days7.join(", ")}`}/>
@@ -57592,8 +57618,9 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       if (!s) return "";
       const isRough = ["roughHold", "roughNext", "noStatus"].includes(s.key), isFinish = ["finishHold", "between"].includes(s.key);
       const why = isRough ? j.roughWaitingOn : isFinish ? j.finishWaitingOn : "";
-      if (why && (/hold/i.test(s.key) || /Waiting/.test(s.note || ""))) return `Waiting on: ${odText(why)}`;
-      if (/hold/i.test(s.key) || /Waiting on a/.test(s.note || "")) { const w = d.info[j.id].punch.find(p => p.waiting); return w ? `Punch waiting${w.waitingOn ? " on " + w.waitingOn : ""}: ${w.text}` : ""; }
+      const noDate = /^(Rough|Finish): (Awaiting Start Date|no status set)$/.test(s.note || "");   // v710: was "Waiting on a … date"
+      if (why && (/hold/i.test(s.key) || noDate)) return `Waiting on: ${odText(why)}`;
+      if (/hold/i.test(s.key) || noDate) { const w = d.info[j.id].punch.find(p => p.waiting); return w ? `Punch waiting${w.waitingOn ? " on " + w.waitingOn : ""}: ${w.text}` : ""; }
       return "";
     };
     const inspNote = (j, s) => {
@@ -57614,11 +57641,12 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     // pick writes the row's own `foreman` field through App's onUpdateUpcoming (the board's own save), so the two
     // always match and it carries over on Start as job. The crew line is that foreman's jr. foreman and lead from
     // Settings › Team (odCrews).
-    const upAll = (upcoming || []).map((u, i) => {
+    const upAll = odUpcomingFor(upcoming, foreman, d.crewPick).map((u, i) => {
       const m = String(u.name || "").trim().match(/^#?\s*(\d{3,6})\b\s*[-–:]?\s*(.*)$/);
       return { u, i, no: m ? m[1] : "", nm: m ? (m[2] || String(u.name).trim()) : String(u.name || "").trim(), start: parseAnyDate(String(u.projectedStart || "").trim()), fu: parseAnyDate(String(u.lastFollowUp || "").trim()) };
     }).sort((a, b) => (a.start && b.start) ? a.start - b.start : a.start ? -1 : b.start ? 1 : a.i - b.i);
     const upNoFm = upAll.filter(r => !String(r.u.foreman || "").trim()), upDated = upAll.filter(r => r.start);
+    const upFor = (name) => mode === "commercial" ? 0 : odUpcomingFor(upcoming, name, null).length;
     const upList = upFilter === "nofm" ? upNoFm : upFilter === "dated" ? upDated : upAll;
     const upCrew = (fm) => { const c = String(fm || "").trim() ? d.crews.find(x => sameName(x.foreman, fm)) : null; if (!c) return null;
       return [...c.members.filter(x => x.title === "jrforeman").map(x => [x.name, "jr. foreman"]), ...c.members.filter(x => x.title === "lead").map(x => [x.name, "lead"])]; };
@@ -57649,7 +57677,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           return (<button type="button" key={n} className={"od-white od-crewp" + (isFm ? " fm" : "")} onClick={() => pickForeman(n)}>
             <small>{isFm ? "Foreman" : u && u.title === "jrforeman" ? "Jr. foreman" : u && u.title === "lead" ? "Lead" : "Crew"}</small><b>{n}</b>
             <span className="n">{mine.length}<small>{mine.length === 1 ? "job" : "jobs"}</small></span>
-            <small className="s">{mine.length ? `${asF} as foreman · ${asL} as lead` : "not named on a job"}</small></button>); })}</div>
+            <small className="s">{mine.length ? `${asF} as foreman · ${asL} as lead` : "not named on a job"}{upFor(n) ? ` · ${upFor(n)} upcoming` : ""}</small></button>); })}</div>
       </div> : null}
       <div className="od-white od-pad">
         <input className="od-q" type="search" value={jobsQ} onChange={e => setJobsQ(e.target.value)} placeholder="Filter by job, number, address, GC, foreman or lead" aria-label="Filter jobs"/>
@@ -57663,7 +57691,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
               <button type="button" className="tr" key={j.id} onClick={() => openJob(j)}>
                 <span className="c nm"><b>{j.name}</b><small>{[j.simproNo && "#" + j.simproNo, j.address].filter(Boolean).join(" · ")}</small>{pw.length ? <small className="flag">{pw.length > 1 ? `${pw.length} plans waiting` : "Plan waiting"}</small> : null}</span>
                 <span className="c">{j.foreman || "—"}{j.lead && !sameName(j.lead, j.foreman) ? <small className="ld">lead {odFirst(j.lead)}</small> : null}</span>
-                <span className="c st"><em className="pill" style={{ "--c": s ? s.color : OD_GREY }}>{s ? s.label : "—"}</em>{s && s.note ? <small>{s.note}</small> : null}{inote ? <small>{inote}</small> : null}{wt ? <small>{wt}</small> : null}{d.prepOpen(j) && s && s.key !== "prep" ? <small>Prep not finished</small> : null}</span>
+                <span className="c st"><em className="pill" style={{ "--c": s ? s.color : OD_GREY }}>{s ? s.label : "—"}</em>{s && s.behind ? <small className="bh" title={s.behind.note}>Work logged {odShort(s.behind.at)}</small> : null}{s && s.note ? <small>{s.note}</small> : null}{inote ? <small>{inote}</small> : null}{wt ? <small>{wt}</small> : null}{d.prepOpen(j) && s && s.key !== "prep" ? <small>Prep not finished</small> : null}</span>
                 <span className="c num">{ds ? <>{ds.days} d<small>{ds.src} {odShort(ds.at)}</small></> : "—"}</span>
                 <span className="c" style={w.length && w[0].k !== "us" ? { color: w[0].k === "gc" ? OD_R : OD_O, fontWeight: 700 } : w.length ? { fontWeight: 700 } : null}>{w.length ? <>{w.map(x => OD_WAIT_LABEL[x.k]).join(" · ")}<small className="sp">{w[0].detail}</small></> : "—"}</span>
                 <span className="c num" style={co.color ? { color: co.color } : null}>{co.n || "—"}{co.split ? <small className="sp">{co.split}</small> : null}</span>
@@ -57676,7 +57704,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         </div>
       </div>
       {mode !== "commercial" && <div className="od-white od-pad od-upc">
-        <div className="od-ct">Upcoming<small>{odPlural(upAll.length, "job")} on the Upcoming board · {upNoFm.length} with no foreman · {upDated.length} with a start date</small></div>
+        <div className="od-ct">Upcoming<small>{odPlural(upAll.length, "job")} on the Upcoming board{fmLabel ? ` · ${fmLabel.replace(/ \(foreman or lead\)$/, "")}` : ""} · {upNoFm.length} with no foreman · {upDated.length} with a start date</small></div>
         <div className="od-chips">
           <button type="button" aria-pressed={upFilter === "all"} onClick={() => setUpFilter("all")}>All <span>{upAll.length}</span></button>
           <button type="button" aria-pressed={upFilter === "nofm"} onClick={() => setUpFilter(upFilter === "nofm" ? "all" : "nofm")} style={{ "--c": OD_R }}><i/>No foreman <span>{upNoFm.length}</span></button>
@@ -58746,7 +58774,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         <OdSheet title={j.name} sub={[j.simproNo && "#" + j.simproNo, j.address, j.gc].filter(Boolean).join(" · ")} onClose={() => setSheet(null)}
           actions={onSelectJob ? <button type="button" className="go" onClick={() => goApp(j)}>Open job</button> : null}>
           <div className="od-facts">
-            {fact("Where it is", s ? s.label + (s.note ? " · " + s.note : "") : "")}{fact("Job prep", d.prepOpen(j) ? "Not finished" : (j.quickJob || j.tempPed || j.division === "commercial") ? "" : "Complete")}{fact("Foreman", j.foreman)}{fact("Lead", j.lead)}
+            {fact("Where it is", s ? s.label + (s.note ? " · " + s.note : "") + (s.behind ? ` · ${s.behind.note}` : "") : "")}{fact("Job prep", d.prepOpen(j) ? "Not finished" : (j.quickJob || j.tempPed || j.division === "commercial") ? "" : "Complete")}{fact("Foreman", j.foreman)}{fact("Lead", j.lead)}
             {fact("Rough", `${odStatusLabel(effRS(j))}${parseStage(j.roughStage) ? " · " + parseStage(j.roughStage) + "%" : ""}`)}
             {fact("Finish", `${odStatusLabel(effFS(j))}${parseStage(j.finishStage) ? " · " + parseStage(j.finishStage) + "%" : ""}`)}
             {fact("Rough QC", j.qcStatus ? `${odQcText(j.qcStatus)}${j.qcStatusDate ? " · " + j.qcStatusDate : ""}` : "")}{fact("Finish QC", j.finishQcStatus ? `${odQcText(j.finishQcStatus)}${j.finishQcStatusDate ? " · " + j.finishQcStatusDate : ""}` : parseStage(j.finishStage) >= 80 ? "Needs a walk" : "")}
@@ -59063,7 +59091,7 @@ function MyJobsJob({ row, costs, reports, identity, users, allJobs, onOpenJob, o
       </div> : null}
     </details>);
 }
-function MyJobsPage({ identity, signedIn, users, allJobs, onOpenJob, actions, embedded = false }) {
+function MyJobsPage({ identity, signedIn, users, allJobs, upcoming = [], onOpenJob, actions, embedded = false }) {
   // v699: also folded into My Day (MyJobsFold, embedded): same page without its own header, title or home-screen tip.
   useEffect(() => { if (embedded) return; try { document.title = "My Jobs · Homestead Electric"; } catch (e) {} }, []); // eslint-disable-line
   const root = useRef(null);
@@ -59105,6 +59133,8 @@ function MyJobsPage({ identity, signedIn, users, allJobs, onOpenJob, actions, em
   }, [callKey, repTick]); // eslint-disable-line
   const first = odFirst((mj.rec && mj.rec.name) || (identity && identity.name) || "");
   const active = mj.rows.filter(r => !mjIsDone(r.job)), done = mj.rows.filter(r => mjIsDone(r.job));
+  // v710: Upcoming board rows with this person (or, for a foreman, anyone on their crew) picked as foreman. Read-only.
+  const ups = useMemo(() => MyJobsModel.upcomingFor(mj.rec && mj.rec.name ? [String(mj.rec.name).trim(), ...mj.crew] : [], upcoming), [mj, upcoming]);
   // A foreman's page groups the jobs by who runs them: their own first, then each person on their crew.
   const groupsOf = (rows) => {
     if (mj.title !== "foreman") return [{ key: "me", label: null, rows }];
@@ -59157,6 +59187,7 @@ function MyJobsPage({ identity, signedIn, users, allJobs, onOpenJob, actions, em
         .mj-rep>summary small{grid-column:1;font-size:12px;color:${C.dim}}
         .mj-rep .od-rep-body{margin:0 0 10px}
         .mj-open{align-self:flex-start;font:inherit;font-size:13.5px;font-weight:700;border:1px solid rgba(41,33,25,.16);background:${C.card};color:${C.text};border-radius:99px;padding:8px 14px;cursor:pointer;min-height:40px}
+        .mj-up .mj-uph{display:flex;flex-direction:column;gap:3px;padding:12px 14px;min-height:48px;justify-content:center}.mj-dim{color:${C.dim}}.mj-chip.ok{background:rgba(24,128,74,.1);color:${OD_G}}
         .mj-done{margin-top:14px}.mj-done>summary{display:grid;grid-template-columns:1fr auto;padding:8px 2px;min-height:44px;align-items:center}
         .mj-empty{background:${C.card};border:1px solid rgba(41,33,25,.12);border-radius:14px;padding:16px;font-size:14px;color:${C.dim}}
         .mj-tip{display:flex;gap:10px;align-items:center;font-size:13px;color:${C.dim};background:${C.card};border:1px solid rgba(41,33,25,.1);border-radius:12px;padding:10px 12px;margin:0 0 12px}
@@ -59178,13 +59209,21 @@ function MyJobsPage({ identity, signedIn, users, allJobs, onOpenJob, actions, em
             <option value="">Me</option>
             {[["foreman", "Foremen"], ["jrforeman", "Jr. foremen"], ["lead", "Leads"]].map(([t, l]) => { const ps = viewable.filter(p => p.title === t); return ps.length ? <optgroup key={t} label={l}>{ps.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup> : null; })}
           </select><small>Only admins see this. Read-only.</small></label> : null}
-        {!mj.rows.length ? <div className="mj-empty">{viewAs ? `No jobs list ${first} as the foreman or lead${mj.title === "foreman" ? ", and none list anyone on their crew" : ""}.`
+        {!mj.rows.length && !ups.length ? <div className="mj-empty">{viewAs ? `No jobs list ${first} as the foreman or lead${mj.title === "foreman" ? ", and none list anyone on their crew" : ""}.`
           : isAdmin ? "No jobs list you as the foreman or lead. Pick a foreman, jr. foreman or lead under Viewing as to see their page."
           : <>No jobs list you as the foreman or lead{mj.title === "foreman" ? ", and none list anyone on your crew" : ""}. When the office puts you on a job, it shows here.</>}</div> : null}
         {groupsOf(active).map(g => (<Fragment key={g.key}>
           {g.label ? <div className="mj-sec">{g.label}<span>{g.rows.length}</span></div> : null}
           {g.rows.map(jobEl)}
         </Fragment>))}
+        {ups.length ? <>
+          <div className="mj-sec">Upcoming<span>{ups.length}</span></div>
+          {ups.map(u => (
+            <div className="mj-job mj-up" key={u.id}>
+              <div className="mj-uph"><span className="mj-jt">{u.no ? <b>#{u.no}</b> : <span className="mj-dim">No job #</span>} · {u.name || "Untitled"}</span>
+                <span className="mj-js">{u.projectedStart ? <>Projected start {u.projectedStart}<span className={"mj-chip" + (u.confirmed ? " ok" : "")}>{u.confirmed ? "Confirmed" : "Estimated"}</span></> : "No start date yet"}{mj.title === "foreman" && !sameName(u.person, mj.rec && mj.rec.name) ? <span>· {odFirst(u.person)}</span> : null}</span></div>
+            </div>))}
+        </> : null}
         {done.length ? <details className="mj-done">
           <summary><span className="mj-sec" style={{ margin: 0 }}>Completed<span>{done.length}</span></span><Icon name="chevronDown" size={16}/></summary>
           {done.map(jobEl)}
@@ -83112,7 +83151,7 @@ function App() {
     return (
       <ProjectsCtx.Provider value={projectsCtx}>
         {appGlobalStyle}
-        <MyJobsPage identity={myLiveRec} signedIn={identity} users={users} allJobs={allJobs}
+        <MyJobsPage identity={myLiveRec} signedIn={identity} users={users} allJobs={allJobs} upcoming={upcoming}
           onOpenJob={(job) => { if (job && job.id) openJobById(job.id); }}
           actions={<span className="od-bell">{inboxBellBtn}</span>}/>
         <HEConfirmHost/>
@@ -84683,7 +84722,7 @@ function App() {
           pinsSlot={announcePins.length > 0 ? <AnnouncePins pins={announcePins} identity={identity} onOpen={(bid) => setAnnounceOpen(bid)}/> : null}
           messagesSlot={(officeMsgs.length || canBroadcast(identity)) ? <OfficeMessages msgs={officeMsgs} identity={identity} onOpen={(bid) => setAnnounceOpen(bid)} jump={officeJump}/> : null}
           meetingsSlot={!isContractor ? <MtgThisWeekCard identity={myLiveRec && myLiveRec.pin ? myLiveRec : identity} onOpen={(k) => { setMtgKindJump(k + "@" + Date.now()); setView("meetings"); }}/> : null}
-          myJobsSlot={!isContractor ? <MyJobsFold identity={myLiveRec} signedIn={identity} users={users} allJobs={allJobs} onOpenJob={(job) => { if (job && job.id) openJobById(job.id); }}/> : null}/>
+          myJobsSlot={!isContractor ? <MyJobsFold identity={myLiveRec} signedIn={identity} users={users} allJobs={allJobs} upcoming={upcoming} onOpenJob={(job) => { if (job && job.id) openJobById(job.id); }}/> : null}/>
       )}
 
       {view==="meetings"&&!isContractor&&(
