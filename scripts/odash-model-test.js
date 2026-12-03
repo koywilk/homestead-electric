@@ -94,7 +94,7 @@ function makeSandbox(extra = {}) {
     ...extra,
   };
   vm.createContext(sb);
-  vm.runInContext(code + "\n;globalThis.__x = { odModel, odPlanModel, odDocStatus, odSimAsOf, odFeedProblems, odLaborEarly, OD_BEFORE_FINISH, odWorkDaysSince, odStageDiffs, odRtInfo, odPhase, OD_NOFM, OD_NOCOORD, OD_COORDS, odStartPatch, odSyncUndo, OD_DOCS, canOpenDash, odGoalsParse, odGoalsModel, odGoalsSheetAge, odGoalDue, odGoalStatus, odGoalsMeasures, OD_GOALS_SHEET, OD_GOAL_LIVE, odCostsJoin, odCostsSummary, odCostsCrew, odCostsJobPct, odCostsMargins, odCostsJosh, OD_COST_DONE, odCrews, odCostsByCrew, odCostsPeople, odGoalWarranty, odGoalCoHours, odGoalStoreRuns, odGoalHoursWeekly, odCostsRoughOverruns, odCostsOwners, odCostsCoHours, OD_P2_PENDING, odMondayKey, odSimproStaffByDay, odStartCoverage, odCalDays, odInspCalled, odInspToCall, odTimeOffByDay, odFirstPassByForeman, OD_RT_CAUSES, odRtCause, odRtCauses, odReinspByDate, odPlannerMonday, odPlannerDayIdx, odPlannerPerson, odClock, odBlockSpan, odTodayByPerson, odTodayText, odPeopleByCrew, OD_TIER, OD_TIER_LABEL, odPrevRun, odOpenQuestions, odQuestionSide, odSplitQuestions, odJobWaiting, odDaysInStage, OD_WAIT_LABEL, OD_WAIT_RANK, odTodayByCrew, odWeekBounds, odStartsUnconfirmedWeek, odMoneyAtRisk, odUpcomingFor, OD_NOFM_X: OD_NOFM };", sb, { filename: "odash-extract.js" });
+  vm.runInContext(code + "\n;globalThis.__x = { odModel, odPlanModel, odDocStatus, odSimAsOf, odFeedProblems, odLaborEarly, OD_BEFORE_FINISH, odWorkDaysSince, odStageDiffs, odRtInfo, odPhase, OD_NOFM, OD_NOCOORD, OD_COORDS, odStartPatch, odSyncUndo, OD_DOCS, canOpenDash, odGoalsParse, odGoalsModel, odGoalsSheetAge, odGoalDue, odGoalStatus, odGoalsMeasures, OD_GOALS_SHEET, OD_GOAL_LIVE, odCostsJoin, odCostsSummary, odCostsCrew, odCostsJobPct, odCostsMargins, odCostsJosh, OD_COST_DONE, odCrews, odCostsByCrew, odCostsPeople, odGoalWarranty, odGoalCoHours, odGoalStoreRuns, odGoalHoursWeekly, odCostsRoughOverruns, odCostsOwners, odCostsCoHours, OD_P2_PENDING, odMondayKey, odSimproStaffByDay, odStartCoverage, odCalDays, odInspCalled, odInspToCall, odTimeOffByDay, odFirstPassByForeman, OD_RT_CAUSES, odRtCause, odRtCauses, odReinspByDate, odPlannerMonday, odPlannerDayIdx, odPlannerPerson, odClock, odBlockSpan, odTodayByPerson, odTodayText, odPeopleByCrew, OD_TIER, OD_TIER_LABEL, odPrevRun, odOpenQuestions, odQuestionSide, odSplitQuestions, odJobWaiting, odDaysInStage, OD_WAIT_LABEL, OD_WAIT_RANK, odTodayByCrew, odWeekBounds, odStartsUnconfirmedWeek, odMoneyAtRisk, odUpcomingFor, OD_NOFM_X: OD_NOFM, OD_SECTIONS, OD_TABS, odSectionOf };", sb, { filename: "odash-extract.js" });
   return sb.__x;
 }
 module.exports = { makeSandbox };
@@ -556,6 +556,15 @@ if (require.main === module) {
     assert.strictEqual(ids(X.odUpcomingFor(up, "Keegan", null)), "a", "a person: his rows only");
     assert.strictEqual(ids(X.odUpcomingFor(up, X.OD_NOFM_X, null)), "c", "No foreman: rows with none");
     assert.strictEqual(ids(X.odUpcomingFor(up, "crew:d", { people: ["Daegan", "Louis Hoffman"] })), "b,d", "a crew: rows whose foreman is on it");
+  }
+  // v711: the six sections hold every old tab exactly once, so nothing is lost.
+  {
+    const keys = X.OD_SECTIONS.flatMap(s => s.views.map(v => v[0]));
+    eq(X.OD_SECTIONS.map(s => s.key), ["today", "jobs", "money", "quality", "meetings", "claude"], "six sections, in the mock-up's order");
+    eq(keys.slice().sort(), X.OD_TABS.map(t => t[0]).sort(), "every old tab is a view in one section");
+    assert.strictEqual(new Set(keys).size, keys.length, "no tab in two sections");
+    assert.strictEqual(X.odSectionOf("schedule").key, "jobs", "the Schedule calendar sits under Jobs");
+    assert.strictEqual(X.odSectionOf("nope").key, "today", "an unknown key falls back to Today");
   }
   console.log("odash-model-test: all checks passed");
 }

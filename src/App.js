@@ -50309,6 +50309,17 @@ function PlansCard({ identity, users = [] }) {
 // import (one My Day task through the stamped needs write) and Run now on the
 // Wednesday / Friday meeting-prep docs (their existing test-trigger callables).
 const OD_TABS = [["overview","Overview"],["jobs","Jobs"],["activity","Activity"],["links","Shared links"],["schedule","Schedule"],["quality","Quality"],["people","People"],["meetings","Meetings"],["cc","Automations"],["claude","Claude"],["goals","Goals"],["costs","Job Costs"]];
+// v711 (Koy 2026-12-02, "Build it", from the dashboard mock-up): six sections in a sidebar, plus a My Day link.
+// Every old tab lives on inside a section as a view, so nothing is lost; the stored tab key still works.
+const OD_SECTIONS = [
+  { key: "today",    label: "Today",    icon: "zap",       views: [["overview", "Today"], ["people", "People"], ["activity", "Activity"]] },
+  { key: "jobs",     label: "Jobs",     icon: "hardHat",   views: [["jobs", "Jobs"], ["schedule", "Calendar"]] },
+  { key: "money",    label: "Money",    icon: "dollarSign", views: [["costs", "Job Costs"], ["goals", "Goals"]] },
+  { key: "quality",  label: "Quality",  icon: "checkCircle", views: [["quality", "Quality"]] },
+  { key: "meetings", label: "Meetings", icon: "users",     views: [["meetings", "Meetings"]] },
+  { key: "claude",   label: "Claude",   icon: "sliders",   views: [["claude", "Claude"], ["cc", "Automations"], ["links", "Shared links"]] },
+];
+const odSectionOf = (tab) => OD_SECTIONS.find(s => s.views.some(v => v[0] === tab)) || OD_SECTIONS[0];
 const OD_TABS_MONEY = new Set(["goals"]);   // v569: hidden in Foreman view (the Goals tab is mostly revenue)
 // Automations tab (v533; tab key stays "cc" so a remembered tab still opens):
 // what Koy's two Claude Routines produced, read from where they already put it.
@@ -51709,7 +51720,7 @@ function odModel({ jobs, users, needs, upcoming, foreman = "", coordinator = "",
   const noCrewJobs = active.filter(j => !crewOfJob(j));
   return { now, today, t0, secs, foremen: roster, roster, fmName, allLive, live, up, active, allActive, crews, crewOf, crewOfJob, owns, crewPick, leadsNamed, crewGroups, noCrewJobs, secOf, secIdx, bySec, prepOpen, isDone, events, evById, inRange, evToday, evYest, perDay, info, lastAct, sched, nextOf,
     openPunch, openCOs, coWaiting, coBy, coOnDone, coBilled, coBilledOf, closedSim, simDoneOpen, billedThenMore, laborEarly, techDiff, liveIds, everyLive, simOf, leftOf, billedPct, fullyBilled, quoteOf, syncLog, syncWeek, openRTs, rtSum, openQs, qcRows, byForeman, firsts, allAtts, fails, in90, fp90, insp30, months, failGroups, failOpenG, failClosed, notRebooked, failStatus, failGroupOf,
-    overdue, lateOf, needsDate, scans, scanInfo, notReady, notReadyIds, attn, attnBy, moneyOf, coAge,
+    overdue, startsPast, lateOf, needsDate, scans, scanInfo, notReady, notReadyIds, attn, attnBy, moneyOf, coAge,
     people, teamN, shortName, foremenP, noForemanJobs, techsOf, suggestFm, coordOf, coordinators, upNoDate, noFmGroups, noFmText, whyNoFm, offTeam, troubleOf, openNeeds, load, timeOff, ptoList, ptoWeek, offToday, busy, busyRange };
 }
 
@@ -56224,11 +56235,32 @@ function odDashCss() {
         .odash *{box-sizing:border-box}
         .odash button{font:inherit;color:inherit}
         .odash .od-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+        .odash .od-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 12px}
+        .odash .od-kpi{display:flex;flex-direction:column;gap:2px;padding:14px 16px;text-align:left;font:inherit;color:var(--ink);border-radius:14px}
+        .odash button.od-kpi{cursor:pointer;border:1px solid var(--line)}
+        .odash .od-kpi small{font-size:13px;font-weight:700;color:var(--dim)}.odash .od-kpi b{font-size:28px;line-height:1.15;font-weight:800}.odash .od-kpi b.bad{color:${OD_R}}
+        .odash .od-kpi span{font-size:13px;color:var(--dim)}.odash .od-kpi.myd{background:rgba(37,99,201,.08)}.odash .od-kpi.myd span{color:${OD_B};font-weight:700}
+        @media (max-width:700px){.odash .od-kpis{grid-template-columns:minmax(0,1fr)}}
+        .odash .od-shell{display:grid;grid-template-columns:200px minmax(0,1fr);gap:18px;align-items:start}
+        .odash .od-body{min-width:0}
+        .odash .od-side{position:sticky;top:10px;display:flex;flex-direction:column;gap:2px;background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:12px 8px}
+        .odash .od-brand{font-weight:800;font-size:15px;padding:4px 12px 12px;color:var(--ink)}.odash .od-brand small{display:block;font-weight:500;font-size:12px;color:var(--dim)}
+        .odash .od-side button{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border:0;border-radius:10px;background:transparent;color:var(--ink);font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;text-align:left}
+        .odash .od-side button:hover{background:var(--inset)}
+        .odash .od-side button.on{background:rgba(37,99,201,.1);color:${OD_B}}
+        .odash .od-side .od-myday{margin-top:10px;border-top:1px solid var(--line);border-radius:0 0 10px 10px;padding-top:14px;color:${OD_B}}
+        .odash .od-side .od-myday svg:last-child{margin-left:auto;opacity:.7}
+        .odash .od-side button:focus-visible{outline:2px solid ${OD_B};outline-offset:1px}
+        .odash .od-sech{margin:0;font-size:15px;font-weight:800;color:var(--ink);padding:6px 4px}
+        @media (max-width:980px){.odash .od-shell{grid-template-columns:minmax(0,1fr);gap:10px}
+          .odash .od-side{position:static;flex-direction:row;overflow-x:auto;padding:6px;scrollbar-width:none}.odash .od-side::-webkit-scrollbar{display:none}
+          .odash .od-brand{display:none}.odash .od-side button{flex:none;padding:8px 12px}
+          .odash .od-side .od-myday{margin:0 0 0 6px;border-top:0;border-left:1px solid var(--line);border-radius:0 10px 10px 0;padding-top:8px}}
         .odash .od-tabs{display:flex;gap:4px;background:var(--inset);border:1px solid var(--line);border-radius:999px;padding:4px;overflow-x:auto;max-width:100%;scrollbar-width:none}
         .odash .od-tabs::-webkit-scrollbar{display:none}
         .odash .od-tabs button{border:0;background:transparent;color:var(--dim);border-radius:999px;padding:8px 15px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}
         .odash .od-tabs button:hover{color:var(--ink)}
-        .odash .od-tabs button[aria-selected="true"]{background:var(--o);color:var(--on-o);box-shadow:0 6px 14px -6px rgba(142,99,54,.45)}
+        .odash .od-tabs button[aria-selected="true"]{background:${OD_B};color:#fff;box-shadow:0 6px 14px -6px rgba(37,99,201,.45)}
         .odash .od-help{display:inline-flex;align-items:center}
         .odash .od-fv{display:inline-flex;align-items:center;gap:6px;flex:none;height:34px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:var(--inset);color:var(--dim);font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}
         .odash .od-fv:hover{color:var(--ink)}
@@ -57450,6 +57482,15 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const b = d.busy;
     main = (<>
       <div className="od-head"><div><h1>{greet}, {me}</h1><p>{dateLine} · {greetLine}{fmLabel ? ` · ${fmLabel} only` : ""}</p></div></div>
+      {(() => { // v711: the three numbers the mock-up leads with. Read-only, from what this tab already builds.
+        const decN = needYou.reduce((n, x) => n + (x.n || 0), 0);
+        const outToday = d.ptoWeek.filter(p => p.start <= d.today && (p.end || p.start) >= d.today);
+        return (<div className="od-kpis">
+          <button type="button" className="od-white od-kpi myd" onClick={() => openApp("/?view=myday")}><small>Decisions waiting</small><b>{decN}</b><span>Open My Day <Icon name="external" size={11}/></span></button>
+          <div className="od-white od-kpi"><small>Out today</small><b>{outToday.length}</b><span>{outToday.length ? outToday.map(p => odFirst(p.name)).join(", ") : "Nobody out"}</span></div>
+          <div className="od-white od-kpi"><small>Active jobs, nobody scheduled</small><b className={!todayStrip.empty && todayStrip.unscheduled.length ? "bad" : ""}>{todayStrip.empty ? "–" : todayStrip.unscheduled.length}</b>
+            <span>{todayStrip.empty ? "Nothing on the planner today" : todayStrip.unscheduled.slice(0, 4).map(j => j.simproNo ? "#" + j.simproNo : j.name).join(", ") || "Everyone has a job"}</span></div>
+        </div>); })()}
       <details className="od-white od-pad od-fold od-arts">
         <summary>Meeting and planning artifacts<small>opens in Claude, sign-in required</small><span className="cnt">{OD_ARTIFACTS.length}</span></summary>
         <div className="od-arts-list">
@@ -57580,7 +57621,18 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const quiet21 = (j) => { const s = d.secOf(j), la = d.lastAct[j.id]; return !!s && OD_UNDERWAY.includes(s.key) && (!la || d.now - la > 21*OD_DAY); };
     const doneCoJobs = d.live.filter(j => d.isDone(j) && d.info[j.id] && d.info[j.id].openCos.length);
     const quietJobs = d.active.filter(quiet21);
-    const base = jobsStage === "__doneco" ? doneCoJobs : jobsStage === "__quiet" ? quietJobs : d.active.filter(j => !jobsStage || (d.secOf(j) && d.secOf(j).key === jobsStage));
+    // v711 (dashboard mock-up, Koy "Build it"): Upcoming, starts, needs a date, past their date and waiting-on are
+    // tap filters on the one table, not tabs. Same lists the Schedule calendar and Needs attention already build.
+    const t14 = new Date(d.t0.getTime() + 14 * OD_DAY);
+    const idsOf = (rows) => new Set(rows.filter(x => x && x.job).map(x => x.job.id));
+    const soonIds = idsOf(d.sched.filter(x => x.type === "start" && x.at >= d.t0 && x.at < t14));
+    const pastIds = idsOf([...(d.startsPast || []), ...d.overdue.filter(x => x.type === "rt")]);
+    const noDateIds = idsOf(d.needsDate);
+    const WAIT_CHIP = { __wgc: "gc", __winsp: "insp", __wus: "us" };
+    const jobFilt = { __soon: j => soonIds.has(j.id), __past: j => pastIds.has(j.id), __nodate: j => noDateIds.has(j.id),
+      ...Object.fromEntries(Object.entries(WAIT_CHIP).map(([c, k]) => [c, j => odJobWaiting(j, { users, needs, now: d.now }).some(x => x.k === k)])) };
+    const base = jobsStage === "__doneco" ? doneCoJobs : jobsStage === "__quiet" ? quietJobs : jobFilt[jobsStage] ? d.active.filter(jobFilt[jobsStage])
+      : jobsStage === "__up" ? [] : d.active.filter(j => !jobsStage || (d.secOf(j) && d.secOf(j).key === jobsStage));
     let list = base.filter(j => !jq || `${j.name || ""} ${j.simproNo || ""} ${j.address || ""} ${j.gc || ""} ${j.foreman || ""} ${j.lead || ""}`.toLowerCase().includes(jq));
     // v580 audit: Punch column out; Days in stage (from the date the job records for entering it,
     // blank when it records none) and Waiting on (GC · Inspection · Us) in, both sortable. Memoised per render.
@@ -57671,6 +57723,11 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         {d.bySec.map(s => <button type="button" key={s.key} aria-pressed={jobsStage === s.key} onClick={() => setJobsStage(jobsStage === s.key ? "" : s.key)} style={{ "--c": s.color }}><i/>{s.label} <span>{s.jobs.length}</span></button>)}
         {doneCoJobs.length > 0 && <button type="button" aria-pressed={jobsStage === "__doneco"} onClick={() => setJobsStage(jobsStage === "__doneco" ? "" : "__doneco")} style={{ "--c": OD_B }}><i/>Finished, COs open <span>{doneCoJobs.length}</span></button>}
       </div>
+      <div className="od-chips od-chips2" aria-label="Schedule and waiting-on filters">
+        {[mode !== "commercial" && ["__up", "Upcoming", upAll.length, OD_B], ["__soon", "Starts in 2 weeks", d.active.filter(jobFilt.__soon).length, OD_B], ["__nodate", "Needs a date", d.active.filter(jobFilt.__nodate).length, OD_O],
+          ["__past", "Past their date", d.active.filter(jobFilt.__past).length, OD_R], ["__wgc", "Waiting on GC", d.active.filter(jobFilt.__wgc).length, OD_R], ["__winsp", "Waiting on inspection", d.active.filter(jobFilt.__winsp).length, OD_O], ["__wus", "Waiting on us", d.active.filter(jobFilt.__wus).length, OD_SLATE]]
+          .filter(Boolean).map(([k, l, n, c]) => <button type="button" key={k} aria-pressed={jobsStage === k} onClick={() => setJobsStage(jobsStage === k ? "" : k)} style={{ "--c": c }}><i/>{l} <span>{n}</span></button>)}
+      </div>
       {d.crewPick ? <div className="od-white od-pad">
         <div className="od-ct">{d.crewPick.label}<small>from Settings › Team · each count is every active job they run, as foreman or as lead · tap a person for their list</small></div>
         <div className="od-crewstrip">{d.crewPick.people.map(n => { const mine = d.allActive.filter(j => d.owns(j, n)), asF = mine.filter(j => sameName(j.foreman, n)).length, asL = mine.length - asF; const u = d.people.find(p => sameName(p.name, n)); const isFm = sameName(n, d.crewPick.foreman);
@@ -57679,7 +57736,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             <span className="n">{mine.length}<small>{mine.length === 1 ? "job" : "jobs"}</small></span>
             <small className="s">{mine.length ? `${asF} as foreman · ${asL} as lead` : "not named on a job"}{upFor(n) ? ` · ${upFor(n)} upcoming` : ""}</small></button>); })}</div>
       </div> : null}
-      <div className="od-white od-pad">
+      {jobsStage !== "__up" && <div className="od-white od-pad">
         <input className="od-q" type="search" value={jobsQ} onChange={e => setJobsQ(e.target.value)} placeholder="Filter by job, number, address, GC, foreman or lead" aria-label="Filter jobs"/>
         <div className="od-tablewrap">
           <div className="od-table jobs">
@@ -57702,8 +57759,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             {!list.length && <div className="od-empty">No jobs match.</div>}
           </div>
         </div>
-      </div>
-      {mode !== "commercial" && <div className="od-white od-pad od-upc">
+      </div>}
+      {mode !== "commercial" && (!jobsStage || jobsStage === "__up") && <div className="od-white od-pad od-upc">
         <div className="od-ct">Upcoming<small>{odPlural(upAll.length, "job")} on the Upcoming board{fmLabel ? ` · ${fmLabel.replace(/ \(foreman or lead\)$/, "")}` : ""} · {upNoFm.length} with no foreman · {upDated.length} with a start date</small></div>
         <div className="od-chips">
           <button type="button" aria-pressed={upFilter === "all"} onClick={() => setUpFilter("all")}>All <span>{upAll.length}</span></button>
@@ -58860,10 +58917,19 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   return (
     <div className={"odash" + (fview ? " fview" : "")} ref={odRoot} key={fview ? "fview" : "full"}>
       <style>{odDashCss()}</style>
+      <div className="od-shell">
+      <nav className="od-side" aria-label="Dashboard sections">
+        <div className="od-brand">Homestead<small>Office dashboard</small></div>
+        {OD_SECTIONS.map(sec => { const on = odSectionOf(tab).key === sec.key; const first = sec.views.find(([k]) => !(fview && OD_TABS_MONEY.has(k)));
+          return first ? <button type="button" key={sec.key} className={on ? "on" : ""} aria-current={on ? "page" : undefined} onClick={() => { if (!on) pickTab(sec.views.some(([k]) => k === tabPicked) ? tabPicked : first[0]); }}><Icon name={sec.icon} size={17}/><span>{sec.label}</span></button> : null; })}
+        <button type="button" className="od-myday" onClick={() => openApp("/?view=myday")}><Icon name="myday" size={17}/><span>My Day</span><Icon name="external" size={12}/></button>
+      </nav>
+      <div className="od-body">
       <div className="od-top">
-        <div className="od-tabs" role="tablist" aria-label="Dashboard views">
-          {OD_TABS.filter(([k]) => !(fview && OD_TABS_MONEY.has(k))).map(([k, l]) => <button type="button" role="tab" key={k} aria-selected={tab === k} onClick={() => pickTab(k)}>{l}</button>)}
-        </div>
+        {(() => { const sec = odSectionOf(tab), vs = sec.views.filter(([k]) => !(fview && OD_TABS_MONEY.has(k)));
+          return vs.length > 1 ? <div className="od-tabs" role="tablist" aria-label={`${sec.label} views`}>
+            {vs.map(([k, l]) => <button type="button" role="tab" key={k} aria-selected={tab === k} onClick={() => pickTab(k)}>{l}</button>)}
+          </div> : <h2 className="od-sech">{sec.label}</h2>; })()}
         <button type="button" className="od-fv" aria-pressed={fview} onClick={() => pickFview(!fview)}
           title={fview ? "Foreman view is on: no dollar amounts. Tap to show everything." : "Foreman view: hide every dollar amount before showing a foreman"}>
           <Icon name={fview ? "eyeOff" : "eye"} size={14}/><span className="t">Foreman view</span></button>
@@ -58904,6 +58970,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       <div className={"od-grid" + (tab === "costs" || tab === "meetings" ? " one" : "")}>
         <div className="od-panel">{main}</div>
         {tab === "costs" || tab === "meetings" ? null : <div className="od-panel">{right}</div>}
+      </div>
+      </div>
       </div>
       {sheetEl}
     </div>
