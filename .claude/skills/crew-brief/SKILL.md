@@ -1,6 +1,6 @@
 ---
 name: crew-brief
-description: Write the plain-language "what changed" note Koy forwards to the crew after every Homestead Electric app deploy (or when he asks "what went in", "what's new", "explain the update for the guys", "release notes", "changelog for the crew"). Runs as the LAST step of every ship, unprompted (Koy 2026-09-30: "make that little brief a skill"), right after the one-paste and the vault log. Produces a paste-ready text block plus a shareable page, written for electricians on their phones, not for developers.
+description: Write the plain-language "what changed" note Koy forwards to the crew after every Homestead Electric app deploy (or when he asks "what went in", "what's new", "explain the update for the guys", "release notes", "changelog for the crew"). Runs as the LAST step of every ship, unprompted (Koy 2026-09-30: "make that little brief a skill"), right after the one-paste and the vault log. Produces a paste-ready text block (no Artifact page), written for electricians on their phones, not for developers.
 ---
 
 # Crew brief
@@ -31,7 +31,7 @@ Electricians and the office, on a phone, in a group text. They know the app's sc
 ## Deliverables
 
 1. **Paste-ready text** in the reply, exactly as Koy will forward it (headings in caps, dashes for items). This is the one that matters; a group text cannot open a link that is not shared.
-2. **A shareable page** of the same note as an Artifact (load the `artifact-design` skill first; one narrow column, sections in the order above, a tag per item for Both / Commercial / Fix). Title it `App Update vNNN`. Say in the reply that it is private until Koy shares it from its Share menu.
+2. **No Artifact page.** Koy, 2026-12-03: stop publishing an artifact for every app update; they take up too much space in his Claude. Make one only if he asks for it that time.
 3. Save the text as `docs/crew-briefs/vNNN.md` in the repo so the next brief knows where the last one stopped, and commit it with the ship.
 
 ## Example item
