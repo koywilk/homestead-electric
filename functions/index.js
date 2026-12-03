@@ -7825,6 +7825,44 @@ exports.teamContacts = functions.https.onCall(async (data) => {
 // meetings/strategy_* to the server): { action: "record" } and { action: "weeks" }, admins only. Deploy ONLY this one:
 //   FUNCTIONS_DISCOVERY_TIMEOUT=120 firebase deploy --only functions:meetingsApi --project homestead-electric
 const _mi = require("./meetingItems.js");
+// v713 (Koy 2026-12-02: "copies of the whole meeting"): a copy of each meeting once it is over. meeting_snapshots is
+// server only (firestore.rules catch-all); <id>__costs keeps the Foreman Meeting's Job Costs page as it stood.
+async function saveMeetingSnapshot(kind, ymd, nowIso, rebuilt) {
+  const id = `${kind}_${ymd}`;
+  const [its, lay, rec] = await Promise.all([
+    db.collection("meeting_items").where("kind", "==", kind).get(),
+    db.collection("meeting_layouts").doc(kind).get(),
+    db.collection("meetings").doc(id).get(),
+  ]);
+  const snap = _mi.buildSnapshot({ kind, ymd, items: its.docs.map(d => ({ ...d.data(), id: d.id })), layoutSaved: lay.exists ? lay.data() : null,
+    record: rec.exists ? rec.data() : null, nowIso, rebuilt });
+  const writes = [db.collection("meeting_snapshots").doc(id).set(snap)];
+  if (kind === "foreman") {
+    const [pc, gs] = await Promise.all([db.collection("settings").doc("phaseCosts").get(), db.collection("settings").doc("goalsSimpro").get()]);
+    writes.push(db.collection("meeting_snapshots").doc(id + "__costs").set({ kind, date: ymd, takenAt: nowIso,
+      costsDoc: pc.exists ? pc.data() : null, costsGoals: gs.exists ? gs.data() : null }));
+  }
+  await Promise.all(writes);
+  return snap;
+}
+// Every 30 minutes: any meeting that is over and has no copy yet gets one (so a copy is at most 30 minutes after the
+// meeting, and a missed run catches up). Deploy: firebase deploy --only functions:meetingSnapshots
+exports.meetingSnapshots = functions
+  .runWith({ memory: "512MB", timeoutSeconds: 120 })
+  .pubsub.schedule("*/30 * * * *")
+  .timeZone(TZ)
+  .onRun(async () => {
+    const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
+    for (const kind of _mi.KINDS) {
+      const ymd = _mi.lastHeld(kind, nowMs);
+      const have = await db.collection("meeting_snapshots").doc(`${kind}_${ymd}`).get();
+      if (have.exists) continue;
+      try { await saveMeetingSnapshot(kind, ymd, nowIso, false); console.log("[meetingSnapshots] saved", kind, ymd); }
+      catch (e) { console.error("[meetingSnapshots]", kind, ymd, e && e.message); }
+    }
+    return null;
+  });
+
 exports.meetingsApi = functions.https.onCall(async (data) => {
   const user = await requireMember(data);
   const role = _mi.roleOf(user);
@@ -7920,6 +7958,27 @@ exports.meetingsApi = functions.https.onCall(async (data) => {
       await batch.commit();
     }
     return { ok: true, added };
+  }
+  if (act === "snapshots" || act === "snapshot") {
+    // v713: past meetings. The list of saved copies of one meeting, or one copy, with the meeting's own who-sees-what.
+    const kind = String((data && data.kind) || "");
+    if (!kinds.includes(kind)) throw new functions.https.HttpsError("permission-denied", "You can't open that meeting.");
+    if (act === "snapshots") {
+      const s = await db.collection("meeting_snapshots").where("kind", "==", kind).select("date", "takenAt").get();
+      return { ok: true, dates: s.docs.filter(d => !/__costs$/.test(d.id)).map(d => (d.data() || {}).date).filter(Boolean).sort().reverse() };
+    }
+    const date = String((data && data.date) || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new functions.https.HttpsError("invalid-argument", "Bad meeting date.");
+    const id = `${kind}_${date}`;
+    let snap = null;
+    const sn = await db.collection("meeting_snapshots").doc(id).get();
+    if (sn.exists) snap = sn.data();
+    else if (date <= _mi.lastHeld(kind, Date.now())) snap = await saveMeetingSnapshot(kind, date, nowIso, true);   // an older week: made now, from what's kept
+    if (!snap) return { ok: true, snapshot: null };
+    const view = _mi.viewSnapshot(snap, user);
+    let costs = null;
+    if (kind === "foreman" && view) { const c = await db.collection("meeting_snapshots").doc(id + "__costs").get(); costs = c.exists ? c.data() : null; }
+    return { ok: true, snapshot: view, costs };
   }
   if (act === "record" || act === "weeks") {
     // The Friday Strategy's own records (dollars): admins only, through here only.

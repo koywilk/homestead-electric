@@ -150,13 +150,41 @@ ok(at("2026-07-08T12:59:00Z", "lead") === "2026-07-08" && at("2026-07-08T13:00:0
   ok(!!MI.planUpdate("week", old, { to: "2027-01-01" }, crew, now).refused, "only this week or next week");
 }
 
+// ── v713: a copy of the whole meeting once it's over (Koy: "copies of the whole meeting") ──
+ok(new Date(MI.cutoverMs("lead", "2026-12-02")).toISOString() === "2026-12-02T14:00:00.000Z" && new Date(MI.cutoverMs("lead", "2026-07-08")).toISOString() === "2026-07-08T13:00:00.000Z", "a meeting's end, winter and summer time");
+ok(MI.lastHeld("lead", Date.parse("2026-12-03T02:00:00Z")) === "2026-12-02" && MI.lastHeld("lead", Date.parse("2026-12-02T13:00:00Z")) === "2026-11-25", "the newest meeting that is over");
+{
+  const mk = (id, o) => ({ id, kind: "lead", sec: "notes", text: id, status: "open", by: "Gage Lund", ...o });
+  const its = [
+    mk("mi_open000a", { at: "2026-11-30T16:00:00Z" }),                                                       // open at the meeting
+    mk("mi_done000a", { at: "2026-11-30T16:00:00Z", status: "done", doneAt: "2026-12-02T13:40:00Z", doneBy: "Koy" }), // checked off at the meeting
+    mk("mi_done000b", { at: "2026-11-20T16:00:00Z", status: "done", doneAt: "2026-11-24T16:00:00Z" }),     // checked off the week before
+    mk("mi_late000a", { at: "2026-12-02T14:30:00Z" }),                                                       // added after: next week's
+    mk("mi_rmvd000a", { at: "2026-11-30T16:00:00Z", status: "removed", removedAt: "2026-12-01T16:00:00Z" }),  // removed before
+    mk("mi_aftr000a", { at: "2026-11-30T16:00:00Z", status: "done", doneAt: "2026-12-03T16:00:00Z" }),     // checked off after: open at the meeting
+    { ...mk("mi_frmn000a", { at: "2026-11-30T16:00:00Z" }), kind: "foreman" },
+    mk("mi_hour000a", { at: "2026-11-30T16:00:00Z", sec: "hours" }),
+  ];
+  const got = MI.itemsAt(its, "lead", "2026-12-02");
+  const ids = got.map(x => x.id + ":" + x.state).join();
+  ok(ids === "mi_open000a:open,mi_aftr000a:open,mi_hour000a:open,mi_done000a:done", "the list as it stood: open at the meeting, then checked off that week (" + ids + ")");
+  const snap = MI.buildSnapshot({ kind: "lead", ymd: "2026-12-02", items: its, layoutSaved: { titles: { notes: "Notes!" } },
+    record: { prefill: { at: "x", rows: { hours: [{ key: "a" }], schedule: [{ key: "b" }] } }, notes: { notes: "typed" }, junk: 1 }, nowIso: T });
+  ok(snap.secs.find(x => x.key === "notes").title === "Notes!" && snap.record.notes.notes === "typed" && !snap.record.junk && snap.takenAt === T, "the copy: sections as named, that week's record, when it was taken");
+  ok(MI.viewSnapshot(snap, crew).secs.every(x => x.key !== "hours") && MI.viewSnapshot(snap, crew).items.every(x => x.sec !== "hours") && !MI.viewSnapshot(snap, crew).record.prefill.rows.hours, "crew: no Hours and margin in the copy either");
+  ok(!!MI.viewSnapshot(snap, lead).record.prefill.rows.hours, "leads see the copy's Hours and margin, like the live page");
+  ok(MI.viewSnapshot({ ...snap, kind: "foreman" }, lead) === null && MI.viewSnapshot({ ...snap, kind: "scramble" }, keegan) === null && MI.viewSnapshot({ ...snap, kind: "strategy" }, keegan) === null, "copies keep each meeting's who-sees-what");
+}
+
 // ── Wiring: the callable, the rules ──
 const idx = fs.readFileSync(path.join(__dirname, "..", "functions", "index.js"), "utf8");
-const body = idx.slice(idx.indexOf("exports.meetingsApi"), idx.indexOf("exports.meetingsApi") + 9000);
+const body = idx.slice(idx.indexOf("exports.meetingsApi"), idx.indexOf("exports.meetingsApi") + 12000);
 ok(/const user = await requireMember\(data\)/.test(body) && /_mi\.roleOf\(user\)/.test(body), "meetingsApi: live team PIN, role from the Team record");
 ok(/role !== "admin"\) throw new functions\.https\.HttpsError\("permission-denied", "The Friday Strategy is for admins\."\)/.test(body), "meetingsApi: Strategy records to admins only");
 ok(/if \(s\.exists\) \{ out = \{ ok: true, item:/.test(body), "meetingsApi: a retried add adds nothing twice");
 ok(/"unsent", "week"\]\.includes\(act\)/.test(body) && /landsOn\[k\] = _mi\.weekFor\(k, nowMs\)/.test(body), "meetingsApi: the move action, and where adds land right now");
+ok(/_mi\.viewSnapshot\(snap, user\)/.test(body) && /if \(!kinds\.includes\(kind\)\) throw new functions\.https\.HttpsError\("permission-denied", "You can't open that meeting\."\);\s*if \(act === "snapshots"\)/.test(body), "meetingsApi: past copies only for who sees that meeting");
+ok(/exports\.meetingSnapshots = functions[\s\S]{0,200}schedule\("\*\/30 \* \* \* \*"\)/.test(idx) && /_mi\.lastHeld\(kind, nowMs\)/.test(idx) && /if \(have\.exists\) continue;/.test(idx), "meetingSnapshots: every 30 minutes, one copy per meeting once it's over, never overwritten");
 ok(/batch\.create\(/.test(body) && !/batch\.(set|update|delete)\(/.test(body), "meetingsApi: the move only creates items that aren't there");
 const rules = fs.readFileSync(path.join(__dirname, "..", "firestore.rules"), "utf8");
 ok(/allow get: if !meetingId\.matches\('strategy_\.\*'\);/.test(rules) && /allow list: if resource\.data\.type != 'strategy' && resource\.data\.type != 'strategy_prefs';/.test(rules), "rules: Friday Strategy records can't be read from a browser");

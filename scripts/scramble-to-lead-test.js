@@ -180,7 +180,7 @@ ok("'Added this week' lists only what came from the Scramble, oldest first", () 
 // ── The App.js wiring never writes scramble__prefs ───────────────────────────
 ok("App.js: the Add to lead meeting card writes only to the Lead Meeting's running list, never scramble__prefs", () => {
   const src = fs.readFileSync(path.join(root, "src", "App.js"), "utf8");
-  const a = src.indexOf("const SL = ScrambleToLead;"), b = src.indexOf("const md = mdoc || {};", a);
+  const a = src.indexOf("const SL = ScrambleToLead;"), b = src.indexOf("const md = SNAP ? { ...(mdoc || {}), ...(snap.record || {}) } : (mdoc || {});", a);
   assert.ok(a > 0 && b > a, "block found");
   const block = src.slice(a, b);
   assert.ok(!/__prefs|savePrefs|saveMtg|saveCalPrefs/.test(block), "no prefs or this-meeting writes");

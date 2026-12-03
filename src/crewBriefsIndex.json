@@ -16,6 +16,17 @@
   ]
  },
  {
+  "v": 713,
+  "heads": [],
+  "items": [
+   {
+    "h": "MEETINGS",
+    "t": "New: past meetings are saved",
+    "d": "Once a meeting is over, the app keeps a copy of the whole thing: every section, the list as it stood, what got checked off, photos and notes."
+   }
+  ]
+ },
+ {
   "v": 712,
   "heads": [],
   "items": [
@@ -392,10 +403,5 @@
     "d": "When tape is drawn on a job's FieldInk plan, the Tape Light tab now shows a folded From FieldInk box at the top with every run, its feet and the driver it needs. Tap Add on a run, or Add all new, and "
    }
   ]
- },
- {
-  "v": 689,
-  "heads": [],
-  "items": []
  }
 ]
