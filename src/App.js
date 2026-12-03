@@ -11,6 +11,7 @@ import { getFunctions, httpsCallable as _rawHttpsCallable } from "firebase/funct
 import SafeHtml from "./sanitizeHtml";
 import PunchTicks from "./punchTicks";
 import NeedShape from "./needShape";
+import PoLines from "./poLines"; // v715: per-line PO ticks (twin lines tick on their own)
 import JobNotesShape from "./jobNotesShape";
 import StageChange from "./stageChange";
 import PunchListStage from "./punchListStage";   // v624: the derived Punch List stage (Josh, 2026-11-11)
@@ -8003,10 +8004,7 @@ const htmlToLines = (s) => htmlToText(s)
   .map(l => l.replace(/^[\s\-•*·]+/, '').trim())
   .filter(Boolean);
 
-// lineKey — stable identifier for a PO item line. Lowercased, whitespace-
-// collapsed text. If a user edits the line text, its check state resets —
-// acceptable trade-off vs. tracking per-index (which breaks on reorder).
-const lineKey = (s) => (s||'').toLowerCase().replace(/\s+/g, ' ').trim();
+// Per-line tick keys (text + copy number) live in src/poLines.js since v715.
 
 // ── StatusPill ────────────────────────────────────────────────────────
 // Single source of truth for the colored chips that label state across
@@ -15429,6 +15427,7 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
   const [rcpt, setRcpt] = useState(null);
   const [rcptNudge, setRcptNudge] = useState(null); // card id
   const rcptAsked = useRef(new Set());
+  const [noteOpen, setNoteOpen] = useState({}); // v715: card ids whose "+ Add a note" was tapped (partial pickup)
   const canReceipt = !!(onPatchOrder && can(getIdentity(), "materials.sendPO"));
   const rcptFor = (id, fn) => setRcpt(s => (s && s.id === id ? fn(s) : s));
   const receiptRefused = (o, e) => {
@@ -15518,14 +15517,16 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
 
       {[...safeOrders]
         .sort((a,b) => {
-          const rank = o => (o.pickedUp || o.deliveredToShop) ? 2 : (!o.ordered && o.needsOrder) ? 0 : 1;
+          const rank = o => (o.pickedUp || o.deliveredToShop) ? 2 : (PoLines.isPartialPO(o) || (!o.ordered && o.needsOrder)) ? 0 : 1;
           return rank(a) - rank(b);
         })
         .map((o,i) => {
         const isCollapsed = isFolded(o);
         // Four states (in priority order): pickedUp > deliveredToShop > ordered > needsOrder
+        const isPartial  = PoLines.isPartialPO(o); // v715
         const cardBg     = o.pickedUp ? "rgba(22,163,74,0.05)"
                          : o.deliveredToShop ? "rgba(22,163,74,0.05)"
+                         : isPartial ? "rgba(194,65,12,0.05)"
                          : o.ordered  ? "rgba(59,130,246,0.05)"
                          : o.needsOrder ? "rgba(176,106,44,0.06)"
                          : C.surface;
@@ -15533,6 +15534,7 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
         // pill stay in sync, and any future palette tweak touches one
         // map (PILL_VARIANTS) instead of two.
         const cardVariant = (o.pickedUp || o.deliveredToShop) ? "done"
+                          : isPartial  ? "needs"
                           : o.ordered  ? "inprogress"
                           : o.needsOrder ? "needs"
                           : "neutral";
@@ -15545,12 +15547,13 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
               style={{display:"flex",alignItems:"center",gap:8,padding:"10px 14px",cursor:"pointer",userSelect:"none"}}>
               <span style={{fontSize:13,color:C.accent,fontWeight:700}}>PO #{i+1}</span>
               {o.po && <span style={{fontSize:12.5,color:C.faint}}>#{o.po}</span>}
-              {o.needsOrder && !o.ordered && !o.pickedUp && !o.deliveredToShop && (
+              {o.needsOrder && !o.ordered && !o.pickedUp && !o.deliveredToShop && !isPartial && (
                 <StatusPill variant="needs">{o.source==="Shop" ? "Needs to be Picked Up" : "Need to Order"}</StatusPill>
               )}
-              {o.ordered && !o.pickedUp && !o.deliveredToShop && (
+              {o.ordered && !o.pickedUp && !o.deliveredToShop && !isPartial && (
                 <StatusPill variant="inprogress">Order Sent</StatusPill>
               )}
+              {isPartial && <StatusPill variant="needs">Partial · waiting on items</StatusPill>}
               {o.deliveredToShop && !o.pickedUp && (
                 <StatusPill variant="done">Delivered to Shop</StatusPill>
               )}
@@ -15568,11 +15571,21 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
                 return rs === "have" ? <StatusPill variant="done">Receipt</StatusPill>
                   : rs === "badpo" ? <StatusPill variant="inprogress">Not a PO #</StatusPill>
                   : rs === "missing" && o.pickedUp ? <StatusPill variant="needs">No receipt</StatusPill> : null; })()}
-              {isCollapsed && o.items && (
-                <span style={{fontSize:12.5,color:C.faint,flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",minWidth:0}}>
-                  {poItemsPreview(o.items)}
-                </span>
-              )}
+              {isCollapsed && (() => {
+                // v715: a partial PO's folded card says what's still owed, not the whole list.
+                const w = isPartial ? PoLines.tickedLines(o.waitingLines, PoLines.lineSlots(htmlToLines(o.items))) : [];
+                const note = isPartial ? String(o.waitingNote || "").trim() : "";
+                if (w.length || note) return (
+                  <span style={{fontSize:12.5,color:C.orange,fontWeight:600,flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",minWidth:0}}>
+                    {w.length ? `Waiting on ${w.length}: ${w.join(", ")}${note ? ` (${note})` : ""}` : `Waiting on: ${note}`}
+                  </span>
+                );
+                return o.items ? (
+                  <span style={{fontSize:12.5,color:C.faint,flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",minWidth:0}}>
+                    {poItemsPreview(o.items)}
+                  </span>
+                ) : null;
+              })()}
               <span style={{marginLeft:"auto",color:C.faint,fontSize:13,flexShrink:0}}>{isCollapsed ? "▸" : "▾"}</span>
               <button onClick={e=>{e.stopPropagation();del(o.id);}}
                 style={{background:"none",border:"none",color:C.faint,cursor:"pointer",fontSize:12.5,padding:"0 2px"}}>Remove</button>
@@ -15725,7 +15738,8 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
                     pasted into a brand-new PO for whatever supplier covers
                     the missing pieces.
 
-                    Data: o.foundLines = { [normalizedLineText]: true }.
+                    Data: o.foundLines = { [normalizedLineText + "#" + copyNo]: true }
+                    (v715, src/poLines.js; a pre-v715 plain text key still reads).
                     Editing the items textarea resets check state for any
                     line whose text changed (intended — that line is now a
                     different item). Lines that disappear from the textarea
@@ -15734,16 +15748,13 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
                   const lines = htmlToLines(o.items);
                   if (lines.length === 0) return null;
                   const found = o.foundLines || {};
-                  const isFound = (txt) => !!found[lineKey(txt)];
-                  const missing = lines.filter(l => !isFound(l));
+                  // v715: keyed by text + copy number (PoLines), so a line listed twice ticks on its own.
+                  const slots = PoLines.lineSlots(lines);
+                  const isFound = (idx) => PoLines.isTicked(found, slots[idx]);
+                  const missing = lines.filter((l, i) => !isFound(i));
                   const foundCount = lines.length - missing.length;
                   const allFound = lines.length > 0 && missing.length === 0;
-                  const toggleLine = (txt) => {
-                    const k = lineKey(txt);
-                    const next = {...found};
-                    if (next[k]) delete next[k]; else next[k] = true;
-                    upd(o.id, { foundLines: next });
-                  };
+                  const toggleLine = (idx) => upd(o.id, { foundLines: PoLines.toggleSlot(found, slots, idx) });
                   const copyMissing = async () => {
                     if (missing.length === 0) {
                       if (typeof toast !== "undefined" && toast.info) toast.info("Nothing missing — all items found.");
@@ -15785,14 +15796,14 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
                       </div>
                       <div style={{display:"flex",flexDirection:"column",gap:2}}>
                         {lines.map((txt, idx) => {
-                          const checked = isFound(txt);
+                          const checked = isFound(idx);
                           return (
                             <label key={idx} style={{
                               display:"flex",alignItems:"flex-start",gap:8,
                               padding:"4px 6px",borderRadius:6,cursor:"pointer",
                               background: checked ? "transparent" : "#C2410C08",
                             }}>
-                              <input type="checkbox" checked={checked} onChange={()=>toggleLine(txt)}
+                              <input type="checkbox" checked={checked} onChange={()=>toggleLine(idx)}
                                 style={{accentColor:"#1F7A3F",width:14,height:14,cursor:"pointer",marginTop:2,flexShrink:0}}/>
                               <span style={{
                                 fontSize:13,color: checked ? C.faint : C.text,
@@ -15867,6 +15878,19 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
                         <span style={{fontSize:11,color:"#2F5BD9",fontWeight:600,paddingLeft:20}}>✓ by {o.orderedBy}{o.orderedAt?" · "+o.orderedAt:""}</span>
                       )}
                     </div>
+                    {/* v715: Partially picked up (Keegan, 2026-11-30). Picked lines + note are kept when un-ticked, in case it was a mis-tap. */}
+                    <div style={{display:"flex",flexDirection:"column",gap:2}}>
+                      <label style={{display:"flex",alignItems:"center",gap:6,cursor:"pointer",fontSize:13,color:C.text}}>
+                        <input type="checkbox" checked={!!o.partial} onChange={e=>{
+                          const val=e.target.checked; const who=getIdentity();
+                          upd(o.id,{partial:val,partialBy:val?(who?.name||""):"",partialAt:val?new Date().toLocaleDateString("en-US"):""});
+                        }} style={{accentColor:C.orange,width:14,height:14,cursor:"pointer"}}/>
+                        Partially picked up
+                      </label>
+                      {o.partial&&o.partialBy&&(
+                        <span style={{fontSize:11,color:C.orange,fontWeight:600,paddingLeft:20}}>◐ by {o.partialBy}{o.partialAt?" · "+o.partialAt:""}</span>
+                      )}
+                    </div>
                     <div style={{display:"flex",flexDirection:"column",gap:2}}>
                       <label style={{display:"flex",alignItems:"center",gap:6,cursor:"pointer",fontSize:13,color:C.text}}>
                         <input type="checkbox" checked={!!o.pickedUp} onChange={e=>{
@@ -15883,6 +15907,62 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
                     </div>
                   </>)}
                 </div>
+
+                {/* v715: Still waiting on — tap the lines that didn't come (supplier cards).
+                    o.waitingLines = { [line text + "#" + copyNo]: true } via src/poLines.js.
+                    Once Picked up / Delivered to shop, it stays as read-only history. */}
+                {o.source !== "Shop" && o.partial && (() => {
+                  const slots = PoLines.lineSlots(htmlToLines(o.items));
+                  const map = o.waitingLines || {};
+                  const closed = !!(o.pickedUp || o.deliveredToShop);
+                  const nWait = slots.filter(sl => PoLines.isTicked(map, sl)).length;
+                  const showNote = !!o.waitingNote || !!noteOpen[o.id];
+                  return (
+                    <div style={{marginTop:10,padding:"10px 12px",background:"#C2410C0a",border:"1px solid #C2410C55",borderRadius:9}}>
+                      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap",marginBottom:6}}>
+                        <span style={{fontSize:12,fontWeight:800,letterSpacing:"0.08em",color:C.orange,textTransform:"uppercase"}}>
+                          {closed ? "Was waiting on" : "Still waiting on: tap what didn't come"}
+                        </span>
+                        {slots.length > 0 && (
+                          <span style={{fontSize:12.5,fontWeight:700,color:nWait?C.orange:C.faint}}>{nWait} of {slots.length} still waiting</span>
+                        )}
+                      </div>
+                      {slots.length === 0 && (
+                        <div style={{fontSize:12.5,color:C.faint,marginBottom:4}}>No item lines on this PO. Add a note below.</div>
+                      )}
+                      <div style={{display:"flex",flexDirection:"column",gap:2}}>
+                        {slots.map((sl, idx) => {
+                          const on = PoLines.isTicked(map, sl);
+                          return (
+                            <label key={sl.key} style={{display:"flex",alignItems:"flex-start",gap:8,padding:"5px 6px",borderRadius:6,
+                              cursor:closed?"default":"pointer",background:on?"#C2410C14":"transparent"}}>
+                              <input type="checkbox" checked={on} disabled={closed}
+                                onChange={()=>upd(o.id,{ waitingLines: PoLines.toggleSlot(map, slots, idx) })}
+                                style={{accentColor:C.orange,width:15,height:15,cursor:closed?"default":"pointer",marginTop:2,flexShrink:0}}/>
+                              <span style={{fontSize:13,lineHeight:1.35,wordBreak:"break-word",color:on?C.orange:C.faint,fontWeight:on?700:400}}>
+                                {sl.text}
+                                {!on && !closed && <span style={{fontSize:11,color:C.green,fontWeight:600}}> ✓ got it</span>}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                      {showNote ? (
+                        <textarea value={o.waitingNote||""} disabled={closed}
+                          onChange={e=>upd(o.id,{waitingNote:e.target.value})}
+                          placeholder="Optional, e.g. back ordered till Thursday"
+                          style={{marginTop:8,width:"100%",minHeight:48,boxSizing:"border-box",border:`1px solid ${C.border}`,borderRadius:7,
+                            padding:"7px 9px",fontFamily:"inherit",fontSize:13,resize:"vertical",background:"#fff",color:C.text}}/>
+                      ) : !closed && (
+                        <button onClick={()=>setNoteOpen(m=>({...m,[o.id]:true}))}
+                          style={{marginTop:8,background:"#fff",border:`1px solid ${C.border}`,borderRadius:7,padding:"5px 10px",
+                            fontFamily:"inherit",fontSize:12.5,color:C.text,cursor:"pointer"}}>
+                          + Add a note (back-order date, etc.)
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* v548: receipt photo on store runs → the PO's Attachments in Simpro */}
                 {receiptState(o) !== "none" && onPatchOrder && (() => {
@@ -17440,6 +17520,7 @@ function JobOrdersSummary({job, onOrder, phases = ["rough","finish"]}) {
   const rows = [...tag(job.roughMaterials, "Rough-In"), ...tag(job.finishMaterials, "Finish"), ...tag(job.commMaterials, "Materials")]
     .filter(o => o.po || o.source || poPlainLines(o.items).length);
   const state = (o) => o.pickedUp ? ["Picked Up","done",2] : o.deliveredToShop ? ["Delivered to Shop","done",2]
+    : PoLines.isPartialPO(o) ? ["Partial","needs",0] // v715
     : o.ordered ? ["Order Sent","inprogress",1] : o.needsOrder ? [o.source==="Shop"?"Needs to be Picked Up":"Need to Order","needs",0] : ["Saved","neutral",1];
   rows.sort((a,b) => (state(a)[2]-state(b)[2]) || ((Number(b.po)||0)-(Number(a.po)||0)));
   const open = rows.filter(o => !o.pickedUp && !o.deliveredToShop).length;
@@ -17483,7 +17564,19 @@ function JobOrdersSummary({job, onOrder, phases = ["rough","finish"]}) {
             <span style={{gridColumn:"1/-1",fontSize:12.5,color:C.dim}}>
               {o._ph}{who ? ` · ${who}` : ""}{when ? ` · ${when}` : ""}{o.poSentVia==="app" ? (o.poSentMode==="test" ? " · test send from the app" : " · sent from the app") : ""}{o.simproPulled ? " · made in Simpro" : ""}
             </span>
-            {lines.length > 0 && (
+            {(() => {
+              // v715: a partial PO shows what's still waiting instead of its first line.
+              if (!PoLines.isPartialPO(o)) return null;
+              const w = PoLines.tickedLines(o.waitingLines, PoLines.lineSlots(htmlToLines(o.items)));
+              const note = String(o.waitingNote || "").trim();
+              return (
+                <span style={{gridColumn:"1/-1",fontSize:12.5,color:C.orange,fontWeight:600}}>
+                  {w.length ? `Still waiting on: ${w.join(", ")}` : "Still waiting on: not picked yet"}{note ? ` (${note})` : ""}
+                  {o.partialBy ? <span style={{color:C.dim,fontWeight:400}}>{` · ${o.partialBy}${o.partialAt ? " " + o.partialAt : ""}`}</span> : null}
+                </span>
+              );
+            })()}
+            {lines.length > 0 && !PoLines.isPartialPO(o) && (
               <span style={{gridColumn:"1/-1",fontSize:12.5,color:C.faint,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
                 {lines.length > 1 ? `${lines[0]} + ${lines.length-1} more` : lines[0]}
               </span>
@@ -67961,8 +68054,12 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-03 · App SW version: v713
+**Last manifest update:** 2026-12-03 · App SW version: v715
 ---
+
+- **Partially picked up on supplier POs: tap the lines that didn't come; a line listed twice ticks on its own (shop pick list too)** · 'in-flight 2026-12-02' · 'SW v715' · 'src/poLines.js' · 'PoLines.lineSlots' · 'PoLines.toggleSlot' · 'PoLines.isPartialPO' · 'JobOrdersSummary' · Keegan (feedback, 2026-11-30): *"A partially picked up check box option on PO's so it's easier to track what PO's we're still waiting for stuff in"*; Koy chose checkbox + note, then (2026-12-01) *"you should just be able to select what is still waiting not have to type it again"*; mock-up docs/mockups/po-partial-pickup.html built from real Oak Hill 5 POs. **Where:** Material Tracking supplier cards (not Shop; Shop already has the found checklist), Rough, Finish and commercial Materials. **How:** a 'Partially picked up' tick between Order sent and Picked up stamps 'partial' / 'partialBy' / 'partialAt'; the card's own item lines (htmlToLines) become tap rows saved as 'waitingLines' { <line text>#<copy no>: true }; optional 'waitingNote'. Orange 'Partial · waiting on items' pill and stripe, sorts with the open cards at the top, folded card reads 'Waiting on N: …'. The job's Orders list (Bid Items) shows Partial with the waiting lines. Picked up or Delivered to shop closes it; the picks stay as read-only history. Un-ticking keeps the picks (mis-tap). **Twin-line fix:** the Shop pick list keyed ticks by line text alone, so 'PO 7288's three '-118ft 10-2 cut' lines ticked together; both lists now key by text + copy number. Ticks saved before v715 (plain text key) still read as before; the first tap on one splits it per copy. 'lineKey' removed (no other users). Gate 'scripts/po-lines-test.js' in prebuild. Guides rough.html, finish.html, materials.html, biditems.html. **Why it won't lose data:** new fields on a PO card, saved through the same Material Tracking 'upd' path as Picked up; the Duet tick/edit writers and the Simpro pull all spread '{...c, ...patch}', so they keep the new fields; no rules or function change. **Known gap:** the Simpro pull's receipt auto-pickup (simproPull.js, linked/Simpro-made cards only) can still mark a partial card Picked up; there is no all-jobs list of partial POs yet.
+
+- **Dashboard Jobs: sorted by the closest date, with a Sort by picker** · 'in-flight 2026-12-03' · 'SW v714' · 'OfficeDash' · 'jobsSort' · 'SORTS' · Koy 2026-12-02: *"Now in the Jobs tab of the dashboard, can we have it auto-sort by closest date and then maybe have different options to sort by person, etc. ... Closest date should be the main one so we can see what's coming up the fastest and next"*. The Jobs table opens sorted by each job's next date (the soonest start, inspection or return trip on the schedule, today on), soonest first, jobs with no date last; inside crew folds too. A **Sort by** picker under the filter box: Closest date (default), Foreman, Job number, Stage, Margin % (low first), Hours vs bid (most over first), Last work. Margin is the whole-job actual margin and Hours is rough + finish hours used of the bid, both from the Job Costs pull (settings/phaseCosts + goalsSimpro, read once when the tab opens, the same join the Job Costs view uses); with either picked each row shows its figure under the job name. Percentages only, so Foreman view is unchanged. Column headers still sort. Test 'odash-model-test.js'. Guide 'dashboard.html'. **Why it won't lose data:** display only; two reads of docs the dashboard already reads, no write.
 
 - **Meetings: a copy of the whole meeting every week (Past meetings)** · 'in-flight 2026-12-03' · 'SW v713' · 'meetingSnapshots' · 'meeting_snapshots' · 'itemsAt' · 'buildSnapshot' · 'viewSnapshot' · 'MtgPastItems' · Koy 2026-12-02: *"Is there any way to store the past meetings somewhere so we can go back and see them and don't lose them forever?"* then *"No, like copies of the whole meeting"*. A scheduled function (every 30 minutes) saves meeting_snapshots/<kind>_<date> once each meeting is over (the v712 switch times): the sections as named, the list as it stood at the meeting (open items, then what was checked off that week, with who, when and photos), and that week's record (the rows saved for the meeting, notes, Guys lines, hides). The Foreman Meeting also keeps the Job Costs page as it stood (<id>__costs), shown in the foreman view (%, hours). Never overwritten. Read through meetingsApi ('snapshots', 'snapshot') with each meeting's who-sees-what; crew get no Hours and margin, as live. The week picker is now "Week · past meetings": a past week opens its copy, read only. A week from before the copies were kept is made on first open from what's saved, and marked so. On the meeting's own day the saved rows are refreshed once, so the copy shows them as at the meeting. Weeks before the running list (before Nov 30) keep their old page. Server only (firestore.rules catch-all). Test 'scripts/meeting-items-test.js'. Guide 'meetings.html'. **Why it won't lose data:** only adds copies in a new collection; nothing existing is changed or deleted; the meeting-day refresh rewrites only that week's saved rows (prefill), as Save again does.
 

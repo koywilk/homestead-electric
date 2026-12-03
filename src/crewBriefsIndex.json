@@ -1,5 +1,26 @@
 [
  {
+  "v": 715,
+  "heads": [],
+  "items": [
+   {
+    "h": "EVERYONE (RESI AND COMMERCIAL)",
+    "t": "New: Partially picked up on POs",
+    "d": "Keegan's request. When only part of a supplier order came, tick Partially picked up on the PO card (between Order sent and Picked up). The item lines show up underneath: tap the ones that did NOT come"
+   },
+   {
+    "h": "EVERYONE (RESI AND COMMERCIAL)",
+    "t": "Orders list shows partial POs too",
+    "d": "On the job's Bid Items tab, the Orders list now shows Partial and the lines still waiting."
+   },
+   {
+    "h": "FIXES",
+    "t": "Shop pick list: a line listed twice now ticks on its own",
+    "d": "A PO with the same line more than once (like three \"118ft 10-2 cut\" lines) used to tick all of them at once. Each one is its own tap now. Ticks you already made still show the same."
+   }
+  ]
+ },
+ {
   "v": 714,
   "heads": [],
   "items": [
@@ -390,17 +411,6 @@
     "h": "OFFICE (THE DASHBOARD, ADMINS ONLY)",
     "t": "Reports fold by job",
     "d": "On the Claude tab, Reports now shows one folded row per job, newest job number at the top, with the kinds of report inside listed on the row. Tap a job to see its reports. Koy's request."
-   }
-  ]
- },
- {
-  "v": 690,
-  "heads": [],
-  "items": [
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "Tape Light fills in from the FieldInk plan",
-    "d": "When tape is drawn on a job's FieldInk plan, the Tape Light tab now shows a folded From FieldInk box at the top with every run, its feet and the driver it needs. Tap Add on a run, or Add all new, and "
    }
   ]
  }
