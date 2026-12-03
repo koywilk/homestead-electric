@@ -1,5 +1,21 @@
 [
  {
+  "v": 712,
+  "heads": [],
+  "items": [
+   {
+    "h": "MEETINGS",
+    "t": "New: once a meeting is over, what you add goes on next week's meeting by itself",
+    "d": "The Lead Meeting counts as over at 7:00 AM Wednesday. Under the box it says where it goes, like \"Goes on next week · Wed 12/9\". Next week's items show under a Next week heading until the new week star"
+   },
+   {
+    "h": "MEETINGS",
+    "t": "New: Move to this week / Move to next week",
+    "d": "under an item you added, if it landed on the wrong week."
+   }
+  ]
+ },
+ {
   "v": 710,
   "heads": [],
   "items": [
@@ -389,37 +405,6 @@
     "h": "NEW for admins: see anyone's My Jobs page",
     "t": "Only admins see the picker",
     "d": "Foremen, jr. foremen and leads still see only their own page. Nothing on it can be changed from there."
-   }
-  ]
- },
- {
-  "v": 686,
-  "heads": [
-   {
-    "h": "NEW for foremen, jr. foremen and leads: My Jobs",
-    "first": "**Your jobs, their job costs and their reports, in one place.** Tap **My Jobs** in the top bar of the app. Foremen see their own jobs and every job their crew runs or leads, grouped by person. Jr. for"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW for foremen, jr. foremen and leads: My Jobs",
-    "t": "Your jobs, their job costs and their reports, in one place",
-    "d": "Tap My Jobs in the top bar of the app. Foremen see their own jobs and every job their crew runs or leads, grouped by person. Jr. foremen and leads see the jobs they run or lead."
-   },
-   {
-    "h": "NEW for foremen, jr. foremen and leads: My Jobs",
-    "t": "Every job starts closed",
-    "d": "Each one shows the job number and name with its margin % and hours used right beside it, then where it's at. Tap it to open Job costs (hours, materials, labor and margin as percentages, and the cost c"
-   },
-   {
-    "h": "NEW for foremen, jr. foremen and leads: My Jobs",
-    "t": "No dollar amounts anywhere on it",
-    "d": "Percentages and hours only."
-   },
-   {
-    "h": "NEW for foremen, jr. foremen and leads: My Jobs",
-    "t": "Put it on your home screen",
-    "d": "Open My Jobs in Safari, tap Share, then Add to Home Screen. The new My Jobs icon opens straight to your jobs."
    }
   ]
  }

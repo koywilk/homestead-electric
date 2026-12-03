@@ -7847,7 +7847,10 @@ exports.meetingsApi = functions.https.onCall(async (data) => {
     done.docs.concat(open.docs, recent.docs).forEach(d => byId.set(d.id, { ...d.data(), id: d.id }));
     const saved = {}; ls.docs.forEach(d => { saved[d.id] = d.data(); });
     const lay = {}; kinds.forEach(k => { lay[k] = _mi.layoutFor(k, saved[k], role); });
-    return { ok: true, role, kinds, me: user.name || "", meId: user.id || "", layouts: lay, items: _mi.viewItems(Array.from(byId.values()), user, Date.now()) };
+    // v712: where an add goes right now (next week's meeting once this week's is over) and this week's meeting date.
+    const nowMs = Date.now(), landsOn = {}, weekOf = {};
+    kinds.forEach(k => { landsOn[k] = _mi.weekFor(k, nowMs); weekOf[k] = _mi.meetingOfWeek(k, nowMs); });
+    return { ok: true, role, kinds, me: user.name || "", meId: user.id || "", layouts: lay, landsOn, weekOf, items: _mi.viewItems(Array.from(byId.values()), user, nowMs) };
   }
   if (act === "add") {
     const id = String((data && data.id) || "");
@@ -7868,7 +7871,7 @@ exports.meetingsApi = functions.https.onCall(async (data) => {
     });
     return out;
   }
-  if (["done", "reopen", "remove", "edit", "who", "photo", "unphoto", "sent", "unsent"].includes(act)) {
+  if (["done", "reopen", "remove", "edit", "who", "photo", "unphoto", "sent", "unsent", "week"].includes(act)) {
     const id = String((data && data.id) || "");
     if (!_mi.ITEM_ID.test(id)) throw new functions.https.HttpsError("invalid-argument", "Bad item id.");
     let out = null;
@@ -7878,7 +7881,8 @@ exports.meetingsApi = functions.https.onCall(async (data) => {
       const p = _mi.planUpdate(act, s.exists ? { ...s.data(), id } : null, data, user, nowIso);
       if (p.refused) { out = { ok: false, refused: p.refused }; return; }
       if (p.patch) tx.update(ref, p.patch);
-      out = { ok: true, item: { ...(s.data() || {}), ...(p.patch || {}), id } };
+      const merged = { ...(s.data() || {}), ...(p.patch || {}), id };
+      out = { ok: true, item: { ...merged, forWeek: _mi.forWeekOf(merged) } };
     });
     return out;
   }

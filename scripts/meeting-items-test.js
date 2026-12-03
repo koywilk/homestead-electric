@@ -123,12 +123,40 @@ ok(imp.find(x => x.text === "Call the inspector").sec === "nextsteps" && imp.fin
 ok(!imp.some(x => /\$/.test(x.text)) && !imp.some(x => x.text === "Done already") && !imp.some(x => x.text === "copy of last week"), "no dollar figures, nothing marked Done, no carried copies");
 ok(MI.importPlan("strategy", { cur: { added: { s: { sec: "numbers", text: "Sold for $9,000" } } }, curId: "strategy_2026-12-04" }, T).length === 1, "Strategy keeps its dollars (owners only)");
 
+// ── v712: once a meeting is over, adds go on next week's (Koy: "if the meeting is over, so at 7am it goes to the next weeks automatically") ──
+const at = (iso, k) => MI.weekFor(k, Date.parse(iso));
+ok(at("2026-12-02T13:29:00Z", "lead") === "2026-12-02", "Lead: Wed 6:29 AM Denver still this week's");
+ok(at("2026-12-02T14:00:00Z", "lead") === "2026-12-09", "Lead: from Wed 7:00 AM Denver, next week's");
+ok(at("2026-12-03T01:06:00Z", "lead") === "2026-12-09", "Lead: Wed 6:06 PM (the text Koy got) goes on next week's");
+ok(at("2026-12-02T14:59:00Z", "foreman") === "2026-12-02" && at("2026-12-02T15:00:00Z", "foreman") === "2026-12-09", "Foreman: over at 8:00 AM");
+ok(at("2026-12-01T23:59:00Z", "scramble") === "2026-12-01" && at("2026-12-02T00:00:00Z", "scramble") === "2026-12-08", "Scramble: over at Tue 5:00 PM");
+ok(at("2026-12-04T15:59:00Z", "strategy") === "2026-12-04" && at("2026-12-04T16:00:00Z", "strategy") === "2026-12-11", "Strategy: over at Fri 9:00 AM");
+ok(at("2026-11-30T15:00:00Z", "lead") === "2026-12-02" && at("2026-12-07T06:59:00Z", "lead") === "2026-12-09", "Monday is the new week; Sunday night is still next week's");
+ok(at("2026-07-08T12:59:00Z", "lead") === "2026-07-08" && at("2026-07-08T13:00:00Z", "lead") === "2026-07-15", "summer time: 7:00 AM is 13:00 UTC");
+{
+  const a = MI.planAdd({ id: "mi_wk00001", kind: "lead", sec: "notes", text: "Next week" }, crew, null, "2026-12-03T01:06:00.000Z");
+  ok(a.item && a.item.forWeek === "2026-12-09", "an add after the meeting is saved for next week");
+  const b = MI.planAdd({ id: "mi_wk00002", kind: "lead", sec: "notes", text: "This week" }, crew, null, "2026-12-01T18:00:00.000Z");
+  ok(b.item && b.item.forWeek === "2026-12-02", "an add before the meeting is saved for this week");
+  const old = { id: "mi_wk00003", kind: "lead", sec: "notes", text: "Old", status: "open", at: "2026-12-03T01:06:00.000Z", by: crew.name, byId: crew.id };
+  ok(MI.forWeekOf(old) === "2026-12-09", "items saved before v712 get their week from when they were added");
+  ok(MI.viewItems([old], crew, Date.parse("2026-12-03T02:00:00Z"))[0].forWeek === "2026-12-09", "the list sends every item's week");
+  const now = "2026-12-03T02:00:00.000Z";
+  const mv = MI.planUpdate("week", old, { to: "this" }, crew, now);
+  ok(mv.patch && mv.patch.forWeek === "2026-12-02", "who added it can move it to this week");
+  ok(MI.planUpdate("week", { ...old, forWeek: "2026-12-02" }, { to: "next" }, crew, now).patch.forWeek === "2026-12-09", "and back to next week");
+  ok(MI.planUpdate("week", old, { to: "next" }, crew, now).patch === null, "moving to the week it's already on changes nothing");
+  ok(!!MI.planUpdate("week", old, { to: "this" }, lead, now).refused && !!MI.planUpdate("week", old, { to: "this" }, koy, now).patch, "only who added it, or an admin, moves it");
+  ok(!!MI.planUpdate("week", old, { to: "2027-01-01" }, crew, now).refused, "only this week or next week");
+}
+
 // ── Wiring: the callable, the rules ──
 const idx = fs.readFileSync(path.join(__dirname, "..", "functions", "index.js"), "utf8");
 const body = idx.slice(idx.indexOf("exports.meetingsApi"), idx.indexOf("exports.meetingsApi") + 9000);
 ok(/const user = await requireMember\(data\)/.test(body) && /_mi\.roleOf\(user\)/.test(body), "meetingsApi: live team PIN, role from the Team record");
 ok(/role !== "admin"\) throw new functions\.https\.HttpsError\("permission-denied", "The Friday Strategy is for admins\."\)/.test(body), "meetingsApi: Strategy records to admins only");
 ok(/if \(s\.exists\) \{ out = \{ ok: true, item:/.test(body), "meetingsApi: a retried add adds nothing twice");
+ok(/"unsent", "week"\]\.includes\(act\)/.test(body) && /landsOn\[k\] = _mi\.weekFor\(k, nowMs\)/.test(body), "meetingsApi: the move action, and where adds land right now");
 ok(/batch\.create\(/.test(body) && !/batch\.(set|update|delete)\(/.test(body), "meetingsApi: the move only creates items that aren't there");
 const rules = fs.readFileSync(path.join(__dirname, "..", "firestore.rules"), "utf8");
 ok(/allow get: if !meetingId\.matches\('strategy_\.\*'\);/.test(rules) && /allow list: if resource\.data\.type != 'strategy' && resource\.data\.type != 'strategy_prefs';/.test(rules), "rules: Friday Strategy records can't be read from a browser");

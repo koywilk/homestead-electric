@@ -51,6 +51,41 @@ const lc = (s) => String(s == null ? "" : s).trim().toLowerCase();
 const fnv = (s) => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
 const safeKey = (s) => String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
 
+// ── Which week an item is for (SW v712, Koy 2026-12-02: "if the meeting is over, so at 7am it goes to the next
+// weeks automatically if someone is adding stuff") ──────────────────────────────
+// Each meeting's week runs Monday to Sunday (meetingModel.weekStart) and the meeting is that week's day. Once the
+// meeting is over (the cut-over below, Denver time), anything added goes on the next week's meeting. Items saved
+// before v712 have no forWeek: theirs comes from when they were added, with the same rule.
+//   lead      Wed 6:30 AM, over at 7:00 AM (Koy's 7am)
+//   foreman   Wed 7:00 AM, over at 8:00 AM
+//   scramble  Tue 4:00 PM, over at 5:00 PM
+//   strategy  Fri 8:00 AM, over at 9:00 AM
+const CUTOVER = { lead: [3, 7 * 60], foreman: [3, 8 * 60], scramble: [2, 17 * 60], strategy: [5, 9 * 60] };
+const TZ = "America/Denver";
+const pad2 = (n) => String(n).padStart(2, "0");
+// The Denver wall-clock day and minute of a moment.
+function denverParts(ms) {
+  const f = new Intl.DateTimeFormat("en-US", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const o = {}; f.formatToParts(new Date(ms)).forEach(p => { o[p.type] = p.value; });
+  return { y: +o.year, m: +o.month, d: +o.day, min: (+o.hour % 24) * 60 + (+o.minute) };
+}
+const ymdOf = (y, m, d) => { const x = new Date(Date.UTC(y, m - 1, d, 12)); return `${x.getUTCFullYear()}-${pad2(x.getUTCMonth() + 1)}-${pad2(x.getUTCDate())}`; };
+const addDays = (ymd, n) => { const [y, m, d] = String(ymd).split("-").map(Number); return ymdOf(y, m, d + n); };
+// The date of this week's meeting (no cut-over): the week's Monday plus the meeting's day.
+function meetingOfWeek(kind, ms) {
+  const c = CUTOVER[kind] || CUTOVER.lead, p = denverParts(ms);
+  const dow = (new Date(Date.UTC(p.y, p.m - 1, p.d, 12)).getUTCDay() + 6) % 7;   // Mon 0 … Sun 6
+  return ymdOf(p.y, p.m, p.d - dow + (c[0] - 1));
+}
+// The meeting an item added at `ms` goes on: this week's, or next week's once this week's is over.
+function weekFor(kind, ms) {
+  const t = Number.isFinite(ms) ? ms : Date.now();
+  const c = CUTOVER[kind] || CUTOVER.lead, p = denverParts(t), today = ymdOf(p.y, p.m, p.d);
+  const mtg = meetingOfWeek(kind, t);
+  return today > mtg || (today === mtg && p.min >= c[1]) ? addDays(mtg, 7) : mtg;
+}
+const forWeekOf = (it) => (it && /^\d{4}-\d{2}-\d{2}$/.test(String(it.forWeek || "")) ? it.forWeek : weekFor(it && it.kind, Date.parse((it && it.at) || "")));
+
 // ── Who ────────────────────────────────────────────────────────────────────────
 const LEGACY_ACCESS = { admin: "admin", justin: "admin", jeromy: "manager", foreman: "standard", lead: "limited", crew: "limited" };
 const accessOf = (u) => (!u ? "limited" : u.access ? u.access : (LEGACY_ACCESS[u.role] || "limited"));
@@ -168,6 +203,7 @@ function planAdd(data, user, job, nowIso) {
     id, kind, sec, text, status: "open",
     jobId: job ? String(job.id) : "", jobNo: job ? String(job.simproNo || "").replace(/^#/, "") : "", jobName: job ? line(job.name, 120) : "",
     who, due, photos, pick, via: data && data.via ? safeKey(data.via).slice(0, 20) : "",
+    forWeek: weekFor(kind, Date.parse(nowIso)),
     by: String(user.name || ""), byId: String(user.id || ""), at: nowIso, updatedAt: nowIso,
   };
   if (kind !== "strategy" && isMoney(item.jobName)) { item.jobName = ""; }
@@ -228,6 +264,16 @@ function planUpdate(action, item, data, user, nowIso) {
     }
     case "unsent":
       return { patch: { ...stamp, needId: "", sentAt: "", sentBy: "" } };
+    case "week": {
+      // v712: the one-tap fix when an item landed on the wrong week. "this" = this week's meeting, "next" = the one after.
+      if (!(mine || admin)) return { refused: "Only who added it, or an admin, can move it." };
+      const to = String((data && data.to) || "");
+      if (to !== "this" && to !== "next") return { refused: "Pick this week or next week." };
+      const cur = meetingOfWeek(item.kind, Date.parse(nowIso));
+      const forWeek = to === "this" ? cur : addDays(cur, 7);
+      if (forWeekOf(item) === forWeek) return { patch: null };
+      return { patch: { ...stamp, forWeek, movedBy: String(user.name || ""), movedAt: nowIso } };
+    }
     default:
       return { refused: "Unknown change." };
   }
@@ -244,6 +290,7 @@ function viewItems(items, user, nowMs) {
     || (it.status === "done" && Date.parse(it.doneAt || "") > sinceDone)
     || (it.status === "removed" && Date.parse(it.removedAt || "") > sinceRemoved)))
     .filter(it => !((HIDDEN_FOR[role] || {})[it.kind] || []).includes(it.sec))
+    .map(it => (it.forWeek ? it : { ...it, forWeek: forWeekOf(it) }))
     .sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
 }
 
@@ -285,5 +332,5 @@ function importPlan(kind, recs, nowIso) {
   return out.filter(it => kind === "strategy" || !isMoney(it.text));
 }
 
-module.exports = { DONE_DAYS, KINDS, LABEL, MAX_TEXT, MAX_PHOTOS, ITEM_ID, MONEY_MSG, DEFAULT_LAYOUT, HIDDEN_FOR, roleOf, kindsFor, canSee, isMoney,
+module.exports = { CUTOVER, denverParts, meetingOfWeek, weekFor, forWeekOf, addDays, DONE_DAYS, KINDS, LABEL, MAX_TEXT, MAX_PHOTOS, ITEM_ID, MONEY_MSG, DEFAULT_LAYOUT, HIDDEN_FOR, roleOf, kindsFor, canSee, isMoney,
   layoutFor, planLayout, cleanPhoto, planAdd, planUpdate, isOwner, viewItems, importPlan, safeKey };

@@ -54754,7 +54754,7 @@ function mtgRoleGuess(rec) {
 const MTG_KINDS_FOR = { admin: MTG_ORDER, foreman: ["lead", "foreman"], lead: ["lead"], crew: ["lead"], none: [] };
 const mtgNewId = () => "mi_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8).replace(/[^a-z0-9]/g, "0");
 const mtgStore = (() => {
-  let st = { loaded: false, err: "", role: "", kinds: [], layouts: {}, items: [], me: "", meId: "" };
+  let st = { loaded: false, err: "", role: "", kinds: [], layouts: {}, items: [], me: "", meId: "", landsOn: {}, weekOf: {} };
   const subs = new Set();
   let who = null, inflight = null, lastAt = 0;
   const set = (p) => { st = { ...st, ...p }; subs.forEach(f => { try { f(st); } catch (e) {} }); };
@@ -54764,7 +54764,7 @@ const mtgStore = (() => {
     if (!who || !who.pin) return Promise.resolve(st);
     if (inflight) return inflight;
     if (!force && st.loaded && Date.now() - lastAt < 20e3) return Promise.resolve(st);
-    inflight = call("list").then(d => { lastAt = Date.now(); set({ loaded: true, err: "", role: d.role || "", kinds: d.kinds || [], layouts: d.layouts || {}, items: Array.isArray(d.items) ? d.items : [], me: d.me || "", meId: d.meId || "" }); },
+    inflight = call("list").then(d => { lastAt = Date.now(); set({ loaded: true, err: "", role: d.role || "", kinds: d.kinds || [], layouts: d.layouts || {}, items: Array.isArray(d.items) ? d.items : [], me: d.me || "", meId: d.meId || "", landsOn: d.landsOn || {}, weekOf: d.weekOf || {} }); },
       e => set({ loaded: true, err: (e && e.message) || "Couldn't reach the meetings." })).then(() => { inflight = null; return st; });
     return inflight;
   };
@@ -54791,7 +54791,16 @@ function useMtgStore(identity) {
   }, [key]); // eslint-disable-line
   return st;
 }
-const mtgOpenItems = (st, kind, sec) => (st.items || []).filter(it => it && it.status === "open" && it.kind === kind && (!sec || it.sec === sec));
+// v712 (Koy 2026-12-02: "if the meeting is over, so at 7am it goes to the next weeks automatically if someone is adding
+// stuff"): every item is for one week's meeting (forWeek, set by the server: next week's once this week's is over, Denver
+// time). This week's page lists this week's items; items for next week sit under their own "Next week" heading.
+const mtgThisWk = (st, kind) => (st.weekOf && st.weekOf[kind]) || MeetingModel.meetingDate(new Date(), kind);
+const mtgIsLater = (st, it) => !!(it && it.forWeek && it.forWeek > mtgThisWk(st, it.kind));
+const mtgOpenItems = (st, kind, sec) => (st.items || []).filter(it => it && it.status === "open" && it.kind === kind && (!sec || it.sec === sec) && !mtgIsLater(st, it));
+const mtgLaterItems = (st, kind, sec) => (st.items || []).filter(it => it && it.status === "open" && it.kind === kind && (!sec || it.sec === sec) && mtgIsLater(st, it));
+const mtgWkLabel = (ymd) => { const d = MeetingModel.parseYmd(ymd); return d ? d.toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }) : ""; };
+// Where an add goes right now: { ymd, next } (next = true once this week's meeting is over).
+const mtgLandsOn = (st, kind) => { const ymd = (st.landsOn && st.landsOn[kind]) || ""; return ymd ? { ymd, next: ymd > mtgThisWk(st, kind) } : null; };
 // The job a line is about, from its words: "#1383" or "1383", else one live job whose distinctive name word is in it
 // ("Shaikh" → 1383 Shaikh Residence - Kamas). Only a single clear match tags; the person can always change it.
 const MTG_NAME_STOP = new Set(["residence", "residences", "remodel", "basement", "addition", "house", "home", "homes", "phase", "building", "lot", "unit", "units", "park", "city", "the", "and", "kamas", "heber", "park city", "midway", "lane", "drive", "road", "street", "court", "circle", "ranch", "estates", "estate", "village", "canyon", "ridge", "creek", "view", "north", "south", "east", "west", "tuhaye", "promontory", "shop", "garage", "barn", "cabin", "new", "temp", "power", "service", "commercial", "office", "spec", "custom", "main", "upper", "lower"]);
@@ -54835,6 +54844,7 @@ function MtgComposer({ kind, sec, jobs, identity, placeholder, via, onAdded, com
   const job = jobTxt === null ? guess : picked;
   const money = kind !== "strategy" && ScrambleToLead.isMoney(text);
   const me = (identity && identity.name) || "";
+  const land = mtgLandsOn(mtgStore.get(), kind);
   const add = async () => {
     const t = text.trim();
     if (busy || (!t && !photos.length)) return;
@@ -54842,9 +54852,9 @@ function MtgComposer({ kind, sec, jobs, identity, placeholder, via, onAdded, com
     if (jobTxt && !picked) { setErr("Pick the job from the list, or clear it."); return; }
     setBusy(true); setErr("");
     try {
-      await mtgStore.act("add", { id: mtgNewId(), kind, sec, text: t, jobId: job ? job.id : "", photos, ...(via ? { via } : {}) });
+      const d = await mtgStore.act("add", { id: mtgNewId(), kind, sec, text: t, jobId: job ? job.id : "", photos, ...(via ? { via } : {}) });
       setText(""); setJobTxt(initialJob ? mtgJobLabel(initialJob) : null); setPhotos([]);
-      onAdded && onAdded();
+      onAdded && onAdded(d && d.item);
     } catch (e) { setErr((e && e.message) || "Didn't add. Check the connection."); }
     setBusy(false);
   };
@@ -54863,13 +54873,14 @@ function MtgComposer({ kind, sec, jobs, identity, placeholder, via, onAdded, com
       <div className="mi-meta">
         {job ? <span className="mi-job">{mtgJobLabel(job)}<button type="button" aria-label="Not this job" onClick={() => setJobTxt("")}>×</button></span>
           : <input className="mi-jobin" list="mt-joblist" value={jobTxt || ""} onChange={e => { setJobTxt(e.target.value); setErr(""); }} placeholder="Job (optional)" aria-label="Job (optional)"/>}
+        {land ? <span className={"mi-wk" + (land.next ? " next" : "")}>Goes on {land.next ? "next week" : "this week"} · {mtgWkLabel(land.ymd)}</span> : null}
         {money ? <span className="mi-err" role="alert">{MTG_MONEY_MSG}</span> : err ? <span className="mi-err" role="alert">{err}</span> : null}
       </div>
     </div>);
 }
 // One item on the list: check it off (it goes away, Undo for a few seconds), photos, and for who added it (or an
 // admin) the words and ×. Action items also take who and when, and Send to their My Day.
-function MtgItem({ it, jobs, needs, people, isAdmin, me, meId, onOpenJob, onDone, action, kindLabel }) {
+function MtgItem({ it, jobs, needs, people, isAdmin, me, meId, onOpenJob, onDone, action, kindLabel, later }) {
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState(false);
   const [lb, setLb] = useState(null);
@@ -54927,6 +54938,7 @@ function MtgItem({ it, jobs, needs, people, isAdmin, me, meId, onOpenJob, onDone
           <label className="mt-lnk mt-file">+ Photo<input type="file" accept="image/*" multiple onChange={e => { addPh(e.target.files); e.target.value = ""; }} aria-label="Add a photo to this item"/></label>
           {mine || isAdmin ? <button type="button" className="mt-lnk" onClick={() => setEdit(it.text || "")}>Edit</button> : null}
           {mine || isAdmin ? <button type="button" className="mt-lnk dim" onClick={() => run("remove")}>Remove</button> : null}
+          {mine || isAdmin ? <button type="button" className="mt-lnk dim" disabled={busy} onClick={() => run("week", { to: later ? "this" : "next" })}>{later ? "Move to this week" : "Move to next week"}</button> : null}
         </div>
       </div>
       {lb != null && photos[lb] ? (
@@ -54947,6 +54959,7 @@ function MtgItem({ it, jobs, needs, people, isAdmin, me, meId, onOpenJob, onDone
 // A section's running list: its open items, then the open page to add one.
 function MtgItems({ st, kind, sec, jobs, needs, people, identity, onOpenJob, action, placeholder, onChecked }) {
   const list = mtgOpenItems(st, kind, sec);
+  const later = mtgLaterItems(st, kind, sec);
   const isAdmin = st.role === "admin";
   const done = async (it) => {
     // v701 (Koy: "when a note is check i dont want it to dissapear completly then we dont know what it was"): a checked
@@ -54967,6 +54980,12 @@ function MtgItems({ st, kind, sec, jobs, needs, people, identity, onOpenJob, act
       {list.map(it => <MtgItem key={it.id} it={it} jobs={jobs} needs={needs} people={people || []} isAdmin={isAdmin} me={st.me || (identity && identity.name) || ""} meId={st.meId || (identity && identity.id) || ""}
         onOpenJob={onOpenJob} onDone={done} action={action} kindLabel={MTG_LABEL[kind] || "Meeting"}/>)}
       <MtgComposer kind={kind} sec={sec} jobs={jobs} identity={identity} placeholder={placeholder}/>
+      {later.length ? (
+        <div className="mi-later">
+          <div className="mi-laterh">Next week · {mtgWkLabel(later[0].forWeek)} <span>{later.length}</span></div>
+          {later.map(it => <MtgItem key={it.id} it={it} later jobs={jobs} needs={needs} people={people || []} isAdmin={isAdmin} me={st.me || (identity && identity.name) || ""} meId={st.meId || (identity && identity.id) || ""}
+            onOpenJob={onOpenJob} onDone={done} action={action} kindLabel={MTG_LABEL[kind] || "Meeting"}/>)}
+        </div>) : null}
       {checked.length ? (
         <div className="mi-done">
           <button type="button" className="mi-doneh" aria-expanded={showDone} onClick={() => setShowDone(v => !v)}>
@@ -55031,6 +55050,11 @@ const MTG_ITEMS_CSS = `
   .mi-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .mi-jobin{font:inherit;font-size:12.5px;border:1px solid var(--cline,rgba(41,33,25,.15));border-radius:999px;padding:4px 10px;min-width:0;width:220px;max-width:100%;background:var(--card,#fff);color:var(--cink,#292119)}
   .mi-err{font-size:12.5px;font-weight:700;color:${OD_R}}
+  .mi-wk{font-size:12px;font-weight:700;border-radius:999px;padding:3px 9px;background:rgba(41,33,25,.06);color:var(--cdim,#6E6259)}
+  .mi-wk.next{background:rgba(37,99,201,.1);color:${OD_B}}
+  .mi-later{margin-top:8px;border-top:1px dashed rgba(37,99,201,.35);padding-top:4px}
+  .mi-laterh{padding:6px 2px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:${OD_B}}
+  .mi-laterh span{font-weight:700;letter-spacing:0;background:rgba(37,99,201,.1);border-radius:99px;padding:0 7px;margin-left:4px}
   .mi-edit{display:flex;flex-direction:column;gap:6px}.mi-edit textarea{font:inherit;font-size:14px;border:1px solid var(--cline,rgba(41,33,25,.15));border-radius:10px;padding:8px 10px;min-height:60px}
   .mi-edit span{display:flex;gap:8px;align-items:center}
   .mi-undo{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(28px + env(safe-area-inset-bottom,0px));z-index:9200;display:flex;gap:14px;align-items:center;background:#1B2030;color:#E6EAF1;border-radius:12px;padding:10px 14px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:calc(100vw - 32px)}
@@ -55158,11 +55182,11 @@ function MtgQuickAdd({ identity, jobs, job, place }) {
         <div className="mi-sheet" role="dialog" aria-modal="true" aria-label="Add to a meeting" onClick={e => e.stopPropagation()}>
           <button type="button" className="mi-close" aria-label="Close" onClick={() => setOpen(false)}>×</button>
           <h3>Add to a meeting</h3>
-          <p className="mi-hint">It goes on the list right away, with your name on it, and stays until someone checks it off.{k !== "strategy" ? " No dollar figures." : ""}</p>
+          <p className="mi-hint">{(() => { const l = mtgLandsOn(st, k); return l ? (l.next ? `This week's ${MTG_LABEL[k]} is over, so it goes on next week's, ${mtgWkLabel(l.ymd)}.` : `It goes on this week's ${MTG_LABEL[k]}, ${mtgWkLabel(l.ymd)}.`) + " " : ""; })()}It stays until someone checks it off.{k !== "strategy" ? " No dollar figures." : ""}</p>
           <div className="mi-row" role="group" aria-label="Meeting">{kinds.map(x => <button type="button" key={x} aria-pressed={x === k} onClick={() => { setKind(x); setSec(""); }}>{MTG_LABEL[x]}</button>)}</div>
           {secs.length ? <select value={s} onChange={e => setSec(e.target.value)} aria-label="Section">{secs.map(x => <option key={x.key} value={x.key}>{x.title}</option>)}</select>
             : <p className="mi-hint">{st.err ? st.err : "Opening the meetings…"}</p>}
-          {s ? <MtgQuickAddBody key={k + ":" + s + ":" + (job && job.id || "")} kind={k} sec={s} jobs={jobs} identity={identity} job={job} onAdded={() => { showToast(`On the ${MTG_LABEL[k]}.`); setOpen(false); }}/> : null}
+          {s ? <MtgQuickAddBody key={k + ":" + s + ":" + (job && job.id || "")} kind={k} sec={s} jobs={jobs} identity={identity} job={job} onAdded={(it) => { const nx = it && it.forWeek && it.forWeek > mtgThisWk(mtgStore.get(), k); showToast(it && it.forWeek ? `On ${nx ? "next week's" : "this week's"} ${MTG_LABEL[k]}, ${mtgWkLabel(it.forWeek)}.` : `On the ${MTG_LABEL[k]}.`); setOpen(false); }}/> : null}
         </div>
       </div>) : null}
   </>);
@@ -55187,13 +55211,13 @@ function MtgThisWeekCard({ identity, onOpen }) {
         <small style={{ color: C.dim, fontSize: 12 }}>Anyone on a meeting can add to it</small>
       </div>
       {kinds.map(k => {
-        const n = mtgOpenItems(st, k).length;
+        const n = mtgOpenItems(st, k).length, nx = mtgLaterItems(st, k).length;
         const d = MeetingModel.meetingDate(new Date(), k), dd = MeetingModel.parseYmd(d);
         return (
           <div key={k} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: `1px solid ${C.border}` }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: 700, fontSize: 14 }}>{MTG_LABEL[k]}</div>
-              <div style={{ fontSize: 12.5, color: C.dim }}>{dd ? dd.toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }) : ""} · {MTG_WHEN[k]} · {st.loaded ? `${n} open item${n === 1 ? "" : "s"}` : "reading…"}</div>
+              <div style={{ fontSize: 12.5, color: C.dim }}>{dd ? dd.toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }) : ""} · {MTG_WHEN[k]} · {st.loaded ? `${n} open item${n === 1 ? "" : "s"}${nx ? ` · ${nx} for next week` : ""}` : "reading…"}</div>
             </div>
             <button type="button" onClick={() => onOpen && onOpen(k)} style={{ minHeight: 40, padding: "0 14px", borderRadius: 999, border: `1px solid ${OD_B}`, background: "transparent", color: OD_B, fontWeight: 700, fontFamily: "inherit", fontSize: 13.5, cursor: "pointer" }}>Open</button>
           </div>);
@@ -67771,8 +67795,12 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-02 · App SW version: v709
+**Last manifest update:** 2026-12-03 · App SW version: v712
 ---
+
+- **Meetings: once a meeting is over, adds go on next week's** · 'in-flight 2026-12-03' · 'SW v712' · 'weekFor' · 'forWeek' · 'mtgLandsOn' · 'mtgLaterItems' · Koy 2026-12-02 (a crew member texted that an add for next week landed on this week's): *"how about if the meeting is over, so at 7am it goes to the next weeks automatically if someone is adding stuff"* and *"need this to be as easy as possible to add to"*. Every meeting item is now for one week's meeting ('forWeek', set by the server on Denver time). A meeting counts as over at Lead Wed 7:00 AM, Foreman Wed 8:00 AM, Scramble Tue 5:00 PM, Strategy Fri 9:00 AM; after that, adds go on next week's. The box and the + Meeting sheet say where an add goes ("Goes on next week · Wed 12/9"); the toast says it again. Each section lists next week's items under a Next week heading until the new week starts (Monday). Items saved before v712 get their week from when they were added, the same rule. Move to this week / Move to next week under an item (who added it, or an admin; meetingsApi action 'week'). My Day's Meetings card counts next week's separately. Test 'scripts/meeting-items-test.js' (cut-overs, summer time, old items, the move). Guide 'meetings.html'. **Why it won't lose data:** adds one field ('forWeek', plus movedBy / movedAt on a move) to new or moved items; nothing is deleted or rewritten, no rules change, old items are only read.
+
+- **Dashboard: Where it is matches the job card; Upcoming jobs follow their foreman** · 'in-flight 2026-12-03' · 'SW v710' · 'odPhase' · 'odPhaseByStatus' · 'odUpcomingFor' · 'upcomingFor' · 'MyJobsPage' · Koy 2026-12-02: *"the jobs statuss are not correct, stratton for example says finish in progress but inside of the job card on finish it sats awaiting start date"*, then *"yes match job card"*, and *"also need to make it when a foreman is assigned an upcoming jobs it assigns to them in their filter and view"*. **Status:** 'odPhase' no longer moves a job to Rough / Finish in progress because daily updates or closed punch exist under a not-started status (959 Stratton Residence: finish Awaiting Start Date, finish updates and punch done 9/18, read "Finish in progress"). The stage is now what the card's rough / finish status gives ('odPhaseByStatus'); the logged work is a separate 'behind' flag '{ phase, at, note }' shown as a small **Work logged** pill beside the status, in the Active jobs list and the job panel, and in Needs attention › Status is behind the work logged. The "Rough done, finish next" and "Rough not started" notes lead with the card's own words ("Finish: Awaiting Start Date"). Starts in the schedule keep their old meaning (logged work still counts as started, read from 'behind'). **Upcoming:** with a foreman, crew or No foreman picked in the dashboard filter, the Jobs tab's Upcoming section shows only those rows ('odUpcomingFor'); Foremen cards and the crew strip show "N upcoming"; My Jobs (and the My jobs fold on My Day) has a read-only **Upcoming** group: job number and name, projected start, Estimated / Confirmed. Tests: 'odash-model-test.js' (Stratton shape, rough-behind, a real Finish in progress, filter by person / crew / No foreman), 'my-jobs-test.js'. Guides 'dashboard.html', 'myday.html'. **Why it won't lose data:** display only; no save path, stage or status write, rules, function or data shape changed.
 
 - **Phones: the + Meeting button steps out of the way** · 'in-flight 2026-12-02' · 'SW v709' · 'useMtgFabTuck' · 'mtgIsTypingEl' · 'MtgQuickAdd' · Koy 2026-12-02: *"this meeting pop up blocks things in the app on a phone"* (his screenshot: the blue + Meeting button sat on top of a job note's text editor with the keyboard up). On phones and touch screens (or any window under 760 px) the button now hides while anything is being typed in (a text box, a select, or a rich editor such as job notes) and while a list or page is scrolled down, so the last rows and the bottom buttons can be reached; it comes back on the first scroll up, at the top of the page, or when typing stops. It is also a little smaller on phones. Hidden means not tappable, so taps go to what is under it. Computers are unchanged. Test 'scripts/meeting-fab-tuck-test.js' (21 checks, prebuild: drives the real hook in jsdom with React). Guide 'meetings.html'. **Why it won't lose data:** display only; no save path, rules, function or data shape changed.
 
