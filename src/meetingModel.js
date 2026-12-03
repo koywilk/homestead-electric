@@ -256,6 +256,7 @@ const STRATEGY_SECS = [
   ["schedule", "Schedule next week"],
   ["starts", "Starts next week"],
   ["trips", "Return trips needed"],
+  ["qcs", "QCs to schedule"],
   ["needsdate", "Needs a date"],
   ["moved", "Dates that moved since last Friday"],
   ["oncal", "On the calendar next week"],

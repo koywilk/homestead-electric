@@ -37,7 +37,7 @@ const KINDS = {
   foreman: { dow: 3, label: "Weekly Resi Foreman Meeting", foremenSee: true,
     secs: [["team", "Team check"], ACT] },
   strategy: { dow: 5, label: "Friday Strategy", foremenSee: false,
-    secs: [["top", "Top of the meeting"], ["schedule", "Schedule next week"], ["starts", "Starts next week"], ["trips", "Return trips needed"],
+    secs: [["top", "Top of the meeting"], ["schedule", "Schedule next week"], ["starts", "Starts next week"], ["trips", "Return trips needed"], ["qcs", "QCs to schedule"],
       ["needsdate", "Needs a date"], ["moved", "Dates that moved since last Friday"], ["oncal", "On the calendar next week"],
       ["numbers", "Job numbers"], ["out", "People out next week"], ["notes", "Notes"], ACT] },
 };

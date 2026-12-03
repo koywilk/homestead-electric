@@ -38,7 +38,7 @@ const DEFAULT_LAYOUT = {
   lead: [["notes", "Notes", 1], ["highlight", "Highlight", 1], ["lowlight", "Lowlight", 1], ["training", "Training", 1], ["schedule", "Schedule"],
     ["upcoming", "Upcoming and past due"], ["hours", "Hours and margin review"], ["crewout", "Crew out"], ["nextsteps", "Action items", 1]],
   foreman: [["jobs", "Jobs"], ["notes", "Notes", 1], ["guys", "Guys"], ["nextsteps", "Action items", 1]],
-  strategy: [["top", "Top of the meeting"], ["schedule", "Schedule next week"], ["starts", "Starts next week"], ["trips", "Return trips needed"],
+  strategy: [["top", "Top of the meeting"], ["schedule", "Schedule next week"], ["starts", "Starts next week"], ["trips", "Return trips needed"], ["qcs", "QCs to schedule"],
     ["needsdate", "Needs a date"], ["moved", "Dates that moved since last Friday"], ["oncal", "On the calendar next week"], ["numbers", "Job numbers"],
     ["out", "People out next week"], ["notes", "Notes", 1], ["nextsteps", "Action items", 1]],
 };

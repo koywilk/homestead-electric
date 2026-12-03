@@ -110,5 +110,43 @@ t("no prefill yet: sections are empty, not an error", (() => { const E = M.build
 t("CFG: Friday Strategy is Friday 8:00", M.CFG.strategy.dow === 5 && M.meetingDate(new Date(2026, 10, 19, 12), "strategy") === "2026-11-20");
 t("SECS match between the prefill and the page", JSON.stringify(SM.SECS) === JSON.stringify(M.STRATEGY_SECS));
 
+// ── v715: QCs to schedule (Koy: "QCs are slipping ... pulls those in auto") ──
+{
+  const Q = R.qcs || [];
+  t("QCs to schedule: a section of its own", SM.SECS.some(([k, l]) => k === "qcs" && l === "QCs to schedule") && Array.isArray(R.qcs));
+  t("finish at 90% with no QC status is due", Q.some(r => r.jobId === "E5" && r.tag === "Finish QC" && /Finish 90%, no QC status/.test(r.detail)), JSON.stringify(Q));
+  t("rough complete before finish starts, no QC status, is due", Q.some(r => r.jobId === "C3" && r.tag === "Rough QC"), JSON.stringify(Q));
+  t("jobs with nothing due aren't listed", !Q.some(r => ["A1", "B2", "D4"].includes(r.jobId)));
+  const qj = [
+    { id: "q1", name: "Needs Job", simproNo: "1401", foreman: "Keegan Wilkinson", roughStatus: "complete", qcStatus: "needs" },
+    { id: "q2", name: "Booked Job", simproNo: "1402", roughStatus: "complete", qcStatus: "scheduled", finishStatus: "complete", finishQcStatus: "pass" },
+    { id: "q3", name: "Failed Job", simproNo: "1403", finishStatus: "complete", finishStage: "100%", finishQcStatus: "fail", qcStatus: "pass" },
+    { id: "q4", name: "Invoiced Job", simproNo: "1404", finishStatus: "invoice", finishQcStatus: "needs" },
+    { id: "q5", name: "Archived", simproNo: "1405", archived: true, qcStatus: "needs" },
+    { id: "q6", name: "Old Finish", simproNo: "1406", finishStatus: "complete", finishStage: "100%", finishQcStatus: "needs", qcStatus: "completed" },
+    { id: "q7", name: "In finish, rough QC blank", simproNo: "1407", roughStatus: "complete", finishStatus: "inprogress", finishStage: "40%" },
+    { id: "q8", name: "Done in Simpro", simproNo: "1408", qcStatus: "needs" },
+  ];
+  const since = SM.qcSinceFrom([
+    { jobId: "q1", kind: "field", field: "roughStatus", to: "complete", at: "2026-11-01T15:00:00Z" },
+    { jobId: "q1", kind: "field", field: "qcStatus", to: "needs", at: "2026-11-05T15:00:00Z" },
+    { jobId: "q3", kind: "field", field: "finishQcStatus", to: "fail", at: "2026-11-17T15:00:00Z" },
+    { jobId: "q3", kind: "field", field: "finishQcStatus", to: "needs", at: "2026-11-10T15:00:00Z" },
+    { jobId: "q6", kind: "field", field: "finishStage", to: "100%", at: "2026-10-20T15:00:00Z" },
+    { jobId: "zz", kind: "created", field: "qcStatus", to: "needs", at: "2026-11-01T15:00:00Z" },
+  ]);
+  t("change log: newest QC 'needs' / 'fail' and phase done per job and phase", since.q1.rough.needs === "2026-11-05T15:00:00Z" && since.q1.rough.done === "2026-11-01T15:00:00Z" && since.q3.finish.needs === "2026-11-17T15:00:00Z" && since.q6.finish.done === "2026-10-20T15:00:00Z" && !since.zz, JSON.stringify(since));
+  const rows = SM.qcRowsFor({ jobs: qj, totals: { "1408": { status: "Job - Invoiced" } }, since, today: NOW });
+  const ids = rows.map(r => r.jobId + ":" + r.tag);
+  t("due: needs, failed, finish needs on a finished job", ids.includes("q1:Rough QC") && ids.includes("q3:Finish QC") && ids.includes("q6:Finish QC"), ids.join());
+  t("not due: booked or passed, invoiced, archived, blank rough QC once finish is going, Simpro invoiced", !ids.some(x => /^(q2|q4|q5|q7|q8):/.test(x)), ids.join());
+  t("longest waiting first", ids.join() === "q6:Finish QC,q1:Rough QC,q3:Finish QC", ids.join());
+  const r1 = rows.find(r => r.jobId === "q1");
+  t("each row: job number and name, phase, foreman, how long", r1.no === "1401" && r1.title === "Needs Job" && r1.tag === "Rough QC" && /Needs to be scheduled · Keegan · waiting 15d \(since/.test(r1.detail) && r1.bad, r1.detail);
+  t("a QC with no date in the change log says so, and still shows", SM.qcRowsFor({ jobs: [qj[0]], since: {}, today: NOW })[0].detail.includes("before the change log"));
+  t("rows store as plain JSON (no sort field left)", rows.every(r => !("days" in r)));
+  t("the Top of the meeting counts them", (R.top || []).some(r => r.key === "top_qcs") || !Q.length);
+}
+
 if (failures) { console.error(`strategy-meeting-test: ${failures} failed`); process.exit(1); }
 console.log("strategy-meeting-test: all passed");
