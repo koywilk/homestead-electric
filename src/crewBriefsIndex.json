@@ -1,5 +1,26 @@
 [
  {
+  "v": 717,
+  "heads": [
+   {
+    "h": "REMOVED OR CHANGED",
+    "first": "The My Day tab number now also counts Koy's From Claude cards."
+   }
+  ],
+  "items": [
+   {
+    "h": "MY DAY (KOY)",
+    "t": "New: From Claude at the top of Koy's My Day",
+    "d": "Everything Claude's watches flag for Koy now shows on My Day, one card per job with the job number and name. Each item has its own buttons (Done, Dismiss, Add to my tasks, Schedule it, or Yes / No on "
+   },
+   {
+    "h": "MY DAY (KOY)",
+    "t": "New: Claude flagged this too",
+    "d": "When Claude flags something that's already a task on My Day, it isn't listed twice. The task gets a small blue pill instead."
+   }
+  ]
+ },
+ {
   "v": 715,
   "heads": [],
   "items": [
@@ -395,22 +416,6 @@
     "h": "PANELIZED LIGHTING (LUTRON JOBS)",
     "t": "Everything else is under More",
     "d": "The plan changes log, share links, the FieldInk inbox, the full Loads list, Wallbox Devices, keypads, and adding or removing panels and modules are all still there. Tap More at the bottom of the tab. "
-   }
-  ]
- },
- {
-  "v": 691,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (THE DASHBOARD, ADMINS ONLY)",
-    "t": "Shared links tab on the Dashboard",
-    "d": "One place that lists every share link out on the active jobs: question links (one per person, plus the everyone link), punch links, the generator link, the home runs live view, the loads, lighting and"
-   },
-   {
-    "h": "OFFICE (THE DASHBOARD, ADMINS ONLY)",
-    "t": "Reports fold by job",
-    "d": "On the Claude tab, Reports now shows one folded row per job, newest job number at the top, with the kinds of report inside listed on the row. Tap a job to see its reports. Koy's request."
    }
   ]
  }
