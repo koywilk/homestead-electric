@@ -35,6 +35,7 @@ const SECS = [
   ["schedule", "Schedule next week"],
   ["starts", "Starts next week"],
   ["trips", "Return trips needed"],
+  ["qcs", "QCs to schedule"],
   ["needsdate", "Needs a date"],
   ["moved", "Dates that moved since last Friday"],
   ["oncal", "On the calendar next week"],
@@ -44,9 +45,71 @@ const SECS = [
   ["nextsteps", "Action items"],
 ];
 
+// ── QCs to schedule (SW v715, Koy 2026-12-02: "QCs are slipping. please add a section for qcs needing to be scheudled
+// to fridays meeting that pulls those in auto") ──────────────────────────────────────────────────────────────
+// Every active job whose rough or finish QC walk is due and not yet booked or done, per the job card:
+//   QC status "needs" (the card's "QC Needs to be Scheduled"; it flips there by itself when rough goes Complete and
+//   when finish advances), "fail" (re-walk after fixes), or no QC status yet while the phase is there (rough
+//   Complete before finish starts; finish at 90% or more). Scheduled, Completed, Pass, Passed with items and Items
+//   fixed are not due. Read only: nothing here writes a QC status or a stage.
+// How long it's been waiting comes from the job change log (job_events, kept since v551): when the QC status last
+// became "needs" or "fail", else when the phase went Complete or reached 90%. Longest waiting first.
+const QC_NOT_DUE = ["scheduled", "completed", "pass", "passed_items", "fixed"];
+const QC_PHASES = [
+  { phase: "rough", label: "Rough QC", qc: "qcStatus", status: "roughStatus", stage: "roughStage" },
+  { phase: "finish", label: "Finish QC", qc: "finishQcStatus", status: "finishStatus", stage: "finishStage" },
+];
+const stageOf = (j, k) => parseInt(j && j[k]) || 0;
+// job_events rows ({ jobId, kind: "field", field, to, at }) → { <jobId>: { rough: { needs, done }, finish: {...} } } (newest wins).
+function qcSinceFrom(events) {
+  const out = {};
+  const put = (id, ph, k, at) => { const o = (out[id] = out[id] || { rough: {}, finish: {} }); if (!o[ph][k] || o[ph][k] < at) o[ph][k] = at; };
+  arr(events).forEach(e => {
+    if (!e || !e.jobId || !e.at || e.kind !== "field") return;
+    const to = String(e.to == null ? "" : e.to).toLowerCase(), id = String(e.jobId), at = String(e.at);
+    if (e.field === "qcStatus" && ["needs", "fail", "failed"].includes(to)) put(id, "rough", "needs", at);
+    if (e.field === "finishQcStatus" && ["needs", "fail", "failed"].includes(to)) put(id, "finish", "needs", at);
+    if (e.field === "roughStatus" && to === "complete") put(id, "rough", "done", at);
+    if (e.field === "finishStatus" && to === "complete") put(id, "finish", "done", at);
+    if (e.field === "finishStage" && (parseInt(to) || 0) >= 90) put(id, "finish", "done", at);
+  });
+  return out;
+}
+// The jobs a QC can be due on: live jobs plus jobs whose finish is done but not invoiced (a finish QC comes after).
+function qcJobs(jobs, totals) {
+  return arr(jobs).filter(j => j && j.name && String(j.name).trim() && String(j.name).trim() !== "Example Job" && j.type !== "quote" && !j.archived && !j.deleted && !j.archivedAt
+    && !j.tempPed && !j.quickJob && j.finishStatus !== "invoice" && !(j.invoiceSent)
+    && !/^(invoiced|archived)$/i.test(cleanStatus((totals || {})[snOf(j)] && totals[snOf(j)].status)));
+}
+function qcRowsFor({ jobs, totals = {}, since = {}, today = new Date() }) {
+  const rows = [];
+  qcJobs(jobs, totals).forEach(j => {
+    QC_PHASES.forEach(P => {
+      const st = String(j[P.qc] || "").toLowerCase();
+      if (QC_NOT_DUE.includes(st)) return;
+      const complete = j[P.status] === "complete" || stageOf(j, P.stage) >= 100, pct = stageOf(j, P.stage);
+      let why = "";
+      if (st === "needs") why = "Needs to be scheduled";
+      else if (st === "fail" || st === "failed") why = "Failed, re-walk after fixes";
+      else if (!st && P.phase === "rough" && complete && stageOf(j, "finishStage") === 0 && !["inprogress", "complete", "invoice"].includes(j.finishStatus)) why = "Rough complete, no QC status";
+      else if (!st && P.phase === "finish" && (complete || pct >= 90)) why = complete ? "Finish complete, no QC status" : `Finish ${pct}%, no QC status`;
+      if (!why) return;
+      const ev = (since[String(j.id)] || {})[P.phase] || {};
+      const from = toDateAny(st ? (ev.needs || ev.done) : (ev.done || ev.needs));
+      const days = from ? Math.max(0, daysBetween(today, from)) : null;
+      const foreman = String(j.foreman || "").trim();
+      rows.push({ key: "qc_" + safeKey(j.id + "_" + P.phase), jobId: String(j.id), no: snOf(j), title: String(j.name).trim(), tag: P.label, bad: days == null || days >= 14,
+        detail: [why, foreman ? first(foreman) : "No foreman", days == null ? "waiting since before the change log" : days === 0 ? "since today" : `waiting ${days}d (since ${fmtMD(from)})`].join(" · "),
+        days: days == null ? 9999 : days });
+    });
+  });
+  rows.sort((a, b) => b.days - a.days || String(a.no).localeCompare(String(b.no), undefined, { numeric: true }) || a.tag.localeCompare(b.tag));
+  return rows.map(r => { const { days, ...rest } = r; void days; return rest; });
+}
+
 // model: strategyPrep.buildModel(...) · jobs: every job (unwrapped) · totals: settings/simproTotals.byNo
 // now: Date. Returns { weekLabel, meetingYmd, builtAt, rows: { <sec>: [row] }, errors: [text] }.
-function buildPrefill({ model, jobs, totals = {}, now = new Date() }) {
+function buildPrefill({ model, jobs, totals = {}, now = new Date(), qcSince = {} }) {
   const m = model || {};
   const live = SP.liveJobs(jobs || []);
   const byId = new Map(arr(jobs).filter(Boolean).map(j => [j.id, j]));
@@ -154,6 +217,9 @@ function buildPrefill({ model, jobs, totals = {}, now = new Date() }) {
     arr(S.conflicts).slice(0, 8).forEach((c, i) => R.out.push({ key: "cf_" + i + "_" + safeKey(c).slice(0, 40), title: "Conflict", tag: "Check", bad: true, detail: String(c) }));
   }
 
+  // QCs to schedule (v715).
+  try { R.qcs = qcRowsFor({ jobs, totals, since: qcSince, today }); } catch (e) { errors.push("QCs to schedule did not load: " + String(e.message || e).slice(0, 80)); }
+
   // 1 · Top of the meeting: five or six things, worst first.
   const T = [];
   const losing = live.map(j => ({ j, t: totals[snOf(j)] })).filter(x => x.t && typeof x.t.margin === "number" && !x.t.isEstimate && x.t.margin < 0 && !/^(invoiced|complete|archived)$/i.test(String(x.t.stage || "")))
@@ -175,6 +241,8 @@ function buildPrefill({ model, jobs, totals = {}, now = new Date() }) {
   const hard = arr(S && S.starts).filter(s => s.hardDate);
   if (hard.length) T.push({ key: "top_hard", title: `${hard.length} customer deadline${hard.length > 1 ? "s" : ""} with no start locked in`, tag: "Deadline", bad: true,
     detail: hard.slice(0, 4).map(s => { const j = byId.get(s.jobId); return `#${j ? snOf(j) : ""} ${s.name}${s.hardBy ? " by " + fmtMD(s.hardBy) : ""}`; }).join(" · ") });
+  if (R.qcs.length) T.push({ key: "top_qcs", title: `${R.qcs.length} QC${R.qcs.length > 1 ? "s" : ""} to schedule`, tag: "QCs", bad: R.qcs.some(r => r.bad),
+    detail: R.qcs.slice(0, 4).map(r => `#${r.no} ${r.title} ${r.tag.replace(" QC", "").toLowerCase()}`).join(" · ") + (R.qcs.length > 4 ? ` +${R.qcs.length - 4}` : "") });
   const noTrip = R.trips.filter(r => /^co_/.test(r.key));
   if (noTrip.length && T.length < 6) T.push({ key: "top_cos", title: `${noTrip.length} job${noTrip.length > 1 ? "s" : ""} with approved change orders not on a trip`, tag: "COs", bad: true,
     detail: noTrip.slice(0, 4).map(r => `#${r.no} ${r.title}`).join(" · ") + (noTrip.length > 4 ? ` +${noTrip.length - 4}` : "") });
@@ -185,4 +253,4 @@ function buildPrefill({ model, jobs, totals = {}, now = new Date() }) {
     builtAt: m.builtAt || "", rows: JSON.parse(JSON.stringify(R)), errors };
 }
 
-module.exports = { SECS, buildPrefill, posIn, phasePos, safeKey };
+module.exports = { SECS, buildPrefill, posIn, phasePos, safeKey, qcSinceFrom, qcRowsFor, qcJobs };

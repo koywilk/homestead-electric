@@ -21,6 +21,17 @@
   ]
  },
  {
+  "v": 716,
+  "heads": [],
+  "items": [
+   {
+    "h": "MEETINGS (OFFICE)",
+    "t": "New: QCs to schedule on the Friday Strategy",
+    "d": "It fills itself Thursday night with every job whose rough or finish QC walk is due and not booked yet, with the foreman and how long it's been waiting, longest first."
+   }
+  ]
+ },
+ {
   "v": 715,
   "heads": [],
   "items": [
@@ -380,42 +391,6 @@
     "h": "LEADS AND FOREMEN",
     "t": "Items from Tuesday on Wednesday's meeting",
     "d": "On the Lead Meeting you'll now see items the office added during Tuesday's Scramble, tagged Added with who put them there. Nothing else on the Lead Meeting changed."
-   }
-  ]
- },
- {
-  "v": 692,
-  "heads": [],
-  "items": [
-   {
-    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
-    "t": "The Panelized Lighting tab is simpler",
-    "d": "It now opens on three numbers: Pulled, Still to pull, and Not on a module. The line above them says how many panel loads the job has. Only panel loads are on this screen (tape on a panel counts). Regu"
-   },
-   {
-    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
-    "t": "Tick loads pulled right there",
-    "d": "Every load has a box in front of it: load number, name, room. Tick it when the wire is pulled and the Pulled number goes up."
-   },
-   {
-    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
-    "t": "One card per module is the pull list",
-    "d": "Once loads are on modules, each module has its own card, like \"LCP 1 · Module 1 · dimming · 4 of 4 zones\", with a bubble like \"3 of 4 pulled\". A card stays open while something on it still needs pulli"
-   },
-   {
-    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
-    "t": "Not on a module yet",
-    "d": "Loads that still need a module are listed with an Auto-fill button. Auto-fill puts each one on the next open zone that fits and adds modules when it needs to. Every placement is one tap to change."
-   },
-   {
-    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
-    "t": "Fix on the plan",
-    "d": "If something was drawn on the plan with no load number (usually a loose run of tape), it shows in an orange box with its room. It is not counted. Open the plan in FieldInk and tie it to a load, and th"
-   },
-   {
-    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
-    "t": "Everything else is under More",
-    "d": "The plan changes log, share links, the FieldInk inbox, the full Loads list, Wallbox Devices, keypads, and adding or removing panels and modules are all still there. Tap More at the bottom of the tab. "
    }
   ]
  }

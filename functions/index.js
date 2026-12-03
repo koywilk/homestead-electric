@@ -5300,7 +5300,13 @@ async function runStrategyMeetingPrefill({ by = "Thursday prefill" } = {}) {
   catch (e) { G.inputErrors.push(`simproTotals: ${String(e.message).slice(0, 80)}`); }
   const model = strategyLib.buildModel({ jobs: G.jobs, users: G.users, scheduleEntries: G.scheduleEntries, plannerDoc: G.plannerDoc, pto: G.pto, timeOffRequests: G.timeOffRequests,
     needs: G.needs, upcoming: G.upcoming, agentFindings: G.agentFindings, calendarEvents: G.calendarEvents, prevState: G.prevState, simproTotalsById: G.simproTotalsById, notesDoc: null, notesError: "not read", simproOk: G.simproOk, now });
-  const P = strategyMeetingLib.buildPrefill({ model, jobs: G.jobs, totals, now });
+  // v715: QCs to schedule. How long each has waited, from the job change log (job_events): QC status and phase moves.
+  let qcSince = {};
+  try {
+    const ev = await db.collection("job_events").where("field", "in", ["qcStatus", "finishQcStatus", "roughStatus", "finishStatus", "finishStage"]).select("jobId", "kind", "field", "to", "at").get();
+    qcSince = strategyMeetingLib.qcSinceFrom(ev.docs.map(d => d.data()));
+  } catch (e) { G.inputErrors.push(`QC waiting times: ${String(e.message).slice(0, 80)}`); }
+  const P = strategyMeetingLib.buildPrefill({ model, jobs: G.jobs, totals, now, qcSince });
   const at = now.toISOString();
   const prefill = { at, by, builtAt: P.builtAt, weekLabel: P.weekLabel, weekYmds: P.weekYmds, rows: P.rows, errors: [...P.errors, ...G.inputErrors].slice(0, 12), simproOk: G.simproOk !== false };
   await db.doc(`meetings/strategy_${P.meetingYmd}`).set({ type: "strategy", date: P.meetingYmd, prefill, prefill_at: at, updated_at: at }, { mergeFields: ["type", "date", "prefill", "prefill_at", "updated_at"] });
