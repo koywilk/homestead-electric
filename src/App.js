@@ -12,6 +12,7 @@ import { getFunctions, httpsCallable as _rawHttpsCallable } from "firebase/funct
 import SafeHtml from "./sanitizeHtml";
 import PunchTicks from "./punchTicks";
 import NeedShape from "./needShape";
+import JobsBackup from "./jobsBackup"; // v720: keeps hejobs_backup small (localStorage quota crash)
 import PoLines from "./poLines"; // v715: per-line PO ticks (twin lines tick on their own)
 import JobNotesShape from "./jobNotesShape";
 import StageChange from "./stageChange";
@@ -184,6 +185,50 @@ const firebaseConfig = {
 
 };
 
+
+// ── localStorage quota guard (v720, 2026-12-03) ────────────────────────────
+// Runs BEFORE Firestore starts, because Firestore's multi-tab manager writes
+// its own notes to localStorage the moment it starts and CRASHES for the whole
+// tab if the box is full (see src/jobsBackup.js for the incident). Drops every
+// backed-up job that has no unsynced edit; jobs named in he_pending_patches
+// are kept untouched. Never throws.
+try {
+  JobsBackup.prune(localStorage);
+  const _lsUse = JobsBackup.usage(localStorage);
+  if (_lsUse.total > 1500000) console.warn("[HE] localStorage is getting full:", _lsUse.total, "chars. Biggest keys:", _lsUse.top.map(r => r[0] + " " + r[1]).join(", "));
+} catch (e) {}
+
+// If the Firestore client dies anyway (its fatal assertion, or a quota failure
+// on one of its own keys), nothing in this tab syncs or saves again until a
+// reload — and until v720 nothing told the user. Free what space we can, let
+// the app mirror its unsynced edits ("he-fs-fatal" → persistPending), and show
+// a plain bar with a Reload button. Built with DOM calls so it still appears
+// if React itself is stuck.
+let _heFsFatalShown = false;
+const heOnFirestoreFatal = (message, name) => {
+  if (_heFsFatalShown || !JobsBackup.isFirestoreFatal(message, name)) return;
+  _heFsFatalShown = true;
+  try { JobsBackup.prune(localStorage); } catch (e) {}
+  try { window.dispatchEvent(new Event("he-fs-fatal")); } catch (e) {}
+  try {
+    const bar = document.createElement("div");
+    bar.setAttribute("role", "alert");
+    bar.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:2147483647;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px;padding:14px 16px calc(14px + env(safe-area-inset-bottom));background:#16202E;color:#fff;font:600 15px/1.35 system-ui,-apple-system,sans-serif;box-shadow:0 -2px 12px rgba(0,0,0,.35)";
+    const msg = document.createElement("span");
+    msg.textContent = "This tab stopped syncing. Reload to reconnect. Changes made after this message may not save.";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "Reload";
+    btn.style.cssText = "padding:10px 22px;border-radius:8px;border:none;background:#66A8FF;color:#0B1420;font:700 15px system-ui,-apple-system,sans-serif;cursor:pointer";
+    btn.onclick = () => { try { window.location.reload(); } catch (e) {} };
+    bar.appendChild(msg); bar.appendChild(btn);
+    (document.body || document.documentElement).appendChild(bar);
+  } catch (e) {}
+};
+try {
+  window.addEventListener("error", (ev) => heOnFirestoreFatal((ev && (ev.message || (ev.error && ev.error.message))) || "", ev && ev.error && ev.error.name));
+  window.addEventListener("unhandledrejection", (ev) => { const r = ev && ev.reason; heOnFirestoreFatal((r && r.message) || String(r || ""), r && r.name); });
+} catch (e) {}
 
 const firebaseApp = initializeApp(firebaseConfig);
 
@@ -68148,9 +68193,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-03 · App SW version: v719
+**Last manifest update:** 2026-12-03 · App SW version: v720
 ---
 
+- **Browser storage can no longer fill up and silently stop a tab from syncing** · 'shipped 2026-12-03' · 'SW v720' · 'src/jobsBackup.js' · 'JobsBackup' · 'heOnFirestoreFatal' · 'scripts/jobs-backup-test.js' · Koy's Chrome, 2026-12-03: the console filled with *QuotaExceededError … firestore_targets_…* and then hundreds of *FIRESTORE INTERNAL ASSERTION FAILED: Unexpected state*. Cause: localStorage holds about 5 MB per site, and 'hejobs_backup' was written as a full copy of every job on every snapshot plus one job at a time on every save. The full copy stopped fitting long ago (159 jobs are about 28 MB in Firestore's own cache) so that write failed silently, but the per-save copies kept landing and filled the box. Firestore's multi-tab manager keeps its own small notes in the same box; when its write hit the quota the SDK crashed and the tab stopped syncing and saving with no message. A full box also makes the 'he_pending_patches' mirror (the v364 offline-edit protection) fail. **Fix:** (1) 'hejobs_backup' now holds only jobs with an unsynced edit, the one thing it is still for (seeding the edited copy on screen while the durable queue replays); synced jobs already live in Firestore's IndexedDB cache; it is pruned on every snapshot and capped at 1,000,000 characters; (2) the same prune runs at startup before Firestore starts, so a device that is already near full heals itself on its next open; (3) if the Firestore client dies anyway, the app frees space, mirrors the unsynced queue once more and shows a bar: *This tab stopped syncing. Reload to reconnect.* New prebuild gate 'scripts/jobs-backup-test.js' (17 checks). Admin › Restore from Local Backup now only ever sees unsynced jobs (it has been partial since the full copy stopped fitting); the real backups are Download Backup and the server layers. **Why it won't lose data:** no Firestore write, field shape, loader or merge changed. A job named in 'he_pending_patches' (any tab) or in flight in this tab is never pruned, and its full copy is kept byte for byte (pinned by test); an unreadable queue means no prune at all; the save path does the same upsert as before plus a size cap, and the patch values themselves live in 'he_pending_patches', not in the backup. The only thing removed is a second copy of jobs the server already has.
 - **Year in Review on My Day and Crew stats on the dashboard: every person's year in hours and counts, rebuilt nightly** · 'in-flight 2026-12-03' · 'SW v719' · 'src/YearReview.js' · 'YearReviewMyDay' · 'YearReviewDeck' · 'CrewStats' · 'functions/yearReview.js' · 'yearReviewNightly' · 'myYearReview' · 'yearReviewAll' · 'yearReview/<year>' · Koy, 2026-12-03, after the claude.ai mock-up on real data: *"Add any and all that you can think of. I want it to be as jam-packed with information as possible"*, *"lets give them a way to get back into it after they close it if they wanna see again. i also would love a view of all of the stats and everyone ranking in the dashboard, that i can always trakc and view"*, *"for the dashboard view i want literally every trackable statistic shown, including for me"*. **Data:** one server-only doc per year, 'yearReview/<year>', built every night at 2:30 AM Denver ('yearReviewNightly') and on Refresh now, from Simpro time (Jan 1 to today; jobs, quotes, In Office Work and Toolbox count as work, lunch / PTO / holidays / sick don't), every job doc (punch trees after applyPunchTicks by checkedBy / checkedAt, return trips complete by assignedTo / signedOffBy, inspections pass / fail this year, change orders, foreman / lead) and Simpro job names + the site's city (never the street). **Who:** active crew, lead, jrforeman, foreman and Koy, commercial included (Koy, Dec 3: *"I want the commercial guys to get it either way"*); not contractors, not the office. **Per person:** hours (on jobs, office, quotes, toolbox), days, jobs, average and longest day, 10+ hour days, weeks worked and weeks in a row, weeks over 40 and hours past 40, Fridays / Saturdays, solo days, top 5 jobs, first job, most days on one job, crewmates (top 5 and count), towns, punch checked off by phase / month / top job / photos, punch added, return trips (finished, jobs, photos, signed off), jobs ran with inspections passed / failed, change orders and questions on them, change orders started, and a rank on 21 stats. **Everything else with a name and a date** (Koy, Dec 3: *"there are more things that could be tracked, like daily updates, punch list items assigned to other people, things like that"*): 'ACT_KEYS' counts daily updates (roughUpdates / finishUpdates addedBy), status updates, job notes and promoted note lines, questions asked / answered (not GC or designer link answers) / replies (homeowner_requests questionThreads), punch assigned to you (assignedTo, dated by checkedAt or addedAt) and how many of those you closed, punch voided, return trips requested, CO submitted / quote added / work done, inspection results logged, material cards / ordered / PO sent / picked up / dropped at shop, temp peds picked up, home runs pulled, switch legs and loads pulled, tape light drivers ordered / installed, Lutron changes, tasks made / handed off / finished ('needs'), meeting items added / closed ('meeting_items'), redline walks, ideas ('suggestions'), announcements ('broadcasts'); Claude's own writes are signed Koy. Shown as a Behind the scenes card (you and team), ranks / badges on 9 of them, and one column each in Crew stats. Not countable yet (no who or no date saved): who added photos, who assigned punch or trips, QC and CO status changes. **Team:** hours by month and weekday, top 5 jobs, most people on one job and on one job in a day, towns, punch by month and top jobs, return trips, change orders, jobs closed in Simpro, inspections by crew, each crew's biggest job, top-three leaders. **My Day:** a 'Your <year> Year in Review' row (with the team rating rows) that opens a full-screen swipe deck (You / Team, about 12 + 10 cards, badges from real ranks, a share card); it shows to the crew once Koy turns it on (Koy, Dec 3: *"I want a real preview with real numbers for ... everybody's year review so I can see them all first before it goes live"*): Crew stats has **Turn on for the crew** / **Hide from crew** ('yearReviewAll' modes golive / hide write 'yearReview/_live' {<year>: {on, at, by}}; 'myYearReview' returns nothing to a non-office member until it's on); it pops up once per person per year per phone the next time they open the app, and stays on My Day as the way back in; the office sees it any time. **Dashboard:** a new 'Crew stats' section (sidebar, star): team tiles, leaderboards, one sortable table with 40+ columns for everyone incl. Koy with each person's rank, hours and punch by month for everyone, tap a name for their deck, Refresh now. **Access:** phones never read 'yearReview' (rules false); 'myYearReview' takes the person's own live PIN and returns only their year + the team page; 'yearReviewAll' takes the admin PIN and admin access (foremen refused). Hours and counts only, no dollar or margin figure exists in this data. Test 'scripts/year-review-test.js' (prebuild, 51 checks). Guides 'myday.html', 'dashboard.html'. Deploy-functions: yearReviewNightly,myYearReview,yearReviewAll. **Why it won't lose data:** the only write is the new server-only 'yearReview/<year>' doc; no job, need, settings or user doc, existing rule or data shape changed; Simpro, the jobs, needs, meeting items, redline walks, suggestions, broadcasts and question threads are read, never written.
 - **Claude › Sheets: Koy pastes his own links; kept on the server for his login alone** · 'in-flight 2026-12-03' · 'SW v718' · 'OdSheets' · 'functions/claudeSheets.js' · 'claudeSheets' · 'claude_sheets/koy' · Koy 2026-12-02 (relayed): *"i dont want everyone able to access my bonus tracker as example"*; 2026-12-03: *"lets just make it so i paste every link i guess and so i can paste nore links in the futre without having to update the dashboard and re deploy"*. **Sheets** (Claude section, Koy's view, a fold under One-on-Ones): paste a Google Sheets, Docs, Slides, Drive or Gmail link with an optional name and press **Add**, or paste several, one per line ('Name | link', 'Name, link' or just the link). Each row opens in a new tab and has **Rename** and **Remove** (asks first; the sheet stays in Google). The same file twice is one row; lines that aren't Google links are left out and counted. A find box shows past 8 links. **Locked on the server:** the links are kept in one doc, 'claude_sheets/koy', which 'firestore.rules' closes to every browser; the new callable 'claudeSheets' (list / add / rename / remove, in a transaction) takes a live admin PIN and then Koy's own record (id koy), so no other admin, foreman or crew member can read or change them, and no link is in the app or the repo. Adding links needs no app update. The **Koy Bonus Tracker card left Automations' 'OD_DOCS'**, so its link is no longer in the app bundle. Not changed here (Koy's separate pick): the open team list with PINs and the open Job Costs dollars. Test 'scripts/claude-sheets-test.js' (prebuild, 11 checks: Google links only, one row per file, names, rename and remove, Koy-only, the callable's gate and transaction, the rules block, no bonus link in src/App.js); 'odash-model-test' updated. Guide 'dashboard.html'. Deploy-functions: claudeSheets. **Why it won't lose data:** the only new write is the claude_sheets/koy doc, through the server, in a transaction; no job, need or settings doc, rule for an existing collection, or data shape changed.
 
@@ -80460,15 +80506,17 @@ function App() {
 
           // Just keep the jobs list in sync for the home screen
 
-          // Only update localStorage backup if Firestore has real data
-          // Never let a smaller/stale snapshot overwrite a larger backup
+          // v720: the backup no longer takes a full copy of every job here. That
+          // copy stopped fitting in localStorage long ago (the write failed
+          // silently) and the per-save copies filled the box until Firestore
+          // itself crashed. Firestore's own IndexedDB cache holds every synced
+          // job. Keep ONLY the jobs with an unsynced edit: other tabs' durable
+          // queues (read inside prune) plus this tab's timers and queue.
           try {
-            const existingBackup = JSON.parse(localStorage.getItem('hejobs_backup')||'[]');
-            if(loaded.length >= existingBackup.length || loaded.length > 3) {
-              localStorage.setItem('hejobs_backup', JSON.stringify(loaded));
-            } else {
-              console.warn(`[HE] Firestore returned ${loaded.length} jobs but backup has ${existingBackup.length} — NOT overwriting backup`);
-            }
+            const _keep = {};
+            Object.keys(saveTimers.current || {}).forEach(id => { if (saveTimers.current[id]) _keep[id] = true; });
+            Object.keys(pendingPatches.current || {}).forEach(id => { if (Object.keys(pendingPatches.current[id] || {}).length > 0) _keep[id] = true; });
+            JobsBackup.prune(localStorage, _keep);
           } catch(e){}
 
         } else {
@@ -80769,6 +80817,14 @@ function App() {
       console.warn("[HE] pending-patch mirror write failed:", e && e.message);
     }
   }, []);
+
+  // v720: the Firestore client just died in this tab (heOnFirestoreFatal freed
+  // space first). Mirror the queue once more so the reload can replay it.
+  useEffect(() => {
+    const onFatal = () => { try { persistPending(); } catch (e) {} };
+    window.addEventListener("he-fs-fatal", onFatal);
+    return () => window.removeEventListener("he-fs-fatal", onFatal);
+  }, [persistPending]);
 
   // Read back everything worth replaying. Our own slot always counts. Another
   // tab's slot only counts once it has gone quiet (20s) — a live tab refreshes
@@ -81080,13 +81136,7 @@ function App() {
 
     try {
 
-      const cur = JSON.parse(localStorage.getItem('hejobs_backup')||'[]');
-
-      localStorage.setItem('hejobs_backup', JSON.stringify(
-
-        cur.filter(j=>j.id!==job.id).concat(job)
-
-      ));
+      JobsBackup.upsert(localStorage, job);   // v720: same upsert, size-capped (src/jobsBackup.js)
 
     } catch(e){}
 
@@ -81428,9 +81478,7 @@ function App() {
 
     try {
 
-      const cur = JSON.parse(localStorage.getItem('hejobs_backup')||'[]');
-
-      localStorage.setItem('hejobs_backup', JSON.stringify(cur.filter(j=>j.id!==jobId)));
+      JobsBackup.remove(localStorage, jobId);
 
     } catch(e){}
 
@@ -81817,13 +81865,7 @@ function App() {
 
       try {
 
-        const cur = JSON.parse(localStorage.getItem('hejobs_backup')||'[]');
-
-        localStorage.setItem('hejobs_backup', JSON.stringify(
-
-          cur.filter(j=>j.id!==job.id).concat(job)
-
-        ));
+        JobsBackup.upsert(localStorage, job);   // v720: same upsert, size-capped (src/jobsBackup.js)
 
       } catch(e){}
 
