@@ -1,5 +1,26 @@
 [
  {
+  "v": 725,
+  "heads": [],
+  "items": [
+   {
+    "h": "PUNCH LISTS",
+    "t": "Remove a level the job doesn't have",
+    "d": "On a house with no upstairs, the empty Upper Level now has a small Remove Upper Level link under it. Tap it and say yes, and it comes off that job's Rough, Finish and QC punch lists. Same for Main Lev"
+   },
+   {
+    "h": "PUNCH LISTS",
+    "t": "It only shows on an empty level",
+    "d": "If a level has any room, item, photo or question on it, there is no Remove link, so nothing can be lost."
+   },
+   {
+    "h": "PUNCH LISTS",
+    "t": "Bring it back",
+    "d": "Tap + Upper Level next to + Add Floor / Area at the bottom of the punch list."
+   }
+  ]
+ },
+ {
   "v": 723,
   "heads": [
    {
@@ -306,22 +327,6 @@
     "h": "OFFICE (DASHBOARD)",
     "t": "Pick the foreman right there",
     "d": "The Foreman box on each row saves to the Upcoming board too, and the row shows that foreman's jr. foreman and lead."
-   }
-  ]
- },
- {
-  "v": 701,
-  "heads": [],
-  "items": [
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "Checked items stay on the meeting",
-    "d": "When you tick an item on a meeting, it now moves to Checked off at the bottom of its section, crossed out, with who checked it and when. It stays there for 14 days, so everyone can still see what it w"
-   },
-   {
-    "h": "FOREMEN, JR. FOREMEN AND LEADS",
-    "t": "Who runs each job",
-    "d": "Under each job in Hours and margin review and the Foreman Meeting's Jobs, a blue line now shows the foreman on the job and the lead, like \"Louis (jr. foreman) · Gage (lead)\". It comes from the job's p"
    }
   ]
  }
