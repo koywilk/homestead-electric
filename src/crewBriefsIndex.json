@@ -1,5 +1,36 @@
 [
  {
+  "v": 722,
+  "heads": [],
+  "items": [
+   {
+    "h": "EVERYONE (RESIDENTIAL)",
+    "t": "GC request and notes on the job card",
+    "d": "Job Info, under the status update. When the GC asks for us, put in what they want, the date they want us there, and tap Ready or Not ready (Not ready asks what we're pushing back on). Add note and Tal"
+   },
+   {
+    "h": "OFFICE (DASHBOARD)",
+    "t": "Upcoming, reworked",
+    "d": "Dashboard, Jobs, under the jobs table. Every upcoming job and every job whose rough or finish hasn't started, biggest hours left first, with the contract size, who's running it and what Simpro has him"
+   },
+   {
+    "h": "OFFICE (DASHBOARD)",
+    "t": "Add job from the dashboard",
+    "d": "+ Add job puts a new row on the Upcoming board in the app."
+   },
+   {
+    "h": "OFFICE (DASHBOARD)",
+    "t": "Simpro quote status",
+    "d": "Each quote shows Verbal win or Quote out from Simpro. Verbal wins that aren't on the Upcoming board, and quotes that turned into jobs or were lost, sit in two folds at the bottom."
+   },
+   {
+    "h": "OFFICE (DASHBOARD)",
+    "t": "Upcoming under each crew",
+    "d": "On the jobs table, a crew's header counts its upcoming and pending-sign jobs; open it to see them and tap one to open the same panel."
+   }
+  ]
+ },
+ {
   "v": 721,
   "heads": [],
   "items": []
@@ -271,67 +302,6 @@
     "h": "OFFICE (CREW CALENDAR)",
     "t": "Fixed: booking messages name both Jameses in full",
     "d": "(James Livingston, James Coleman Christen)."
-   }
-  ]
- },
- {
-  "v": 699,
-  "heads": [
-   {
-    "h": "REMOVED OR CHANGED",
-    "first": "**Highlight, Lowlight and Training no longer fill themselves.** They start empty for you to type into. Koy picks Training topics from the latest app updates."
-   }
-  ],
-  "items": [
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "Meetings tab",
-    "d": "New in the top bar, right after My Day. Crew, leads and jr. foremen see the Wednesday Lead Meeting. Foremen also see the Foreman Meeting. Type into any section, press Enter, and it's on the list with "
-   },
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "The job tags itself",
-    "d": "Put the job number or a name like \"Shaikh\" in the line and the job shows under it. Tap the × if it picked the wrong one."
-   },
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "+ Meeting button",
-    "d": "Bottom right on every screen. Pick the meeting and the section, type, add a photo. If a job card is open, it starts on that job."
-   },
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "Check it off",
-    "d": "Tick the box next to an item when it's handled and it goes away. Undo shows for a few seconds if you tapped the wrong one. Action items take who and when, and Send to My Day."
-   },
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "No dollar figures",
-    "d": "A line with a dollar amount won't add. Margin %, hours and days are fine."
-   },
-   {
-    "h": "FOREMEN, JR. FOREMEN AND LEADS",
-    "t": "My Jobs is on My Day now",
-    "d": "The My Jobs button in the top bar is gone. Open My Day and tap My jobs: same jobs, margin %, hours, Job costs and Reports. Your My Jobs home-screen icon now opens My Day."
-   },
-   {
-    "h": "FOREMEN, JR. FOREMEN AND LEADS",
-    "t": "Meetings this week",
-    "d": "A card on My Day shows the meetings you're on and how many items are open. Tap Open to go straight there."
-   },
-   {
-    "h": "REMOVED OR CHANGED",
-    "t": "Highlight, Lowlight and Training no longer fill themselves",
-    "d": "They start empty for you to type into. Koy picks Training topics from the latest app updates."
-   },
-   {
-    "h": "REMOVED OR CHANGED",
-    "t": "Team check is gone from the Foreman Meeting",
-    "d": "Use Notes."
-   },
-   {
-    "h": "REMOVED OR CHANGED",
-    "t": "Last week's action items no longer carry over",
-    "d": "Nothing needs carrying: an item stays until someone checks it off."
    }
   ]
  }

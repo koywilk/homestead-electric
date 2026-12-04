@@ -28,6 +28,7 @@ import ScrambleCal from "./scrambleCal";   // v651: the Scramble calendar (all c
 import JobsiteDay from "./jobsiteDay";   // v653: the My jobsite card on My Day (Louis Hoffman via Koy, 2026-11-19)
 import MyJobsModel from "./myJobs";   // v686: the My Jobs page (/myjobs) for foremen, jr. foremen and leads (Koy, 2026-11-25)
 import MyDayClaudeModel from "./myDayClaude";   // v717: My Day's "From Claude" section (Koy, 2026-12-02)
+import UpModel from "./upcomingModel";   // v722: the dashboard's Upcoming view, pure half (Koy, 2026-12-03)
 import JobShape from "./jobShape";   // v608: blankJob / blankQuickJob + row factories, Projects one-liners, gcRunningToggle, jobSectionPatch — shared with duetApi (D9 ship 9)
 import { syncPostHogIdentity, trackDash, heTrack, heCaptureError } from "./posthog";
 import { readableInk } from "./a11y";
@@ -38054,6 +38055,28 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
               </div>
               </JobCard>
 
+              {/* v722 GC request + dated notes log (Koy 2026-12-03: "the gc asked and the not ready or ready need to go hand in
+                  hand"). The same record the dashboard's Upcoming view reads and writes (job.gcRequest / job.gcLog), so a
+                  note added in either place shows in both. Admins, foremen and jr. foremen can add; everyone else reads. */}
+              {job.type !== "quote" && !isCommercial(job) && (()=>{
+                const ttl = identity ? (identity.title || identity.role || "") : "";
+                const canGc = !!identity && (getAccess(identity) === "admin" || ttl === "foreman" || ttl === "jrforeman");
+                if (!canGc && !job.gcRequest && !(Array.isArray(job.gcLog) && job.gcLog.length)) return null;
+                return (
+                  <JobCard>
+                    <div>
+                      <div style={{fontSize:12,color:C.dim,marginBottom:6,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+                        <span style={JC_LABEL}>GC request and notes</span>
+                        <span style={{color:C.faint,fontWeight:400,textTransform:"none",letterSpacing:"normal"}}>dated · shows on the dashboard too</span>
+                      </div>
+                      <UpPanel rec={job} isJob phase="rough" showStart={false} canEdit={false} canGc={canGc}
+                        by={(identity && identity.name) || ""} src="app" onPatch={(p) => u(p)}
+                        style={{"--up-bg":C.card,"--up-ink":C.text,"--up-dim":C.dim,"--up-line":C.border,"--up-inset":C.surface,"--up-acc":C.accent,"--up-blue":C.blue,"--up-red":C.red}}/>
+                    </div>
+                  </JobCard>
+                );
+              })()}
+
               {/* Matterport — hidden via Job Sections (v439) */}
               {!isSectionHidden(job,"matterport")&&(
               <JobCard>
@@ -56531,6 +56554,148 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
 
 // v686: the dashboard's stylesheet, moved out of OfficeDash word for word so the My Jobs page (/myjobs) wears the
 // same .odash / .jc / .od-rep look. Only module-level tokens are read, when it is called.
+// ── Upcoming view (v722, Koy 2026-12-03 "okay lets do it") ────────────────────────────────────────────
+// One job panel everywhere: the dashboard's job sheet, the Upcoming row sheet and the job card in the app
+// all show the same status-and-start editor, GC request and notes log, writing to the same record (a job,
+// or an Upcoming board row). Pure half: src/upcomingModel.js. Simpro half: functions/upcomingPull.js.
+const UP_PANEL_CSS = `
+.upn{--ubg:var(--up-bg,#fff);--uink:var(--up-ink,#1C2029);--udim:var(--up-dim,#5D6571);--uline:var(--up-line,rgba(27,33,45,.14));--uin:var(--up-inset,rgba(27,33,45,.045));--uacc:var(--up-acc,#1E4FAF);--ublue:var(--up-blue,#2563C9);--ured:var(--up-red,#C43B3B);
+  display:flex;flex-direction:column;gap:10px;margin:2px 0 6px;color:var(--uink);font-size:13px;text-align:left;white-space:normal}
+.upn.wide{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;align-items:start}
+.upn .col{display:flex;flex-direction:column;gap:8px;min-width:0}
+@media (max-width:760px){.upn.wide{grid-template-columns:minmax(0,1fr)}}
+.upn h4{margin:2px 0 0;font-size:12px;font-weight:800;color:var(--udim);letter-spacing:.02em}
+.upn .box{background:var(--ubg);border:1px solid var(--uline);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:7px}
+.upn label{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:700;color:var(--udim)}
+.upn input[type=text],.upn input[type=date],.upn select,.upn textarea{font:inherit;font-size:16px;font-weight:500;color:var(--uink);border:1px solid var(--uline);border-radius:10px;padding:6px 10px;background:var(--ubg);width:100%;box-sizing:border-box}
+.upn textarea{min-height:56px;resize:vertical}
+.upn .row2{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+.upn .row2>label{flex:1 1 150px}
+.upn .ck{flex-direction:row;align-items:center;gap:6px;font-size:13px;color:var(--uink)}
+.upn .ck input{width:18px;height:18px;accent-color:var(--uacc)}
+.upn .lb{font-size:12px;font-weight:700;color:var(--udim)}
+.upn .seg{display:flex;gap:6px}
+.upn .seg button{flex:1;min-height:38px;border:1px solid var(--uline);background:var(--uin);border-radius:999px;font:inherit;font-size:13px;font-weight:800;color:var(--uink);cursor:pointer}
+.upn .seg button.rd[aria-pressed=true]{background:var(--ublue);border-color:var(--ublue);color:#fff}
+.upn .seg button.nr[aria-pressed=true]{background:var(--ured);border-color:var(--ured);color:#fff}
+.upn .go{align-self:flex-start;min-height:36px;border:0;border-radius:999px;background:var(--uacc);color:#fff;font:inherit;font-size:13px;font-weight:800;padding:7px 16px;cursor:pointer}
+.upn .go.q{background:transparent;color:var(--ublue);border:1px solid var(--uline)}
+.upn .go:disabled{opacity:.45;cursor:default}
+.upn .acts{display:flex;gap:6px;flex-wrap:wrap}
+.upn .tag{display:inline-block;border-radius:999px;padding:1px 9px;font-size:11.5px;font-weight:800;white-space:nowrap}
+.upn .tag.est{background:rgba(37,99,201,.12);color:var(--ublue)}
+.upn .tag.cnf{background:var(--uacc);color:#fff}
+.upn .tag.nr{background:rgba(196,59,59,.12);color:var(--ured)}
+.upn .tag.rd{background:rgba(37,99,201,.16);color:var(--ublue)}
+.upn .cur{font-size:13.5px;line-height:1.45}
+.upn .cur small{display:block;color:var(--udim);font-size:12px}
+.upn .err{color:var(--ured);font-size:12.5px;font-weight:700}
+.upn ul{list-style:none;margin:0;padding:0}
+.upn li{display:grid;grid-template-columns:46px minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--uline);font-size:13px}
+.upn li:first-child{border-top:0}
+.upn li time{color:var(--udim);font-variant-numeric:tabular-nums;font-size:12px;padding-top:1px}
+.upn li small{display:block;color:var(--udim);font-size:11.5px}
+.upn .src{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:800;color:var(--udim);background:var(--uin);border-radius:999px;padding:0 7px}
+.upn .dim{color:var(--udim);font-size:12.5px}
+`;
+const UP_KIND_LABEL = { request: "GC request", note: "Note", contact: "Talked to GC", change: "Changed" };
+// rec: the job or the Upcoming board row. isJob: rec is a job (status fields exist). phase: "rough" | "finish".
+// showStart: the status-and-start box (off on the job card, which has its own). onPatch(patch, label).
+function UpPanel({ rec, isJob, phase, canEdit, canGc, by, src, onPatch, showStart = true, wide = false, style = null }) {
+  const P = (k) => phase + k;
+  const s0 = isJob ? UpModel.startOf(rec, phase) : { date: UpModel.toDate(rec && rec.projectedStart), confirmed: !!(rec && rec.startConfirmed) };
+  const [st, setSt] = useState(isJob ? String((rec && rec[P("Status")]) || "") : "");
+  const [dt, setDt] = useState(UpModel.ymd(s0.date));
+  const [cf, setCf] = useState(!!s0.confirmed);
+  const [what, setWhat] = useState(""), [wants, setWants] = useState(""), [ready, setReady] = useState(""), [push, setPush] = useState("");
+  const [note, setNote] = useState(""), [err, setErr] = useState("");
+  const [where, setWhere] = useState(String((rec && rec.notes) || ""));
+  const forced = isJob && ["date_confirmed", "scheduled"].includes(st);
+  const conf = forced || cf;
+  const startDirty = (isJob && st !== String(rec[P("Status")] || "")) || dt !== UpModel.ymd(s0.date) || conf !== !!s0.confirmed;
+  const label = phase === "finish" ? "Finish" : "Rough";
+  const name = String((rec && rec.name) || "").trim() || "this job";
+  const saveStart = () => {
+    setErr("");
+    let patch = {}, cur = rec, bits = [];
+    if (isJob && st !== String(rec[P("Status")] || "")) { patch = { ...UpModel.statusPatch(rec, phase, st) }; cur = { ...rec, ...patch }; bits.push(`${label} status → ${UpModel.statusLabel(st)}`); }
+    if (dt !== UpModel.ymd(s0.date) || conf !== !!s0.confirmed) {
+      Object.assign(patch, isJob ? UpModel.startPatch(cur, phase, { date: dt, confirmed: conf }) : UpModel.rowStartPatch({ date: dt, confirmed: conf }));
+      bits.push(dt ? `${label} start ${UpModel.short(UpModel.toDate(dt))} · ${conf ? "confirmed" : "estimated"}` : `${label} start cleared`);
+    }
+    if (!bits.length) return;
+    Object.assign(patch, UpModel.changeEntry(rec, { text: bits.join(" · "), by, src }));
+    onPatch(patch, `${name}: ${bits.join(" · ")}`);
+  };
+  const saveRequest = () => {
+    const r = UpModel.requestPatch(rec, { what, wantsOn: wants, ready, pushback: push, by, src });
+    if (r.error) { setErr(r.error); return; }
+    setErr(""); onPatch(r, `${name}: GC request saved`); setWhat(""); setWants(""); setReady(""); setPush("");
+  };
+  const addNote = (kind) => {
+    const r = UpModel.notePatch(rec, { kind, text: note, by, src });
+    if (r.error) { setErr(r.error); return; }
+    setErr(""); onPatch(r, `${name}: ${kind === "contact" ? "talked to GC" : "note"} added`); setNote("");
+  };
+  const gq = rec && rec.gcRequest, wantsOn = gq ? UpModel.toDate(gq.wantsOn) : null, asked = gq ? UpModel.toDate(String(gq.askedAt || "").slice(0, 10)) : null;
+  const log = (Array.isArray(rec && rec.gcLog) ? rec.gcLog : []).slice().sort((a, b) => (String(b.at) > String(a.at) ? 1 : -1));
+  return (
+    <div className={"upn" + (wide ? " wide" : "")} style={style || undefined} onClick={e => e.stopPropagation()}>
+      <style>{UP_PANEL_CSS}</style>
+      <div className="col">
+      {showStart && <>
+        <h4>{label} status and start</h4>
+        <div className="box">
+          {isJob ? <label>Status (same as the job card)
+            <select value={st} disabled={!canEdit} onChange={e => { setSt(e.target.value); if (["date_confirmed", "scheduled"].includes(e.target.value)) setCf(true); }}>
+              {!UpModel.UP_STATUSES.some(x => x[0] === st) ? <option value={st}>{UpModel.statusLabel(st)}</option> : null}
+              {UpModel.UP_STATUSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select></label> : null}
+          <div className="row2">
+            <label>Start date<input type="date" value={dt} disabled={!canEdit} onChange={e => setDt(e.target.value)}/></label>
+            {dt ? <span className={"tag " + (conf ? "cnf" : "est")}>{conf ? "Confirmed" : "Estimated"}</span> : null}
+          </div>
+          <label className="ck"><input type="checkbox" checked={conf} disabled={!canEdit || forced} onChange={e => setCf(e.target.checked)}/>Confirmed by the GC</label>
+          <span className="dim">A date stays estimated until this is ticked{isJob ? " or the status is Start Date Set or Scheduled" : ""}.</span>
+          {canEdit ? <button type="button" className="go" disabled={!startDirty} onClick={saveStart}>Save to job card</button> : null}
+          {!isJob && <>
+            <label>Where it stands<textarea value={where} disabled={!canEdit} onChange={e => setWhere(e.target.value)} placeholder="Framing, permits, hole in the ground"/></label>
+            {canEdit && where !== String(rec.notes || "") ? <button type="button" className="go q" onClick={() => onPatch({ notes: where, ...UpModel.changeEntry(rec, { text: "Where it stands: " + where.trim(), by, src }) }, `${name}: where it stands updated`)}>Save where it stands</button> : null}
+          </>}
+        </div>
+      </>}
+      <h4>GC request</h4>
+      <div className="box">
+        {gq ? <div className="cur"><b>{gq.what}{wantsOn ? `, wants us ${UpModel.short(wantsOn)}` : ""}</b> <span className={"tag " + (gq.ready === "ready" ? "rd" : "nr")}>{gq.ready === "ready" ? "Ready" : "Not ready"}</span>
+          <small>Asked {asked ? UpModel.short(asked) : ""}{gq.by ? " · " + gq.by : ""}{gq.ready === "not_ready" && gq.pushback ? " · pushing back: " + gq.pushback : ""}</small></div>
+          : <span className="dim">No GC request yet.</span>}
+        {canGc ? <>
+          <label>1. What they want<input type="text" value={what} onChange={e => setWhat(e.target.value)} placeholder="Finish, trim out main floor"/></label>
+          <label>2. Date they want us<input type="date" value={wants} onChange={e => setWants(e.target.value)}/></label>
+          <span className="lb">3. Are they ready?</span>
+          <div className="seg"><button type="button" className="rd" aria-pressed={ready === "ready"} onClick={() => setReady("ready")}>Ready</button><button type="button" className="nr" aria-pressed={ready === "not_ready"} onClick={() => setReady("not_ready")}>Not ready</button></div>
+          {ready === "not_ready" ? <label>What we're pushing back on<input type="text" value={push} onChange={e => setPush(e.target.value)} placeholder="Paint not done, cabinets not set"/></label> : null}
+          <button type="button" className="go" onClick={saveRequest}>{gq ? "Save new request" : "Save request"}</button>
+        </> : null}
+      </div>
+      </div>
+      <div className="col">
+      <h4>Notes and log</h4>
+      <div className="box">
+        {canGc ? <>
+          <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="Anything else: a call, a text, a note"/>
+          <div className="acts"><button type="button" className="go q" onClick={() => addNote("note")}>Add note</button><button type="button" className="go q" onClick={() => addNote("contact")}>Talked to GC</button></div>
+        </> : null}
+        {err ? <span className="err">{err}</span> : null}
+        {log.length ? <ul>{log.slice(0, 40).map(e => { const d = UpModel.toDate(String(e.at || "").slice(0, 10)); return (
+          <li key={e.id || e.at}><time>{d ? UpModel.short(d) : ""}</time><span><b>{UP_KIND_LABEL[e.kind] || "Note"}</b> · {e.text}<small>{e.by || ""}<span className="src">{e.src === "app" ? "App" : "Dashboard"}</span></small></span></li>); })}</ul>
+          : <span className="dim">Nothing logged yet. Everything added here, on the dashboard or in the app, shows in both.</span>}
+      </div>
+      </div>
+    </div>
+  );
+}
+
 function odDashCss() {
   return `
         .odash{--pan:rgba(255,255,255,.66);--inset:rgba(27,33,45,.045);--line:rgba(27,33,45,.1);--ink:#1C2029;--dim:#5D6571;--faint:${C.faint};
@@ -57180,6 +57345,47 @@ function odDashCss() {
         .odash .od-upfm{width:100%;border:1px solid var(--cline);background:var(--card);border-radius:999px;padding:6px 10px;font:inherit;font-size:12.5px;font-weight:700;color:var(--cink);cursor:pointer;color-scheme:light}
         .odash .od-upfm.none{color:${OD_R};border-color:rgba(196,59,59,.45);background:rgba(196,59,59,.06)}
         .odash .od-upfm:focus-visible{outline:2px solid var(--o);outline-offset:2px}
+        /* v722 Upcoming view: six columns that wrap instead of scrolling sideways, the inline job panel, Add job, folds. */
+        .odash .od-table.upc.up2{min-width:0}
+        .odash .od-table.upc.up2 .tr{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,.75fr) minmax(0,1.15fr) minmax(0,1.3fr) minmax(0,.75fr);gap:10px;align-items:start;padding:10px 4px}
+        .odash .od-table.upc.up2 .tr:not(.hd){cursor:pointer}
+        .odash .od-table.upc.up2 .c{white-space:normal;line-height:1.35;overflow:visible}
+        .odash .od-table.upc.up2 .c small{display:block}
+        .odash .od-table.upc.up2 .c > span{display:block}
+        .odash .od-table.upc.up2 small.pill2{display:inline-block}
+        .odash .od-table.upc.up2 .c.num b{font-size:14px}
+        .odash .od-table small.pill2.vw{background:transparent;color:${OD_B};box-shadow:inset 0 0 0 1px ${OD_B}}
+        .odash .od-table small.pill2.grey{background:var(--inset);color:var(--cdim)}
+        .odash .od-table small.pill2.sig{background:#1E4FAF;color:#fff}
+        .odash .od-table .red,.odash .vwrow .red{color:${OD_R};font-weight:700}
+        .odash .od-table .tr.open{background:var(--o-soft)}
+        .odash .upx{padding:8px 8px 14px;border-bottom:1px solid var(--cline);background:var(--o-soft);border-radius:0 0 12px 12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+        .odash .upx > .upn{align-self:stretch}
+        .odash .upn,.od-sheet .upn{--up-bg:var(--card,#fff);--up-ink:var(--cink,#1C2029);--up-dim:var(--cdim,#5D6571);--up-line:var(--cline,rgba(27,33,45,.14));--up-inset:var(--inset,rgba(27,33,45,.045));--up-blue:${OD_B};--up-red:${OD_R}}
+        .odash .up-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+        .odash .up-acts{display:flex;gap:6px;flex-wrap:wrap}
+        .odash .up-add{border:1px solid var(--cline);background:var(--card);color:var(--cink);border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;min-height:34px}
+        .odash .up-add.on{background:#1E4FAF;border-color:#1E4FAF;color:#fff}
+        .odash .up-add:disabled{opacity:.55;cursor:default}
+        .odash .up-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;background:var(--inset);border-radius:14px;padding:10px;margin:6px 0}
+        .odash .up-form label{display:grid;gap:3px;font-size:12px;font-weight:700;color:var(--cdim)}
+        .odash .up-form input,.odash .up-form select{font:inherit;font-size:16px;font-weight:500;border:1px solid var(--cline);border-radius:10px;padding:6px 10px;background:var(--card);color:var(--cink);color-scheme:light;min-width:0}
+        .odash .up-form .full{grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+        .odash .up-form small{color:var(--cdim);font-size:12px}
+        .odash .up-fold{margin-top:10px;border-top:1px solid var(--cline);padding-top:8px}
+        .odash .up-fold summary{cursor:pointer;font-size:13px;font-weight:800;color:var(--cink);padding:4px 0}
+        .odash .up-fold summary span{color:var(--cdim);font-weight:700;margin-left:4px}
+        .odash .vwrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,.8fr) minmax(0,.8fr) auto;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--cline);font-size:12.5px;color:var(--cink)}
+        .odash .vwrow small{display:block;color:var(--cdim);font-size:11.5px}
+        .odash .up-err,.odash .up-note{display:block;margin-top:6px;color:var(--cdim);font-size:11.5px}
+        .odash .od-table .c small.upn{display:block;color:${OD_B};font-weight:700;font-size:11.5px}
+        .odash .od-table .tr.pend{color:var(--cdim);background:repeating-linear-gradient(135deg,transparent 0 10px,rgba(27,33,45,.025) 10px 20px);cursor:pointer}
+        .odash .od-table .tr.pend .nm b{font-weight:600;color:var(--cdim)}
+        .odash .od-table .tr.pend em.pill{box-shadow:inset 0 0 0 1px rgba(107,116,135,.45);background:transparent}
+        .odash .od-table .tr.upj{background:rgba(37,99,201,.04);cursor:pointer}
+        .odash .od-table .tr.pend:hover,.odash .od-table .tr.upj:hover{background:var(--hov)}
+        .odash .od-table.jobs .upx{min-width:0}
+        @media (max-width:760px){.odash .od-table.upc.up2 .hd{display:none}.odash .od-table.upc.up2 .tr{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.odash .od-table.upc.up2 .tr .c:first-child{grid-column:1/-1}.odash .up-form{grid-template-columns:minmax(0,1fr)}.odash .vwrow{grid-template-columns:minmax(0,1fr) auto}}
         .odash .od-table.jobs{min-width:900px}.odash .od-table.jobs .tr{grid-template-columns:minmax(180px,2fr) 1fr 1.2fr .9fr 1.1fr 56px 1.1fr 1fr}
         .odash .od-qfold{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--inset);border:0;border-radius:10px;padding:10px 12px;margin:6px 0 2px;font:inherit;font-weight:700;color:var(--cink);text-align:left;cursor:pointer}
         .odash .od-qfold small{display:block;font-weight:400;font-size:11.5px;color:var(--cdim)}.odash .od-qfold .n{flex:none;background:${OD_A};color:${OD_ON_A};border-radius:999px;padding:1px 9px;font-size:12px;font-weight:800}
@@ -57216,7 +57422,7 @@ function odDashCss() {
         @media (prefers-reduced-motion:reduce){.odash *,.od-sheet{transition:none!important;animation:none!important}.odash .od-tap:hover{transform:none}}
       `;
 }
-function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [], identity, mode = "resi", onSelectJob, onOpenApp, onUpdateJob, onUpdateUpcoming = null, canManageUpcoming = false, foremenList = [] }) {
+function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [], identity, mode = "resi", onSelectJob, onOpenApp, onUpdateJob, onUpdateUpcoming = null, onAddUpcoming = null, canManageUpcoming = false, foremenList = [] }) {
   const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   const read = (k, ok, dflt) => { try { const v = localStorage.getItem(k); return ok(v) ? v : dflt; } catch (e) { return dflt; } };
   // v569 Foreman view (Koy: "a foreman friendly version that show no dollar amounts everywhere so i can show
@@ -57279,7 +57485,19 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   const [actQOpen, setActQOpen] = useState(() => new Set());           // v580: which Open-questions folds are open on Activity
   const [jobsStage, setJobsStage] = useState("");
   const [jobsQ, setJobsQ] = useState("");
-  const [upFilter, setUpFilter] = useState("all");   // v702: Upcoming section on the Jobs tab (all / nofm / dated)
+  const [upFilter, setUpFilter] = useState("all");   // v702: Upcoming section on the Jobs tab (v722: UpModel.FILTERS keys)
+  // v722 Upcoming view: the Simpro side (settings/upcomingSimpro, written only by upcomingPullDaily / upcomingPullNow),
+  // which row is open (inline job panel), and the + Add job form.
+  const [upPull, setUpPull] = useState(null);
+  const [upPullBusy, setUpPullBusy] = useState(false);
+  const [upOpen, setUpOpen] = useState("");
+  const [upAddOpen, setUpAddOpen] = useState(false);
+  const [upForm, setUpForm] = useState({ name: "", customer: "", city: "", start: "", foreman: "", notes: "" });
+  useEffect(() => {
+    if (tab !== "jobs" || mode === "commercial") return undefined;
+    const off = onSnapshot(doc(db, "settings", "upcomingSimpro"), snap => setUpPull(snap.exists() ? (snap.data() || {}) : {}), () => setUpPull({}));
+    return () => off();
+  }, [tab, mode]);
   const [planShow, setPlanShow] = useState("all");
   const [runBusy, setRunBusy] = useState("");          // automated doc being run now (v542)
   // v560: the TEST doc a Run now just made, per card ({ url, at }), so the card opens it until a newer
@@ -57579,6 +57797,12 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   const d = useMemo(() => odModel({ jobs, users, needs, upcoming, foreman, coordinator: coord, range, pto, simTotals, hours: phaseHrs, allJobs, now: new Date() }),
     [jobs, allJobs, users, needs, upcoming, mode, tick, foreman, coord, range, pto, simTotals, phaseHrs]); // eslint-disable-line
   const stageDiff = useMemo(() => odStageDiffs(stageSyncDoc, new Date()), [stageSyncDoc, tick]); // eslint-disable-line
+  // v722: the Upcoming list (every Upcoming board row + active jobs whose rough or finish hasn't started), ranked by
+  // hours left. Built from the whole company; the foreman / crew pick filters it where it's drawn.
+  const upModel = useMemo(() => {
+    if (mode === "commercial") return null;
+    try { return UpModel.buildUpcoming({ upcoming, jobs: d.allActive, pull: upPull, now: new Date() }); } catch (e) { return null; }
+  }, [upcoming, d, upPull, mode]); // eslint-disable-line
   // v629: the crew questions the OFFICE owes an answer on (asked of nobody, or of an admin). The Needs you
   // line used to count every open question, including ones out to a GC or a foreman.
   const qSplit = useMemo(() => odSplitQuestions(d.active, users, d.now), [d, users]); // eslint-disable-line
@@ -58000,8 +58224,10 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       d.crewGroups.filter(g => g.jobs.length).slice().sort((a, b) => b.jobs.length - a.jobs.length).forEach(g => {
         const open = jobsCrewOpen.has(g.crew.key);
         const ppl = g.crew.people.map(n => ({ n, k: d.allActive.filter(j => d.owns(j, n)).length })).filter(x => x.k).map(x => `${odFirst(x.n)} ${x.k}`).join(" · ");
-        out.push({ hdr: g.crew.label, sub: ppl || "nobody named on a job", n: g.jobs.length, waiting: waitingOf(g.jobs), key: g.crew.key, open });
-        if (open) sortList(g.jobs).forEach(j => out.push({ j }));
+        // v722: upcoming board rows with a foreman on this crew ("Upcoming · signed", light "Pending sign").
+        const cu = mode === "commercial" || !upModel ? { signed: [], pending: [] } : UpModel.crewUpcoming(upModel.rows, g.crew.people);
+        out.push({ hdr: g.crew.label, sub: ppl || "nobody named on a job", n: g.jobs.length, waiting: waitingOf(g.jobs), key: g.crew.key, open, upN: cu.signed.length, pendN: cu.pending.length });
+        if (open) { sortList(g.jobs).forEach(j => out.push({ j })); cu.signed.forEach(r => out.push({ up: r })); cu.pending.forEach(r => out.push({ up: r, pend: true })); }
       });
       if (d.noCrewJobs.length) { const open = jobsCrewOpen.has("__nocrew");
         out.push({ hdr: "No crew", sub: [...new Set(d.noCrewJobs.map(j => j.foreman || "Unassigned"))].join(", "), n: d.noCrewJobs.length, waiting: waitingOf(d.noCrewJobs), key: "__nocrew", open });
@@ -58029,34 +58255,98 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       return { n: cos.length, split: [send && `${send} to send`, wait.length && `${wait.length} waiting`].filter(Boolean).join(" · "), color: send ? OD_R : old ? OD_WARN : undefined };
     };
     const attnTop = d.attn.slice(0, 3);
-    // v702 Upcoming section (Koy 2026-12-02: "All i needd here is an upcoming section with all potential upcoming
-    // jobs from the upcoming board in CC ... whos theyw ould be ... I wannna be able to assign them to the foreman
-    // there too"). Every row of the Upcoming board (settings/upcoming_jobs, resi only), by job number. The foreman
-    // pick writes the row's own `foreman` field through App's onUpdateUpcoming (the board's own save), so the two
-    // always match and it carries over on Start as job. The crew line is that foreman's jr. foreman and lead from
-    // Settings › Team (odCrews).
-    const upAll = odUpcomingFor(upcoming, foreman, d.crewPick).map((u, i) => {
-      const m = String(u.name || "").trim().match(/^#?\s*(\d{3,6})\b\s*[-–:]?\s*(.*)$/);
-      return { u, i, no: m ? m[1] : "", nm: m ? (m[2] || String(u.name).trim()) : String(u.name || "").trim(), start: parseAnyDate(String(u.projectedStart || "").trim()), fu: parseAnyDate(String(u.lastFollowUp || "").trim()) };
-    }).sort((a, b) => (a.start && b.start) ? a.start - b.start : a.start ? -1 : b.start ? 1 : a.i - b.i);
-    const upNoFm = upAll.filter(r => !String(r.u.foreman || "").trim()), upDated = upAll.filter(r => r.start);
-    const upFor = (name) => mode === "commercial" ? 0 : odUpcomingFor(upcoming, name, null).length;
-    const upList = upFilter === "nofm" ? upNoFm : upFilter === "dated" ? upDated : upAll;
-    const upCrew = (fm) => { const c = String(fm || "").trim() ? d.crews.find(x => sameName(x.foreman, fm)) : null; if (!c) return null;
-      return [...c.members.filter(x => x.title === "jrforeman").map(x => [x.name, "jr. foreman"]), ...c.members.filter(x => x.title === "lead").map(x => [x.name, "lead"])]; };
-    const upLabel = (r) => r.no ? `#${r.no} · ${r.nm}` : r.nm || "this job";
+    // v722 Upcoming view (Koy 2026-12-03 call, mock-up v8, "okay lets do it"): "what's coming and how we tackle it".
+    // Every Upcoming board row (settings/upcoming_jobs) plus active jobs whose rough or finish hasn't started, ranked
+    // by Simpro hours left with the contract size beside it (dollars for admins, S / M / L / XL in Foreman view), the
+    // foreman and what Simpro has him booked on, the GC request (wants us M/D, Ready / Not ready, push-back) and
+    // the last touch. Tapping a row opens the one job panel (UpPanel) right under it; it writes the job card
+    // (writeJob → onUpdateJob) or the board row (onUpdateUpcoming, the board's own save). No sideways scroll.
+    // The v702 foreman pick stays on board rows. Built in upModel (UpModel.buildUpcoming); this only draws it.
+    const upM = upModel || { rows: [], done: [], verbalOff: [], pulledAt: "", errors: [] };
+    const upMine = (r) => { if (!foreman) return true; if (foreman === OD_NOFM) return !r.foreman; if (d.crewPick) return !!r.foreman && d.crewPick.people.some(n => sameName(n, r.foreman)); return !!r.foreman && sameName(r.foreman, foreman); };
+    const upAll = upM.rows.filter(upMine);
+    const upF = UpModel.FILTERS.find(x => x[0] === upFilter) || UpModel.FILTERS[0];
+    const upList = upAll.filter(upF[2]);
+    const upNoFm = upAll.filter(r => !r.foreman);
+    const upFor = (name) => mode === "commercial" ? 0 : upM.rows.filter(r => r.foreman && sameName(r.foreman, name)).length;
+    const upLabel = (r) => r.no ? `#${r.no} · ${r.name}` : r.name || "this job";
     const setUpFm = (r, fm) => {
-      if (!onUpdateUpcoming || !canManageUpcoming) return;
-      onUpdateUpcoming(r.u.id, { foreman: fm });
+      if (!onUpdateUpcoming || !canManageUpcoming || !r.u) return;
+      const by = (identity && identity.name) || "";
+      onUpdateUpcoming(r.u.id, { foreman: fm, ...UpModel.changeEntry(r.u, { text: fm ? `Foreman: ${fm}` : "Foreman cleared", by, src: "dashboard" }) });
       trackDash("dash_up_foreman", { set: !!fm });
       toast.success(fm ? `${odFirst(fm)} is on ${upLabel(r)}` : `Foreman cleared on ${upLabel(r)}`);
     };
     const upOpts = (cur) => { const l = (foremenList || []).slice(); if (cur && !l.some(n => sameName(n, cur))) l.push(cur); return l; };
-    const upStart = (r) => {
-      if (!r.start) return <span className="dim">No date</span>;
-      const days = Math.round((d.t0 - new Date(r.start.getFullYear(), r.start.getMonth(), r.start.getDate())) / OD_DAY);
-      return <>{odShort(r.start)}<small className={"pill2 " + (days > 0 ? "past" : r.u.startConfirmed ? "ok" : "est")}>{days > 0 ? `Passed ${days} d ago` : r.u.startConfirmed ? "Confirmed" : "Estimated"}</small></>;
+    const upEdit = canWrite && !fview;                         // admins, not in Foreman view
+    const upBy = (identity && identity.name) || "";
+    // The one job panel, for a list row (job or board row).
+    const upPanelFor = (r) => r.src === "job"
+      ? <UpPanel key={r.key + (r.j[r.phase + "Status"] || "")} rec={r.j} isJob phase={r.phase} wide canEdit={upEdit} canGc={upEdit} by={upBy} src="dashboard"
+          onPatch={(p, label) => { writeJob(r.j, p, label); trackDash("dash_up_save", { kind: "job" }); }}/>
+      : <UpPanel key={r.key} rec={r.u} isJob={false} phase="rough" wide canEdit={upEdit && canManageUpcoming && !!onUpdateUpcoming} canGc={upEdit && canManageUpcoming && !!onUpdateUpcoming} by={upBy} src="dashboard"
+          onPatch={(p, label) => { if (!onUpdateUpcoming) return; onUpdateUpcoming(r.u.id, p); toast.success(label); trackDash("dash_up_save", { kind: "board" }); }}/>;
+    const flipUp = (k) => { setUpOpen(cur => cur === k ? "" : k); trackDash("dash_tap", { list: "upcoming-row", tab }); };
+    const UP_KIND = { signed: ["Signed", "sig"], verbal: ["Verbal win", "vw"], out: ["Quote out", "grey"] };
+    const upSize = (r) => r.total == null ? "" : fview ? `Size ${UpModel.sizeBand(r.total)}` : odMoney(r.total);
+    const upHrs = (r) => r.hrsLeft == null ? <>—<small>{r.total != null ? upSize(r) : "No Simpro hours"}</small></>
+      : r.over ? <><b>0</b><small className="red">{Math.round(-r.hrsLeft)} hrs over</small>{upSize(r) ? <small>{upSize(r)}</small> : null}</>
+      : <><b>{Math.round(r.hrsLeft)}</b><small>hrs left{upSize(r) ? ` · ${upSize(r)}` : ""}</small></>;
+    const upComing = (r) => {
+      const ph = r.phase === "finish" ? "Finish" : "Rough";
+      const head = r.src === "job" ? `${ph}: ${UpModel.statusLabel(r.statusVal)}` : r.kind === "signed" ? `${ph} next` : "";
+      if (!r.start) return <>{head ? <b>{head}</b> : null}<small className="dim">No start date</small></>;
+      const days = Math.round((d.t0 - r.start) / OD_DAY);
+      return <>{head ? <b>{head}</b> : null}<span>{r.kind !== "signed" ? "Est. start " : "Start "}{odShort(r.start)}</span>
+        <small className={"pill2 " + (days > 0 ? "past" : r.confirmed ? "ok" : "est")}>{days > 0 ? `Passed ${days} d ago` : r.confirmed ? "Confirmed" : "Estimated"}</small></>;
     };
+    const upGc = (r) => {
+      const g = r.gcRequest;
+      if (!g) return <span className="dim">No word</span>;
+      return <>{r.wantsOn ? <b>Wants us {odShort(r.wantsOn)}</b> : null}<small>{g.what}</small>
+        <small className={"pill2 " + (g.ready === "ready" ? "ok" : "past")}>{g.ready === "ready" ? "Ready" : "Not ready"}</small>
+        {g.ready === "not_ready" && g.pushback ? <small>Pushing back: {g.pushback}</small> : null}</>;
+    };
+    const pullNow = async () => {
+      if (upPullBusy) return;
+      setUpPullBusy(true); trackDash("dash_up_pull", {});
+      try { const res = await httpsCallable(functions, "upcomingPullNow")({}); const r = (res && res.data) || {};
+        if (r.ok === false) toast.error(`Simpro pull failed: ${r.error || "try again"}`); else toast.success("Simpro read again");
+      } catch (e) { toast.error("Simpro pull failed. Try again in a minute."); }
+      setUpPullBusy(false);
+    };
+    const pulledAt = upM.pulledAt ? new Date(upM.pulledAt) : null;
+    const addUp = (item, label) => {
+      if (!onAddUpcoming || !canManageUpcoming) return;
+      onAddUpcoming({ ...item, gcLog: [UpModel.logEntry({ kind: "change", text: "Added to Upcoming from the dashboard", by: upBy, src: "dashboard" })] });
+      toast.success(label);
+      trackDash("dash_up_add", {});
+    };
+    const saveUpForm = () => {
+      const f = upForm, nm = String(f.name || "").trim();
+      if (!nm) { toast.error("Give it a job number and name, like #2701 - Smith Residence"); return; }
+      const dt = UpModel.toDate(f.start);
+      addUp({ name: nm, customer: String(f.customer || "").trim(), city: String(f.city || "").trim(), projectedStart: dt ? UpModel.mdy(dt) : "", startConfirmed: false, foreman: f.foreman || "", notes: String(f.notes || "").trim() }, `${nm} added to Upcoming`);
+      setUpForm({ name: "", customer: "", city: "", start: "", foreman: "", notes: "" }); setUpAddOpen(false);
+    };
+    // The jobs board: board rows with a foreman on a crew show under that crew (signed → "Upcoming · signed",
+    // quotes → "Pending sign"). Admin dashboard only; the crew's My Jobs is unchanged (Koy's default, flippable).
+    // One upcoming row under a crew on the jobs table; tap opens the same job panel under it.
+    const upCrewRow = (x) => { const r = x.up, k = "c" + r.key, open = upOpen === k; return (
+      <Fragment key={k}>
+        <div className={"tr " + (x.pend ? "pend" : "upj") + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => flipUp(k)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flipUp(k); } }}>
+          <span className="c nm"><b>{r.no ? "#" + r.no + " · " : ""}{r.name}</b><small>{[r.gc, x.pend ? (r.kind === "verbal" ? "Verbal win in Simpro" : "Quote out in Simpro") : ""].filter(Boolean).join(" · ")}</small></span>
+          <span className="c">{r.foreman || "—"}</span>
+          <span className="c st"><em className="pill" style={{ "--c": x.pend ? OD_GREY : OD_B }}>{x.pend ? "Pending sign" : "Upcoming · signed"}</em>{r.booked ? <small>{r.booked}</small> : null}</span>
+          <span className="c num">{r.hrsLeft != null ? <>{Math.max(0, Math.round(r.hrsLeft))}<small>hrs left</small></> : "—"}</span>
+          <span className="c">{r.gcRequest ? <>{r.wantsOn ? `Wants us ${odShort(r.wantsOn)}` : "GC asked"}<small className="sp">{r.gcRequest.ready === "ready" ? "Ready" : "Not ready"}</small></> : "—"}</span>
+          <span className="c num">—</span>
+          <span className="c">{r.start ? <>{odShort(r.start)} <small>{r.confirmed ? "confirmed" : "estimated"}</small></> : "—"}</span>
+          <span className="c">{r.last && r.last.date ? odShort(r.last.date) : "—"}</span>
+        </div>
+        {open && <div className="upx">{upPanelFor(r)}</div>}
+      </Fragment>); };
+    const crewUp = (people) => mode === "commercial" ? { signed: [], pending: [] } : UpModel.crewUpcoming(upM.rows, people);
     main = (<>
       <div className="od-head"><div><h1>Jobs</h1><p>{odPlural(d.active.length, "active job")}{fmLabel ? ` · ${fmLabel}` : ""} · tap a column to sort, a row to open the job</p></div></div>
       <div className="od-chips">
@@ -58092,8 +58382,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             <div className="tr hd"><H k="name">Job</H><H k="foreman">Foreman · Lead</H><H k="stage">Where it is</H><H k="days">Days in stage</H><H k="wait">Waiting on</H><H k="cos">COs</H><H k="next">Next date</H><H k="last">Last work</H></div>
             {tableRows.map(x => x.hdr ? (
               <button type="button" className={"tr grp" + (x.open ? " open" : "")} key={x.key} aria-expanded={x.open} onClick={() => flipCrew(x.key)}>
-                <span className="c nm"><b>{x.hdr}</b><small>{x.sub}</small></span><span className="c">{x.n} {x.n === 1 ? "job" : "jobs"}</span><span className="c st"></span><span className="c num"></span><span className="c">{x.waiting ? `${x.waiting} waiting` : "—"}</span><span className="c num"></span><span className="c"></span><span className="c">{x.open ? "Hide" : "Show"}</span>
-              </button>) : ((j) => { const s = d.secOf(j), nx = d.nextOf[j.id], la = d.lastAct[j.id], co = coCell(j), pw = planWaitingOn(j), nr = d.notReadyIds.has(j.id), wt = waitText(j, s), inote = inspNote(j, s), ds = daysOf(j), w = waitOf(j); return (
+                <span className="c nm"><b>{x.hdr}</b><small>{x.sub}</small></span><span className="c">{x.n} {x.n === 1 ? "job" : "jobs"}{x.upN || x.pendN ? <small className="upn">{[x.upN && `+ ${x.upN} upcoming`, x.pendN && `${x.pendN} pending sign`].filter(Boolean).join(" · ")}</small> : null}</span><span className="c st"></span><span className="c num"></span><span className="c">{x.waiting ? `${x.waiting} waiting` : "—"}</span><span className="c num"></span><span className="c"></span><span className="c">{x.open ? "Hide" : "Show"}</span>
+              </button>) : x.up ? upCrewRow(x) : ((j) => { const s = d.secOf(j), nx = d.nextOf[j.id], la = d.lastAct[j.id], co = coCell(j), pw = planWaitingOn(j), nr = d.notReadyIds.has(j.id), wt = waitText(j, s), inote = inspNote(j, s), ds = daysOf(j), w = waitOf(j); return (
               <button type="button" className="tr" key={j.id} onClick={() => openJob(j)}>
                 <span className="c nm"><b>{j.name}</b><small>{[j.simproNo && "#" + j.simproNo, j.address].filter(Boolean).join(" · ")}</small>{(jobsSort.key === "margin" || jobsSort.key === "hrs") && jobsCost ? <small className="cst">{(() => { const c = costOf(j); if (!c) return "Not in Job Costs"; return jobsSort.key === "margin" ? (c.m != null ? `Margin ${Math.round(c.m * 100)}%` : "No margin yet") : (c.h != null ? `Hours ${Math.round(c.h * 100)}% of bid` : "No hours bid"); })()}</small> : null}{pw.length ? <small className="flag">{pw.length > 1 ? `${pw.length} plans waiting` : "Plan waiting"}</small> : null}</span>
                 <span className="c">{j.foreman || "—"}{j.lead && !sameName(j.lead, j.foreman) ? <small className="ld">lead {odFirst(j.lead)}</small> : null}</span>
@@ -58110,34 +58400,68 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         </div>
       </div>}
       {mode !== "commercial" && (!jobsStage || jobsStage === "__up") && <div className="od-white od-pad od-upc">
-        <div className="od-ct">Upcoming<small>{odPlural(upAll.length, "job")} on the Upcoming board{fmLabel ? ` · ${fmLabel.replace(/ \(foreman or lead\)$/, "")}` : ""} · {upNoFm.length} with no foreman · {upDated.length} with a start date</small></div>
-        <div className="od-chips">
-          <button type="button" aria-pressed={upFilter === "all"} onClick={() => setUpFilter("all")}>All <span>{upAll.length}</span></button>
-          <button type="button" aria-pressed={upFilter === "nofm"} onClick={() => setUpFilter(upFilter === "nofm" ? "all" : "nofm")} style={{ "--c": OD_R }}><i/>No foreman <span>{upNoFm.length}</span></button>
-          <button type="button" aria-pressed={upFilter === "dated"} onClick={() => setUpFilter(upFilter === "dated" ? "all" : "dated")} style={{ "--c": OD_B }}><i/>Has a start date <span>{upDated.length}</span></button>
-        </div>
-        <div className="od-tablewrap">
-          <div className="od-table upc">
-            <div className="tr hd"><span className="c th">Job</span><span className="c th">Foreman</span><span className="c th">With him</span><span className="c th">Projected start</span><span className="c th">Where it stands</span><span className="c th">GC</span><span className="c th">Follow-up</span></div>
-            {upList.map(r => { const fm = String(r.u.foreman || "").trim(), crew = upCrew(fm); return (
-              <div className="tr" key={r.u.id}>
-                <span className="c nm"><b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.nm || "Untitled"}</b><small>{r.u.city || r.u.address || ""}</small></span>
-                <span className="c">{canManageUpcoming && onUpdateUpcoming
-                  ? <select className={"od-upfm" + (fm ? "" : " none")} value={fm} aria-label={`Foreman for ${upLabel(r)}`} onChange={e => setUpFm(r, e.target.value)}>
-                      <option value="">No foreman</option>
-                      {upOpts(fm).map(n => <option key={n} value={n}>{n}</option>)}
-                    </select>
-                  : (fm || <span className="dim">No foreman</span>)}</span>
-                <span className="c wrap">{!fm ? <span className="dim">Pick a foreman</span> : !crew ? <span className="dim">Not a crew on Settings › Team</span> : !crew.length ? <span className="dim">No jr. foreman or lead under him</span>
-                  : crew.map(([n, t]) => <small className="who" key={n}>{odFirst(n)} <em>{t}</em></small>)}</span>
-                <span className="c num">{upStart(r)}</span>
-                <span className="c wrap">{r.u.notes ? odText(r.u.notes) : <span className="dim">No notes</span>}</span>
-                <span className="c">{r.u.customer || "—"}</span>
-                <span className="c">{r.fu ? odShort(r.fu) : "—"}</span>
-              </div>); })}
-            {!upList.length && <div className="od-empty">{upAll.length ? "Nothing in this filter." : "Nothing on the Upcoming board."}</div>}
+        <div className="od-ct">Upcoming<small>{odPlural(upAll.length, "job")} coming up{fmLabel ? ` · ${fmLabel.replace(/ \(foreman or lead\)$/, "")}` : ""} · biggest hours left first · {upNoFm.length} with no foreman{pulledAt && !isNaN(pulledAt) ? ` · Simpro read ${odShort(pulledAt)} ${pulledAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : " · Simpro not read yet"}</small></div>
+        <div className="up-bar">
+          <div className="od-chips">
+            {UpModel.FILTERS.map(([k, l, fn]) => { const n = upAll.filter(fn).length; return k !== "all" && !n ? null
+              : <button type="button" key={k} aria-pressed={upFilter === k} onClick={() => setUpFilter(upFilter === k && k !== "all" ? "all" : k)} style={k === "notready" || k === "nofm" ? { "--c": OD_R } : k === "all" ? null : { "--c": OD_B }}>{k !== "all" ? <i/> : null}{l} <span>{n}</span></button>; })}
+          </div>
+          <div className="up-acts">
+            {canWrite && <button type="button" className="up-add" disabled={upPullBusy} onClick={pullNow}>{upPullBusy ? "Reading Simpro…" : "Pull from Simpro"}</button>}
+            {canManageUpcoming && onAddUpcoming && !fview && <button type="button" className={"up-add" + (upAddOpen ? "" : " on")} aria-expanded={upAddOpen} onClick={() => setUpAddOpen(v => !v)}>{upAddOpen ? "Close" : "+ Add job"}</button>}
           </div>
         </div>
+        {upAddOpen && canManageUpcoming && onAddUpcoming && <div className="up-form">
+          <label>Job # and name<input type="text" value={upForm.name} onChange={e => setUpForm(f => ({ ...f, name: e.target.value }))} placeholder="#2701 - Smith Residence"/></label>
+          <label>GC<input type="text" value={upForm.customer} onChange={e => setUpForm(f => ({ ...f, customer: e.target.value }))} placeholder="Builder or customer"/></label>
+          <label>City<input type="text" value={upForm.city} onChange={e => setUpForm(f => ({ ...f, city: e.target.value }))}/></label>
+          <label>Estimated start<input type="date" value={upForm.start} onChange={e => setUpForm(f => ({ ...f, start: e.target.value }))}/></label>
+          <label>Foreman<select value={upForm.foreman} onChange={e => setUpForm(f => ({ ...f, foreman: e.target.value }))}><option value="">No foreman</option>{upOpts("").map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+          <label>Where it stands<input type="text" value={upForm.notes} onChange={e => setUpForm(f => ({ ...f, notes: e.target.value }))} placeholder="Framing, permits, hole in the ground"/></label>
+          <div className="full"><button type="button" className="up-add on" onClick={saveUpForm}>Save to Upcoming</button><small>Saves to the Upcoming board in the app, same as its + Add.</small></div>
+        </div>}
+        <div className="od-table upc up2">
+          <div className="tr hd"><span className="c th">Job</span><span className="c th">Coming up</span><span className="c th">Hours left</span><span className="c th">Foreman</span><span className="c th">Contractor</span><span className="c th">Last touched</span></div>
+          {upList.map(r => { const open = upOpen === r.key, kd = UP_KIND[r.kind] || UP_KIND.out; return (
+            <Fragment key={r.key}>
+              <div className={"tr" + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => flipUp(r.key)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flipUp(r.key); } }}>
+                <span className="c nm"><b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.name || "Untitled"}</b>
+                  <small>{[r.gc, r.fromQuote && `from quote #${r.fromQuote}`].filter(Boolean).join(" · ")}</small>
+                  <small className={"pill2 " + kd[1]}>{kd[0]}</small></span>
+                <span className="c">{upComing(r)}</span>
+                <span className="c num">{upHrs(r)}</span>
+                <span className="c" onClick={e => e.stopPropagation()}>{r.src === "board" && canManageUpcoming && onUpdateUpcoming && !fview
+                  ? <select className={"od-upfm" + (r.foreman ? "" : " none")} value={r.foreman} aria-label={`Foreman for ${upLabel(r)}`} onChange={e => setUpFm(r, e.target.value)}>
+                      <option value="">No foreman</option>
+                      {upOpts(r.foreman).map(n => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  : (r.foreman ? <b>{r.foreman}</b> : <span className="red">No foreman</span>)}
+                  {r.booked ? <small>{r.booked}</small> : null}</span>
+                <span className="c">{upGc(r)}</span>
+                <span className="c">{r.last && r.last.date ? <>{odShort(r.last.date)}<small>{r.last.what}</small></> : <span className="dim">—</span>}</span>
+              </div>
+              {open && <div className="upx">{upPanelFor(r)}{r.src === "job" && onSelectJob ? <button type="button" className="up-add" onClick={() => goApp(r.j)}>Open the job card</button> : null}</div>}
+            </Fragment>); })}
+          {!upList.length && <div className="od-empty">{upAll.length ? "Nothing in this filter." : "Nothing coming up."}</div>}
+        </div>
+        {upM.verbalOff.length > 0 && <details className="up-fold">
+          <summary>Verbal wins in Simpro not on the Upcoming board <span>{upM.verbalOff.length}</span></summary>
+          {upM.verbalOff.map(q => <div className="vwrow" key={q.id}>
+            <span><b>#{q.id} · {q.name}</b><small>{[q.gc, q.status].filter(Boolean).join(" · ")}</small></span>
+            <span>{q.hrs != null ? `${Math.round(q.hrs)} hrs` : "—"}<small>{q.total != null ? (fview ? `Size ${UpModel.sizeBand(q.total)}` : odMoney(q.total)) : ""}</small></span>
+            <span>{q.modified ? (() => { const at = UpModel.toDate(q.modified); return at ? `Touched ${odShort(at)}` : ""; })() : ""}</span>
+            {canManageUpcoming && onAddUpcoming && !fview ? <button type="button" className="up-add" onClick={() => addUp({ name: `#${q.id} - ${q.name}`, customer: q.gc || "", notes: "Verbal win in Simpro" }, `#${q.id} · ${q.name} added to Upcoming`)}>Add to Upcoming</button> : <span/>}
+          </div>)}
+        </details>}
+        {upM.done.length > 0 && <details className="up-fold">
+          <summary>Converted or lost quotes <span>{upM.done.length}</span></summary>
+          {upM.done.map(x => <div className="vwrow" key={x.key}>
+            <span><b>Quote #{x.quoteNo} · {x.name}</b><small>{x.gc}</small></span>
+            <span className={x.out === "lost" ? "red" : ""}>{x.out === "converted" ? <>Converted to job<small>#{x.job.id} · {x.job.name}</small></> : "Lost"}</span>
+            <span>{x.at ? (() => { const at = UpModel.toDate(x.at); return at ? odShort(at) : ""; })() : ""}</span><span/>
+          </div>)}
+        </details>}
+        {upM.errors.length > 0 && canWrite ? <small className="up-err">Simpro pull: {upM.errors.slice(0, 3).join(" · ")}</small> : null}
       </div>}
     </>);
     const fmRows = [
@@ -58159,10 +58483,11 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       <div className="od-box light"><OdHBars rows={fmRows} empty="No foremen or leads set on jobs."/></div>
       {mode !== "commercial" && upAll.length > 0 && <>
         <Sec>Upcoming by foreman</Sec>
-        <div className="od-box light"><OdHBars rows={[
-          ...(upNoFm.length ? [{ name: "No foreman", note: upNoFm.length, v: upNoFm.length, color: OD_R, on: upFilter === "nofm", onClick: () => setUpFilter(upFilter === "nofm" ? "all" : "nofm") }] : []),
-          ...[...new Set(upAll.map(r => String(r.u.foreman || "").trim()).filter(Boolean))].map(fm => { const n = upAll.filter(r => sameName(r.u.foreman, fm)).length; return { name: fm, note: n, v: n, color: OD_A }; }).sort((a, b) => b.v - a.v),
-        ]} empty="Nothing on the Upcoming board."/></div>
+        {/* v722: hours lined up (Simpro hours left), weeks at 4 people. */}
+        <div className="od-box light"><OdHBars rows={UpModel.hoursByForeman(upAll).map(x => x.name
+          ? { name: x.name, note: `${x.hrs} hrs · ${x.weeks || "<1"} wk`, v: x.hrs, color: OD_A }
+          : { name: "No foreman", note: `${x.hrs} hrs · ${upNoFm.length} ${upNoFm.length === 1 ? "job" : "jobs"}`, v: x.hrs, color: OD_R, on: upFilter === "nofm", onClick: () => setUpFilter(upFilter === "nofm" ? "all" : "nofm") }).filter(x => x.v > 0 || x.name === "No foreman")} empty="No hours from Simpro yet."/></div>
+        <small className="up-note">Hours left from Simpro labor, weeks at 4 people on the job.</small>
       </>}
     </>);
   } else if (tab === "links") {
@@ -59208,6 +59533,13 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
               {!d.fmName(j) && d.suggestFm(j) && <button type="button" className="od-act" onClick={() => reassign(j, d.suggestFm(j))}>Reassign to {d.suggestFm(j)} (Simpro technician)</button>}
             </div>
           )}
+          {/* v722: the one job panel (Upcoming view): start + estimated / confirmed when rough or finish hasn't started,
+              the GC request and the dated notes log, saving to this job card. */}
+          {mode !== "commercial" && j.division !== "commercial" && (() => { const ph = UpModel.phaseOf(j); return <>
+            <div className="od-sh">{ph ? `Upcoming · ${ph === "finish" ? "finish" : "rough"} next` : "GC request and notes"}</div>
+            <UpPanel key={j.id + ":" + (ph || "") + ":" + (ph ? j[ph + "Status"] || "" : "")} rec={j} isJob phase={ph || "rough"} showStart={!!ph} canEdit={canWrite && !fview} canGc={canWrite && !fview}
+              by={(identity && identity.name) || ""} src="dashboard" onPatch={(p, label) => { writeJob(j, p, label); trackDash("dash_up_save", { kind: "sheet" }); }}/>
+          </>; })()}
           {j.statusUpdate ? <div className="od-note"><small>Status update{j.statusUpdateBy ? " · " + j.statusUpdateBy : ""}</small>{odText(j.statusUpdate)}</div> : null}
           {(j.roughWaitingOn || j.finishWaitingOn) ? <div className="od-note"><small>Waiting on</small>{[j.roughWaitingOn && `Rough: ${odText(j.roughWaitingOn)}`, j.finishWaitingOn && `Finish: ${odText(j.finishWaitingOn)}`].filter(Boolean).join(" · ")}</div> : null}
           {planWaitingOn(j).length > 0 && <><div className="od-sh">Plans waiting to be filed <span>{planWaitingOn(j).length}</span></div><Rows rows={planWaitingOn(j).map(f => ({ title: f.filename || PLAN_LABEL[f.type] || "Plan", sub: odText(f.summary), right: `${planAge(f)} d`, color: OD_R, icon: "fileText", onClick: () => setSheet({ kind: "plan", id: f.id }) }))}/></>}
@@ -59358,7 +59690,7 @@ if (IS_DASH_PAGE) {
     if (th) th.setAttribute("content", "#F3F5F8");
   } catch (e) {}
 }
-function DashPage({ ok, jobs, allJobs, users, needs, upcoming, identity, mode, setMode, canCommercial, onUpdateJob, onOpenJob, actions, onUpdateUpcoming, canManageUpcoming, foremenList }) {
+function DashPage({ ok, jobs, allJobs, users, needs, upcoming, identity, mode, setMode, canCommercial, onUpdateJob, onOpenJob, actions, onUpdateUpcoming, onAddUpcoming, canManageUpcoming, foremenList }) {
   useEffect(() => { try { document.title = "Dashboard · Homestead Electric"; } catch (e) {} }, []);
   // v594: a job opens right here on the real job card, on the tab asked for; no reload, Close comes back.
   const openJob = (job, section) => { if (onOpenJob) onOpenJob(job, section); };
@@ -59405,7 +59737,7 @@ function DashPage({ ok, jobs, allJobs, users, needs, upcoming, identity, mode, s
         </span>
       </div>
       {ok ? (
-        <OdBoundary><OfficeDash jobs={jobs} allJobs={allJobs} users={users} needs={needs} upcoming={upcoming} identity={identity} mode={mode} onSelectJob={openJob} onOpenApp={openApp} onUpdateJob={onUpdateJob} onUpdateUpcoming={onUpdateUpcoming} canManageUpcoming={canManageUpcoming} foremenList={foremenList}/></OdBoundary>
+        <OdBoundary><OfficeDash jobs={jobs} allJobs={allJobs} users={users} needs={needs} upcoming={upcoming} identity={identity} mode={mode} onSelectJob={openJob} onOpenApp={openApp} onUpdateJob={onUpdateJob} onUpdateUpcoming={onUpdateUpcoming} onAddUpcoming={onAddUpcoming} canManageUpcoming={canManageUpcoming} foremenList={foremenList}/></OdBoundary>
       ) : (
         <div className="od-private">
           <b>This page is private.</b>
@@ -68193,8 +68525,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-04 · App SW version: v721
+**Last manifest update:** 2026-12-04 · App SW version: v722
 ---
+
+- **Dashboard Upcoming: ranked by hours left, Simpro quote status and bookings, one job panel with the GC request and a dated notes log that syncs with the job card, + Add job, upcoming and pending-sign rows under each crew** · 'in-flight 2026-12-04' · 'SW v722' · 'src/upcomingModel.js' · 'UpModel' · 'UpPanel' · 'OfficeDash' · 'functions/upcomingPull.js' · 'upcomingPullDaily' · 'upcomingPullNow' · 'settings/upcomingSimpro' · 'scripts/upcoming-model-test.js' · Koy's Dec 3 call (mock-up claude.ai/artifact/81RmBiaR6SwWLYp5jZir1L, v8): *"we need to be able to see the entire upcoming without having to scroll to the right"*, *"we need to be able to add jobs to the upcoming. That will sync over to the main app"*, *"That goes for anything, really"*, *"the gc asked and the not ready or ready need to go hand in hand ... also should be able to assign a date they requested us"*, *"it should just go in as a potential one until it's confirmed"*, *"The book should just go strictly off of what's scheduled in Simpro"*, then *"okay lets do it"*. **List** (/dashboard › Jobs, under the jobs table, resi only, replaces the v702 table): every Upcoming board row plus every active job whose rough or finish hasn't started ('phaseOf'), ranked by Simpro hours left (estimate, or revised, minus used; a quote's estimate), with the contract total ex tax beside it (Foreman view: S under $50k, M, L $100k+, XL $250k+). Six columns, no sideways scroll (stacks on a phone): Job (number · name, GC, Signed / Verbal win / Quote out), Coming up (phase, the job card's status, start M/D with Estimated / Confirmed / Passed N d ago; a quote says Est. start), Hours left (0 and N hrs over when over the bid), Foreman (the v702 pick on board rows; under it "Booked N days in Simpro next 2 weeks · next Fri 12/4" from Simpro schedules only, this job's own days left out), Contractor (Wants us M/D, what, Ready / Not ready, pushing back on), Last touched. Chips: All, Finish coming, Rough coming, Verbal win, GC not ready, No foreman. The foreman / crew filter applies. **Job panel ('UpPanel')**, the same one in a row's inline fold, under a crew on the jobs table, in the job sheet and on the job card in the app: status (the job card's own values and patch, 'statusPatch' = the card's select) + start date + **Confirmed by the GC**; a date stays Estimated until the box is ticked or the status is Start Date Set / Scheduled ('startPatch' follows odStartPatch: saving a date never confirms it, unticking turns Start Date Set / Scheduled back to Awaiting Start Date). GC request as one flow: what they want, the date they want us, Ready / Not ready, the push-back when not ready ('requestPatch' refuses a missing piece). Notes and log: Add note, Talked to GC; status, date and foreman changes are logged too. Data, on the job ('data.gcRequest', 'data.gcLog') or the board row (same names): 'gcRequest {askedAt, by, what, wantsOn YYYY-MM-DD, ready ready|not_ready, pushback}' (a new one replaces it; the old one stays in the log), 'gcLog [{id, at, by, kind request|note|contact|change, text, src dashboard|app}]', newest 80 kept. Promote to a job or a quote carries both. Writes: jobs through the dashboard's 'writeJob' (App.updateJob patch, version lock, Undo); board rows through 'onUpdateUpcoming' (the board's own save). Dashboard edits are admins only and never in Foreman view; on the job card admins, foremen and jr. foremen can add requests and notes, everyone else reads. **+ Add job** adds a row to the Upcoming board ('onAddUpcoming' → blankUpcoming + setUpcoming + saveAllUpcoming, 'pipeline.manage'). **Simpro (read-only)**: 'upcomingPullDaily' (5:55 AM Denver) and **Pull from Simpro** ('upcomingPullNow', app key) write one doc, 'settings/upcomingSimpro': verbal-win quotes (status 428), each board number read as both a quote and a job and matched by name (#1331 is the Becker job, not quote 1331), archived quotes (72) checked for a job whose ConvertedFromQuote is the quote (converted → the job's hours and the fold; still closed with no job → Lost; reopened → Quote out), hours and totals for the app's not-started jobs, and Simpro schedules for the next 14 days. Folds: **Verbal wins in Simpro not on the Upcoming board** (Add to Upcoming) and **Converted or lost quotes**. **Jobs table**: each crew header adds "+ N upcoming · N pending sign"; opened, the crew lists its board rows with a foreman on the crew as **Upcoming · signed** or a light **Pending sign** row (admin dashboard only; the crew's My Jobs unchanged, Koy can flip that). Right rail **Upcoming by foreman** in hours and weeks at 4 people. Test 'scripts/upcoming-model-test.js' (prebuild, 51 checks). Guides 'dashboard.html', 'jobinfo.html'. Deploy-functions: upcomingPullDaily,upcomingPullNow. **Why it won't lose data:** 'gcRequest' and 'gcLog' are new optional fields inside a job's 'data' and on Upcoming rows (the loader spreads 'data', 'normalizeJob' keeps unknown fields, the Upcoming list is saved whole as before); every job write is a patch through the existing save with Undo, every board write is the board's own debounced save; the functions only read Simpro and write the new 'settings/upcomingSimpro' doc; no rule, loader, existing field or Simpro record changed.
 
 - **Year in Review cards fit the screen** · 'in-flight 2026-12-04' · 'SW v721' · 'src/YearReview.js' · 'FitCard' · Koy, 2026-12-04: *"when i click a guys year reveiw card i cant see the top and bottom without scrolling up and down"*. Each card in the Year in Review deck (My Day and Crew stats) now measures itself and shrinks to fit the space between the top bar and Previous / Next: the content is laid out 1/s wider and scaled by s, so it keeps the card's full width, with s found by halving between 0.45 and 1 (redone on resize and rotation, ResizeObserver plus window resize). Long lists are denser: Behind the scenes rows go two to a line past 8, the rank and leaderboard grids go three across. A card that still wouldn't fit at 0.45 scrolls as before. Display only. **Why it won't lose data:** no data, rule, function or save path touched.
 
@@ -83690,6 +84024,13 @@ function App() {
             if (!can(identity,"pipeline.manage")) return;
             const next = upcoming.map(u => u.id === id ? { ...u, ...patch } : u);
             setUpcoming(next); saveAllUpcoming(next);
+          }}
+          onAddUpcoming={(item) => {
+            // v722: the dashboard's + Add job / Add to Upcoming. A new row on the same list, same save as the board's + Add.
+            if (!can(identity,"pipeline.manage")) return;
+            const row = { ...blankUpcoming(), ...item };
+            const next = [row, ...upcoming];
+            setUpcoming(next); saveAllUpcoming(next);
           }}/>
         {dashOk && <MtgQuickAdd identity={myLiveRec} jobs={allJobs} job={selected && selected.id ? selected : null} place="dash"/>}
         {dashOk && <>
@@ -85209,6 +85550,8 @@ function App() {
             if(u.projectedStart) j.roughProjectedStart=u.projectedStart;
             if(u.startConfirmed) j.roughStartConfirmed=true;
             if(Array.isArray(u.photos)&&u.photos.length) j.photos=u.photos;
+            if(u.gcRequest) j.gcRequest=u.gcRequest;   // v722: the GC request and its dated log ride along
+            if(Array.isArray(u.gcLog)&&u.gcLog.length) j.gcLog=u.gcLog;
             const prevUpcoming=upcoming;
             const next=upcoming.filter(x=>x.id!==u.id);
             setAllJobs(js=>[j,...js]); setSelected(j); setUpcoming(next);
@@ -85224,6 +85567,8 @@ function App() {
             if(u.projectedStart) j.roughProjectedStart=u.projectedStart;
             if(u.startConfirmed) j.roughStartConfirmed=true;
             if(Array.isArray(u.photos)&&u.photos.length) j.photos=u.photos;
+            if(u.gcRequest) j.gcRequest=u.gcRequest;   // v722: the GC request and its dated log ride along
+            if(Array.isArray(u.gcLog)&&u.gcLog.length) j.gcLog=u.gcLog;
             j.type="quote"; j.quoteNumber=nextQuoteNumber(allJobs);
             const prevUpcoming=upcoming;
             const next=upcoming.filter(x=>x.id!==u.id);

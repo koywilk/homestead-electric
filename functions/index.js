@@ -5095,6 +5095,40 @@ exports.dailySimproTotals = functions
   }));
 
 // ─────────────────────────────────────────────────────────────
+// SCHEDULED — every day 5:55am Mountain Time (v722, Koy 2026-12-03 "okay lets do it")
+// The dashboard's Upcoming view: Simpro quote status (verbal win / signed / out / converted / lost),
+// hours left and contract size for the Upcoming board's rows and the app's jobs whose finish has not
+// started, and who is booked in Simpro over the next 14 days ("The book should just go strictly off of
+// what's scheduled in Simpro"). READ-ONLY on Simpro and on jobs (field mask). Writes ONE doc,
+// settings/upcomingSimpro. upcomingPullNow is the dashboard's "Pull now" (app key).
+// ─────────────────────────────────────────────────────────────
+const _upcomingPull = require("./upcomingPull.js");
+async function runUpcomingPullJob() {
+  const [up, snap] = await Promise.all([
+    db.doc("settings/upcoming_jobs").get(),
+    db.collection("jobs").select("data.simproNo", "data.type", "data.archived", "data.deleted", "data.roughStatus", "data.finishStatus", "data.division").get(),
+  ]);
+  const upcomingItems = up.exists && Array.isArray((up.data() || {}).items) ? up.data().items : [];
+  const appJobs = snap.docs.map(d => ((d.data() || {}).data || {})).filter(j => j.division !== "commercial");
+  const out = await _upcomingPull.runUpcomingPull({ get: _simproGetJson, upcomingItems, appJobs, now: new Date() });
+  await db.doc("settings/upcomingSimpro").set(out);
+  functions.logger.info("upcomingPull", { ...out.counts, errors: out.errors.length });
+  return { ok: true, ...out.counts, errors: out.errors.length };
+}
+exports.upcomingPullDaily = functions
+  .runWith({ timeoutSeconds: 300, memory: "512MB" })
+  .pubsub.schedule("55 5 * * *")
+  .timeZone(TZ)
+  .onRun(() => stampAutoRun("feedUpcoming", runUpcomingPullJob).then(() => null));
+exports.upcomingPullNow = functions
+  .runWith({ timeoutSeconds: 300, memory: "512MB" })
+  .https.onCall(async (data) => {
+    requireAppKey(data);
+    try { return await stampAutoRun("feedUpcoming", runUpcomingPullJob); }
+    catch (e) { functions.logger.error("[upcomingPull] manual pull failed", { error: e.message }); return { ok: false, error: e.message }; }
+  });
+
+// ─────────────────────────────────────────────────────────────
 // SCHEDULED — Friday 6:00am Mountain Time
 // Weekly Strategy/Scheduling Meeting pre-fill — writes this week's doc
 // "Friday Strategy Prep — <date>" to the Meeting Prep / Friday Strategy Drive folder, styled like a Docs

@@ -1,0 +1,265 @@
+// upcomingModel.js — the dashboard's Upcoming view, its pure half (SW v722, Koy 2026-12-03).
+//
+// Koy on the call (relayed): "we need to be able to see the entire upcoming without having to scroll to
+// the right" · "we need to be able to add jobs to the upcoming. That will sync over to the main app." ·
+// biggest roughs / finishes not started ranked by hours left with contract size beside it · who's running
+// each and whether that crew is booked elsewhere ("The book should just go strictly off of what's scheduled
+// in Simpro") · contractor requests: "the gc asked and the not ready or ready need to go hand in hand ...
+// also should be able to assign a date they requested us" · "everything needs to be dated" · quote status
+// (verbal win / signed / out; converted to a job or lost drop to a fold) · signed jobs and quotes with a
+// foreman show under that foreman on the jobs board · a date stays Estimated until it is confirmed ·
+// "I really love how easy it is to look at right now".
+//
+// Sources: settings/upcoming_jobs.items (the Upcoming board), the app's live jobs, and
+// settings/upcomingSimpro (functions/upcomingPull.js, read-only on Simpro, nightly + Pull now).
+// GC request + log live ON the record itself (a job, or an Upcoming board row), so the dashboard and the
+// main app read and write the same thing:
+//   gcRequest: { askedAt, by, what, wantsOn: "YYYY-MM-DD", ready: "ready"|"not_ready", pushback }
+//   gcLog:     [{ id, at, by, kind: "request"|"note"|"contact"|"change", text, src: "dashboard"|"app" }]
+//
+// Pure, CommonJS, no React, no Firebase. scripts/upcoming-model-test.js drives this exact file.
+"use strict";
+
+const LOG_CAP = 80;
+const STARTED = ["inprogress", "complete", "invoice"];
+// The statuses the Upcoming panel offers (work not started yet, plus In Progress to start it).
+// Values and labels are the job card's own (ROUGH_STATUSES / FINISH_STATUSES).
+const UP_STATUSES = [
+  ["waiting_date", "Awaiting Start Date"], ["date_confirmed", "Start Date Set"], ["scheduled", "Scheduled"],
+  ["waiting", "On Hold"], ["inprogress", "In Progress"],
+];
+const statusLabel = (v) => (UP_STATUSES.find(x => x[0] === v) || [null, v ? String(v) : "No status set"])[1];
+
+const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
+// "Keegan Wilkinson" = "keegan wilkinson" = "Keegan W." (first name + last initial).
+function sameName(a, b) {
+  const x = norm(a), y = norm(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const xs = x.split(" "), ys = y.split(" ");
+  if (xs[0] !== ys[0]) return false;
+  if (xs.length === 1 || ys.length === 1) return false;
+  return xs[xs.length - 1][0] === ys[ys.length - 1][0];
+}
+
+function rowNo(name) { const m = String(name || "").trim().match(/^#?\s*(\d{3,6})\b/); return m ? m[1] : ""; }
+function rowTitle(name) { return String(name || "").trim().replace(/^#?\s*\d{3,6}\s*[-–:]?\s*/, "") || String(name || "").trim(); }
+const jobNo = (j) => String((j && j.simproNo) || "").replace(/^#/, "").trim();
+
+// Dates: "12/1/2026", "2026-12-01", ISO strings → local Date (date only). Bad input → null.
+function toDate(v) {
+  if (!v) return null;
+  if (v instanceof Date) return isNaN(v) ? null : new Date(v.getFullYear(), v.getMonth(), v.getDate());
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (m) { const y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; return new Date(y, +m[1] - 1, +m[2]); }
+  return null;
+}
+const ymd = (d) => d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : "";
+const mdy = (d) => d ? `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}` : "";
+const short = (d) => d ? `${d.getMonth() + 1}/${d.getDate()}` : "";
+
+// Contract size: dollars for admins, a band in Foreman view.
+function sizeBand(total) {
+  if (total == null || !isFinite(total)) return "";
+  return total >= 250000 ? "XL" : total >= 100000 ? "L" : total >= 50000 ? "M" : "S";
+}
+
+// Which phase a job is waiting on: rough not started → rough; rough done and finish not started →
+// finish; anything else (rough under way, finish under way or done) → null (not upcoming).
+function phaseOf(j) {
+  if (!j) return null;
+  const rs = String(j.roughStatus || ""), fs = String(j.finishStatus || "");
+  if (STARTED.includes(fs)) return null;
+  if (rs === "complete" || rs === "invoice") return "finish";
+  if (rs === "inprogress") return null;
+  return "rough";
+}
+// A job's start for a phase: the projected start, estimated unless confirmed (the box, or a status that
+// means confirmed). Koy 2026-12-03: "it should just go in as a potential one until it's confirmed".
+function startOf(j, ph) {
+  if (!j || !ph) return { date: null, confirmed: false };
+  const st = j[ph + "Status"], date = toDate(j[ph + "ProjectedStart"]) || (["date_confirmed", "scheduled"].includes(st) ? toDate(j[ph + "StatusDate"]) : null);
+  return { date, confirmed: !!(j[ph + "StartConfirmed"] || st === "date_confirmed" || st === "scheduled") };
+}
+
+// The job card's own status change (App.js rough / finish status select), for the statuses the panel offers.
+function statusPatch(j, ph, v) {
+  const P = (k) => ph + k, cur = j || {};
+  const hasDate = ["date_confirmed", "scheduled", "inprogress"].includes(v);
+  const p = {
+    [P("Status")]: v, [P("OnHold")]: v === "waiting", [P("Scheduled")]: v === "scheduled",
+    [P("StartConfirmed")]: v === "date_confirmed" ? true : (["scheduled", "inprogress", "waiting"].includes(v) ? !!cur[P("StartConfirmed")] : false),
+    [P("StatusDate")]: hasDate ? (cur[P("StatusDate")] || "") : "",
+  };
+  if (v === "scheduled") p[P("DepositDismissed")] = false;
+  return p;
+}
+// A start date + the confirmed box (odStartPatch's rule): saving a date never confirms it on its own.
+function startPatch(j, ph, { date = "", confirmed = false } = {}) {
+  const st = ph + "Status", cf = ph + "StartConfirmed", ps = ph + "ProjectedStart";
+  const p = {}, d = toDate(date);
+  p[ps] = d ? mdy(d) : "";
+  if (confirmed) { p[cf] = true; if (!["scheduled", "inprogress"].includes(j && j[st])) p[st] = "date_confirmed"; }
+  else { p[cf] = false; if (["date_confirmed", "scheduled"].includes(j && j[st])) p[st] = "waiting_date"; else if (d && !(j && j[st])) p[st] = "waiting_date"; }
+  return p;
+}
+// Same for an Upcoming board row (projectedStart / startConfirmed).
+function rowStartPatch({ date = "", confirmed = false } = {}) {
+  const d = toDate(date);
+  return { projectedStart: d ? mdy(d) : "", startConfirmed: !!(confirmed && d) };
+}
+
+// ── GC request + log ──────────────────────────────────────────────────────────
+let _n = 0;
+const entryId = (now) => `g${now.getTime().toString(36)}${(++_n).toString(36)}`;
+function logEntry({ kind, text, by, src, now = new Date() }) {
+  return { id: entryId(now), at: now.toISOString(), by: String(by || "").trim(), kind, text: String(text || "").trim().slice(0, 600), src: src === "app" ? "app" : "dashboard" };
+}
+const capLog = (a) => (a.length > LOG_CAP ? a.slice(a.length - LOG_CAP) : a);
+// One step (Koy: "you click gc asked, then say what they want, and then you can click ready or not ready
+// and what to push back on ... should be able to assign a date they requested us"). Returns the patch or
+// { error } when a required part is missing.
+function requestPatch(rec, { what, wantsOn, ready, pushback = "", by, src, now = new Date() }) {
+  const w = String(what || "").trim(), d = toDate(wantsOn);
+  if (!w) return { error: "Say what they want." };
+  if (!d) return { error: "Pick the date they want us." };
+  if (ready !== "ready" && ready !== "not_ready") return { error: "Pick Ready or Not ready." };
+  const pb = ready === "not_ready" ? String(pushback || "").trim() : "";
+  if (ready === "not_ready" && !pb) return { error: "Say what we're pushing back on." };
+  const gcRequest = { askedAt: now.toISOString(), by: String(by || "").trim(), what: w.slice(0, 300), wantsOn: ymd(d), ready, pushback: pb.slice(0, 400) };
+  const text = `${w}, wants us ${short(d)} · ${ready === "ready" ? "Ready" : "Not ready, pushing back: " + pb}`;
+  return { gcRequest, gcLog: capLog([...(Array.isArray(rec && rec.gcLog) ? rec.gcLog : []), logEntry({ kind: "request", text, by, src, now })]) };
+}
+// Flip ready / not ready on the current request (with what we push back on).
+function readyPatch(rec, { ready, pushback = "", by, src, now = new Date() }) {
+  const cur = rec && rec.gcRequest;
+  if (!cur) return { error: "No GC request yet." };
+  if (ready !== "ready" && ready !== "not_ready") return { error: "Pick Ready or Not ready." };
+  const pb = ready === "not_ready" ? String(pushback || "").trim() : "";
+  if (ready === "not_ready" && !pb) return { error: "Say what we're pushing back on." };
+  const gcRequest = { ...cur, ready, pushback: pb };
+  return { gcRequest, gcLog: capLog([...(rec.gcLog || []), logEntry({ kind: "request", text: ready === "ready" ? "Now ready" : "Not ready, pushing back: " + pb, by, src, now })]) };
+}
+function notePatch(rec, { kind = "note", text, by, src, now = new Date() }) {
+  const t = String(text || "").trim();
+  if (!t) return { error: "Write the note first." };
+  return { gcLog: capLog([...(Array.isArray(rec && rec.gcLog) ? rec.gcLog : []), logEntry({ kind: kind === "contact" ? "contact" : "note", text: t, by, src, now })]) };
+}
+// A change made from the panel (status, date, foreman) also lands in the log, dated, so both places show it.
+function changeEntry(rec, { text, by, src, now = new Date() }) {
+  return { gcLog: capLog([...(Array.isArray(rec && rec.gcLog) ? rec.gcLog : []), logEntry({ kind: "change", text, by, src, now })]) };
+}
+// Last touched: the newest log entry, else the board row's last follow-up.
+function lastTouched(rec) {
+  const log = Array.isArray(rec && rec.gcLog) ? rec.gcLog : [];
+  const newest = log.reduce((m, e) => (e && e.at && (!m || e.at >= m.at) ? e : m), null);
+  if (newest) return { date: toDate(newest.at.slice(0, 10)), what: newest.kind === "request" ? "GC request" : newest.kind === "contact" ? "Talked to GC" : newest.kind === "change" ? "Changed" : "Note" };
+  const fu = toDate(rec && rec.lastFollowUp);
+  return fu ? { date: fu, what: "Follow-up" } : { date: null, what: "" };
+}
+
+// "Booked elsewhere" from Simpro (settings/upcomingSimpro.booked): the person's booked days in the next
+// two weeks that aren't this job.
+function bookedText(booked, person, ownNo) {
+  if (!person) return "";
+  const key = Object.keys(booked || {}).find(k => sameName(k, person));
+  const days = key ? (booked[key] || []).filter(x => x && x.d && String(x.job || "") !== String(ownNo || "")) : [];
+  const uniq = [...new Set(days.map(x => x.d))];
+  if (!uniq.length) return "Nothing booked in Simpro next 2 weeks";
+  const first = toDate(uniq[0]), dow = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][first.getDay()];
+  return `Booked ${uniq.length} ${uniq.length === 1 ? "day" : "days"} in Simpro next 2 weeks · next ${dow} ${short(first)}`;
+}
+
+// ── The list ──────────────────────────────────────────────────────────────────
+// upcoming: settings/upcoming_jobs.items · jobs: the app's live residential jobs · pull: settings/upcomingSimpro.
+function buildUpcoming({ upcoming = [], jobs = [], pull = null, now = new Date() }) {
+  const P = pull || {}, Q = P.quotes || {}, SJ = P.jobs || {}, BOARD = P.board || {};
+  const rows = [], done = [];
+  const appNos = new Set((jobs || []).map(jobNo).filter(Boolean));
+  const boardNos = new Set();
+  (upcoming || []).filter(u => u && !u.archived).forEach(u => {
+    const no = rowNo(u.name), b = BOARD[u.id] || null;
+    if (no) boardNos.add(no);
+    if (no && appNos.has(no) && (!b || b.kind === "job")) return;   // the job is already in the app; its own row shows below
+    const q = b && b.kind === "quote" ? Q[b.no] : null, sj = b && b.kind === "job" ? SJ[b.no] : null;
+    let kind = b && b.kind === "job" ? "signed" : q ? q.kind : "out";
+    let convertedJob = null;
+    if (q && q.converted) { convertedJob = SJ[q.converted.id] || { id: q.converted.id, name: q.converted.name }; }
+    if (q && (q.converted || q.lost)) {
+      done.push({ key: "q" + q.id, quoteNo: q.id, name: rowTitle(u.name), gc: u.customer || q.gc || "", out: q.converted ? "converted" : "lost", job: q.converted || null, at: q.modified || "" });
+      if (!q.converted) return;                    // lost: only in the fold
+      kind = "signed";                              // converted: the job is real upcoming work
+    }
+    if (kind === "archived") kind = "out";
+    const rec = convertedJob && convertedJob.hrsEst != null ? convertedJob : sj;
+    const hrs = rec ? (rec.hrsEst != null ? Math.round((rec.hrsEst - (rec.hrsUsed || 0)) * 10) / 10 : null) : q ? q.hrs : null;
+    const total = rec ? rec.total : q ? q.total : null;
+    const start = toDate(u.projectedStart);
+    rows.push({
+      key: "u" + u.id, src: "board", u, j: null, no: convertedJob ? String(convertedJob.id) : no, fromQuote: convertedJob ? no : "",
+      name: convertedJob && convertedJob.name ? convertedJob.name : rowTitle(u.name), gc: u.customer || (q && q.gc) || "",
+      kind, simproStatus: q ? q.status : sj ? sj.status : "", phase: "rough", statusVal: "", start, confirmed: !!(u.startConfirmed && start),
+      hrsLeft: hrs, total: total == null ? null : total, foreman: String(u.foreman || "").trim(), notes: u.notes || "",
+      gcRequest: u.gcRequest || null, gcLog: Array.isArray(u.gcLog) ? u.gcLog : [], last: lastTouched(u),
+    });
+  });
+  (jobs || []).forEach(j => {
+    if (!j || j.archived || j.deleted || j.type === "quote" || j.tempPed || j.quickJob) return;
+    const ph = phaseOf(j);
+    if (!ph) return;
+    const no = jobNo(j), sj = SJ[no] || null, s = startOf(j, ph);
+    rows.push({
+      key: "j" + j.id, src: "job", u: null, j, no, fromQuote: "", name: String(j.name || "").trim(), gc: String(j.gc || "").trim(),
+      kind: "signed", simproStatus: sj ? sj.status : "", phase: ph, statusVal: String(j[ph + "Status"] || ""), start: s.date, confirmed: s.confirmed,
+      hrsLeft: sj && sj.hrsEst != null ? Math.round((sj.hrsEst - (sj.hrsUsed || 0)) * 10) / 10 : null, total: sj ? sj.total : null,
+      foreman: String(j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "",
+      gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j),
+    });
+  });
+  rows.forEach(r => {
+    r.over = r.hrsLeft != null && r.hrsLeft < 0;
+    r.passed = !!(r.start && r.start < new Date(now.getFullYear(), now.getMonth(), now.getDate()));
+    r.booked = r.foreman ? bookedText(P.booked, r.foreman, r.no) : "";
+    r.wantsOn = r.gcRequest ? toDate(r.gcRequest.wantsOn) : null;
+  });
+  rows.sort((a, b) => {
+    const x = a.hrsLeft == null ? -1e9 : a.hrsLeft < 0 ? -1 : a.hrsLeft, y = b.hrsLeft == null ? -1e9 : b.hrsLeft < 0 ? -1 : b.hrsLeft;
+    return y - x || String(a.name).localeCompare(String(b.name));
+  });
+  // Verbal wins in Simpro that are on neither the board nor the app.
+  const verbalOff = Object.values(Q).filter(q => q && q.kind === "verbal" && !boardNos.has(q.id) && !appNos.has(q.id))
+    .sort((a, b) => (b.hrs || 0) - (a.hrs || 0));
+  return { rows, done, verbalOff, pulledAt: P.at || "", errors: Array.isArray(P.errors) ? P.errors : [] };
+}
+
+const FILTERS = [
+  ["all", "All", () => true],
+  ["finish", "Finish coming", r => r.phase === "finish"],
+  ["rough", "Rough coming", r => r.phase === "rough"],
+  ["verbal", "Verbal win", r => r.kind === "verbal"],
+  ["notready", "GC not ready", r => !!(r.gcRequest && r.gcRequest.ready === "not_ready")],
+  ["nofm", "No foreman", r => !r.foreman],
+];
+
+// Hours lined up per foreman ("Upcoming by foreman"), weeks at 4 people × 40 hrs.
+function hoursByForeman(rows) {
+  const by = {};
+  (rows || []).forEach(r => { const k = r.foreman || ""; by[k] = (by[k] || 0) + Math.max(0, r.hrsLeft || 0); });
+  return Object.entries(by).map(([name, hrs]) => ({ name, hrs: Math.round(hrs), weeks: Math.round(hrs / 160) })).sort((a, b) => b.hrs - a.hrs);
+}
+
+// The jobs board: a crew's board rows with a foreman on that crew. Signed → "Upcoming · signed",
+// quotes → "Pending sign". Jobs already in the app are on the board already.
+function crewUpcoming(rows, people) {
+  const mine = (rows || []).filter(r => r.src === "board" && r.foreman && (people || []).some(p => sameName(p, r.foreman)));
+  return { signed: mine.filter(r => r.kind === "signed"), pending: mine.filter(r => r.kind !== "signed") };
+}
+
+module.exports = {
+  UP_STATUSES, statusLabel, sameName, rowNo, rowTitle, toDate, ymd, mdy, short, sizeBand, phaseOf, startOf,
+  statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, lastTouched,
+  bookedText, buildUpcoming, FILTERS, hoursByForeman, crewUpcoming, LOG_CAP,
+};

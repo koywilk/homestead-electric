@@ -1,0 +1,117 @@
+// upcoming-model-test.js — src/upcomingModel.js and functions/upcomingPull.js (SW v722, the dashboard's
+// Upcoming view, Koy 2026-12-03). Fixtures are shaped like the real Simpro reads of 2026-12-03.
+"use strict";
+const M = require("../src/upcomingModel.js");
+const U = require("../functions/upcomingPull.js");
+let fails = 0;
+const ok = (c, m) => { if (!c) { fails++; console.error("FAIL " + m); } else console.log("ok   " + m); };
+const now = new Date(2026, 11, 3, 20, 0);
+
+// ── upcomingPull pure half ──
+ok(U.quoteKind({ ID: 428, Name: "Quote: Won - Verbal" }) === "verbal", "428 = verbal win");
+ok(U.quoteKind({ ID: 74, Name: "Quote - Convert to Job" }) === "signed", "74 = signed");
+ok(U.quoteKind({ ID: 72, Name: "Quote - Archive Quote" }) === "archived", "72 = archived");
+ok(U.quoteKind({ ID: 77, Name: "Quote: Follow Up" }) === "out", "77 = quote out");
+ok(U.quoteKind({ ID: 999, Name: "Quote: Won - Verbal" }) === "verbal", "name fallback when the id moves");
+ok(U.rowNo("#1331 - Becker Residence") === "1331" && U.rowNo("Fratto Farms") === "", "row number");
+// 1331: quote 1331 is Lot 103 River Ridge, job 1331 is Becker → the job wins.
+ok(U.pickRecord("becker residence", { name: "Lot 103 River Ridge - Riverton" }, { name: "Becker Residence" }) === "job", "number that is a job, not the quote of the same number");
+ok(U.pickRecord("farnsworth residence", { name: "Farnsworth Residence - MIdway" }, null) === "quote", "quote only");
+const sj = U.shapeJob({ ID: 1438, Name: "Miller Residence - Alpine", Total: { ExTax: 200500.09 }, Totals: { ResourcesCost: { LaborHours: { Actual: 1077.09, Estimate: 1529.43, Revised: 0 } } }, Technician: { Name: "Keegan Wilkinson" } });
+ok(U.hoursLeft(sj) === 452.3 && sj.total === 200500.09 && sj.tech === "Keegan Wilkinson", "job hours left 1529.4 - 1077.1 = 452.3");
+const kw = U.shapeJob({ ID: 1107, Name: "Kweller", Totals: { ResourcesCost: { LaborHours: { Actual: 1282.23, Estimate: 888.18, Revised: 888.18 } } } });
+ok(U.hoursLeft(kw) < 0, "over bid goes negative");
+const b = U.shapeSchedules([{ Staff: { Name: "Keegan Wilkinson" }, Date: "2026-12-04", Reference: "1483-19382", Type: "job" }, { Staff: { Name: "Colby Fogh" }, Date: "2026-12-10", Reference: "7", Type: "activity" }]);
+ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activity", "schedules: job vs activity");
+
+(async () => {
+  // runUpcomingPull with a fake Simpro
+  const DB = {
+    "/quotes/?Status.ID=428": [{ ID: 3205, Name: "Farnsworth Residence - MIdway", Status: { ID: 428, Name: "Quote: Won - Verbal" }, Total: { ExTax: 120664.09 }, Totals: { ResourcesCost: { LaborHours: { Estimate: 922.83 } } }, IsClosed: false, Customer: { CompanyName: "Chatwin Homes" } },
+      { ID: 3076, Name: "Fredrick Residence - Holladay", Status: { ID: 428, Name: "Quote: Won - Verbal" }, Total: { ExTax: 130662.92 }, Totals: { ResourcesCost: { LaborHours: { Estimate: 940.39 } } } }],
+    "/quotes/2691": { ID: 2691, Name: "Peterson Residence - Midway", Status: { ID: 72, Name: "Quote - Archive Quote" }, IsClosed: true, Total: { ExTax: 293389.45 }, Totals: { ResourcesCost: { LaborHours: { Estimate: 1846.59 } } } },
+    "/quotes/2978": { ID: 2978, Name: "Perkes Residence - Springville", Status: { ID: 72, Name: "Quote - Archive Quote" }, IsClosed: false, Total: { ExTax: 77282.9 }, Totals: { ResourcesCost: { LaborHours: { Estimate: 596.6 } } } },
+    "/quotes/1331": { ID: 1331, Name: "Lot 103 River Ridge - Riverton", Status: { ID: 74, Name: "Quote - Convert to Job" } },
+    "/quotes/9001": { ID: 9001, Name: "Lost House", Status: { ID: 72, Name: "Quote - Archive Quote" }, IsClosed: true },
+    "/jobs/1331": { ID: 1331, Name: "Becker Residence", Status: { Name: "Job - Plan Prep" }, Total: { ExTax: 107939.47 }, Totals: { ResourcesCost: { LaborHours: { Estimate: 744.66, Actual: 26.03 } } } },
+    "/jobs/1456": { ID: 1456, Name: "Peterson Residence - Midway", Status: { Name: "Job - Plan Prep" }, Total: { ExTax: 293389.45 }, Totals: { ResourcesCost: { LaborHours: { Estimate: 1846.59, Actual: 0 } } } },
+    "/jobs/1438": { ID: 1438, Name: "Miller Residence - Alpine", Total: { ExTax: 200500.09 }, Totals: { ResourcesCost: { LaborHours: { Actual: 1077.09, Estimate: 1529.43 } } } },
+    "/jobs/?Name=%25peterson%25": [{ ID: 1456, Name: "Peterson Residence - Midway", ConvertedFromQuote: { ID: 2691 } }, { ID: 540, Name: "Peterson Residence - Fountain Pump Power", ConvertedFromQuote: { ID: 1092 } }],
+    "/jobs/?Name=%25perkes%25": [],
+    "/jobs/?Name=%25lost%25": [],
+    "/schedules/": [{ Staff: { Name: "Keegan Wilkinson" }, Date: "2026-12-04", Reference: "1483-19382", Type: "job" }],
+  };
+  const get = async (path) => { const k = Object.keys(DB).sort((a, b) => b.length - a.length).find(k => path.startsWith(k)); return k ? DB[k] : null; };
+  const items = [{ id: "a", name: "#1331 - Becker Residence", foreman: "Keegan Wilkinson", projectedStart: "12/1/2026" }, { id: "b", name: "#2691 - Peterson Residence - Midway" },
+    { id: "c", name: "#2978 - Perkes Residence - Springville", foreman: "Keegan Wilkinson" }, { id: "d", name: "#3205 - Farnsworth Residence" }, { id: "e", name: "#9001 - Lost House" }, { id: "f", name: "Fratto Farms" }];
+  const pull = await U.runUpcomingPull({ get, upcomingItems: items, appJobs: [{ simproNo: "1438", roughStatus: "complete", finishStatus: "waiting_date" }], now });
+  ok(pull.board.a && pull.board.a.kind === "job", "1331 read as the Becker job");
+  ok(pull.quotes["2691"].converted && pull.quotes["2691"].converted.id === "1456", "2691 converted to job 1456 (ConvertedFromQuote)");
+  ok(pull.jobs["1456"] && pull.jobs["1456"].hrsEst === 1846.6, "converted job's hours pulled");
+  ok(pull.quotes["2978"].reopened && pull.quotes["2978"].kind === "out", "2978 Perkes: archived name but open again = quote out, not lost");
+  ok(pull.quotes["9001"].lost === true, "archived, closed, no job = lost");
+  ok(pull.jobs["1438"] && pull.booked["Keegan Wilkinson"].length === 1, "app job hours + Simpro bookings");
+  ok(!pull.board.f, "a row with no number matches nothing");
+
+  // ── upcomingModel ──
+  const jobs = [
+    { id: "j1438", simproNo: "1438", name: "Miller Residence - Alpine", gc: "Robison Build Co", foreman: "Keegan Wilkinson", roughStatus: "complete", finishStatus: "waiting_date", finishProjectedStart: "12/15/2026" },
+    { id: "jrough", simproNo: "1500", name: "Rough Next", roughStatus: "waiting_date", foreman: "Daegan Smith" },
+    { id: "jgo", simproNo: "1501", name: "Rough Going", roughStatus: "inprogress" },
+    { id: "jdone", simproNo: "1502", name: "Finish Going", roughStatus: "complete", finishStatus: "inprogress" },
+    { id: "jped", simproNo: "1503", name: "Temp ped", tempPed: true },
+  ];
+  const v = M.buildUpcoming({ upcoming: items, jobs, pull, now });
+  const by = (n) => v.rows.find(r => r.no === n);
+  ok(by("1438") && by("1438").phase === "finish" && by("1438").hrsLeft === 452.3, "finish coming, hours left from Simpro");
+  ok(by("1500") && by("1500").phase === "rough", "rough not started is upcoming");
+  ok(!by("1501") && !by("1502") && !by("1503"), "rough or finish under way leaves Upcoming; temp peds never in");
+  ok(by("1456") && by("1456").kind === "signed" && by("1456").fromQuote === "2691", "converted quote shows as its job, signed, from quote 2691");
+  ok(v.done.some(d => d.quoteNo === "2691" && d.out === "converted") && v.done.some(d => d.quoteNo === "9001" && d.out === "lost"), "converted and lost quotes go to the fold");
+  ok(!by("9001"), "a lost quote leaves the main list");
+  ok(by("3205").kind === "verbal" && by("2978").kind === "out", "verbal win / quote out");
+  ok(by("1331").kind === "signed" && by("1331").passed, "Becker: signed, start 12/1 passed");
+  ok(by("1331").booked.startsWith("Booked 1 day"), "booked elsewhere from Simpro: " + by("1331").booked);
+  ok(v.verbalOff.length === 1 && v.verbalOff[0].id === "3076", "verbal win not on the board listed");
+  ok(v.rows[0].no === "1456", "ranked by hours left, biggest first");
+  ok(v.rows.findIndex(r => r.no === "1438") < v.rows.findIndex(r => r.no === "1500"), "no hours = bottom");
+  const app2 = M.buildUpcoming({ upcoming: items, jobs: jobs.concat([{ id: "jb", simproNo: "1331", name: "Becker Residence", roughStatus: "waiting_date" }]), pull, now });
+  ok(app2.rows.filter(r => r.no === "1331").length === 1 && app2.rows.find(r => r.no === "1331").src === "job", "a board row already in the app shows once, as the job");
+
+  // dates: estimated until confirmed
+  const sp = M.startPatch({ roughStatus: "waiting_date" }, "rough", { date: "2026-12-15", confirmed: false });
+  ok(sp.roughProjectedStart === "12/15/2026" && sp.roughStartConfirmed === false && !sp.roughStatus, "a date saved under Awaiting Start Date stays estimated");
+  const sp2 = M.startPatch({ roughStatus: "waiting_date" }, "rough", { date: "2026-12-15", confirmed: true });
+  ok(sp2.roughStartConfirmed === true && sp2.roughStatus === "date_confirmed", "ticking Confirmed confirms it (Start Date Set)");
+  const sp3 = M.startPatch({ finishStatus: "date_confirmed", finishStartConfirmed: true }, "finish", { date: "2026-12-20", confirmed: false });
+  ok(sp3.finishStatus === "waiting_date" && sp3.finishStartConfirmed === false, "unticking goes back to estimated");
+  ok(M.startOf({ roughStatus: "scheduled", roughProjectedStart: "12/9/2026" }, "rough").confirmed, "Scheduled counts as confirmed");
+  ok(!M.startOf({ roughStatus: "waiting_date", roughProjectedStart: "12/9/2026" }, "rough").confirmed, "Awaiting Start Date is estimated");
+  const st = M.statusPatch({ roughStartConfirmed: true, roughStatusDate: "2026-12-09" }, "rough", "waiting");
+  ok(st.roughStatus === "waiting" && st.roughOnHold === true && st.roughStartConfirmed === true && st.roughStatusDate === "", "status change matches the job card (On Hold keeps confirmed, clears status date)");
+  ok(M.statusPatch({}, "finish", "scheduled").finishDepositDismissed === false, "Scheduled clears the deposit dismiss like the card");
+  ok(M.rowStartPatch({ date: "2026-12-15", confirmed: false }).startConfirmed === false, "board row date stays estimated");
+
+  // GC request: one flow
+  ok(M.requestPatch({}, { what: "", wantsOn: "2026-12-15", ready: "ready" }).error, "needs what they want");
+  ok(M.requestPatch({}, { what: "Finish", wantsOn: "", ready: "ready" }).error, "needs the date");
+  ok(M.requestPatch({}, { what: "Finish", wantsOn: "2026-12-15" }).error, "needs ready / not ready");
+  ok(M.requestPatch({}, { what: "Finish", wantsOn: "2026-12-15", ready: "not_ready" }).error, "not ready needs the push-back");
+  const rq = M.requestPatch({ gcLog: [] }, { what: "Finish, main floor", wantsOn: "2026-12-15", ready: "not_ready", pushback: "Paint not done", by: "Koy", src: "dashboard", now });
+  ok(rq.gcRequest.wantsOn === "2026-12-15" && rq.gcRequest.ready === "not_ready" && rq.gcLog.length === 1 && rq.gcLog[0].kind === "request" && typeof rq.gcLog[0].at === "string" && rq.gcLog[0].at.length > 10, "request saved with its date and one dated log entry");
+  const rr = M.readyPatch({ ...rq }, { ready: "ready", by: "Koy", src: "app", now });
+  ok(rr.gcRequest.ready === "ready" && rr.gcRequest.pushback === "" && rr.gcLog.length === 2 && rr.gcLog[1].src === "app", "flip to ready, logged from the app");
+  const np = M.notePatch({ gcLog: rr.gcLog }, { text: "Called the super", kind: "contact", by: "Koy", now });
+  ok(np.gcLog.length === 3 && M.lastTouched({ gcLog: np.gcLog }).what === "Talked to GC", "notes log + last touched");
+  let big = { gcLog: [] }; for (let i = 0; i < 90; i++) big = { gcLog: M.notePatch(big, { text: "n" + i, now }).gcLog };
+  ok(big.gcLog.length === M.LOG_CAP && big.gcLog[big.gcLog.length - 1].text === "n89", "log capped, newest kept");
+
+  // board, filters, sizes
+  const cu = M.crewUpcoming(v.rows, ["Keegan Wilkinson", "Gage Lund"]);
+  ok(cu.signed.some(r => r.no === "1331") && cu.pending.some(r => r.no === "2978"), "crew board: Becker upcoming signed, Perkes pending sign");
+  ok(M.sizeBand(601000) === "XL" && M.sizeBand(120000) === "L" && M.sizeBand(60000) === "M" && M.sizeBand(30000) === "S", "size bands");
+  ok(M.sameName("Keegan Wilkinson", "keegan w.") && !M.sameName("Keegan Wilkinson", "Keegan Jones") && !M.sameName("Keegan", "Keegan Wilkinson"), "name match");
+  ok(M.hoursByForeman(v.rows)[0].hrs > 0, "hours by foreman");
+  if (fails) { console.error(`\n${fails} FAILED`); process.exit(1); }
+  console.log("\nupcoming-model-test: all passed");
+})().catch(e => { console.error(e); process.exit(1); });

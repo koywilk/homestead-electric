@@ -1,0 +1,172 @@
+// upcomingPull.js — the Simpro side of the dashboard's Upcoming view (SW v722, Koy 2026-12-03).
+//
+// Koy on the call: biggest upcoming roughs and finishes ranked by hours left with contract size
+// beside it ("those kind of go hand in hand"), who's running each and whether that crew is booked
+// elsewhere ("The book should just go strictly off of what's scheduled in Simpro"), and the quote
+// statuses in Simpro "so we can see if we have verbally won a job but don't necessarily have it yet".
+// An archived quote is either "converted to a job" (Simpro has a job made from it) or "lost".
+//
+// READ-ONLY on Simpro. Writes ONE doc, settings/upcomingSimpro, and nothing else. The app reads it
+// with the Upcoming board (settings/upcoming_jobs) and the jobs it already holds.
+//
+// The pure half (no Firebase, no fetch) is exported for scripts/upcoming-pull-test.js; runUpcomingPull
+// takes its reads as functions so the test can drive it with fixtures.
+"use strict";
+
+// Simpro project status codes (GET /setup/statusCodes/projects/, read 2026-12-03). Names are the
+// fallback when an ID changes.
+const Q_VERBAL = 428, Q_CONVERT = 74, Q_ARCHIVE = 72;
+function quoteKind(status) {
+  const id = status && Number(status.ID), name = String((status && status.Name) || "");
+  if (id === Q_VERBAL || /won\s*-?\s*verbal/i.test(name)) return "verbal";
+  if (id === Q_CONVERT || /convert to job/i.test(name)) return "signed";
+  if (id === Q_ARCHIVE || /archive/i.test(name)) return "archived";
+  return "out";
+}
+
+// The number at the front of an Upcoming row's name ("#1331 - Becker Residence" → "1331").
+function rowNo(name) {
+  const m = String(name || "").trim().match(/^#?\s*(\d{3,6})\b/);
+  return m ? m[1] : "";
+}
+// The name after the number, lower case, for matching ("#2691 - Peterson Residence - Midway" → "peterson residence - midway").
+function rowName(name) {
+  return String(name || "").trim().replace(/^#?\s*\d{3,6}\s*[-–:]?\s*/, "").toLowerCase();
+}
+// Words that say which house it is (drop city-ish tails and filler), for matching a row to a Simpro name.
+const FILLER = new Set(["residence", "res", "the", "and", "lot", "home", "house", "remodel", "addition", "-", "–"]);
+function keyWords(s) {
+  return String(s || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(w => w.length > 1 && !FILLER.has(w));
+}
+// How well a Simpro record's name fits an Upcoming row's name (shared key words).
+function nameScore(a, b) {
+  const A = new Set(keyWords(a)), B = keyWords(b);
+  return B.filter(w => A.has(w)).length;
+}
+
+const num = (v) => (typeof v === "number" && isFinite(v) ? v : null);
+const r1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
+
+// One Simpro quote → what the dashboard needs. Contract total ex tax (what Simpro shows as the quote),
+// estimated labor hours.
+function shapeQuote(q) {
+  if (!q || typeof q !== "object") return null;
+  const t = q.Totals || {}, hrs = t.ResourcesCost && t.ResourcesCost.LaborHours ? num(t.ResourcesCost.LaborHours.Estimate) : null;
+  const cust = q.Customer ? String(q.Customer.CompanyName || [q.Customer.GivenName, q.Customer.FamilyName].filter(Boolean).join(" ") || "").trim() : "";
+  return {
+    id: String(q.ID), name: String(q.Name || "").trim(), kind: quoteKind(q.Status), status: String((q.Status && q.Status.Name) || ""),
+    closed: q.IsClosed === true, total: num(q.Total && q.Total.ExTax), hrs: r1(hrs), gc: cust,
+    modified: String(q.DateModified || "").slice(0, 10), issued: String(q.DateIssued || "").slice(0, 10),
+  };
+}
+// One Simpro job → hours estimate / used and the contract total.
+function shapeJob(j) {
+  if (!j || typeof j !== "object") return null;
+  const t = j.Totals || {}, lh = (t.ResourcesCost && t.ResourcesCost.LaborHours) || {};
+  const est = num(lh.Revised) > 0 ? num(lh.Revised) : num(lh.Estimate);
+  return {
+    id: String(j.ID), name: String(j.Name || "").trim(), status: String((j.Status && j.Status.Name) || ""), stage: String(j.Stage || ""),
+    total: num(j.Total && j.Total.ExTax), hrsEst: r1(est), hrsUsed: r1(num(lh.Actual)),
+    tech: String((j.Technician && j.Technician.Name) || "").trim(),
+  };
+}
+// Hours left on a job: estimate − used (negative = over its bid).
+function hoursLeft(sj) {
+  if (!sj || sj.hrsEst == null) return null;
+  return r1(sj.hrsEst - (sj.hrsUsed || 0));
+}
+
+// Which Upcoming-board number is a quote and which is a job. "#1331 - Becker Residence" is job 1331
+// (quote 1331 is a different house), so the record whose name fits the row wins; a tie keeps the quote.
+function pickRecord(rowNameText, quote, job) {
+  if (quote && !job) return "quote";
+  if (job && !quote) return "job";
+  if (!quote && !job) return "";
+  const qs = nameScore(quote.name, rowNameText), js = nameScore(job.name, rowNameText);
+  return js > qs ? "job" : "quote";
+}
+
+// Schedules → each person's booked days (next 14 days), "booked elsewhere" on the dashboard.
+// Reference "1327-19378" is job 1327 (cost center after the dash); a bare number is an activity
+// (time off, office, etc.).
+function shapeSchedules(rows) {
+  const by = {};
+  (Array.isArray(rows) ? rows : []).forEach(s => {
+    const who = String((s && s.Staff && s.Staff.Name) || "").trim(), d = String((s && s.Date) || "").slice(0, 10);
+    if (!who || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+    const ref = String((s && s.Reference) || ""), isJob = s.Type === "job" || /^\d+-\d+$/.test(ref);
+    (by[who] = by[who] || []).push({ d, job: isJob ? ref.split("-")[0] : "", act: isJob ? "" : "activity" });
+  });
+  Object.values(by).forEach(a => a.sort((x, y) => (x.d < y.d ? -1 : x.d > y.d ? 1 : 0)));
+  return by;
+}
+
+function ymd(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+
+// The run. deps: { get(path) → parsed JSON or null, upcomingItems, appJobs, now }.
+// appJobs: the app's live jobs ({ simproNo, roughStatus, finishStatus, ... }) — only those whose rough or
+// finish has not started are pulled (the rest are not "upcoming").
+async function runUpcomingPull({ get, upcomingItems = [], appJobs = [], now = new Date() }) {
+  const errors = [];
+  const quotes = {}, jobs = {};
+  const CH = 5;
+  const each = async (list, fn) => { for (let i = 0; i < list.length; i += CH) await Promise.all(list.slice(i, i + CH).map(x => fn(x).catch(e => errors.push(String(e && e.message || e).slice(0, 120))))); };
+
+  // 1. Every quote Simpro marks verbally won.
+  const verbal = await get(`/quotes/?Status.ID=${Q_VERBAL}&pageSize=250&columns=ID,Name,Status,Stage,Total,Totals,IsClosed,DateModified,DateIssued,Customer`);
+  (Array.isArray(verbal) ? verbal : []).forEach(q => { const s = shapeQuote(q); if (s) quotes[s.id] = s; });
+  if (!Array.isArray(verbal)) errors.push("verbal quotes unreadable");
+
+  // 2. Every number on the Upcoming board: read it as a quote AND as a job, keep the one whose name fits.
+  const rows = (Array.isArray(upcomingItems) ? upcomingItems : []).filter(u => u && !u.archived);
+  const rowNos = [...new Set(rows.map(u => rowNo(u.name)).filter(Boolean))];
+  const asQuote = {}, asJob = {};
+  await each(rowNos.filter(n => !quotes[n]), async (n) => { const q = await get(`/quotes/${n}?columns=ID,Name,Status,Stage,Total,Totals,IsClosed,DateModified,DateIssued,Customer`); if (q && !Array.isArray(q) && q.ID) asQuote[n] = shapeQuote(q); });
+  await each(rowNos, async (n) => { const j = await get(`/jobs/${n}?columns=ID,Name,Status,Stage,Total,Totals,Technician`); if (j && !Array.isArray(j) && j.ID) asJob[n] = shapeJob(j); });
+  const board = {};
+  rows.forEach(u => {
+    const n = rowNo(u.name); if (!n) return;
+    const q = quotes[n] || asQuote[n], j = asJob[n];
+    const pick = pickRecord(rowName(u.name), q, j);
+    if (pick === "quote") { quotes[n] = q; board[u.id] = { kind: "quote", no: n }; }
+    else if (pick === "job") { jobs[n] = j; board[u.id] = { kind: "job", no: n }; }
+  });
+
+  // 3. Archived quotes: converted to a job (Simpro job whose ConvertedFromQuote is the quote) or lost.
+  // The API can't filter on ConvertedFromQuote, so search jobs by the quote's key words and check the field.
+  const archived = Object.values(quotes).filter(q => q.kind === "archived");
+  await each(archived, async (q) => {
+    const w = keyWords(q.name).sort((a, b) => b.length - a.length)[0];
+    if (!w) return;
+    const hits = await get(`/jobs/?Name=%25${encodeURIComponent(w)}%25&pageSize=50&columns=ID,Name,ConvertedFromQuote`);
+    const hit = (Array.isArray(hits) ? hits : []).find(x => x && x.ConvertedFromQuote && String(x.ConvertedFromQuote.ID) === q.id);
+    if (hit) q.converted = { id: String(hit.ID), name: String(hit.Name || "").trim() };
+    // Archived and still closed with no job = lost. Archived but open again (2978 Perkes, 12/3) = back out.
+    else if (q.closed) q.lost = true;
+    else { q.reopened = true; q.kind = "out"; }
+  });
+  // A converted quote's job is upcoming work: pull its hours too.
+  await each(Object.values(quotes).filter(q => q.converted && !jobs[q.converted.id]), async (q) => { const j = await get(`/jobs/${q.converted.id}?columns=ID,Name,Status,Stage,Total,Totals,Technician`); if (j && j.ID) jobs[String(j.ID)] = shapeJob(j); });
+
+  // 4. The app's own jobs whose rough or finish has not started.
+  const started = new Set(["inprogress", "complete", "invoice"]);
+  const wantJobs = [...new Set((Array.isArray(appJobs) ? appJobs : [])
+    .filter(j => j && !j.archived && !j.deleted && j.type !== "quote" && String(j.simproNo || "").trim()
+      && !(started.has(j.finishStatus || "")))
+    .map(j => String(j.simproNo).replace(/^#/, "").trim()))].filter(n => !jobs[n]).slice(0, 200);
+  await each(wantJobs, async (n) => { const j = await get(`/jobs/${n}?columns=ID,Name,Status,Stage,Total,Totals,Technician`); if (j && j.ID) jobs[n] = shapeJob(j); });
+
+  // 5. Simpro bookings, today through the next 14 days.
+  const from = ymd(now), to = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 14));
+  const sched = await get(`/schedules/?Date=between(${from},${to})&pageSize=250&columns=Staff,Date,Reference,Type`);
+  if (!Array.isArray(sched)) errors.push("schedules unreadable");
+
+  return {
+    at: now.toISOString(), source: "upcomingPull", from, to,
+    quotes, jobs, board, booked: shapeSchedules(sched),
+    counts: { quotes: Object.keys(quotes).length, verbal: Object.values(quotes).filter(q => q.kind === "verbal").length, jobs: Object.keys(jobs).length, boardRows: rows.length, matched: Object.keys(board).length },
+    errors: errors.slice(0, 20),
+  };
+}
+
+module.exports = { quoteKind, rowNo, rowName, keyWords, nameScore, shapeQuote, shapeJob, hoursLeft, pickRecord, shapeSchedules, runUpcomingPull, Q_VERBAL, Q_CONVERT, Q_ARCHIVE };
