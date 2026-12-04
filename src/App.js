@@ -51057,6 +51057,55 @@ function reportCopy(text, preEl, setMsg) {
 // Share link: /?report=<id>, opens in the app for signed-in team only; non-admins get the foreman
 // copy from the server, and the link stops when the report is archived or sharing is turned off.
 // Owners-only reports have no foreman copy and no link. In Foreman view only the foreman copy shows.
+// v723 (Koy, Dec 4: "Need to add a pull option to all of the job reports cards so I can pull fresh from" Simpro, then
+// "Live numbers too"): an open report card has Pull from Simpro, which reads that one job live (getJobCostsLive, the
+// Job Costs tab's own read, admins) and shows its numbers now under the report's own: rough and finish hours (bid,
+// used, left) and margin %, with sell and spent dollars for admins outside Foreman view only. The report text itself
+// is never changed. Reopening a card in the same visit shows the last pull with its time.
+const odLivePullCache = {};                          // simproNo → { at, row }
+function odLiveLines(row, money) {
+  const p = odCostsJobPct(row), out = [];
+  const h = (x) => `${Math.round((Number(x) || 0) * 10) / 10}`;
+  const pct = (x) => x == null ? "" : `${Math.round(x * 100)}%`;
+  ["rough", "finish"].forEach(ph => {
+    const est = Number(row[ph + "_hrsEst"]) || 0, used = Number(row[ph + "_hrsUsed"]) || 0;
+    if (!est && !used && !(row[ph + "_sell"] > 0)) return;
+    const left = est - used;
+    const hrs = est > 0 ? `${h(used)} of ${h(est)} hrs used · ${left >= 0 ? `${h(left)} left` : `${h(-left)} over`}` : `${h(used)} hrs used, no hours bid`;
+    const m = p[ph + "_mAct"] != null ? `margin ${pct(p[ph + "_mAct"])}` : "no spending yet";
+    const dol = money ? ((s, c) => s > 0 ? ` · sell ${odMoney(s)}, spent ${odMoney(c)}` : "")(odCostSell(row, [ph]), odCostSpent(row, [ph])) : "";
+    out.push({ k: ph, label: ph === "rough" ? "Rough" : "Finish", text: `${hrs} · ${m}${dol}`, over: left < 0 });
+  });
+  if (p.all_mAct != null) out.push({ k: "all", label: "Whole job", text: `margin ${pct(p.all_mAct)}${money ? ((s, c) => s > 0 ? ` · sell ${odMoney(s)}, spent ${odMoney(c)}` : "")(odCostSell(row, OD_COST_P), odCostSpent(row, OD_COST_P)) : ""}` });
+  return out;
+}
+function OdLivePull({ no, identity, fview }) {
+  const key = String(no || "").replace(/^#/, "").trim();
+  const [st, setSt] = useState(() => odLivePullCache[key] || null);   // null | "busy" | "err" | { at, row }
+  if (!/^\d{1,6}$/.test(key) || getAccess(identity || {}) !== "admin") return null;
+  const pull = () => {
+    if (st === "busy") return;
+    setSt("busy");
+    memberCallable("getJobCostsLive", identity, { timeout: 120000 })({ simproJobNo: key })
+      .then(r => { const d = r && r.data; if (d && d.ok && d.row) { odLivePullCache[key] = { at: d.at, row: d.row }; setSt(odLivePullCache[key]); } else setSt("err"); })
+      .catch(e => { console.warn("[report live pull]", e); setSt("err"); });
+  };
+  const lines = st && st.row ? odLiveLines(st.row, !fview) : [];
+  const at = st && st.at ? new Date(st.at) : null;
+  return (
+    <div className="od-live">
+      <div className="od-live-head">
+        <b>Simpro now · #{key}</b>
+        <button type="button" className="od-mini-btn od-yes" disabled={st === "busy"} onClick={pull}>{st === "busy" ? "Reading Simpro…" : st && st.row ? "Pull again" : "Pull from Simpro"}</button>
+      </div>
+      {st === "err" ? <div className="od-live-note" role="status">Couldn't read Simpro. Try again.</div> : null}
+      {st && st.row ? <>
+        {lines.length ? lines.map(l => <div key={l.k} className={"od-live-row" + (l.over ? " over" : "")}><span>{l.label}</span>{l.text}</div>)
+          : <div className="od-live-note">Simpro has no hours or sell on this job yet.</div>}
+        <div className="od-live-note">Read from Simpro {at ? `${odShort(at)} ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}. The report above is as it was filed.</div>
+      </> : st !== "err" && st !== "busy" ? <div className="od-live-note">Reads this job's hours and margin from Simpro right now.</div> : null}
+    </div>);
+}
 function OdReport({ body, identity, fview, onShareChange }) {
   const [sheet, setSheet] = useState(null);     // null | "copy" | "share"
   const [who, setWho] = useState(null);         // "foreman" | "owners"
@@ -51089,6 +51138,7 @@ function OdReport({ body, identity, fview, onShareChange }) {
     <div className="od-rep-body">
       <ReportBlocks content={body.content}/>
       <div className="od-rep-foot">{body.ownersOnly ? "Owners only: has dollar figures" : "No dollar figures"}{body.forWho ? ` · for ${body.forWho}` : ""} · version {body.version || 1}</div>
+      <OdLivePull no={body.jobNo} identity={identity} fview={fview}/>
       {whoNow || canShare ? <div className="od-rep-acts">
         {whoNow ? <button type="button" className={"od-mini-btn" + (sheet === "copy" ? " on" : "")} aria-expanded={sheet === "copy"} onClick={() => open("copy")}>Copy</button> : null}
         {canShare ? <button type="button" className={"od-mini-btn" + (sheet === "share" ? " on" : "")} aria-expanded={sheet === "share"} onClick={() => open("share")}>Share link</button> : null}
@@ -56813,6 +56863,12 @@ function odDashCss() {
         .odash .od-rep-body th{font-weight:700;color:var(--cdim);white-space:nowrap}
         .odash .od-rep-foot{margin-top:10px;font-size:11.5px;color:var(--cdim)}
         .odash .od-rep-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+        .odash .od-live{margin-top:10px;border:1px solid var(--cline);border-left:3px solid #2563C9;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:5px}
+        .odash .od-live-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px}
+        .odash .od-live-row{font-size:12.5px;line-height:1.4}
+        .odash .od-live-row span{font-weight:700;margin-right:6px}
+        .odash .od-live-row.over{color:#1d4ed8;font-weight:600}
+        .odash .od-live-note{font-size:11.5px;color:var(--cdim)}
         .odash .od-mini-btn.on{border-color:var(--cink)}
         .odash .od-rep-sheet{border-top:1px solid var(--cline);margin-top:10px;padding-top:10px;display:flex;flex-direction:column;gap:8px}
         .odash .od-rep-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -68579,6 +68635,8 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Last manifest update:** 2026-12-04 · App SW version: v723
 ---
+
+- **Job reports: Pull from Simpro reads the job's hours and margin live under any open report** · 'in-flight 2026-12-04' · 'SW v723' · 'OdLivePull' · 'odLiveLines' · 'OdReport' · 'getJobCostsLive' · Koy, 2026-12-04: *"Need to add a pull option to all of the job reports cards so I can pull fresh from"* Simpro, then *"Live numbers too"*. Every open report card on the dashboard (Claude › Reports and a job's sheet) has a **Simpro now** box with **Pull from Simpro**: it calls the Job Costs tab's own live read 'getJobCostsLive' (admins, live PIN) for the report's job number and shows Rough and Finish hours used of bid, hours left or over, margin % so far ('odCostsJobPct'), and the whole job's margin, with the time it read. Sell and spent dollars show for admins outside Foreman view only. The filed report text is never changed. A pull is kept for the visit, so reopening a card shows it again with its time; Pull again reads anew. Guide 'dashboard.html' (Reports, job sheet). **Deploy:** hosting only. **Why it won't lose data:** read-only against Simpro through the existing callable; its only write is the same server-only 'phaseCostsState' doc the Job Costs tab already writes on open; no report, job, rule or loader changes.
 
 - **Upcoming: the Simpro booking line shows who's booked on that job, and says "Simpro not read yet" before the first pull** · 'in-flight 2026-12-04' · 'SW v723' · 'src/upcomingModel.js' · 'bookedText' · Koy, 2026-12-04, on live v722: *"These say not in simpro when they all are booked in Simpro"* (1327 Casten-Vaught, 1399 Nielsen doorbell update, Joel Fey's trip; Simpro has 1327 booked Fri 12/4 for Daegan Smith, Joel Fey, Braden Davis and Trever Worley, and 1399 for Keegan Wilkinson). Two causes: settings/upcomingSimpro hadn't been written yet (the first pull runs at 5:55 AM or on Pull from Simpro), and v722's line counted only the foreman's days on OTHER jobs, so a trip booked on its own job read "Nothing booked". **Now:** before the first pull the line reads *Simpro not read yet*; after it, *Booked in Simpro Fri 12/4 +1 day · Daegan, Joel, Braden +1* (everyone Simpro has on this job number in the next two weeks, any person), then *Keegan elsewhere 1 day next 2 weeks · next Fri 12/4* for the foreman's other bookings; *Nothing booked in Simpro next 2 weeks* only when the pull ran and found none. Return trips no longer show their status date as Last touched. Test 'scripts/upcoming-model-test.js' (+5 checks). Guide 'dashboard.html'. **Why it won't lose data:** display only; no save path, rule, function or data shape changed.
 

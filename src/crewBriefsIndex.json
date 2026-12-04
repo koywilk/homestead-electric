@@ -1,8 +1,18 @@
 [
  {
   "v": 723,
-  "heads": [],
+  "heads": [
+   {
+    "h": "NEW (OFFICE)",
+    "first": "**Pull from Simpro on job reports.** Open any job report on the dashboard and tap Pull from Simpro: it reads that job's rough and finish hours (used, bid, left) and margin % live from Simpro, with the"
+   }
+  ],
   "items": [
+   {
+    "h": "NEW (OFFICE)",
+    "t": "Pull from Simpro on job reports",
+    "d": "Open any job report on the dashboard and tap Pull from Simpro: it reads that job's rough and finish hours (used, bid, left) and margin % live from Simpro, with the time it read. The report itself stay"
+   },
    {
     "h": "FIXES (OFFICE)",
     "t": "Upcoming shows who's booked in Simpro",
