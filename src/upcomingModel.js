@@ -332,6 +332,7 @@ const FILTERS = [
   ["rough", "Rough coming", r => r.phase === "rough"],
   ["quotes", "Quotes", r => !!r.isQuote],
   ["verbal", "Verbal win", r => r.kind === "verbal"],
+  ["gcreq", "Contractor request", r => !!r.gcRequest],   // v727 round 2
   ["notready", "GC not ready", r => !!(r.gcRequest && r.gcRequest.ready === "not_ready")],
   ["nofm", "No foreman", r => !r.foreman],
   ["rt", "Return trips", r => r.kind === "rt"],

@@ -57,6 +57,23 @@ function bookedOn(bookings, no, fromIso) {
   return { booked: days.length > 0, who, first: days[0] || "" };
 }
 
+// v727 round 2 (Koy, Dec 4: "The calendar needs to show all jobs, even the in-progress jobs"): a phase under way runs
+// from today for its hours left, laid out the same way. It counts as confirmed (blue when Simpro has the job booked,
+// red when nobody is). A phase whose bid hours are used up shows 1 day, marked so.
+function inProgressRows(jobs, { effRS, effFS } = {}) {
+  const out = [];
+  (jobs || []).forEach(j => {
+    if (!j || j.archived || j.deleted || j.type === "quote" || j.tempPed || j.quickJob || j.division === "commercial") return;
+    const rs = String(effRS ? effRS(j) : j.roughStatus || ""), fs = String(effFS ? effFS(j) : j.finishStatus || "");
+    const no = String(j.simproNo || "").replace(/^#/, "").trim();
+    const row = (ph) => out.push({ key: "ip" + j.id + ph.charAt(0), src: "job", inProgress: true, j, no, name: String(j.name || "").trim(), phase: ph,
+      start: new Date(), confirmed: true, hrsLeft: null, gcRequest: j.gcRequest || null, kind: "signed" });
+    if (fs === "inprogress") row("finish");
+    else if (rs === "inprogress" && !["inprogress", "complete", "invoice"].includes(fs)) row("rough");
+  });
+  return out;
+}
+
 // input: { rows, phaseHours, bookings, now, weeks, startWk, isHoliday }
 function buildStartCal(input) {
   const { rows = [], phaseHours = {}, bookings = {}, now = new Date(), weeks = 6, startWk = 0, isHoliday = null } = input || {};
@@ -66,12 +83,16 @@ function buildStartCal(input) {
   (rows || []).forEach(r => {
     if (!r || r.kind === "rt" || r.onHold) return;
     if (!r.start) { noDate.push(r); return; }
-    const h = hoursOf(r, phaseHours), n = daysFor(h.hours);
-    const days = workdays(r.start, n, isHoliday);
+    const h = hoursOf(r, phaseHours), used = r.inProgress && h.src !== "no hours" && phaseHours[r.no] && (() => { const p = phaseHours[r.no][r.phase === "finish" ? "f" : "r"]; return Array.isArray(p) && Number(p[0]) >= Number(p[1]); })();
+    if (used) { h.hours = null; h.src = "bid hours used up"; }
+    const n = daysFor(h.hours);
+    const days = workdays(r.inProgress ? now : r.start, n, isHoliday);
     if (!days.length) return;
-    const bk = bookedOn(bookings, r.no, ymd(addDays(r.start, -7)) < todayIso ? todayIso : ymd(addDays(r.start, -7)));
+    const bk = bookedOn(bookings, r.no, r.inProgress || ymd(addDays(r.start, -7)) < todayIso ? todayIso : ymd(addDays(r.start, -7)));
     const state = !r.confirmed ? "est" : bk.booked ? "booked" : "unbooked";
-    const it = { key: r.key, row: r, no: r.no || "", name: r.name || "", phase: r.kind === "quick" ? "Quick job" : r.phase === "finish" ? "Finish" : "Rough",
+    const g = r.gcRequest && r.gcRequest.wantsOn ? r.gcRequest : null;
+    const it = { key: r.key, row: r, no: r.no || "", name: r.name || "", phase: (r.kind === "quick" ? "Quick job" : r.phase === "finish" ? "Finish" : "Rough") + (r.inProgress ? " in progress" : ""), inProgress: !!r.inProgress,
+      gc: g ? { what: String(g.what || ""), wantsOn: g.wantsOn, ready: g.ready === "not_ready" ? "not_ready" : "ready", pushback: String(g.pushback || "") } : null,
       start: days[0], end: days[days.length - 1], days, n, hours: h.hours, hoursSrc: h.src, state, who: bk.who, confirmed: !!r.confirmed, isQuote: !!r.isQuote };
     if (ymd(it.end) < todayIso) { passed.push(it); return; }
     items.push(it);
@@ -98,4 +119,4 @@ function buildStartCal(input) {
   return { weeks: W, items: shown, later: items.length - shown.length, passed, noDate, from: mon0, to: addDays(end, -1) };
 }
 
-module.exports = { HOURS_PER_DAY, daysFor, workdays, hoursOf, bookedOn, buildStartCal, ymd, mondayOf, addDays };
+module.exports = { HOURS_PER_DAY, daysFor, workdays, hoursOf, bookedOn, buildStartCal, inProgressRows, ymd, mondayOf, addDays };

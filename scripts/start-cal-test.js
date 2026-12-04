@@ -29,5 +29,16 @@ ok(C.weeks[0].segs.length === 2 && C.weeks[0].segs.find(s => s.it.key === "a").m
 ok(C.weeks[1].segs.find(s => s.it.key === "a").cont, "week 2: Perkes continues");
 const lanesOk = C.weeks.every(w => w.lanes.every(l => l.every((x, i) => l.every((y, j) => i === j || x.b < y.a || x.a > y.b))));
 ok(lanesOk, "no two bars overlap in one lane");
+// round 2: in-progress phases from today for their hours left; contractor requests carried
+{
+  const ip = S.inProgressRows([{ id: "j1", simproNo: "889", name: "Rose", roughStatus: "complete", finishStatus: "inprogress", gcRequest: { what: "Trim", wantsOn: "2026-12-10", ready: "not_ready", pushback: "Paint not done" } },
+    { id: "j2", simproNo: "1224", name: "Jimenez", roughStatus: "inprogress" }, { id: "j3", simproNo: "1", name: "Done", roughStatus: "complete", finishStatus: "complete" }]);
+  ok(ip.length === 2 && ip[0].phase === "finish" && ip[1].phase === "rough" && ip.every(r => r.inProgress && r.confirmed), "in progress: Rose finish, Jimenez rough; done jobs left off");
+  const C2 = S.buildStartCal({ rows: ip, phaseHours: { "889": { f: [40, 200] }, "1224": { r: [300, 250] } }, bookings: { "889": { "2026-12-08": { who: ["Louis"] } } }, now: D(2026, 12, 7), weeks: 2 });
+  const rose = C2.items.find(i => i.no === "889"), jim = C2.items.find(i => i.no === "1224");
+  ok(rose && rose.n === 4 && S.ymd(rose.start) === "2026-12-07" && rose.state === "booked", "Rose: 160 h left from today = 4 days, booked = blue");
+  ok(rose.gc && rose.gc.ready === "not_ready" && rose.gc.pushback === "Paint not done", "the contractor request rides on the bar");
+  ok(jim && jim.n === 1 && jim.hoursSrc === "bid hours used up" && jim.state === "unbooked", "Jimenez: bid hours used up shows 1 day, nobody booked = red");
+}
 if (bad) { console.error(`\n${bad} FAILED`); process.exit(1); }
 console.log("\nstart-cal-test: all passed");

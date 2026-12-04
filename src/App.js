@@ -54650,6 +54650,8 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
   const cal = useMemo(() => {
     let rows = [];
     try { rows = UpModel.buildUpcoming({ upcoming, jobs: resi, allJobs: resi, pull, now: new Date() }).rows; } catch (e) { rows = []; }
+    // v727 round 2 (Koy: "The calendar needs to show all jobs, even the in-progress jobs"): phases under way, from today.
+    try { rows = rows.concat(StartCal.inProgressRows(resi, { effRS, effFS })); } catch (e) { /* the starts still show */ }
     const bookings = Array.isArray(sched) ? ScrambleCal.bookingsByNo(sched) : {};
     return StartCal.buildStartCal({ rows, phaseHours: ph, bookings, now: new Date(), weeks, startWk: wk, isHoliday: ScrambleCal.isHoliday });
   }, [upcoming, resi, pull, ph, sched, wk, weeks]);
@@ -54679,6 +54681,11 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
         .stc .stc-wb{grid-auto-rows:22px;gap:3px 0;padding:5px 0 7px;background-image:linear-gradient(90deg,#E2E5EA 1px,transparent 1px);background-size:calc((100% - 40px)/4) 100%}
         .stc .stc-bar{all:unset;box-sizing:border-box;cursor:pointer;margin:0 3px;height:20px;border-radius:5px;padding:0 7px;font-size:12px;font-weight:700;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}
         .stc .stc-bar.est{color:#1C2029}
+        .stc .stc-gc,.stc .stc-ip{display:inline-block;margin-right:6px;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:800;line-height:15px;vertical-align:1px;background:#fff;color:#1E4FAF}
+        .stc .stc-gc.no{background:#C43B3B;color:#fff;box-shadow:0 0 0 1.5px #fff}
+        .stc .stc-ip{background:rgba(255,255,255,.28);color:inherit}
+        .stc .stc-bar.est .stc-ip{background:rgba(27,33,45,.1)}
+        .stc .stc-gcl{font-weight:700;color:#1E4FAF}.stc .stc-gcl.no{color:#C43B3B;font-weight:800}
         .stc .stc-bar.cont{border-top-left-radius:0;border-bottom-left-radius:0;margin-left:0}
         .stc .stc-bar.more{border-top-right-radius:0;border-bottom-right-radius:0;margin-right:0}
         .stc .stc-bar.q{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.7)}
@@ -54696,19 +54703,22 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
         @media (max-width:640px){.stc .stc-wh,.stc .stc-wb{grid-template-columns:repeat(4,minmax(0,1fr)) 18px}.stc .stc-wh .fri{font-size:0}.stc .stc-wb{background-size:calc((100% - 18px)/4) 100%}.stc .stc-bar{font-size:11px;padding:0 4px}}
       `}</style>
       <div className="stc-top">
-        <div className="stc-lg">{Object.entries(STC_STATE).map(([k, [l, c]]) => <span key={k}><i style={{ background: c }}/>{l}</span>)}</div>
+        <div className="stc-lg">{Object.entries(STC_STATE).map(([k, [l, c]]) => <span key={k}><i style={{ background: c }}/>{l}</span>)}
+          <span><b className="stc-gc" style={{ boxShadow: "inset 0 0 0 1px #1E4FAF" }}>GC 12/15</b>contractor asked for that date</span>
+          <span><b className="stc-gc no">Not ready</b>contractor request marked not ready</span></div>
         <span className="stc-nav">
           <button type="button" onClick={() => setWk(w => w - 1)} aria-label="Week before">‹</button>
           {wk !== startWk ? <button type="button" onClick={() => setWk(startWk)}>{startWk ? "Next week" : "This week"}</button> : null}
           <button type="button" onClick={() => setWk(w => w + 1)} aria-label="Week after">›</button>
         </span>
       </div>
-      <div className="stc-rule">Each bar starts on the job's confirmed or estimated start day and runs its phase hours ÷ 40 (4 people × 10 h) in workdays, Mon–Thu, rounded up. Tap a bar for the details.
+      <div className="stc-rule">Each bar starts on the job's confirmed or estimated start day (a job in progress starts today, for its hours left) and runs its phase hours ÷ 40 (4 people × 10 h) in workdays, Mon–Thu, rounded up. Tap a bar for the details.
         {sched === undefined ? " Reading Simpro bookings…" : sched === null ? " Couldn't read Simpro bookings, so confirmed starts show red until it reads." : ""}</div>
       {it ? <div className="stc-det" role="status">
         <b>{label(it)} · {it.phase}</b>
         <span>{it.hours != null ? `${Math.round(it.hours)} h ÷ 40 = ${it.n} workday${it.n === 1 ? "" : "s"}` : "No hours yet, shown as 1 day"} · {dow(it.start)} {md(it.start)} → {dow(it.end)} {md(it.end)}</span>
-        <small>{STC_STATE[it.state][0]}{it.state === "booked" && it.who.length ? `: ${it.who.slice(0, 5).join(", ")}${it.who.length > 5 ? ` +${it.who.length - 5}` : ""}` : ""} · {it.hoursSrc}{it.isQuote ? " · quote" : ""}</small>
+        <small>{STC_STATE[it.state][0]}{it.state === "booked" && it.who.length ? `: ${it.who.slice(0, 5).join(", ")}${it.who.length > 5 ? ` +${it.who.length - 5}` : ""}` : ""} · {it.inProgress ? `${it.hoursSrc === "bid hours used up" ? "bid hours used up" : "hours left"}, from today` : it.hoursSrc}{it.isQuote ? " · quote" : ""}</small>
+        {it.gc ? <span className={"stc-gcl" + (it.gc.ready === "not_ready" ? " no" : "")}>{it.gc.ready === "not_ready" ? "Contractor NOT READY" : "Contractor request"}: wants us {odShort(new Date(it.gc.wantsOn + "T12:00:00"))}{it.gc.what ? ` · ${it.gc.what}` : ""}{it.gc.ready === "not_ready" && it.gc.pushback ? ` · pushing back: ${it.gc.pushback}` : ""}</span> : null}
         {job && onOpenJob ? <button type="button" onClick={() => onOpenJob(job)}>Open the job</button> : null}
       </div> : null}
       {cal.weeks.map((w, wi) => (
@@ -54721,7 +54731,9 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
               {w.segs.length ? w.segs.map(sg => (
                 <button type="button" key={sg.it.key + ":" + wi} className={"stc-bar " + sg.it.state + (sg.cont ? " cont" : "") + (sg.more ? " more" : "") + (sg.it.isQuote ? " q" : "") + (sel === sg.it.key ? " on" : "")}
                   style={{ gridColumn: `${sg.a + 1}/${sg.b + 2}`, gridRow: sg.lane + 1, background: STC_STATE[sg.it.state][1] }}
-                  title={`${label(sg.it)} · ${sg.it.phase} · ${STC_STATE[sg.it.state][0]}`} onClick={() => pick(sg.it)}>{label(sg.it)}</button>
+                  title={`${label(sg.it)} · ${sg.it.phase} · ${STC_STATE[sg.it.state][0]}${sg.it.gc ? ` · GC wants us ${odShort(new Date(sg.it.gc.wantsOn + "T12:00:00"))}${sg.it.gc.ready === "not_ready" ? ", NOT READY" : ""}` : ""}`} onClick={() => pick(sg.it)}>
+                  {sg.it.gc && !sg.cont ? <span className={"stc-gc" + (sg.it.gc.ready === "not_ready" ? " no" : "")}>{sg.it.gc.ready === "not_ready" ? "Not ready" : `GC ${odShort(new Date(sg.it.gc.wantsOn + "T12:00:00"))}`}</span> : null}
+                  {sg.it.inProgress && !sg.cont ? <span className="stc-ip">In progress</span> : null}{label(sg.it)}</button>
               )) : <div className="stc-none">Nothing starting or running from a start this week</div>}
             </div>
           </div>
@@ -57587,6 +57599,13 @@ function odDashCss() {
         .odash .od-table small.pill2.grey{background:var(--inset);color:var(--cdim)}
         .odash .od-table small.pill2.hold,.odash .od-table small.pill2.stale{display:inline-block;width:max-content;margin-top:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:rgba(91,107,132,.13);color:${OD_SLATE}}
         .odash .od-table small.pill2.stale{box-shadow:inset 0 0 0 1px rgba(91,107,132,.35)}
+        .odash .od-table.upc .tr.gcreq{box-shadow:inset 4px 0 0 #1E4FAF;background:rgba(37,99,201,.05)}
+        .odash .od-table.upc .tr.gcno{box-shadow:inset 4px 0 0 ${OD_R};background:rgba(196,59,59,.06)}
+        .odash .od-table.upc small.gctag{display:inline-block;width:max-content;margin-bottom:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:#1E4FAF;color:#fff}
+        .odash .od-table.upc small.gctag.no{background:${OD_R}}
+        .odash .od-table.upc b.gcw{color:#1E4FAF}.odash .od-table.upc b.gcw.no{color:${OD_R}}
+        .odash .od-table.upc small.pill2.gcnot{background:${OD_R};color:#fff}
+        .odash .od-table.upc small.gcpb{color:${OD_R};font-weight:700}
         .odash .up-sq{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px;color:var(--cink);padding:4px 2px}
         .odash .od-daygrid > summary{cursor:pointer;list-style:none}.odash .od-daygrid > summary::-webkit-details-marker{display:none}
         .odash .od-daygrid[open] > summary{margin-bottom:10px}
@@ -58565,9 +58584,10 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const upGc = (r) => {
       const g = r.gcRequest;
       if (!g) return <span className="dim">No word</span>;
-      return <>{r.wantsOn ? <b>Wants us {odShort(r.wantsOn)}</b> : null}<small>{g.what}</small>
-        <small className={"pill2 " + (g.ready === "ready" ? "ok" : "past")}>{g.ready === "ready" ? "Ready" : "Not ready"}</small>
-        {g.ready === "not_ready" && g.pushback ? <small>Pushing back: {g.pushback}</small> : null}</>;
+      // v727 round 2 (Koy: "if there's a contractor request, it needs to be easier to see ... not ready ... super visible")
+      return <>{r.wantsOn ? <b className={g.ready === "ready" ? "gcw" : "gcw no"}>Wants us {odShort(r.wantsOn)}</b> : null}<small>{g.what}</small>
+        <small className={"pill2 " + (g.ready === "ready" ? "ok" : "gcnot")}>{g.ready === "ready" ? "Ready" : "NOT READY"}</small>
+        {g.ready === "not_ready" && g.pushback ? <small className="gcpb">Pushing back: {g.pushback}</small> : null}</>;
     };
     const pullNow = async () => {
       if (upPullBusy) return;
@@ -58686,8 +58706,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           <div className="tr hd"><span className="c th">Job</span><span className="c th">Coming up</span><span className="c th">Hours left</span><span className="c th">Foreman</span><span className="c th">Contractor</span><span className="c th">Last touched</span></div>
           {upList.map(r => { const open = upOpen === r.key, kd = UP_KIND[r.kind] || UP_KIND.out; return (
             <Fragment key={r.key}>
-              <div className={"tr" + (r.isQuote ? " qrow" : "") + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => tapUp(r)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapUp(r); } }}>
-                <span className="c nm">{r.isQuote ? <small className="qtag">Quote</small> : null}<b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.name || "Untitled"}</b>
+              <div className={"tr" + (r.isQuote ? " qrow" : "") + (r.gcRequest ? (r.gcRequest.ready === "not_ready" ? " gcno" : " gcreq") : "") + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => tapUp(r)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapUp(r); } }}>
+                <span className="c nm">{r.gcRequest ? <small className={"gctag" + (r.gcRequest.ready === "not_ready" ? " no" : "")}>{r.gcRequest.ready === "not_ready" ? "Contractor: NOT READY" : `Contractor wants us ${r.wantsOn ? odShort(r.wantsOn) : ""}`}</small> : null}{r.isQuote ? <small className="qtag">Quote</small> : null}<b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.name || "Untitled"}</b>
                   <small>{[r.gc, r.fromQuote && `from quote #${r.fromQuote}`, r.src === "simpro" && "in Simpro, not on the board yet"].filter(Boolean).join(" · ")}</small>
                   <small className={"pill2 " + kd[1]}>{kd[0]}</small></span>
                 <span className="c">{upComing(r)}</span>
