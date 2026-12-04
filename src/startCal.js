@@ -5,6 +5,9 @@
 //   booked   = start confirmed and the job is booked in Simpro (blue)
 //   unbooked = start confirmed, nobody booked in Simpro (red)
 //   est      = estimated date (gray)
+//   quote    = a quote, estimated date (light sky)          ┐ v727 round 3: each status
+//   ipbooked = in progress, booked in Simpro (teal)          │ its own color
+//   ipunbooked = in progress, nobody booked (magenta)        ┘
 // No auto-schedule: only real dates. Rows come from upcomingModel.buildUpcoming (board rows, Simpro verbal
 // quotes, the app's not-started phases, quick jobs); return trips and on-hold phases are left off.
 //
@@ -89,7 +92,9 @@ function buildStartCal(input) {
     const days = workdays(r.inProgress ? now : r.start, n, isHoliday);
     if (!days.length) return;
     const bk = bookedOn(bookings, r.no, r.inProgress || ymd(addDays(r.start, -7)) < todayIso ? todayIso : ymd(addDays(r.start, -7)));
-    const state = !r.confirmed ? "est" : bk.booked ? "booked" : "unbooked";
+    // v727 round 3 (Koy, Dec 4: "none of the colors should be the same"): every status its own color. In progress and
+    // quotes are their own states, not borrowed from booked / estimated.
+    const state = r.inProgress ? (bk.booked ? "ipbooked" : "ipunbooked") : !r.confirmed ? (r.isQuote ? "quote" : "est") : bk.booked ? "booked" : "unbooked";
     const g = r.gcRequest && r.gcRequest.wantsOn ? r.gcRequest : null;
     const it = { key: r.key, row: r, no: r.no || "", name: r.name || "", phase: (r.kind === "quick" ? "Quick job" : r.phase === "finish" ? "Finish" : "Rough") + (r.inProgress ? " in progress" : ""), inProgress: !!r.inProgress,
       gc: g ? { what: String(g.what || ""), wantsOn: g.wantsOn, ready: g.ready === "not_ready" ? "not_ready" : "ready", pushback: String(g.pushback || "") } : null,

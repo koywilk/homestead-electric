@@ -54628,7 +54628,21 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
 // (src/upcomingModel.js: board rows, Simpro verbal quotes, not-started phases, quick jobs); hours from the nightly
 // rough / finish split (settings/phaseHours), else the job's or quote's hours left; bookings from Simpro's schedule
 // (getSimproSchedule, read only) for the weeks shown. Pure half: src/startCal.js. Read only: nothing here writes.
-const STC_STATE = { booked: ["Confirmed, booked in Simpro", "#1E4FAF"], unbooked: ["Confirmed, nobody booked", "#C43B3B"], est: ["Estimated date", "#A9B2BE"] };
+// v727 round 3 (Koy, Dec 4: "none of the colors should be the same"): one color per status, shared with the Upcoming
+// list. [label, fill, text]. Contractor request (violet #6D4AE0) and not ready (black #1C2029) are badges on the bar,
+// on hold (slate) and no update 4+ wks (pink) live on Upcoming; none reuse a bar color. No yellow, brown or green.
+// Upcoming filter chips use the same key (v727 round 3).
+const UP_CHIP_C = { quotes: "#7DB8EA", verbal: "#7DB8EA", gcreq: "#6D4AE0", notready: "#1C2029", nofm: "#C43B3B", stale: "#F4A7C8", hold: "#5B6B84" };
+const UP_KEY = [["Confirmed", "#1E4FAF"], ["Estimated", "#A9B2BE"], ["Passed, not started", "#E8590C"], ["Quote", "#7DB8EA"],
+  ["Contractor request", "#6D4AE0"], ["Contractor not ready", "#1C2029"], ["Started, on hold", "#5B6B84"], ["No update 4+ wks", "#F4A7C8"]];
+const STC_STATE = {
+  booked: ["Confirmed, booked in Simpro", "#1E4FAF", "#fff"],
+  unbooked: ["Confirmed, nobody booked", "#C43B3B", "#fff"],
+  ipbooked: ["In progress, booked", "#127A90", "#fff"],
+  ipunbooked: ["In progress, nobody booked", "#B0307A", "#fff"],
+  est: ["Estimated date", "#A9B2BE", "#1C2029"],
+  quote: ["Quote, estimated date", "#7DB8EA", "#1C2029"],
+};
 function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 6 }) {
   const [pull, setPull] = useState(null);
   const [ph, setPh] = useState({});
@@ -54680,12 +54694,13 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
         .stc .stc-wh .td{color:#1A3F8C}
         .stc .stc-wb{grid-auto-rows:22px;gap:3px 0;padding:5px 0 7px;background-image:linear-gradient(90deg,#E2E5EA 1px,transparent 1px);background-size:calc((100% - 40px)/4) 100%}
         .stc .stc-bar{all:unset;box-sizing:border-box;cursor:pointer;margin:0 3px;height:20px;border-radius:5px;padding:0 7px;font-size:12px;font-weight:700;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}
-        .stc .stc-bar.est{color:#1C2029}
-        .stc .stc-gc,.stc .stc-ip{display:inline-block;margin-right:6px;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:800;line-height:15px;vertical-align:1px;background:#fff;color:#1E4FAF}
-        .stc .stc-gc.no{background:#C43B3B;color:#fff;box-shadow:0 0 0 1.5px #fff}
+        .stc .stc-gc,.stc .stc-ip{display:inline-block;margin-right:6px;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:800;line-height:15px;vertical-align:1px}
+        .stc .stc-gc{background:#6D4AE0;color:#fff;box-shadow:0 0 0 1.5px #fff}
+        .stc .stc-gc.no{background:#1C2029;color:#fff;box-shadow:0 0 0 1.5px #fff}
         .stc .stc-ip{background:rgba(255,255,255,.28);color:inherit}
-        .stc .stc-bar.est .stc-ip{background:rgba(27,33,45,.1)}
-        .stc .stc-gcl{font-weight:700;color:#1E4FAF}.stc .stc-gcl.no{color:#C43B3B;font-weight:800}
+        .stc .stc-bar.est .stc-ip,.stc .stc-bar.quote .stc-ip{background:rgba(27,33,45,.12)}
+        .stc .stc-gcl{font-weight:700;color:#6D4AE0}.stc .stc-gcl.no{color:#1C2029;font-weight:800}
+        .stc .stc-lg .stc-gc{margin-right:4px}
         .stc .stc-bar.cont{border-top-left-radius:0;border-bottom-left-radius:0;margin-left:0}
         .stc .stc-bar.more{border-top-right-radius:0;border-bottom-right-radius:0;margin-right:0}
         .stc .stc-bar.q{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.7)}
@@ -54704,8 +54719,8 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
       `}</style>
       <div className="stc-top">
         <div className="stc-lg">{Object.entries(STC_STATE).map(([k, [l, c]]) => <span key={k}><i style={{ background: c }}/>{l}</span>)}
-          <span><b className="stc-gc" style={{ boxShadow: "inset 0 0 0 1px #1E4FAF" }}>GC 12/15</b>contractor asked for that date</span>
-          <span><b className="stc-gc no">Not ready</b>contractor request marked not ready</span></div>
+          <span><b className="stc-gc">GC 12/15</b>contractor asked for that date</span>
+          <span><b className="stc-gc no">Not ready</b>contractor marked not ready</span></div>
         <span className="stc-nav">
           <button type="button" onClick={() => setWk(w => w - 1)} aria-label="Week before">‹</button>
           {wk !== startWk ? <button type="button" onClick={() => setWk(startWk)}>{startWk ? "Next week" : "This week"}</button> : null}
@@ -54730,7 +54745,7 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
               <div className="stc-fri"/>
               {w.segs.length ? w.segs.map(sg => (
                 <button type="button" key={sg.it.key + ":" + wi} className={"stc-bar " + sg.it.state + (sg.cont ? " cont" : "") + (sg.more ? " more" : "") + (sg.it.isQuote ? " q" : "") + (sel === sg.it.key ? " on" : "")}
-                  style={{ gridColumn: `${sg.a + 1}/${sg.b + 2}`, gridRow: sg.lane + 1, background: STC_STATE[sg.it.state][1] }}
+                  style={{ gridColumn: `${sg.a + 1}/${sg.b + 2}`, gridRow: sg.lane + 1, background: STC_STATE[sg.it.state][1], color: STC_STATE[sg.it.state][2] }}
                   title={`${label(sg.it)} · ${sg.it.phase} · ${STC_STATE[sg.it.state][0]}${sg.it.gc ? ` · GC wants us ${odShort(new Date(sg.it.gc.wantsOn + "T12:00:00"))}${sg.it.gc.ready === "not_ready" ? ", NOT READY" : ""}` : ""}`} onClick={() => pick(sg.it)}>
                   {sg.it.gc && !sg.cont ? <span className={"stc-gc" + (sg.it.gc.ready === "not_ready" ? " no" : "")}>{sg.it.gc.ready === "not_ready" ? "Not ready" : `GC ${odShort(new Date(sg.it.gc.wantsOn + "T12:00:00"))}`}</span> : null}
                   {sg.it.inProgress && !sg.cont ? <span className="stc-ip">In progress</span> : null}{label(sg.it)}</button>
@@ -57582,7 +57597,7 @@ function odDashCss() {
         .odash .od-table.upc .dim{color:var(--cdim);font-weight:500}
         .odash .od-table.upc small.who{display:block;color:var(--cink);font-size:12px}.odash .od-table.upc small.who em{font-style:normal;color:var(--cdim);font-size:11px}
         .odash .od-table.upc small.pill2{display:inline-block;width:max-content;margin-top:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800}
-        .odash .od-table.upc small.pill2.est{background:rgba(37,99,201,.1);color:${OD_B}}.odash .od-table.upc small.pill2.ok{background:rgba(37,99,201,.16);color:${OD_B}}.odash .od-table.upc small.pill2.past{background:rgba(196,59,59,.1);color:${OD_R}}
+        .odash .od-table.upc small.pill2.est{background:rgba(169,178,190,.35);color:#3D4452}.odash .od-table.upc small.pill2.ok{background:rgba(37,99,201,.16);color:${OD_B}}.odash .od-table.upc small.pill2.past{background:#E8590C;color:#fff}
         .odash .od-upfm{width:100%;border:1px solid var(--cline);background:var(--card);border-radius:999px;padding:6px 10px;font:inherit;font-size:12.5px;font-weight:700;color:var(--cink);cursor:pointer;color-scheme:light}
         .odash .od-upfm.none{color:${OD_R};border-color:rgba(196,59,59,.45);background:rgba(196,59,59,.06)}
         .odash .od-upfm:focus-visible{outline:2px solid var(--o);outline-offset:2px}
@@ -57597,23 +57612,27 @@ function odDashCss() {
         .odash .od-table.upc.up2 .c.num b{font-size:14px}
         .odash .od-table small.pill2.vw{background:transparent;color:${OD_B};box-shadow:inset 0 0 0 1px ${OD_B}}
         .odash .od-table small.pill2.grey{background:var(--inset);color:var(--cdim)}
-        .odash .od-table small.pill2.hold,.odash .od-table small.pill2.stale{display:inline-block;width:max-content;margin-top:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:rgba(91,107,132,.13);color:${OD_SLATE}}
-        .odash .od-table small.pill2.stale{box-shadow:inset 0 0 0 1px rgba(91,107,132,.35)}
-        .odash .od-table.upc .tr.gcreq{box-shadow:inset 4px 0 0 #1E4FAF;background:rgba(37,99,201,.05)}
-        .odash .od-table.upc .tr.gcno{box-shadow:inset 4px 0 0 ${OD_R};background:rgba(196,59,59,.06)}
-        .odash .od-table.upc small.gctag{display:inline-block;width:max-content;margin-bottom:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:#1E4FAF;color:#fff}
-        .odash .od-table.upc small.gctag.no{background:${OD_R}}
-        .odash .od-table.upc b.gcw{color:#1E4FAF}.odash .od-table.upc b.gcw.no{color:${OD_R}}
-        .odash .od-table.upc small.pill2.gcnot{background:${OD_R};color:#fff}
-        .odash .od-table.upc small.gcpb{color:${OD_R};font-weight:700}
+        /* v727 round 3: each status its own color, matching the calendar key (Koy: "none of the colors should be the same"). */
+        .odash .od-table small.pill2.hold,.odash .od-table small.pill2.stale{display:inline-block;width:max-content;margin-top:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:${OD_SLATE};color:#fff}
+        .odash .od-table small.pill2.stale{background:#F4A7C8;color:#1C2029}
+        .odash .od-table.upc .tr.gcreq{box-shadow:inset 4px 0 0 #6D4AE0;background:rgba(109,74,224,.06)}
+        .odash .od-table.upc .tr.gcno{box-shadow:inset 4px 0 0 #1C2029;background:rgba(28,32,41,.07)}
+        .odash .od-table.upc small.gctag{display:inline-block;width:max-content;margin-bottom:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:#6D4AE0;color:#fff}
+        .odash .od-table.upc small.gctag.no{background:#1C2029}
+        .odash .od-table.upc b.gcw{color:#6D4AE0}.odash .od-table.upc b.gcw.no{color:#1C2029}
+        .odash .od-table.upc small.pill2.gcok{background:rgba(109,74,224,.14);color:#4B2FB8}
+        .odash .od-table.upc small.pill2.gcnot{background:#1C2029;color:#fff}
+        .odash .od-table.upc small.gcpb{color:#1C2029;font-weight:700}
+        .odash .up-key{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--cdim);padding:2px 2px 6px}
+        .odash .up-key span{display:inline-flex;align-items:center;gap:5px}.odash .up-key i{width:16px;height:8px;border-radius:3px;display:inline-block}
         .odash .up-sq{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px;color:var(--cink);padding:4px 2px}
         .odash .od-daygrid > summary{cursor:pointer;list-style:none}.odash .od-daygrid > summary::-webkit-details-marker{display:none}
         .odash .od-daygrid[open] > summary{margin-bottom:10px}
         .odash .od-table small.pill2.vwin{background:#DCE8FB;color:#1E4FAF;font-weight:700}
         .odash .od-table small.pill2.qout{background:transparent;color:#4A6FA8;box-shadow:inset 0 0 0 1px #9DB5DA}
-        .odash .od-table.upc .tr.qrow{background:rgba(37,99,201,.06);box-shadow:inset 3px 0 0 #6E95D8}
-        .odash .od-table.upc .tr.qrow.open{background:rgba(37,99,201,.10)}
-        .odash .od-table small.qtag{display:inline-block;width:max-content;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#fff;background:#6E95D8;border-radius:4px;padding:1px 6px;margin-bottom:3px}
+        .odash .od-table.upc .tr.qrow{background:rgba(125,184,234,.12);box-shadow:inset 3px 0 0 #7DB8EA}
+        .odash .od-table.upc .tr.qrow.open{background:rgba(125,184,234,.2)}
+        .odash .od-table small.qtag{display:inline-block;width:max-content;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#1C2029;background:#7DB8EA;border-radius:4px;padding:1px 6px;margin-bottom:3px}
         .odash .od-table small.pill2.sig{background:#1E4FAF;color:#fff}
         .odash .od-table .red,.odash .vwrow .red{color:${OD_R};font-weight:700}
         .odash .od-table .tr.open{background:var(--o-soft)}
@@ -58586,7 +58605,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       if (!g) return <span className="dim">No word</span>;
       // v727 round 2 (Koy: "if there's a contractor request, it needs to be easier to see ... not ready ... super visible")
       return <>{r.wantsOn ? <b className={g.ready === "ready" ? "gcw" : "gcw no"}>Wants us {odShort(r.wantsOn)}</b> : null}<small>{g.what}</small>
-        <small className={"pill2 " + (g.ready === "ready" ? "ok" : "gcnot")}>{g.ready === "ready" ? "Ready" : "NOT READY"}</small>
+        <small className={"pill2 " + (g.ready === "ready" ? "gcok" : "gcnot")}>{g.ready === "ready" ? "Ready" : "NOT READY"}</small>
         {g.ready === "not_ready" && g.pushback ? <small className="gcpb">Pushing back: {g.pushback}</small> : null}</>;
     };
     const pullNow = async () => {
@@ -58686,13 +58705,14 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         <div className="up-bar">
           <div className="od-chips">
             {UpModel.FILTERS.map(([k, l, fn]) => { const n = upAll.filter(fn).length; return k !== "all" && !n ? null
-              : <button type="button" key={k} aria-pressed={upFilter === k} onClick={() => setUpFilter(upFilter === k && k !== "all" ? "all" : k)} style={k === "notready" || k === "nofm" ? { "--c": OD_R } : k === "stale" || k === "hold" ? { "--c": OD_SLATE } : k === "all" ? null : { "--c": OD_B }}>{k !== "all" ? <i/> : null}{l} <span>{n}</span></button>; })}
+              : <button type="button" key={k} aria-pressed={upFilter === k} onClick={() => setUpFilter(upFilter === k && k !== "all" ? "all" : k)} style={k === "all" ? null : { "--c": UP_CHIP_C[k] || OD_B }}>{k !== "all" ? <i/> : null}{l} <span>{n}</span></button>; })}
           </div>
           <div className="up-acts">
             {canWrite && <button type="button" className="up-add" disabled={upPullBusy} onClick={pullNow}>{upPullBusy ? "Reading Simpro…" : "Pull from Simpro"}</button>}
             {canManageUpcoming && onAddUpcoming && !fview && <button type="button" className={"up-add" + (upAddOpen ? "" : " on")} aria-expanded={upAddOpen} onClick={() => setUpAddOpen(v => !v)}>{upAddOpen ? "Close" : "+ Add job"}</button>}
           </div>
         </div>
+        <div className="up-key">{UP_KEY.map(([l, c, t]) => <span key={l}><i style={{ background: c, color: t }}/>{l}</span>)}</div>
         {upAddOpen && canManageUpcoming && onAddUpcoming && <div className="up-form">
           <label>Job # and name<input type="text" value={upForm.name} onChange={e => setUpForm(f => ({ ...f, name: e.target.value }))} placeholder="#2701 - Smith Residence"/></label>
           <label>GC<input type="text" value={upForm.customer} onChange={e => setUpForm(f => ({ ...f, customer: e.target.value }))} placeholder="Builder or customer"/></label>

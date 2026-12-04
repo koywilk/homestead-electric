@@ -36,9 +36,13 @@ ok(lanesOk, "no two bars overlap in one lane");
   ok(ip.length === 2 && ip[0].phase === "finish" && ip[1].phase === "rough" && ip.every(r => r.inProgress && r.confirmed), "in progress: Rose finish, Jimenez rough; done jobs left off");
   const C2 = S.buildStartCal({ rows: ip, phaseHours: { "889": { f: [40, 200] }, "1224": { r: [300, 250] } }, bookings: { "889": { "2026-12-08": { who: ["Louis"] } } }, now: D(2026, 12, 7), weeks: 2 });
   const rose = C2.items.find(i => i.no === "889"), jim = C2.items.find(i => i.no === "1224");
-  ok(rose && rose.n === 4 && S.ymd(rose.start) === "2026-12-07" && rose.state === "booked", "Rose: 160 h left from today = 4 days, booked = blue");
+  ok(rose && rose.n === 4 && S.ymd(rose.start) === "2026-12-07" && rose.state === "ipbooked", "Rose: 160 h left from today = 4 days, booked = blue");
   ok(rose.gc && rose.gc.ready === "not_ready" && rose.gc.pushback === "Paint not done", "the contractor request rides on the bar");
-  ok(jim && jim.n === 1 && jim.hoursSrc === "bid hours used up" && jim.state === "unbooked", "Jimenez: bid hours used up shows 1 day, nobody booked = red");
+  ok(jim && jim.n === 1 && jim.hoursSrc === "bid hours used up" && jim.state === "ipunbooked", "Jimenez: bid hours used up shows 1 day, nobody booked = red");
+}
+{
+  const C3 = S.buildStartCal({ rows: [{ key: "q", src: "board", no: "3205", name: "Farnsworth", start: D(2026, 12, 8), confirmed: false, isQuote: true, hrsLeft: 80 }], now: D(2026, 12, 4), weeks: 2, startWk: 1 });
+  ok(C3.items[0].state === "quote", "an estimated quote is its own color, not the signed-job gray");
 }
 if (bad) { console.error(`\n${bad} FAILED`); process.exit(1); }
 console.log("\nstart-cal-test: all passed");
