@@ -199,12 +199,14 @@
     job on the Upcoming board plus every active job whose rough or finish hasn't started, <b>closest start date first</b>
     (a passed date sits on top; jobs with no date come after, biggest hours left first). Open <b>return trips</b> (no date yet, a date coming up, or a date that passed with the trip still open) and
     <b>quick jobs</b> not started yet are on the list too, with their own chips; tap one to open its job. Six columns: <b>Job</b> (number and name, GC,
-    and Signed, Verbal win or Quote out from Simpro), <b>Coming up</b> (rough or finish, its status, and the start
+    and Signed, Verbal win or Quote out from Simpro; quotes have a <b>Quote</b> tag and a light blue band so they stand out from
+    signed jobs, and say "Simpro not read yet" until the first Simpro read or "Not found in Simpro" when Simpro has no quote or job by that number, SW v723), <b>Coming up</b> (rough or finish, its status, and the start
     date marked <b>Estimated</b> or <b>Confirmed</b>; a quote reads "Est. start"), <b>Hours left</b> with the contract
     size beside it (dollars; S, M, L or XL in Foreman view; an over-bid job shows 0 and how many hours over),
-    <b>Foreman</b> (pick one on an Upcoming board row; under it, what Simpro has him booked on in the next two weeks),
+    <b>Foreman</b> (pick one on an Upcoming board row; under it, who Simpro has booked on this job and when, then how
+    many other days the foreman is booked elsewhere in the next two weeks; "Simpro not read yet" until the first pull, SW v723),
     <b>Contractor</b> (what the GC asked for, the date they want us, Ready or Not ready and what we're pushing back on)
-    and <b>Last touched</b>. Chips: All, Finish coming, Rough coming, Verbal win, GC not ready, No foreman.</p>
+    and <b>Last touched</b>. Chips: All, Finish coming, Rough coming, Quotes, Verbal win, GC not ready, No foreman, Return trips, Quick jobs.</p>
     <p><b>Tap a row</b> and its panel opens right under it. It's the same panel everywhere (the Upcoming list, the
     rows under a crew on the jobs table and a job's own sheet) and it saves to the job card in the app, or to the
     Upcoming board row. <b>Status and start</b>: the job card's status, a start date and <b>Confirmed by the GC</b>. A
@@ -216,7 +218,7 @@
     <p><b>Getting here:</b> admins have a blue <b>Dashboard</b> button at the top right of Command Center (next to the bell); it opens this page in its own tab.</p>
     <p><b>Change a job's status</b> (say, put Finish on Hold): tap the job in the jobs table, and its sheet has <b>Rough
     status</b> and <b>Finish status</b> at the top (Awaiting Start Date, Start Date Set, Scheduled, On Hold, In
-    Progress). It saves to the job card at once, with Undo. Complete and Invoice are set on the job card. The same sheet lists the job's <b>Reports</b> from Claude › Reports (finish plans, foreman packets and the rest), newest first; tap one to read it.</p>
+    Progress). It saves to the job card at once, with Undo. Complete and Invoice are set on the job card. The same sheet lists the job's <b>Reports</b> from Claude › Reports (finish plans, foreman packets and the rest), newest first; tap one to read it, and <b>Pull from Simpro</b> under it reads the job's hours and margin live (SW v723).</p>
     <p><b>+ Add job</b> saves a new row to the Upcoming board in the app (number and name, GC, city, estimated start,
     foreman, where it stands). <b>Pull from Simpro</b> reads the quotes, hours and bookings again (it also runs every
     morning at 5:55). Two folds at the bottom: <b>Verbal wins in Simpro not on the Upcoming board</b>, each with
@@ -392,6 +394,7 @@
     <p><b>Team rating</b> (SW v654): under One-on-Ones, a line shows the newest finished Rate Your Crew round. When it says the guys can't see it yet, tap <b>Release</b>, then <b>Yes, release</b>: each guy rated that round sees his own words (no names, no numbers) in Team rating and goals on My Day. Released rounds stay out until you do this.</p>
     <p><b>Reports</b> (SW v616), the first section: every report Claude makes for Koy (game plans, material reports, margin math, forecasts), one folded row per job, highest job number (newest job) at the top and reports with no job number at the bottom; the row says which kinds of report are inside. Tap a job to open it: its reports sit under their type, newest first. Tap a report to read it on the page; tap it again to close it. Reports with dollar figures are marked <b>Owners only</b> and only admins can open them; everyone else never sees them listed. Claude files a report only after Koy says OK in chat; filing the same report again replaces it with the newer version.</p>
     <p><b>Copy and Share link</b> (SW v667). Open a report and tap <b>Copy</b>. Pick who it's for: <b>Foreman / crew</b> takes out every line with a dollar or cost figure (margin % and hours stay), <b>Owners / admins</b> is the full report. Pick <b>Text</b> for a text message or <b>Email</b> (it starts with a Subject line). The box shows exactly what copies; tap <b>Copy</b>, then paste. <b>Share link</b> copies a link that opens the report in the app for anyone on the team after they sign in. Admins see the full report there; everyone else sees the foreman copy. <b>Turn sharing off</b> stops the link; archiving the report stops it too. Owners-only reports have no foreman copy and no link. In Foreman view, only the foreman copy is offered.</p>
+    <p><b>Pull from Simpro</b> (SW v723). An open report, here or on a job's sheet, has a <b>Simpro now</b> box under it. Tap <b>Pull from Simpro</b> and it reads that job from Simpro right then: Rough and Finish hours used of the hours bid, hours left (or over), and margin % so far, plus the whole job's margin. Admins also see sell and spent dollars; Foreman view shows hours and margin % only. It says when it read Simpro. The report itself doesn't change: it stays as it was filed. Tap <b>Pull again</b> for a newer read.</p>
   </div></div>
 
   <div class="step"><div class="num">9</div><div class="body">

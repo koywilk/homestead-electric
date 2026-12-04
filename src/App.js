@@ -51057,6 +51057,55 @@ function reportCopy(text, preEl, setMsg) {
 // Share link: /?report=<id>, opens in the app for signed-in team only; non-admins get the foreman
 // copy from the server, and the link stops when the report is archived or sharing is turned off.
 // Owners-only reports have no foreman copy and no link. In Foreman view only the foreman copy shows.
+// v723 (Koy, Dec 4: "Need to add a pull option to all of the job reports cards so I can pull fresh from" Simpro, then
+// "Live numbers too"): an open report card has Pull from Simpro, which reads that one job live (getJobCostsLive, the
+// Job Costs tab's own read, admins) and shows its numbers now under the report's own: rough and finish hours (bid,
+// used, left) and margin %, with sell and spent dollars for admins outside Foreman view only. The report text itself
+// is never changed. Reopening a card in the same visit shows the last pull with its time.
+const odLivePullCache = {};                          // simproNo → { at, row }
+function odLiveLines(row, money) {
+  const p = odCostsJobPct(row), out = [];
+  const h = (x) => `${Math.round((Number(x) || 0) * 10) / 10}`;
+  const pct = (x) => x == null ? "" : `${Math.round(x * 100)}%`;
+  ["rough", "finish"].forEach(ph => {
+    const est = Number(row[ph + "_hrsEst"]) || 0, used = Number(row[ph + "_hrsUsed"]) || 0;
+    if (!est && !used && !(row[ph + "_sell"] > 0)) return;
+    const left = est - used;
+    const hrs = est > 0 ? `${h(used)} of ${h(est)} hrs used · ${left >= 0 ? `${h(left)} left` : `${h(-left)} over`}` : `${h(used)} hrs used, no hours bid`;
+    const m = p[ph + "_mAct"] != null ? `margin ${pct(p[ph + "_mAct"])}` : "no spending yet";
+    const dol = money ? ((s, c) => s > 0 ? ` · sell ${odMoney(s)}, spent ${odMoney(c)}` : "")(odCostSell(row, [ph]), odCostSpent(row, [ph])) : "";
+    out.push({ k: ph, label: ph === "rough" ? "Rough" : "Finish", text: `${hrs} · ${m}${dol}`, over: left < 0 });
+  });
+  if (p.all_mAct != null) out.push({ k: "all", label: "Whole job", text: `margin ${pct(p.all_mAct)}${money ? ((s, c) => s > 0 ? ` · sell ${odMoney(s)}, spent ${odMoney(c)}` : "")(odCostSell(row, OD_COST_P), odCostSpent(row, OD_COST_P)) : ""}` });
+  return out;
+}
+function OdLivePull({ no, identity, fview }) {
+  const key = String(no || "").replace(/^#/, "").trim();
+  const [st, setSt] = useState(() => odLivePullCache[key] || null);   // null | "busy" | "err" | { at, row }
+  if (!/^\d{1,6}$/.test(key) || getAccess(identity || {}) !== "admin") return null;
+  const pull = () => {
+    if (st === "busy") return;
+    setSt("busy");
+    memberCallable("getJobCostsLive", identity, { timeout: 120000 })({ simproJobNo: key })
+      .then(r => { const d = r && r.data; if (d && d.ok && d.row) { odLivePullCache[key] = { at: d.at, row: d.row }; setSt(odLivePullCache[key]); } else setSt("err"); })
+      .catch(e => { console.warn("[report live pull]", e); setSt("err"); });
+  };
+  const lines = st && st.row ? odLiveLines(st.row, !fview) : [];
+  const at = st && st.at ? new Date(st.at) : null;
+  return (
+    <div className="od-live">
+      <div className="od-live-head">
+        <b>Simpro now · #{key}</b>
+        <button type="button" className="od-mini-btn od-yes" disabled={st === "busy"} onClick={pull}>{st === "busy" ? "Reading Simpro…" : st && st.row ? "Pull again" : "Pull from Simpro"}</button>
+      </div>
+      {st === "err" ? <div className="od-live-note" role="status">Couldn't read Simpro. Try again.</div> : null}
+      {st && st.row ? <>
+        {lines.length ? lines.map(l => <div key={l.k} className={"od-live-row" + (l.over ? " over" : "")}><span>{l.label}</span>{l.text}</div>)
+          : <div className="od-live-note">Simpro has no hours or sell on this job yet.</div>}
+        <div className="od-live-note">Read from Simpro {at ? `${odShort(at)} ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}. The report above is as it was filed.</div>
+      </> : st !== "err" && st !== "busy" ? <div className="od-live-note">Reads this job's hours and margin from Simpro right now.</div> : null}
+    </div>);
+}
 function OdReport({ body, identity, fview, onShareChange }) {
   const [sheet, setSheet] = useState(null);     // null | "copy" | "share"
   const [who, setWho] = useState(null);         // "foreman" | "owners"
@@ -51089,6 +51138,7 @@ function OdReport({ body, identity, fview, onShareChange }) {
     <div className="od-rep-body">
       <ReportBlocks content={body.content}/>
       <div className="od-rep-foot">{body.ownersOnly ? "Owners only: has dollar figures" : "No dollar figures"}{body.forWho ? ` · for ${body.forWho}` : ""} · version {body.version || 1}</div>
+      <OdLivePull no={body.jobNo} identity={identity} fview={fview}/>
       {whoNow || canShare ? <div className="od-rep-acts">
         {whoNow ? <button type="button" className={"od-mini-btn" + (sheet === "copy" ? " on" : "")} aria-expanded={sheet === "copy"} onClick={() => open("copy")}>Copy</button> : null}
         {canShare ? <button type="button" className={"od-mini-btn" + (sheet === "share" ? " on" : "")} aria-expanded={sheet === "share"} onClick={() => open("share")}>Share link</button> : null}
@@ -56813,6 +56863,12 @@ function odDashCss() {
         .odash .od-rep-body th{font-weight:700;color:var(--cdim);white-space:nowrap}
         .odash .od-rep-foot{margin-top:10px;font-size:11.5px;color:var(--cdim)}
         .odash .od-rep-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+        .odash .od-live{margin-top:10px;border:1px solid var(--cline);border-left:3px solid #2563C9;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:5px}
+        .odash .od-live-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px}
+        .odash .od-live-row{font-size:12.5px;line-height:1.4}
+        .odash .od-live-row span{font-weight:700;margin-right:6px}
+        .odash .od-live-row.over{color:#1d4ed8;font-weight:600}
+        .odash .od-live-note{font-size:11.5px;color:var(--cdim)}
         .odash .od-mini-btn.on{border-color:var(--cink)}
         .odash .od-rep-sheet{border-top:1px solid var(--cline);margin-top:10px;padding-top:10px;display:flex;flex-direction:column;gap:8px}
         .odash .od-rep-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -57356,6 +57412,11 @@ function odDashCss() {
         .odash .od-table.upc.up2 .c.num b{font-size:14px}
         .odash .od-table small.pill2.vw{background:transparent;color:${OD_B};box-shadow:inset 0 0 0 1px ${OD_B}}
         .odash .od-table small.pill2.grey{background:var(--inset);color:var(--cdim)}
+        .odash .od-table small.pill2.vwin{background:#DCE8FB;color:#1E4FAF;font-weight:700}
+        .odash .od-table small.pill2.qout{background:transparent;color:#4A6FA8;box-shadow:inset 0 0 0 1px #9DB5DA}
+        .odash .od-table.upc .tr.qrow{background:rgba(37,99,201,.06);box-shadow:inset 3px 0 0 #6E95D8}
+        .odash .od-table.upc .tr.qrow.open{background:rgba(37,99,201,.10)}
+        .odash .od-table small.qtag{display:inline-block;width:max-content;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#fff;background:#6E95D8;border-radius:4px;padding:1px 6px;margin-bottom:3px}
         .odash .od-table small.pill2.sig{background:#1E4FAF;color:#fff}
         .odash .od-table .red,.odash .vwrow .red{color:${OD_R};font-weight:700}
         .odash .od-table .tr.open{background:var(--o-soft)}
@@ -58301,7 +58362,10 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const flipUp = (k) => { setUpOpen(cur => cur === k ? "" : k); trackDash("dash_tap", { list: "upcoming-row", tab }); };
     // Return trips and quick jobs open the job's own sheet (its status, return trips and GC panel live there).
     const tapUp = (r) => { if (r.src === "rt" || r.src === "quick") { openJob(r.j); trackDash("dash_tap", { list: "upcoming-" + r.src, tab }); } else flipUp(r.key); };
-    const UP_KIND = { signed: ["Signed", "sig"], verbal: ["Verbal win", "vw"], out: ["Quote out", "grey"], rt: ["Return trip", "vw"], quick: ["Quick job", "vw"] };
+    // v723 (Koy, Dec 4: "upcoming jobs that are quotes should be easier visibly"): quote rows get a Quote tag and a
+    // light blue band; the quote's Simpro status (Verbal win / Quote out) comes only from the Simpro read.
+    const UP_KIND = { signed: ["Signed", "sig"], verbal: ["Verbal win", "vwin"], out: ["Quote out", "qout"], unread: ["Simpro not read yet", "grey"], nomatch: ["Not found in Simpro", "grey"], rt: ["Return trip", "vw"], quick: ["Quick job", "vw"] };
+    const upPend = (r) => r.kind === "verbal" ? "Verbal win in Simpro" : r.kind === "out" ? "Quote out in Simpro" : r.kind === "unread" ? "Quote · Simpro not read yet" : "Quote · not found in Simpro";
     const upSize = (r) => r.total == null ? "" : fview ? `Size ${UpModel.sizeBand(r.total)}` : odMoney(r.total);
     const upHrs = (r) => r.kind === "rt" ? <span className="dim">—</span> : r.hrsLeft == null ? <>—<small>{r.total != null ? upSize(r) : "No Simpro hours"}</small></>
       : r.over ? <><b>0</b><small className="red">{Math.round(-r.hrsLeft)} hrs over</small>{upSize(r) ? <small>{upSize(r)}</small> : null}</>
@@ -58350,7 +58414,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const upCrewRow = (x) => { const r = x.up, k = "c" + r.key, open = upOpen === k; return (
       <Fragment key={k}>
         <div className={"tr " + (x.pend ? "pend" : "upj") + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => flipUp(k)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flipUp(k); } }}>
-          <span className="c nm"><b>{r.no ? "#" + r.no + " · " : ""}{r.name}</b><small>{[r.gc, x.pend ? (r.kind === "verbal" ? "Verbal win in Simpro" : "Quote out in Simpro") : ""].filter(Boolean).join(" · ")}</small></span>
+          <span className="c nm"><b>{r.no ? "#" + r.no + " · " : ""}{r.name}</b><small>{[r.gc, x.pend ? upPend(r) : ""].filter(Boolean).join(" · ")}</small></span>
           <span className="c">{r.foreman || "—"}</span>
           <span className="c st"><em className="pill" style={{ "--c": x.pend ? OD_GREY : OD_B }}>{x.pend ? "Pending sign" : "Upcoming · signed"}</em>{r.booked ? <small>{r.booked}</small> : null}</span>
           <span className="c num">{r.hrsLeft != null ? <>{Math.max(0, Math.round(r.hrsLeft))}<small>hrs left</small></> : "—"}</span>
@@ -58439,8 +58503,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           <div className="tr hd"><span className="c th">Job</span><span className="c th">Coming up</span><span className="c th">Hours left</span><span className="c th">Foreman</span><span className="c th">Contractor</span><span className="c th">Last touched</span></div>
           {upList.map(r => { const open = upOpen === r.key, kd = UP_KIND[r.kind] || UP_KIND.out; return (
             <Fragment key={r.key}>
-              <div className={"tr" + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => tapUp(r)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapUp(r); } }}>
-                <span className="c nm"><b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.name || "Untitled"}</b>
+              <div className={"tr" + (r.isQuote ? " qrow" : "") + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => tapUp(r)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapUp(r); } }}>
+                <span className="c nm">{r.isQuote ? <small className="qtag">Quote</small> : null}<b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.name || "Untitled"}</b>
                   <small>{[r.gc, r.fromQuote && `from quote #${r.fromQuote}`].filter(Boolean).join(" · ")}</small>
                   <small className={"pill2 " + kd[1]}>{kd[0]}</small></span>
                 <span className="c">{upComing(r)}</span>
@@ -68577,8 +68641,14 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-04 · App SW version: v722
+**Last manifest update:** 2026-12-04 · App SW version: v723
 ---
+
+- **Upcoming: quote rows stand out (Quote tag, light blue band, Quotes chip) and never guess a status before Simpro is read** · 'in-flight 2026-12-04' · 'SW v723' · 'src/upcomingModel.js' · 'isQuote' · 'UP_KIND' · Koy, 2026-12-04, on live v722: *"upcoming jobs that are quotes should be easier visibly, and they dont seem to have the correct status such as won verbally etc"*. Cause: the status only comes from 'settings/upcomingSimpro', which the first pull (5:55 AM or Pull from Simpro) hadn't written yet, so every board row fell back to "Quote out". The status mapping itself checks out against Simpro: status 428 is "Quote: Won - Verbal" (15 quotes on Dec 4, among them 3244 Bird, 3205 Farnsworth, 3176 Behunin, 3127 Stagecoach 52, 3120 Elk, 3105 Moose, 3085 BLDG 2, 3019 Chapman on the board, and 3262 Stewart Garage, 3172 Welliver, 3076 Fredrick, 3034 Goodwill off it, which land in the Verbal wins fold). Now a board row's kind is 'unread' before any Simpro read ("Simpro not read yet") and 'nomatch' after a read when Simpro has no quote or job for its number or it has none ("Not found in Simpro", e.g. "Fratto Farms" with no #); Verbal win and Quote out only from Simpro. Every board row that isn't signed is 'isQuote': a white-on-blue **Quote** tag above the name, a light blue band with a blue left edge, a filled light-blue **Verbal win** pill and an outlined **Quote out** pill; signed jobs stay plain. New **Quotes** chip. Crew rows under the jobs table read the same words. Test 'scripts/upcoming-model-test.js' (isQuote, unread before a pull, nomatch after). Guide 'dashboard.html'. **Deploy:** hosting only. **Why it won't lose data:** display only; nothing new is saved.
+
+- **Job reports: Pull from Simpro reads the job's hours and margin live under any open report** · 'in-flight 2026-12-04' · 'SW v723' · 'OdLivePull' · 'odLiveLines' · 'OdReport' · 'getJobCostsLive' · Koy, 2026-12-04: *"Need to add a pull option to all of the job reports cards so I can pull fresh from"* Simpro, then *"Live numbers too"*. Every open report card on the dashboard (Claude › Reports and a job's sheet) has a **Simpro now** box with **Pull from Simpro**: it calls the Job Costs tab's own live read 'getJobCostsLive' (admins, live PIN) for the report's job number and shows Rough and Finish hours used of bid, hours left or over, margin % so far ('odCostsJobPct'), and the whole job's margin, with the time it read. Sell and spent dollars show for admins outside Foreman view only. The filed report text is never changed. A pull is kept for the visit, so reopening a card shows it again with its time; Pull again reads anew. Guide 'dashboard.html' (Reports, job sheet). **Deploy:** hosting only. **Why it won't lose data:** read-only against Simpro through the existing callable; its only write is the same server-only 'phaseCostsState' doc the Job Costs tab already writes on open; no report, job, rule or loader changes.
+
+- **Upcoming: the Simpro booking line shows who's booked on that job, and says "Simpro not read yet" before the first pull** · 'in-flight 2026-12-04' · 'SW v723' · 'src/upcomingModel.js' · 'bookedText' · Koy, 2026-12-04, on live v722: *"These say not in simpro when they all are booked in Simpro"* (1327 Casten-Vaught, 1399 Nielsen doorbell update, Joel Fey's trip; Simpro has 1327 booked Fri 12/4 for Daegan Smith, Joel Fey, Braden Davis and Trever Worley, and 1399 for Keegan Wilkinson). Two causes: settings/upcomingSimpro hadn't been written yet (the first pull runs at 5:55 AM or on Pull from Simpro), and v722's line counted only the foreman's days on OTHER jobs, so a trip booked on its own job read "Nothing booked". **Now:** before the first pull the line reads *Simpro not read yet*; after it, *Booked in Simpro Fri 12/4 +1 day · Daegan, Joel, Braden +1* (everyone Simpro has on this job number in the next two weeks, any person), then *Keegan elsewhere 1 day next 2 weeks · next Fri 12/4* for the foreman's other bookings; *Nothing booked in Simpro next 2 weeks* only when the pull ran and found none. Return trips no longer show their status date as Last touched. Test 'scripts/upcoming-model-test.js' (+5 checks). Guide 'dashboard.html'. **Why it won't lose data:** display only; no save path, rule, function or data shape changed.
 
 - **Dashboard Upcoming: ranked by hours left, Simpro quote status and bookings, one job panel with the GC request and a dated notes log that syncs with the job card, + Add job, upcoming and pending-sign rows under each crew** · 'in-flight 2026-12-04' · 'SW v722' · 'src/upcomingModel.js' · 'UpModel' · 'UpPanel' · 'OfficeDash' · 'functions/upcomingPull.js' · 'upcomingPullDaily' · 'upcomingPullNow' · 'settings/upcomingSimpro' · 'scripts/upcoming-model-test.js' · Koy's Dec 3 call (mock-up claude.ai/artifact/81RmBiaR6SwWLYp5jZir1L, v8): *"we need to be able to see the entire upcoming without having to scroll to the right"*, *"we need to be able to add jobs to the upcoming. That will sync over to the main app"*, *"That goes for anything, really"*, *"the gc asked and the not ready or ready need to go hand in hand ... also should be able to assign a date they requested us"*, *"it should just go in as a potential one until it's confirmed"*, *"The book should just go strictly off of what's scheduled in Simpro"*, then *"okay lets do it"*. **List** (/dashboard › Jobs, under the jobs table, resi only, replaces the v702 table): every Upcoming board row plus every active job whose rough or finish hasn't started ('phaseOf'), sorted closest start first (Koy, Dec 4: *"I want them sorted by date, with the closest up"*; passed dates on top, no date after, ties by most hours left), showing Simpro hours left (estimate, or revised, minus used; a quote's estimate), with the contract total ex tax beside it (Foreman view: S under $50k, M, L $100k+, XL $250k+). Six columns, no sideways scroll (stacks on a phone): Job (number · name, GC, Signed / Verbal win / Quote out), Coming up (phase, the job card's status, start M/D with Estimated / Confirmed / Passed N d ago; a quote says Est. start), Hours left (0 and N hrs over when over the bid), Foreman (the v702 pick on board rows; under it "Booked N days in Simpro next 2 weeks · next Fri 12/4" from Simpro schedules only, this job's own days left out), Contractor (Wants us M/D, what, Ready / Not ready, pushing back on), Last touched. Chips: All, Finish coming, Rough coming, Verbal win, GC not ready, No foreman. The foreman / crew filter applies. **Job panel ('UpPanel')**, the same one in a row's inline fold, under a crew on the jobs table, in the job sheet and on the job card in the app: status (the job card's own values and patch, 'statusPatch' = the card's select) + start date + **Confirmed by the GC**; a date stays Estimated until the box is ticked or the status is Start Date Set / Scheduled ('startPatch' follows odStartPatch: saving a date never confirms it, unticking turns Start Date Set / Scheduled back to Awaiting Start Date). GC request as one flow: what they want, the date they want us, Ready / Not ready, the push-back when not ready ('requestPatch' refuses a missing piece). Notes and log: Add note, Talked to GC; status, date and foreman changes are logged too. Data, on the job ('data.gcRequest', 'data.gcLog') or the board row (same names): 'gcRequest {askedAt, by, what, wantsOn YYYY-MM-DD, ready ready|not_ready, pushback}' (a new one replaces it; the old one stays in the log), 'gcLog [{id, at, by, kind request|note|contact|change, text, src dashboard|app}]', newest 80 kept. Promote to a job or a quote carries both. Writes: jobs through the dashboard's 'writeJob' (App.updateJob patch, version lock, Undo); board rows through 'onUpdateUpcoming' (the board's own save). Dashboard edits are admins only and never in Foreman view; on the job card admins, foremen and jr. foremen can add requests and notes, everyone else reads. **+ Add job** adds a row to the Upcoming board ('onAddUpcoming' → blankUpcoming + setUpcoming + saveAllUpcoming, 'pipeline.manage'). **Simpro (read-only)**: 'upcomingPullDaily' (5:55 AM Denver) and **Pull from Simpro** ('upcomingPullNow', app key) write one doc, 'settings/upcomingSimpro': verbal-win quotes (status 428), each board number read as both a quote and a job and matched by name (#1331 is the Becker job, not quote 1331), archived quotes (72) checked for a job whose ConvertedFromQuote is the quote (converted → the job's hours and the fold; still closed with no job → Lost; reopened → Quote out), hours and totals for the app's not-started jobs, and Simpro schedules for the next 14 days. Folds: **Verbal wins in Simpro not on the Upcoming board** (Add to Upcoming) and **Converted or lost quotes**. **Jobs table**: each crew header adds "+ N upcoming · N pending sign"; opened, the crew lists its board rows with a foreman on the crew as **Upcoming · signed** or a light **Pending sign** row (admin dashboard only; the crew's My Jobs unchanged, Koy can flip that). **Job sheet status** (Koy, Dec 4: *"Where do I click to put Finish on Hold on the dashboard side?"*): admins get **Rough status** and **Finish status** selects at the top of any job's sheet (Awaiting Start Date, Start Date Set, Scheduled, On Hold, In Progress; the job card's patch, logged, with Undo); Complete and Invoice stay on the job card. **Return trips and quick jobs** (Koy, Dec 4: *"i dont see any return trips ... those need to be here too for visibility of needing schedule"*, *"also quick jobs need to be in here too if they are in the app"*): every open return trip on any live job (not signed off, not Complete; no date = Needs scheduling, a schedule-by date, a date coming up, or a passed date with the trip still open) and every quick job not In Progress / Complete / Invoice (temp peds left out) join the list, sorted by date with the rest, with **Return trips** and **Quick jobs** chips; tapping one opens the job sheet. **Reports on the job sheet** (Koy, Dec 4: *"also add the reports made for the jobs in there too when you click on the jobs"*): tapping a job on the dashboard shows its reports from Claude › Reports (same 'claudeReports' callable and list; matched by job id or job number; newest first; tap to open the report in place; owners-only reports hidden in Foreman view). **Dashboard button in Command Center** (Koy, Dec 4: *"need to add a way to the dashboard from cc for us as well"*): a blue Dashboard link at the top right of the app header, admins only (the /dashboard page's own canOpenDash gate), opens /dashboard in a new tab. **Matterport naming** (Koy, Dec 4: *"Pre-drywall scans should be called Matterport"*): Needs attention's *Pre-drywall scan not logged* is now *Matterport not logged*, and the Schedule tab's Scans type, legend, list and *Scan not done* read Matterport. Right rail **Upcoming by foreman** in hours and weeks at 4 people. Test 'scripts/upcoming-model-test.js' (prebuild, 51 checks). Guides 'dashboard.html', 'jobinfo.html'. Deploy-functions: upcomingPullDaily,upcomingPullNow. **Why it won't lose data:** 'gcRequest' and 'gcLog' are new optional fields inside a job's 'data' and on Upcoming rows (the loader spreads 'data', 'normalizeJob' keeps unknown fields, the Upcoming list is saved whole as before); every job write is a patch through the existing save with Undo, every board write is the board's own debounced save; the functions only read Simpro and write the new 'settings/upcomingSimpro' doc; no rule, loader, existing field or Simpro record changed.
 

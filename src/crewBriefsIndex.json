@@ -1,5 +1,31 @@
 [
  {
+  "v": 723,
+  "heads": [
+   {
+    "h": "NEW (OFFICE)",
+    "first": "**Pull from Simpro on job reports.** Open any job report on the dashboard and tap Pull from Simpro: it reads that job's rough and finish hours (used, bid, left) and margin % live from Simpro, with the"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW (OFFICE)",
+    "t": "Pull from Simpro on job reports",
+    "d": "Open any job report on the dashboard and tap Pull from Simpro: it reads that job's rough and finish hours (used, bid, left) and margin % live from Simpro, with the time it read. The report itself stay"
+   },
+   {
+    "h": "FIXES (OFFICE)",
+    "t": "Quotes stand out on Upcoming",
+    "d": "Quote rows now have a Quote tag and a light blue band, and there's a Quotes chip. Their status (Verbal win or Quote out) comes from Simpro; until Simpro has been read the row says \"Simpro not read yet"
+   },
+   {
+    "h": "FIXES (OFFICE)",
+    "t": "Upcoming shows who's booked in Simpro",
+    "d": "Under the foreman on each Upcoming row, the line now says who Simpro has booked on that job and when (like \"Booked in Simpro Fri 12/4 · Daegan, Joel, Braden +1\"), then how many other days the foreman "
+   }
+  ]
+ },
+ {
   "v": 722,
   "heads": [],
   "items": [
@@ -296,37 +322,6 @@
     "h": "FOREMEN, JR. FOREMEN AND LEADS",
     "t": "Who runs each job",
     "d": "Under each job in Hours and margin review and the Foreman Meeting's Jobs, a blue line now shows the foreman on the job and the lead, like \"Louis (jr. foreman) · Gage (lead)\". It comes from the job's p"
-   }
-  ]
- },
- {
-  "v": 700,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "New: Crew Lineup",
-    "d": "The crew calendar now opens on Lineup: every job going in the next two weeks, who runs it, who's on it each day, and where crews are short or stretched."
-   },
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "Suggested moves",
-    "d": "Lineup suggests a few moves to cover gaps. Keep puts the move on the calendar; nothing is booked in Simpro until you tap Book in Simpro and confirm."
-   },
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "Nothing disappears",
-    "d": "Jobs taken off, on hold or waiting are listed under Waiting / On hold, with why and their next start."
-   },
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "Removed: the auto-schedule's guessed blocks",
-    "d": "no longer show on Week and Month. A switch at the bottom of Lineup brings them back."
-   },
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "Fixed: booking messages name both Jameses in full",
-    "d": "(James Livingston, James Coleman Christen)."
    }
   ]
  }
