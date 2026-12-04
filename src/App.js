@@ -51058,7 +51058,9 @@ function reportCopy(text, preEl, setMsg) {
 // copy from the server, and the link stops when the report is archived or sharing is turned off.
 // Owners-only reports have no foreman copy and no link. In Foreman view only the foreman copy shows.
 // v723 (Koy, Dec 4: "Need to add a pull option to all of the job reports cards so I can pull fresh from" Simpro, then
-// "Live numbers too"): an open report card has Pull from Simpro, which reads that one job live (getJobCostsLive, the
+// "Live numbers too"). v724 (Koy, Dec 4: "i dont see pull from simpro"): it sat inside an opened report, so it moved up
+// to where the job's reports are listed: at the top of each job's reports in Claude › Reports (once the job is
+// tapped open) and under the Reports heading on a job's sheet, before any report is opened. The box has Pull from Simpro, which reads that one job live (getJobCostsLive, the
 // Job Costs tab's own read, admins) and shows its numbers now under the report's own: rough and finish hours (bid,
 // used, left) and margin %, with sell and spent dollars for admins outside Foreman view only. The report text itself
 // is never changed. Reopening a card in the same visit shows the last pull with its time.
@@ -51102,7 +51104,7 @@ function OdLivePull({ no, identity, fview }) {
       {st && st.row ? <>
         {lines.length ? lines.map(l => <div key={l.k} className={"od-live-row" + (l.over ? " over" : "")}><span>{l.label}</span>{l.text}</div>)
           : <div className="od-live-note">Simpro has no hours or sell on this job yet.</div>}
-        <div className="od-live-note">Read from Simpro {at ? `${odShort(at)} ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}. The report above is as it was filed.</div>
+        <div className="od-live-note">Read from Simpro {at ? `${odShort(at)} ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}. Reports stay as they were filed.</div>
       </> : st !== "err" && st !== "busy" ? <div className="od-live-note">Reads this job's hours and margin from Simpro right now.</div> : null}
     </div>);
 }
@@ -51138,7 +51140,6 @@ function OdReport({ body, identity, fview, onShareChange }) {
     <div className="od-rep-body">
       <ReportBlocks content={body.content}/>
       <div className="od-rep-foot">{body.ownersOnly ? "Owners only: has dollar figures" : "No dollar figures"}{body.forWho ? ` · for ${body.forWho}` : ""} · version {body.version || 1}</div>
-      <OdLivePull no={body.jobNo} identity={identity} fview={fview}/>
       {whoNow || canShare ? <div className="od-rep-acts">
         {whoNow ? <button type="button" className={"od-mini-btn" + (sheet === "copy" ? " on" : "")} aria-expanded={sheet === "copy"} onClick={() => open("copy")}>Copy</button> : null}
         {canShare ? <button type="button" className={"od-mini-btn" + (sheet === "share" ? " on" : "")} aria-expanded={sheet === "share"} onClick={() => open("share")}>Share link</button> : null}
@@ -56863,7 +56864,7 @@ function odDashCss() {
         .odash .od-rep-body th{font-weight:700;color:var(--cdim);white-space:nowrap}
         .odash .od-rep-foot{margin-top:10px;font-size:11.5px;color:var(--cdim)}
         .odash .od-rep-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
-        .odash .od-live{margin-top:10px;border:1px solid var(--cline);border-left:3px solid #2563C9;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:5px}
+        .odash .od-live{margin:10px 0;border:1px solid var(--cline);border-left:3px solid #2563C9;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:5px}
         .odash .od-live-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px}
         .odash .od-live-row{font-size:12.5px;line-height:1.4}
         .odash .od-live-row span{font-weight:700;margin-right:6px}
@@ -59379,6 +59380,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                   <span style={{ minWidth: 0 }}>{g.label}<small>{repTypesLine(g)}</small></span></span>
                 <span className="n">{g.n}</span>
               </button>
+              {open ? <OdLivePull no={g.no} identity={identity} fview={fview}/> : null}
               {open ? g.types.map(t => <div key={t.type}><div className="od-rep-tl">{t.label}</div><div className="od-list">{t.rows.map(repItem)}</div></div>) : null}
             </div>; }) : <div className="od-empty">{rq ? "No reports match." : "No reports yet. Claude files them here as it makes them."}</div>}
           </>, OD_P)}
@@ -59656,6 +59658,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             const D = (x) => new Date(x);
             return <>
               <div className="od-sh">Reports <span>{rd === undefined ? "…" : mine.length}</span></div>
+              <OdLivePull no={j.simproNo} identity={identity} fview={fview}/>
               {rd === undefined ? <div className="od-empty">Reading reports…</div> : !mine.length ? <div className="od-empty">No reports for this job yet.</div>
                 : <div className="od-list">{mine.map(r => <Fragment key={r.id}>
                     <OdItem color={r.ownersOnly ? OD_SLATE : OD_P} icon={r.ownersOnly ? "lock" : "fileText"}
@@ -68643,6 +68646,8 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Last manifest update:** 2026-12-04 · App SW version: v723
 ---
+
+- **Job reports: Pull from Simpro moved up to where a job's reports are listed** · 'in-flight 2026-12-04' · 'SW v724' · 'OdLivePull' · Koy, 2026-12-04 on live v723: *"i dont see pull from simpro"*. v723 put the Simpro now box inside an opened report, so it never showed on the report list. Now it sits at the top of a job's reports in Claude › Reports once the job is tapped open, and right under the Reports heading on a job's sheet (shown even when the job has no reports yet), so one box covers all of that job's reports. Same read ('getJobCostsLive', admins), same numbers, dollars only for admins outside Foreman view. Also: 'scripts/crew-briefs-index.js' keeps the newest 30 crew briefs (was 20), because two office-only ships in a row left the Lead Meeting's Training picks under 10 (the meeting-model test caught it). Guide 'dashboard.html'. **Deploy:** hosting only. **Why it won't lose data:** display only; the same read-only call as v723; the briefs index is a generated file.
 
 - **Upcoming: quote rows stand out (Quote tag, light blue band, Quotes chip) and never guess a status before Simpro is read** · 'in-flight 2026-12-04' · 'SW v723' · 'src/upcomingModel.js' · 'isQuote' · 'UP_KIND' · Koy, 2026-12-04, on live v722: *"upcoming jobs that are quotes should be easier visibly, and they dont seem to have the correct status such as won verbally etc"*. Cause: the status only comes from 'settings/upcomingSimpro', which the first pull (5:55 AM or Pull from Simpro) hadn't written yet, so every board row fell back to "Quote out". The status mapping itself checks out against Simpro: status 428 is "Quote: Won - Verbal" (15 quotes on Dec 4, among them 3244 Bird, 3205 Farnsworth, 3176 Behunin, 3127 Stagecoach 52, 3120 Elk, 3105 Moose, 3085 BLDG 2, 3019 Chapman on the board, and 3262 Stewart Garage, 3172 Welliver, 3076 Fredrick, 3034 Goodwill off it, which land in the Verbal wins fold). Now a board row's kind is 'unread' before any Simpro read ("Simpro not read yet") and 'nomatch' after a read when Simpro has no quote or job for its number or it has none ("Not found in Simpro", e.g. "Fratto Farms" with no #); Verbal win and Quote out only from Simpro. Every board row that isn't signed is 'isQuote': a white-on-blue **Quote** tag above the name, a light blue band with a blue left edge, a filled light-blue **Verbal win** pill and an outlined **Quote out** pill; signed jobs stay plain. New **Quotes** chip. Crew rows under the jobs table read the same words. Test 'scripts/upcoming-model-test.js' (isQuote, unread before a pull, nomatch after). Guide 'dashboard.html'. **Deploy:** hosting only. **Why it won't lose data:** display only; nothing new is saved.
 

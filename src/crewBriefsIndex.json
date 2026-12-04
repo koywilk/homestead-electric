@@ -1,5 +1,16 @@
 [
  {
+  "v": 724,
+  "heads": [],
+  "items": [
+   {
+    "h": "FIXES (OFFICE)",
+    "t": "Pull from Simpro is easier to find on job reports",
+    "d": "On the dashboard, tap a job open in Claude › Reports, or open a job's sheet: the Simpro now box with Pull from Simpro sits right at the top of that job's reports. Tap it for the job's live hours and m"
+   }
+  ]
+ },
+ {
   "v": 723,
   "heads": [
    {
@@ -322,6 +333,260 @@
     "h": "FOREMEN, JR. FOREMEN AND LEADS",
     "t": "Who runs each job",
     "d": "Under each job in Hours and margin review and the Foreman Meeting's Jobs, a blue line now shows the foreman on the job and the lead, like \"Louis (jr. foreman) · Gage (lead)\". It comes from the job's p"
+   }
+  ]
+ },
+ {
+  "v": 700,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "New: Crew Lineup",
+    "d": "The crew calendar now opens on Lineup: every job going in the next two weeks, who runs it, who's on it each day, and where crews are short or stretched."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Suggested moves",
+    "d": "Lineup suggests a few moves to cover gaps. Keep puts the move on the calendar; nothing is booked in Simpro until you tap Book in Simpro and confirm."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Nothing disappears",
+    "d": "Jobs taken off, on hold or waiting are listed under Waiting / On hold, with why and their next start."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Removed: the auto-schedule's guessed blocks",
+    "d": "no longer show on Week and Month. A switch at the bottom of Lineup brings them back."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Fixed: booking messages name both Jameses in full",
+    "d": "(James Livingston, James Coleman Christen)."
+   }
+  ]
+ },
+ {
+  "v": 699,
+  "heads": [
+   {
+    "h": "REMOVED OR CHANGED",
+    "first": "**Highlight, Lowlight and Training no longer fill themselves.** They start empty for you to type into. Koy picks Training topics from the latest app updates."
+   }
+  ],
+  "items": [
+   {
+    "h": "EVERYONE (RESI AND COMMERCIAL)",
+    "t": "Meetings tab",
+    "d": "New in the top bar, right after My Day. Crew, leads and jr. foremen see the Wednesday Lead Meeting. Foremen also see the Foreman Meeting. Type into any section, press Enter, and it's on the list with "
+   },
+   {
+    "h": "EVERYONE (RESI AND COMMERCIAL)",
+    "t": "The job tags itself",
+    "d": "Put the job number or a name like \"Shaikh\" in the line and the job shows under it. Tap the × if it picked the wrong one."
+   },
+   {
+    "h": "EVERYONE (RESI AND COMMERCIAL)",
+    "t": "+ Meeting button",
+    "d": "Bottom right on every screen. Pick the meeting and the section, type, add a photo. If a job card is open, it starts on that job."
+   },
+   {
+    "h": "EVERYONE (RESI AND COMMERCIAL)",
+    "t": "Check it off",
+    "d": "Tick the box next to an item when it's handled and it goes away. Undo shows for a few seconds if you tapped the wrong one. Action items take who and when, and Send to My Day."
+   },
+   {
+    "h": "EVERYONE (RESI AND COMMERCIAL)",
+    "t": "No dollar figures",
+    "d": "A line with a dollar amount won't add. Margin %, hours and days are fine."
+   },
+   {
+    "h": "FOREMEN, JR. FOREMEN AND LEADS",
+    "t": "My Jobs is on My Day now",
+    "d": "The My Jobs button in the top bar is gone. Open My Day and tap My jobs: same jobs, margin %, hours, Job costs and Reports. Your My Jobs home-screen icon now opens My Day."
+   },
+   {
+    "h": "FOREMEN, JR. FOREMEN AND LEADS",
+    "t": "Meetings this week",
+    "d": "A card on My Day shows the meetings you're on and how many items are open. Tap Open to go straight there."
+   },
+   {
+    "h": "REMOVED OR CHANGED",
+    "t": "Highlight, Lowlight and Training no longer fill themselves",
+    "d": "They start empty for you to type into. Koy picks Training topics from the latest app updates."
+   },
+   {
+    "h": "REMOVED OR CHANGED",
+    "t": "Team check is gone from the Foreman Meeting",
+    "d": "Use Notes."
+   },
+   {
+    "h": "REMOVED OR CHANGED",
+    "t": "Last week's action items no longer carry over",
+    "d": "Nothing needs carrying: an item stays until someone checks it off."
+   }
+  ]
+ },
+ {
+  "v": 696,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Jobs booked in Simpro stay on the calendar",
+    "d": "A rough-in or finish that Simpro has had crew on this week now counts as under way, even if the job isn't marked In Progress yet, so it keeps going on the forecast with the same people."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Return trips with no date or crew don't take anyone's day",
+    "d": "They wait under Needs you until you pick a day or a person."
+   }
+  ]
+ },
+ {
+  "v": 695,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Week view top reads clean",
+    "d": "The day headers at the top of the week view no longer run into each other. Each day shows its name and date, and the crew count sits on its own line under it."
+   }
+  ]
+ },
+ {
+  "v": 694,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Jobs in progress stay on the calendar",
+    "d": "A job you placed on a day that has passed, but isn't marked Complete, now goes back on the forecast with the same people instead of disappearing. It says \"Placed block ended\" so you can see why."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "The foreman keeps his job",
+    "d": "A day off weeks away no longer pulls the foreman off the whole job. He's off that day only, and the job carries on with the rest."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Nobody sent alone",
+    "d": "A foreman, jr foreman or lead only goes alone when their set pair is off. Otherwise that day is skipped and flagged for Koy."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Estimated starts are guesses",
+    "d": "A job with only an estimated start is always held (gray outline), and never takes people from work that's confirmed or already going that week."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Missed return trips come back",
+    "d": "A trip whose date passed without being done goes on the first day its person and a partner are free, held for you to check."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "No hours yet",
+    "d": "A job with no Job Costs hours gets a held guess (4 days for the crew) instead of being left off."
+   },
+   {
+    "h": "OFFICE (CREW CALENDAR)",
+    "t": "Push until",
+    "d": "Tap a rough-in or finish and set Push until a date. That job goes first and picks up open people from other crews, up to 4, until that date. Stop pushing ends it."
+   },
+   {
+    "h": "SETTINGS (CREW BOARD)",
+    "t": "Residential or Commercial",
+    "d": "Tap a person on the Crew Board and pick Residential or Commercial. Commercial people are left off the residential crew calendar."
+   }
+  ]
+ },
+ {
+  "v": 693,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE (THE WEEKLY SCRAMBLE)",
+    "t": "Add to lead meeting",
+    "d": "There's a new card at the bottom of the Weekly Scramble on the Meetings tab. Pick Notes, Highlight, Lowlight, Training or Action items, type it, and tap Add. It shows on that week's Wednesday Lead Mee"
+   },
+   {
+    "h": "OFFICE (THE WEEKLY SCRAMBLE)",
+    "t": "Undo and the list",
+    "d": "Under the card, Added this week shows everything the Scramble sent over. Undo takes back only your own item, unless it's already on someone's My Day."
+   },
+   {
+    "h": "OFFICE (THE WEEKLY SCRAMBLE)",
+    "t": "No dollar figures",
+    "d": "Leads and foremen see the Lead Meeting, so the card won't take dollar amounts. Margin %, hours and days are fine. The same item twice in one section is also stopped."
+   },
+   {
+    "h": "LEADS AND FOREMEN",
+    "t": "Items from Tuesday on Wednesday's meeting",
+    "d": "On the Lead Meeting you'll now see items the office added during Tuesday's Scramble, tagged Added with who put them there. Nothing else on the Lead Meeting changed."
+   }
+  ]
+ },
+ {
+  "v": 692,
+  "heads": [],
+  "items": [
+   {
+    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
+    "t": "The Panelized Lighting tab is simpler",
+    "d": "It now opens on three numbers: Pulled, Still to pull, and Not on a module. The line above them says how many panel loads the job has. Only panel loads are on this screen (tape on a panel counts). Regu"
+   },
+   {
+    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
+    "t": "Tick loads pulled right there",
+    "d": "Every load has a box in front of it: load number, name, room. Tick it when the wire is pulled and the Pulled number goes up."
+   },
+   {
+    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
+    "t": "One card per module is the pull list",
+    "d": "Once loads are on modules, each module has its own card, like \"LCP 1 · Module 1 · dimming · 4 of 4 zones\", with a bubble like \"3 of 4 pulled\". A card stays open while something on it still needs pulli"
+   },
+   {
+    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
+    "t": "Not on a module yet",
+    "d": "Loads that still need a module are listed with an Auto-fill button. Auto-fill puts each one on the next open zone that fits and adds modules when it needs to. Every placement is one tap to change."
+   },
+   {
+    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
+    "t": "Fix on the plan",
+    "d": "If something was drawn on the plan with no load number (usually a loose run of tape), it shows in an orange box with its room. It is not counted. Open the plan in FieldInk and tie it to a load, and th"
+   },
+   {
+    "h": "PANELIZED LIGHTING (LUTRON JOBS)",
+    "t": "Everything else is under More",
+    "d": "The plan changes log, share links, the FieldInk inbox, the full Loads list, Wallbox Devices, keypads, and adding or removing panels and modules are all still there. Tap More at the bottom of the tab. "
+   }
+  ]
+ },
+ {
+  "v": 691,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE (THE DASHBOARD, ADMINS ONLY)",
+    "t": "Shared links tab on the Dashboard",
+    "d": "One place that lists every share link out on the active jobs: question links (one per person, plus the everyone link), punch links, the generator link, the home runs live view, the loads, lighting and"
+   },
+   {
+    "h": "OFFICE (THE DASHBOARD, ADMINS ONLY)",
+    "t": "Reports fold by job",
+    "d": "On the Claude tab, Reports now shows one folded row per job, newest job number at the top, with the kinds of report inside listed on the row. Tap a job to see its reports. Koy's request."
+   }
+  ]
+ },
+ {
+  "v": 690,
+  "heads": [],
+  "items": [
+   {
+    "h": "EVERYONE (RESI AND COMMERCIAL)",
+    "t": "Tape Light fills in from the FieldInk plan",
+    "d": "When tape is drawn on a job's FieldInk plan, the Tape Light tab now shows a folded From FieldInk box at the top with every run, its feet and the driver it needs. Tap Add on a run, or Add all new, and "
    }
   ]
  }

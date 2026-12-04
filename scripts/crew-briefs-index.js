@@ -1,12 +1,12 @@
 // crew-briefs-index.js — SW v665. Reads docs/crew-briefs/vNNN.md (the note Koy forwards to the crew after
-// every ship) and writes src/crewBriefsIndex.json: the newest 20 briefs, each section heading and its first
+// every ship) and writes src/crewBriefsIndex.json: the newest 30 briefs (20 until v724), each section heading and its first
 // line. The Lead Meeting's Training ideas use it to suggest app topics shipped since the last meeting.
 // Runs in prebuild, so a ship's own brief is always in its build. Pure file read and write.
 "use strict";
 const fs = require("fs"), path = require("path");
 const dir = path.join(__dirname, "..", "docs", "crew-briefs");
 const out = path.join(__dirname, "..", "src", "crewBriefsIndex.json");
-const files = fs.readdirSync(dir).map(f => /^v(\d+)\.md$/.exec(f)).filter(Boolean).map(m => +m[1]).sort((a, b) => b - a).slice(0, 20);
+const files = fs.readdirSync(dir).map(f => /^v(\d+)\.md$/.exec(f)).filter(Boolean).map(m => +m[1]).sort((a, b) => b - a).slice(0, 30);   // v724: 30, so office-only ships never starve the Training picks below 10
 const list = files.map(v => {
   const lines = fs.readFileSync(path.join(dir, "v" + v + ".md"), "utf8").split(/\r?\n/);
   const heads = [];
