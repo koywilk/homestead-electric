@@ -17,7 +17,7 @@
 // ticked "Partially picked up" (v715) is left alone: a Simpro receipt can be for part
 // of the order, so only a person closes a partial card. The pull waits, and if the
 // partial tick comes off without Picked up, the next hourly run applies the receipt
-// as before (v723). The same pass
+// as before (v724). The same pass
 // folds a pull-made card into a card someone later typed the same number on, and
 // marks a pull-made card when its PO is voided in Simpro.
 //
@@ -155,7 +155,7 @@ function planPo(po, job, lists, { nowIso, lines = [], receiptDate = "" }) {
   const id = String(po.ID);
   const all = [];
   LISTS.forEach((list) => (lists[list] || []).forEach((c) => { if (c && c.id != null) all.push({ list, c }); }));
-  // v723: a partial card stays partial; the crew closes it, not the receipt.
+  // v724: a partial card stays partial; the crew closes it, not the receipt.
   const hasReceipt = (c) => (receiptDate && !c.pickedUp && !c.deliveredToShop && !c.partial ? { pickedUp: true, pickedUpBy: SYNC_BY, pickedUpAt: receiptDate } : {});
   const held = (c) => !!(receiptDate && c.partial && !c.pickedUp && !c.deliveredToShop);
 
@@ -471,7 +471,7 @@ module.exports = function makeSimproPull({ functions, db, simproReqWithRetry, re
     if (voidedAt || receiptAt || settledAt) return;
     // A person got here first: their call stands from now on, even if they un-tick it later.
     if (card.pickedUp || card.deliveredToShop) { await LEDGER().doc(id).set({ settledAt: nowIso }, { merge: true }); return; }
-    // v723: partial stays partial. No receipt read, no ledger mark, so un-ticking partial lets the receipt land later.
+    // v724: partial stays partial. No receipt read, no ledger mark, so un-ticking partial lets the receipt land later.
     if (card.partial) return;
     const when = await receiptDateOf(id);
     if (!when) return;

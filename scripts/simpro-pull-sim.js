@@ -454,7 +454,7 @@ test("Every write stamps its own moment: never repeated, never older than a save
   assert(db.store.get("jobs/s").updated_at >= clientStamp, "not older than the save made during the run");
 });
 
-// v723: Keegan's "Partially picked up" (v715) must stay partial. A Simpro receipt can be for
+// v724: Keegan's "Partially picked up" (v715) must stay partial. A Simpro receipt can be for
 // part of the order, so only a person closes a partial card.
 test("Partial stays partial: the hourly receipt leaves a partial card alone, then lands if partial comes off", async () => {
   const { db, sim, pull, job, led } = setup({ s: STRATTON() });
