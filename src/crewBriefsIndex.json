@@ -1,12 +1,22 @@
 [
  {
   "v": 724,
-  "heads": [],
+  "heads": [
+   {
+    "h": "NEW (OFFICE)",
+    "first": "**Pull from Simpro brings a whole job report up to date.** On the dashboard, open a job report and tap Pull from Simpro at its top. The whole report is rewritten from the job as it stands right now in"
+   }
+  ],
   "items": [
    {
-    "h": "FIXES (OFFICE)",
-    "t": "Pull from Simpro is easier to find on job reports",
-    "d": "On the dashboard, tap a job open in Claude › Reports, or open a job's sheet: the Simpro now box with Pull from Simpro sits right at the top of that job's reports. Tap it for the job's live hours and m"
+    "h": "NEW (OFFICE)",
+    "t": "Pull from Simpro brings a whole job report up to date",
+    "d": "On the dashboard, open a job report and tap Pull from Simpro at its top. The whole report is rewritten from the job as it stands right now in Simpro and Command Center, every number, status and date, "
+   },
+   {
+    "h": "NEW (OFFICE)",
+    "t": "Check live numbers",
+    "d": "Tap a job open in Claude › Reports, or open a job's sheet: the Simpro now box at the top shows the job's live hours and margin without changing any report."
    }
   ]
  },

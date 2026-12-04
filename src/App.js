@@ -51098,18 +51098,22 @@ function OdLivePull({ no, identity, fview }) {
     <div className="od-live">
       <div className="od-live-head">
         <b>Simpro now · #{key}</b>
-        <button type="button" className="od-mini-btn od-yes" disabled={st === "busy"} onClick={pull}>{st === "busy" ? "Reading Simpro…" : st && st.row ? "Pull again" : "Pull from Simpro"}</button>
+        <button type="button" className="od-mini-btn od-yes" disabled={st === "busy"} onClick={pull}>{st === "busy" ? "Reading Simpro…" : st && st.row ? "Check again" : "Check live numbers"}</button>
       </div>
       {st === "err" ? <div className="od-live-note" role="status">Couldn't read Simpro. Try again.</div> : null}
       {st && st.row ? <>
         {lines.length ? lines.map(l => <div key={l.k} className={"od-live-row" + (l.over ? " over" : "")}><span>{l.label}</span>{l.text}</div>)
           : <div className="od-live-note">Simpro has no hours or sell on this job yet.</div>}
         <div className="od-live-note">Read from Simpro {at ? `${odShort(at)} ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}. Reports stay as they were filed.</div>
-      </> : st !== "err" && st !== "busy" ? <div className="od-live-note">Reads this job's hours and margin from Simpro right now.</div> : null}
+      </> : st !== "err" && st !== "busy" ? <div className="od-live-note">Reads this job's hours and margin from Simpro right now. To update a report itself, open it and tap Pull from Simpro.</div> : null}
     </div>);
 }
-function OdReport({ body, identity, fview, onShareChange }) {
+function OdReport({ body, identity, fview, onShareChange, onUpdated }) {
   const [sheet, setSheet] = useState(null);     // null | "copy" | "share"
+  // v724 (Koy, Dec 4: "when i pull a new report on jobs tab i want the whole report brought up to date"): Pull from
+  // Simpro rewrites the whole report from the job read live from Simpro and Command Center (refreshReport, admins,
+  // about a minute or two) and files it as the next version; the one it replaces is kept on the server.
+  const [upd, setUpd] = useState(null);         // null | "busy" | { ok, msg }
   const [who, setWho] = useState(null);         // "foreman" | "owners"
   const [fmt, setFmt] = useState("text");
   const [msg, setMsg] = useState("");
@@ -51125,6 +51129,17 @@ function OdReport({ body, identity, fview, onShareChange }) {
   const canShare = !body.ownersOnly && !fview;
   const link = `${window.location.origin}/?report=${encodeURIComponent(body.id || "")}`;
   const open = (k) => { setSheet(s => s === k ? null : k); setMsg(""); };
+  const canPull = !fview && !!onUpdated && !!body.id && getAccess(identity || {}) === "admin";
+  const pull = async () => {
+    if (upd === "busy") return;
+    setUpd("busy");
+    try {
+      const r = await memberCallable("refreshReport", identity, { timeout: 300000 })({ id: body.id });
+      const d = r && r.data;
+      if (d && d.ok && d.report) { onUpdated(body.id, d.report); setUpd({ ok: true, msg: `Brought up to date from Simpro and Command Center: version ${d.report.version}.` }); }
+      else setUpd({ ok: false, msg: (d && d.refused) || "Couldn't bring it up to date. Nothing was changed." });
+    } catch (e) { setUpd({ ok: false, msg: "Couldn't bring it up to date (" + ((e && e.message) || "try again") + "). Nothing was changed." }); }
+  };
   const setShare = async (on) => {
     if (busy) return;
     setBusy(true); setMsg("");
@@ -51138,6 +51153,10 @@ function OdReport({ body, identity, fview, onShareChange }) {
   };
   return (
     <div className="od-rep-body">
+      {canPull ? <div className="od-rep-pull">
+        <button type="button" className="od-mini-btn od-yes" disabled={upd === "busy"} onClick={pull}>{upd === "busy" ? "Updating from Simpro…" : "Pull from Simpro"}</button>
+        <span className="od-rep-msg" role="status">{upd === "busy" ? "Rewriting the whole report from Simpro and Command Center. Takes a minute or two; you can keep working." : upd && upd.msg ? upd.msg : "Brings the whole report up to date."}</span>
+      </div> : null}
       <ReportBlocks content={body.content}/>
       <div className="od-rep-foot">{body.ownersOnly ? "Owners only: has dollar figures" : "No dollar figures"}{body.forWho ? ` · for ${body.forWho}` : ""} · version {body.version || 1}</div>
       {whoNow || canShare ? <div className="od-rep-acts">
@@ -56864,6 +56883,7 @@ function odDashCss() {
         .odash .od-rep-body th{font-weight:700;color:var(--cdim);white-space:nowrap}
         .odash .od-rep-foot{margin-top:10px;font-size:11.5px;color:var(--cdim)}
         .odash .od-rep-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+        .odash .od-rep-pull{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;padding:8px 10px;border-radius:10px;background:rgba(37,99,201,.06)}
         .odash .od-live{margin:10px 0;border:1px solid var(--cline);border-left:3px solid #2563C9;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:5px}
         .odash .od-live-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px}
         .odash .od-live-row{font-size:12.5px;line-height:1.4}
@@ -57754,6 +57774,11 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       () => { if (!dead) setClaudeReports(null); });
     return () => { dead = true; };
   }, [sheetJobId]); // eslint-disable-line
+  // v724: a report brought up to date from Simpro: the new version replaces the open one and its row in the list.
+  const repUpdated = (id, rep) => {
+    setReportBody(m => ({ ...m, [id]: rep }));
+    setClaudeReports(rd => (rd && rd.ok ? { ...rd, reports: (rd.reports || []).map(x => (x.id === id ? { ...x, version: rep.version, updatedAt: rep.updatedAt } : x)) } : rd));
+  };
   const openReport = (id) => {
     if (reportOpen === id) { setReportOpen(null); return; }
     setReportOpen(id);
@@ -59224,7 +59249,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           title={r.title} sub={r.version > 1 ? `Updated ${odShort(D(r.updatedAt))} · version ${r.version} · first filed ${odShort(D(r.filedAt))}` : `Filed ${odShort(D(r.filedAt))}`}
           when={reportOpen === r.id ? "Close" : dayName(D(r.updatedAt))} onClick={() => openReport(r.id)}/>
         {reportOpen === r.id ? <OdReport body={reportBody[r.id]} identity={identity} fview={fview}
-          onShareChange={(id, off) => setReportBody(m => (m[id] && typeof m[id] === "object" ? { ...m, [id]: { ...m[id], shareOff: off } } : m))}/> : null}
+          onShareChange={(id, off) => setReportBody(m => (m[id] && typeof m[id] === "object" ? { ...m, [id]: { ...m[id], shareOff: off } } : m))} onUpdated={repUpdated}/> : null}
       </Fragment>);
     main = (<>
       <div className="od-head"><div><h1>Claude</h1><p>{full ? "Every change I made in Simpro and Command Center, and every message I checked" : "Every change Claude made in Simpro and Command Center for Koy"} · last 14 days</p></div>
@@ -59666,7 +59691,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                       title={r.title} sub={r.version > 1 ? `Updated ${odShort(D(r.updatedAt))} · version ${r.version}` : `Filed ${odShort(D(r.filedAt || r.updatedAt))}`}
                       when={reportOpen === r.id ? "Close" : "Open"} onClick={() => openReport(r.id)}/>
                     {reportOpen === r.id ? <OdReport body={reportBody[r.id]} identity={identity} fview={fview}
-                      onShareChange={(id, off) => setReportBody(m => (m[id] && typeof m[id] === "object" ? { ...m, [id]: { ...m[id], shareOff: off } } : m))}/> : null}
+                      onShareChange={(id, off) => setReportBody(m => (m[id] && typeof m[id] === "object" ? { ...m, [id]: { ...m[id], shareOff: off } } : m))} onUpdated={repUpdated}/> : null}
                   </Fragment>)}</div>}
             </>; })()}
           <div className="od-sh">Coming up <span>{up.length}</span></div>
@@ -68646,6 +68671,8 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Last manifest update:** 2026-12-04 · App SW version: v723
 ---
+
+- **Job reports: Pull from Simpro brings the whole report up to date (rewritten from live Simpro and Command Center, filed as the next version)** · 'in-flight 2026-12-04' · 'SW v724' · 'refreshReport' · 'functions/reportRefresh.js' · 'OdReport' · 'scripts/report-refresh-test.js' · Koy, 2026-12-04: *"when i pull a new report on jobs tab i want the whole report brought up to date"*. An open report on the dashboard (Claude › Reports or a job's sheet), admins only and never in Foreman view, has **Pull from Simpro** at its top. The new callable 'refreshReport' (live PIN, admin tier): reads the report's job live from Simpro with the Job Costs tab's own read ('pcJob', saved to 'phaseCostsState' as 'getJobCostsLive' does) and from Command Center ('jobs/<id>': statuses and starts, open punch, change orders, open return trips, material cards and POs, the latest daily updates), then has Claude (claude-opus-5-5, effort medium, server-side refusal fallback) rewrite the whole report: same title, headings and purpose, every number, status, date and count from the fresh facts, anything the facts don't cover kept and marked "(not rechecked <date>)", an "Updated … from Simpro and Command Center" line on top. A report that isn't owners-only is given no dollar or cost amount at all (percentages, hours and counts only), and the rewrite goes through 'reports.js' planFile's own checks (dollar guard, cost-word guard, size), with one retry, else nothing changes. It lands on the same report id as version + 1 (first filed date and sharing kept); the version it replaces is copied to 'claude_reports/<id>/versions/<n>' (server-only); if the report changed meanwhile, nothing is written. Takes about a minute or two; the button says so and the page stays usable. The job-level box above a job's reports is now **Check live numbers** (the v723 quick read, unchanged). Guide 'dashboard.html'. **Deploy-functions: refreshReport.** **Why it won't lose data:** the old version is kept server-side before the new one is written, in one transaction that refuses if the report changed; the only other write is the existing 'phaseCostsState' doc; no job, rule or loader changes.
 
 - **Job reports: Pull from Simpro moved up to where a job's reports are listed** · 'in-flight 2026-12-04' · 'SW v724' · 'OdLivePull' · Koy, 2026-12-04 on live v723: *"i dont see pull from simpro"*. v723 put the Simpro now box inside an opened report, so it never showed on the report list. Now it sits at the top of a job's reports in Claude › Reports once the job is tapped open, and right under the Reports heading on a job's sheet (shown even when the job has no reports yet), so one box covers all of that job's reports. Same read ('getJobCostsLive', admins), same numbers, dollars only for admins outside Foreman view. Also: 'scripts/crew-briefs-index.js' keeps the newest 30 crew briefs (was 20), because two office-only ships in a row left the Lead Meeting's Training picks under 10 (the meeting-model test caught it). Guide 'dashboard.html'. **Deploy:** hosting only. **Why it won't lose data:** display only; the same read-only call as v723; the briefs index is a generated file.
 
