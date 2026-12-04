@@ -111,7 +111,7 @@ function personCards(d) {
   cards.push(<><div className="yir-k">Your {d.year}</div><h2>{first(p.name)}, here's your year.</h2><div className="yir-big">{fmt(p.hours)}</div>
     <div className="yir-sub">hours logged over {p.days} days on {p.jobs} jobs.{stops ? ` Simpro has no time from you after ${fd(p.lastDate)}.` : ""}</div>
     <div className="yir-rows"><Row l="On jobs" v={fmt(p.jobHours)}/>{p.office >= 20 ? <Row l="In the office" v={fmt(p.office)}/> : null}{p.quote ? <Row l="On quotes" v={fmt(p.quote)}/> : null}
-      <Row l="Days on the clock" v={p.days}/><Row l="Jobs worked" v={p.jobs}/><Row l="Average day" v={`${p.avgDay} h`}/><Row l="Team rank, hours on jobs" v={`#${r.jobHours} of ${n}`}/></div></>);
+      <Row l="Days on the clock" v={p.days}/>{p.daysOff ? <Row l="Days off (PTO · sick / personal)" v={`${p.daysOff.total} (${p.daysOff.pto} · ${p.daysOff.sick})`}/> : null}<Row l="Jobs worked" v={p.jobs}/><Row l="Average day" v={`${p.avgDay} h`}/><Row l="Team rank, hours on jobs" v={`#${r.jobHours} of ${n}`}/></div></>);
   cards.push(<><div className="yir-k">Your year by month</div><h2>{MON[busy]} was your big one</h2><div className="yir-sub">{fmt(p.month[busy])} hours in {MON[busy]}. You logged time in {p.month.filter(x => x > 0).length} of 12 months.</div><Bars arr={p.month} hi={busy}/>
     <div className="yir-rows"><Row l="Weeks with time logged" v={p.weeksWorked}/><Row l="Longest run of weeks in a row" v={p.weekStreak}/></div></>);
   const t = p.top || [];
@@ -287,6 +287,7 @@ const COLS = [
   ["name", "Name", (p) => p.name, "t"], ["crew", "Crew", (p) => first(p.crew) || (p.id === "koy" ? "Head" : ""), "t"],
   ["hours", "Hours logged"], ["jobHours", "On jobs"], ["office", "In office"], ["quote", "On quotes"], ["toolbox", "Toolbox"],
   ["days", "Days"], ["jobs", "Jobs"], ["avgDay", "Avg day"], ["bigDay", "Longest day", (p) => p.bigDay.h],
+  ["off", "Days off", (p) => (p.daysOff ? p.daysOff.total : 0)], ["offPto", "PTO days", (p) => (p.daysOff ? p.daysOff.pto : 0)], ["offSick", "Sick / personal days", (p) => (p.daysOff ? p.daysOff.sick : 0)],
   ["tenPlusDays", "10+ h days"], ["weeksWorked", "Weeks worked"], ["weekStreak", "Weeks in a row"], ["otWeeks", "Weeks over 40"], ["otHours", "Hours past 40"],
   ["friSat", "Fri / Sat days"], ["soloDays", "Solo days"], ["mateCount", "Crewmates"], ["cityCount", "Towns"],
   ["punch", "Punch checked"], ["pr", "Rough", (p) => p.punchPh.rough || 0], ["pf", "Finish", (p) => p.punchPh.finish || 0], ["pt", "Trip punch", (p) => p.punchPh.trip || 0], ["pq", "Legacy QC", (p) => p.punchPh.qc || 0],

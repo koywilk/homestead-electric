@@ -1,5 +1,10 @@
 [
  {
+  "v": 726,
+  "heads": [],
+  "items": []
+ },
+ {
   "v": 725,
   "heads": [],
   "items": [
@@ -311,17 +316,6 @@
     "h": "OFFICE (HOME RUNS)",
     "t": "Import appliances is safe to press again",
     "d": "When the appliance sheet gets new rows, press Import appliances again: it adds only the new ones and never a second copy of a home run that's already there. That keeps copies off the FieldInk plan too"
-   }
-  ]
- },
- {
-  "v": 703,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (TOOLS)",
-    "t": "Appliance Loads knows what's already in Home Runs",
-    "d": "If a job's Home Runs has a run with the same name as the appliance (like after Import appliances to Home Runs), it shows IN CC right away. No more tapping Yes, same on every row or waiting for the wee"
    }
   ]
  }
