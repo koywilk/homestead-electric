@@ -1,5 +1,16 @@
 [
  {
+  "v": 724,
+  "heads": [],
+  "items": [
+   {
+    "h": "FIXES",
+    "t": "Partially picked up stays partial",
+    "d": "When a receipt went on a PO in Simpro, the app could mark the card Picked Up by Simpro even though you had ticked Partially picked up and were still waiting on items. Now a receipt never closes a part"
+   }
+  ]
+ },
+ {
   "v": 723,
   "heads": [
    {
@@ -306,22 +317,6 @@
     "h": "OFFICE (DASHBOARD)",
     "t": "Pick the foreman right there",
     "d": "The Foreman box on each row saves to the Upcoming board too, and the row shows that foreman's jr. foreman and lead."
-   }
-  ]
- },
- {
-  "v": 701,
-  "heads": [],
-  "items": [
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "Checked items stay on the meeting",
-    "d": "When you tick an item on a meeting, it now moves to Checked off at the bottom of its section, crossed out, with who checked it and when. It stays there for 14 days, so everyone can still see what it w"
-   },
-   {
-    "h": "FOREMEN, JR. FOREMEN AND LEADS",
-    "t": "Who runs each job",
-    "d": "Under each job in Hours and margin review and the Foreman Meeting's Jobs, a blue line now shows the foreman on the job and the lead, like \"Louis (jr. foreman) · Gage (lead)\". It comes from the job's p"
    }
   ]
  }

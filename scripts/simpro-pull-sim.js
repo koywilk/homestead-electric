@@ -454,6 +454,83 @@ test("Every write stamps its own moment: never repeated, never older than a save
   assert(db.store.get("jobs/s").updated_at >= clientStamp, "not older than the save made during the run");
 });
 
+// v724: Keegan's "Partially picked up" (v715) must stay partial. A Simpro receipt can be for
+// part of the order, so only a person closes a partial card.
+test("Partial stays partial: the hourly receipt leaves a partial card alone, then lands if partial comes off", async () => {
+  const { db, sim, pull, job, led } = setup({ s: STRATTON() });
+  sim.pos = [PO(7302, 959, "Residential (Finish)")];
+  await pull.run({});
+  const c = () => job("s").finishMaterials.find((x) => x.po === "7302");
+  const set = (p) => { const d = db.store.get("jobs/s").data; d.finishMaterials = d.finishMaterials.map((x) => (x.po === "7302" ? { ...x, ...p } : x)); };
+  set({ partial: true, partialBy: "Keegan", waitingLines: { "2x 200A meter base#1": true } });
+  sim.receipts["7302"] = [{ ID: 1, DateIssued: "2026-10-21" }];
+  const gets = sim.gets;
+  await pull.run({ full: true });
+  assert.notEqual(c().pickedUp, true, "partial card not picked up by a receipt");
+  assert.equal(c().partial, true); assert.deepEqual(c().waitingLines, { "2x 200A meter base#1": true });
+  assert(!led("7302").receiptAt && !led("7302").settledAt, "receipt not used up while partial");
+  assert.equal(sim.gets, gets + 1, "and it doesn't ask Simpro for receipts while partial");
+  await pull.run({ full: true });
+  assert.notEqual(c().pickedUp, true, "still partial an hour later");
+  set({ partial: false });   // a mis-tap undone
+  await pull.run({ full: true });
+  assert.equal(c().pickedUp, true); assert.equal(c().pickedUpBy, "Simpro");
+});
+
+test("Partial stays partial: ticked while the hourly run is reading the receipt", async () => {
+  const { db, sim, pull, job, led } = setup({ s: STRATTON() });
+  sim.pos = [PO(7302, 959, "Residential (Finish)")];
+  await pull.run({});
+  const realReq = sim.req;
+  sim.receipts["7302"] = [{ ID: 1, DateIssued: "2026-10-21" }];
+  const pull2 = make({ functions, db, requireAppKey: () => {}, simproReqWithRetry: async (m, p) => {
+    if (p.includes("/receipts/")) { const d = db.store.get("jobs/s").data; d.finishMaterials = d.finishMaterials.map((c) => (c.po === "7302" ? { ...c, partial: true, partialBy: "Keegan" } : c)); }
+    return realReq(m, p);
+  } });
+  await pull2.run({ full: true });
+  const c = job("s").finishMaterials.find((x) => x.po === "7302");
+  assert.notEqual(c.pickedUp, true); assert.equal(c.partial, true);
+  assert(!led("7302").receiptAt, "receipt kept for later");
+});
+
+test("Partial stays partial: a typed or filled-in card the pull links for the first time", async () => {
+  const j = STRATTON();
+  j.finishMaterials = [
+    { id: "t", po: "7600", source: "CED", items: "typed", ordered: true, partial: true, partialBy: "Keegan", waitingLines: { "typed#1": true } },
+    { id: "u", po: "7601", source: "CED", items: "typed", ordered: true },
+  ];
+  const { sim, pull, job, led } = setup({ s: j });
+  sim.pos = [PO(7600, 959, "Residential (Finish)"), PO(7601, 959, "Residential (Finish)")];
+  ["7600", "7601"].forEach((id) => { sim.receipts[id] = [{ ID: 1, DateIssued: "2026-10-22" }]; });
+  await pull.run({ full: true });
+  const f = (po) => job("s").finishMaterials.find((c) => c.po === po);
+  assert.notEqual(f("7600").pickedUp, true); assert.equal(f("7600").partial, true); assert.equal(f("7600").simproPoId, "7600");
+  assert(!led("7600").receiptAt, "receipt kept for when partial comes off");
+  assert.equal(f("7601").pickedUpBy, "Simpro", "a normal card still gets its receipt");
+});
+
+test("Partial stays partial: folding the pull's copy never picks up a partial card", async () => {
+  const { db, sim, pull, job } = setup({ s: STRATTON() });
+  sim.pos = [PO(7302, 959, "Residential (Finish)")];
+  sim.receipts["7302"] = [{ ID: 1, DateIssued: "2026-10-21" }];
+  await pull.run({});
+  const d = db.store.get("jobs/s").data; d.roughMaterials = [{ id: "mine", po: "7302", source: "CED", items: "my list", partial: true, partialBy: "Keegan" }];
+  await pull.run({ full: true });
+  const m = job("s").roughMaterials[0];
+  assert.notEqual(m.pickedUp, true); assert.equal(m.partial, true);
+});
+
+test("A partial pull-made card is never folded away (its waiting picks live there)", async () => {
+  const { db, sim, pull, job } = setup({ s: STRATTON() });
+  sim.pos = [PO(7302, 959, "Residential (Finish)")];
+  await pull.run({});
+  const d = db.store.get("jobs/s").data;
+  d.finishMaterials = d.finishMaterials.map((c) => (c.po === "7302" ? { ...c, partial: true, waitingLines: { "x#1": true } } : c));
+  d.roughMaterials = [{ id: "mine", po: "7302", items: "my list" }];
+  await pull.run({ full: true });
+  assert(job("s").finishMaterials.some((c) => c.id === "simpro_7302" && c.partial));
+});
+
 test("A person ticks first, then un-ticks: a receipt later doesn't re-tick it", async () => {
   const { db, sim, pull, job } = setup({ s: STRATTON() });
   sim.pos = [PO(7302, 959, "Residential (Finish)")];

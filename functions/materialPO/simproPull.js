@@ -13,7 +13,11 @@
 //
 // Once an hour it also looks for receipts: a receipt in Simpro means the material
 // is in hand (Koy, 2026-11-02), so a card this pull made or linked gets Picked Up,
-// "by Simpro". Once per PO, so someone un-ticking it stays un-ticked. The same pass
+// "by Simpro". Once per PO, so someone un-ticking it stays un-ticked. A card the crew
+// ticked "Partially picked up" (v715) is left alone: a Simpro receipt can be for part
+// of the order, so only a person closes a partial card. The pull waits, and if the
+// partial tick comes off without Picked up, the next hourly run applies the receipt
+// as before (v724). The same pass
 // folds a pull-made card into a card someone later typed the same number on, and
 // marks a pull-made card when its PO is voided in Simpro.
 //
@@ -151,13 +155,15 @@ function planPo(po, job, lists, { nowIso, lines = [], receiptDate = "" }) {
   const id = String(po.ID);
   const all = [];
   LISTS.forEach((list) => (lists[list] || []).forEach((c) => { if (c && c.id != null) all.push({ list, c }); }));
-  const hasReceipt = (c) => (receiptDate && !c.pickedUp && !c.deliveredToShop ? { pickedUp: true, pickedUpBy: SYNC_BY, pickedUpAt: receiptDate } : {});
+  // v724: a partial card stays partial; the crew closes it, not the receipt.
+  const hasReceipt = (c) => (receiptDate && !c.pickedUp && !c.deliveredToShop && !c.partial ? { pickedUp: true, pickedUpBy: SYNC_BY, pickedUpAt: receiptDate } : {});
+  const held = (c) => !!(receiptDate && c.partial && !c.pickedUp && !c.deliveredToShop);
 
   // Typed on a card already: link it wherever the crew put it. Nothing visible changes.
   const typed = all.find((x) => typedNumbers(x.c.po).includes(id));
   if (typed) {
     const patch = { ...(T(typed.c.simproPoId) ? {} : { simproPoId: id }), ...hasReceipt(typed.c) };
-    return { how: "typed", list: typed.list, cardId: typed.c.id, patch };
+    return { how: "typed", list: typed.list, cardId: typed.c.id, patch, ...(held(typed.c) ? { held: true } : {}) };
   }
   // Near-identical list on a card with no PO #, and only one such card.
   const source = sourceFor(vendorOf(po));
@@ -174,7 +180,7 @@ function planPo(po, job, lists, { nowIso, lines = [], receiptDate = "" }) {
       ...(c.ordered ? {} : { ordered: true, orderedBy: T(c.orderedBy) || by || SYNC_BY, orderedAt: T(c.orderedAt) || date }),
       ...hasReceipt(c),
     };
-    return { how: "linked", list, cardId: c.id, patch, score: Math.round(score * 100) / 100 };
+    return { how: "linked", list, cardId: c.id, patch, score: Math.round(score * 100) / 100, ...(held(c) ? { held: true } : {}) };
   }
   const { list } = listFor(job, ccNameOf(po));
   const card = buildCard(po, job, { lines, nowIso, receiptDate });
@@ -190,11 +196,11 @@ function planFold(lists, cardId, poId, made) {
   if (!mine) return null;
   const c = mine.c;
   const edited = MADE_FIELDS.some((k) => T(c[k]) !== T(made[k]));
-  const worked = edited || c.deliveredToShop || (c.pickedUp && c.pickedUpBy !== SYNC_BY) || (Array.isArray(c.receipts) && c.receipts.length) || T(c.po) !== String(poId) || c.needsOrder;
+  const worked = edited || c.deliveredToShop || c.partial || (c.pickedUp && c.pickedUpBy !== SYNC_BY) || (Array.isArray(c.receipts) && c.receipts.length) || T(c.po) !== String(poId) || c.needsOrder;
   if (worked) return null;
   const other = all.find((x) => x.c.id !== cardId && !x.c.simproPulled && typedNumbers(x.c.po).includes(String(poId)));
   if (!other) return null;
-  return { from: mine.list, to: other.list, otherId: other.c.id, carryPick: !!(c.pickedUp && !other.c.pickedUp && !other.c.deliveredToShop), pickedUpAt: c.pickedUpAt || "" };
+  return { from: mine.list, to: other.list, otherId: other.c.id, carryPick: !!(c.pickedUp && !other.c.pickedUp && !other.c.deliveredToShop && !other.c.partial), pickedUpAt: c.pickedUpAt || "" };
 }
 
 // ── The Google Sheet. Pure: what Simpro and the jobs say now, as rows. ──
@@ -210,6 +216,7 @@ function cardStatus(c) {
   if (c.simproVoided) return "Voided in Simpro";
   if (c.pickedUp) return "Picked Up";
   if (c.deliveredToShop) return "Delivered to Shop";
+  if (c.partial) return "Partially Picked Up";
   if (c.ordered) return "Order Sent";
   return c.needsOrder ? "Need to Order" : "Saved";
 }
@@ -399,7 +406,7 @@ module.exports = function makeSimproPull({ functions, db, simproReqWithRetry, re
         const plan = planPo(po, job, lists, { nowIso, lines: ex.lines, receiptDate: ex.receiptDate });
         if (plan.how === "created") { lists[plan.list] = [...lists[plan.list], plan.card]; changed.add(plan.list); }
         else if (Object.keys(plan.patch).length) { lists[plan.list] = patchCard(lists[plan.list], plan.cardId, plan.patch); changed.add(plan.list); }
-        const received = !!(ex.receiptDate);
+        const received = !!(ex.receiptDate) && !plan.held;   // a held receipt is checked again hourly
         ledger.push({ id: String(po.ID), doc: { poId: Number(po.ID), dateIssued: T(po.DateIssued), jobId, jobNo, list: plan.list, cardId: plan.cardId, how: plan.how, at: nowIso, ...(received ? { receiptAt: nowIso } : {}), ...(plan.how === "created" ? { made: Object.fromEntries(MADE_FIELDS.map((k) => [k, plan.card[k]])) } : {}) } });
         rows.push({ po: Number(po.ID), job: T(job.name), how: plan.how, list: plan.list, vendor: vendorOf(po), cc: ccNameOf(po), date: mdy(po.DateIssued), by: makerOf(po), received, ...(plan.score ? { score: plan.score } : {}) });
       });
@@ -464,6 +471,8 @@ module.exports = function makeSimproPull({ functions, db, simproReqWithRetry, re
     if (voidedAt || receiptAt || settledAt) return;
     // A person got here first: their call stands from now on, even if they un-tick it later.
     if (card.pickedUp || card.deliveredToShop) { await LEDGER().doc(id).set({ settledAt: nowIso }, { merge: true }); return; }
+    // v724: partial stays partial. No receipt read, no ledger mark, so un-ticking partial lets the receipt land later.
+    if (card.partial) return;
     const when = await receiptDateOf(id);
     if (!when) return;
     await db.runTransaction(async (tx) => {
@@ -471,6 +480,7 @@ module.exports = function makeSimproPull({ functions, db, simproReqWithRetry, re
       const raw = (await tx.get(ref)).data() || {};
       const arr = raw.data && raw.data[list];
       const cur = Array.isArray(arr) ? arr.find((c) => c && c.id === cardId) : null;
+      if (cur && cur.partial && !cur.pickedUp && !cur.deliveredToShop) return;   // ticked partial since the read: leave it, try again next hour
       if (cur && !cur.pickedUp && !cur.deliveredToShop) {
         tx.update(ref, { ...stamp(), [`data.${list}`]: patchCard(arr, cardId, { pickedUp: true, pickedUpBy: SYNC_BY, pickedUpAt: when }) });
         out.picked++;
