@@ -1,5 +1,26 @@
 [
  {
+  "v": 725,
+  "heads": [],
+  "items": [
+   {
+    "h": "PUNCH LISTS",
+    "t": "Remove a level the job doesn't have",
+    "d": "On a house with no upstairs, the empty Upper Level now has a small Remove Upper Level link under it. Tap it and say yes, and it comes off that job's Rough, Finish and QC punch lists. Same for Main Lev"
+   },
+   {
+    "h": "PUNCH LISTS",
+    "t": "It only shows on an empty level",
+    "d": "If a level has any room, item, photo or question on it, there is no Remove link, so nothing can be lost."
+   },
+   {
+    "h": "PUNCH LISTS",
+    "t": "Bring it back",
+    "d": "Tap + Upper Level next to + Add Floor / Area at the bottom of the punch list."
+   }
+  ]
+ },
+ {
   "v": 724,
   "heads": [],
   "items": [
@@ -301,22 +322,6 @@
     "h": "OFFICE (TOOLS)",
     "t": "Appliance Loads knows what's already in Home Runs",
     "d": "If a job's Home Runs has a run with the same name as the appliance (like after Import appliances to Home Runs), it shows IN CC right away. No more tapping Yes, same on every row or waiting for the wee"
-   }
-  ]
- },
- {
-  "v": 702,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (DASHBOARD)",
-    "t": "Upcoming jobs on the Jobs tab",
-    "d": "Under the active jobs there's now an Upcoming card with every job on the Upcoming board, by job number, with its projected start, notes and GC."
-   },
-   {
-    "h": "OFFICE (DASHBOARD)",
-    "t": "Pick the foreman right there",
-    "d": "The Foreman box on each row saves to the Upcoming board too, and the row shows that foreman's jr. foreman and lead."
    }
   ]
  }

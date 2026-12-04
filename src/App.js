@@ -18,6 +18,7 @@ import JobNotesShape from "./jobNotesShape";
 import StageChange from "./stageChange";
 import PunchListStage from "./punchListStage";   // v624: the derived Punch List stage (Josh, 2026-11-11)
 import PunchMove from "./punchMove";   // v642: move Rough punch items to Finish or a return trip
+import PunchLevels from "./punchLevels";   // v725: take an empty Upper Level / Main Level / Basement off a job's punch lists
 import SchedMode from "./schedMode";   // v627: the scheduling pill reads Simpro live (Koy, 2026-11-11)
 import ReportMd from "./reportMd";   // v616: the Claude tab's reports, drawn as text (never HTML)
 import inspAtt from "./inspAttempts";
@@ -14469,7 +14470,7 @@ function CcRoomsSheet({ floorKey, floorLabel, ccDoc, job, legacyShowing, onAdd, 
   );
 }
 
-function PunchSection({ punch, onChange, jobName, phase, onEmail, showHotcheck=false, filterIds=null, onAddMaterial, onAddQuestion, jobId, scheduledRTMap=null, onJumpToRT=null, assigneeOptions=null, myName=null, ccRooms=null }) {
+function PunchSection({ punch, onChange, jobName, phase, onEmail, showHotcheck=false, filterIds=null, onAddMaterial, onAddQuestion, jobId, scheduledRTMap=null, onJumpToRT=null, assigneeOptions=null, myName=null, ccRooms=null, levels=null }) {
 
   // v578: FieldInk rooms per floor ({ byFloor: { upper|main|basement: { offers, pending, show } }, open(fk) }).
   // Only the residential Rough / Finish mounts pass it; extras floors never get it. The badge
@@ -14605,11 +14606,22 @@ function PunchSection({ punch, onChange, jobName, phase, onEmail, showHotcheck=f
         </div>
       )}
 
-      <PunchFloor floorKey="upper"    floorData={upper}    onFloorChange={handleFloorChange} floorLabel="Upper Level" floorColor={C.blue}    showHotcheck={showHotcheck} filterIds={filterIds} onAddMaterial={onAddMaterial} onAddQuestion={onAddQuestion ? (t,src)=>onAddQuestion('upper',t,`Upper Level – ${src}`) : null} jobId={jobId} scheduledRTMap={scheduledRTMap} onJumpToRT={onJumpToRT} assigneeOptions={assigneeOptions} myName={myName} ccRooms={ccRoomsFor('upper')}/>
-
-      <PunchFloor floorKey="main"     floorData={main}     onFloorChange={handleFloorChange} floorLabel="Main Level"  floorColor={C.accent}  showHotcheck={showHotcheck} filterIds={filterIds} onAddMaterial={onAddMaterial} onAddQuestion={onAddQuestion ? (t,src)=>onAddQuestion('main',t,`Main Level – ${src}`) : null} jobId={jobId} scheduledRTMap={scheduledRTMap} onJumpToRT={onJumpToRT} assigneeOptions={assigneeOptions} myName={myName} ccRooms={ccRoomsFor('main')}/>
-
-      <PunchFloor floorKey="basement" floorData={basement} onFloorChange={handleFloorChange} floorLabel="Basement"    floorColor={C.purple}  showHotcheck={showHotcheck} filterIds={filterIds} onAddMaterial={onAddMaterial} onAddQuestion={onAddQuestion ? (t,src)=>onAddQuestion('basement',t,`Basement – ${src}`) : null} jobId={jobId} scheduledRTMap={scheduledRTMap} onJumpToRT={onJumpToRT} assigneeOptions={assigneeOptions} myName={myName} ccRooms={ccRoomsFor('basement')}/>
+      {/* v725: a standard level this job took off (punchLevels.js) is skipped; an EMPTY one offers Remove under it. */}
+      {[["upper", upper, "Upper Level", C.blue], ["main", main, "Main Level", C.accent], ["basement", basement, "Basement", C.purple]].map(([fk, fd, fl, fc]) => (
+        levels && levels.off.includes(fk) ? null : (
+        <div key={fk}>
+          <PunchFloor floorKey={fk} floorData={fd} onFloorChange={handleFloorChange} floorLabel={fl} floorColor={fc} showHotcheck={showHotcheck} filterIds={filterIds} onAddMaterial={onAddMaterial} onAddQuestion={onAddQuestion ? (t,src)=>onAddQuestion(fk,t,`${fl} – ${src}`) : null} jobId={jobId} scheduledRTMap={scheduledRTMap} onJumpToRT={onJumpToRT} assigneeOptions={assigneeOptions} myName={myName} ccRooms={ccRoomsFor(fk)}/>
+          {levels && levels.canRemove(fk) && (
+            <button type="button" onClick={() => levels.remove(fk)} title={`This job has no ${fl}? Take it off the punch lists`}
+              style={{display:"block",margin:"2px 0 6px auto",background:"none",border:"none",
+                color:C.faint,cursor:"pointer",fontSize:12.5,padding:"2px 8px",fontFamily:"inherit",
+                textDecoration:"underline",minHeight:"var(--he-tap, 32px)"}}>
+              Remove {fl}
+            </button>
+          )}
+        </div>
+        )
+      ))}
 
       {extras.map((e,i)=>(
         <div key={e.key}>
@@ -14647,10 +14659,18 @@ function PunchSection({ punch, onChange, jobName, phase, onEmail, showHotcheck=f
             style={{minWidth:"var(--he-tap, 32px)",background:"none",border:"none",color:C.faint,cursor:"pointer",fontSize:14}}>✕</button>
         </div>
       ) : (
-        <Btn onClick={()=>setAddingFloor(true)} variant="add"
-          style={{fontSize:12.5,padding:"4px 12px",marginTop:8}}>
-          + Add Floor / Area
-        </Btn>
+        <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:8}}>
+          <Btn onClick={()=>setAddingFloor(true)} variant="add"
+            style={{fontSize:12.5,padding:"4px 12px"}}>
+            + Add Floor / Area
+          </Btn>
+          {/* v725: a removed standard level comes back with one tap (it was empty when it came off). */}
+          {levels && levels.off.map(fk => (
+            <Btn key={fk} onClick={()=>levels.restore(fk)} variant="add" style={{fontSize:12.5,padding:"4px 12px"}}>
+              + {PunchLevels.LEVEL_LABELS[fk] || fk}
+            </Btn>
+          ))}
+        </div>
       )}
 
     </div>
@@ -34401,6 +34421,29 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
     const n = Math.max(0, ...Object.keys(counts).map(k => counts[k]));
     showToast(`Added ${n} room${n === 1 ? "" : "s"} to ${ccFloorLabel(floorKey)}`);
   };
+  // v725 (built as v708, Koy 2026-12-02: "I think we should just add the option to remove it altogether"): take an
+  // EMPTY standard level off this job's punch lists (Rough, Finish and Legacy QC together). ONE u()
+  // patch, { punchLevelsOff }, built from jobRef.current at tap time — punchLevels.js refuses while the
+  // level holds any item, room, photo or question on any list. Nothing in a punch tree is touched.
+  const punchLevels = {
+    off: PunchLevels.levelsOff(job),
+    canRemove: (k) => !PunchLevels.removeBlockReason(job, k),
+    remove: async (k) => {
+      const label = PunchLevels.LEVEL_LABELS[k] || k;
+      if (!await showConfirm(`Remove ${label} from this job? It comes off the Rough, Finish and QC punch lists. You can add it back any time.`)) return;
+      const prev = jobRef.current;
+      const patch = PunchLevels.removeLevelPatch(prev, k);
+      if (!patch) { showToast(PunchLevels.removeBlockReason(prev, k) || `${label} can't be removed`); return; }
+      u(patch);
+      showToast(`${label} removed from this job`);
+    },
+    restore: (k) => {
+      const patch = PunchLevels.restoreLevelPatch(jobRef.current, k);
+      if (!patch) return;
+      u(patch);
+      showToast(`${PunchLevels.LEVEL_LABELS[k] || k} added back`);
+    },
+  };
   // Hide / Unhide: the only office write to ccrooms (rooms.<key>.office).
   const hideCcRooms = (keys, dismissed) => {
     publishCcRoomsOffice(job.id, keys, dismissed).then(ok => { if (!ok) showToast(dismissed ? "Couldn't hide that room — try again" : "Couldn't bring that room back — try again"); });
@@ -35320,7 +35363,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
                 {punchMoveOpen && <PunchMoveSheet roughPunch={job.roughPunch} returnTrips={job.returnTrips} onMove={runPunchMove} onClose={()=>setPunchMoveOpen(false)}/>}
                 <PunchNotesCtx.Provider value={punchNotesCtx('roughPunch')}>
                 <PunchSection punch={job.roughPunch} onChange={v=>handlePhasePunchChange("rough", v)}
-                  jobName={job.name||"This Job"} phase="Rough" onEmail={setEmailData} ccRooms={ccRoomOffersByFloor}
+                  jobName={job.name||"This Job"} phase="Rough" onEmail={setEmailData} ccRooms={ccRoomOffersByFloor} levels={punchLevels}
                   filterIds={job.roughPunchFilter ? new Set(job.roughPunchFilter) : null}
                   scheduledRTMap={scheduledRTMapRough}
                   onJumpToRT={onJumpToRT}
@@ -35662,7 +35705,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
               }>
                 <ApprovedCOsPunch job={job} onUpdate={u} assigneeOptions={punchAssigneeOptions} phase="finish" onJumpPhase={() => setTab("Rough")}/>
                 <PunchNotesCtx.Provider value={punchNotesCtx('finishPunch')}>
-                <PunchSection punch={job.finishPunch} onChange={v=>handlePhasePunchChange("finish", v)} jobName={job.name||"This Job"} phase="Finish" onEmail={setEmailData} ccRooms={ccRoomOffersByFloor}
+                <PunchSection punch={job.finishPunch} onChange={v=>handlePhasePunchChange("finish", v)} jobName={job.name||"This Job"} phase="Finish" onEmail={setEmailData} ccRooms={ccRoomOffersByFloor} levels={punchLevels}
                   filterIds={job.finishPunchFilter ? new Set(job.finishPunchFilter) : null}
                   scheduledRTMap={scheduledRTMapFinish}
                   onJumpToRT={onJumpToRT}
@@ -37673,7 +37716,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
               {job.qcPunch&&punchOpen(job.qcPunch)>0&&(
                 <Section label="Legacy QC Items" color={C.teal} defaultOpen={false}>
                   <PunchNotesCtx.Provider value={punchNotesCtx('qcPunch')}>
-                  <PunchSection punch={job.qcPunch} onChange={v=>u({qcPunch:v})} jobName={job.name||"Job"} phase="QC"
+                  <PunchSection punch={job.qcPunch} onChange={v=>u({qcPunch:v})} jobName={job.name||"Job"} phase="QC" levels={punchLevels}
                     onEmail={({subject,body})=>{openEmail("",subject,body);}} showHotcheck={true} jobId={job.id}
                     assigneeOptions={punchAssigneeOptions}
                     myName={identity?.name}/>
@@ -68641,9 +68684,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-04 · App SW version: v723
+**Last manifest update:** 2026-12-04 · App SW version: v725
 ---
 
+- **Punch lists: remove a level the job doesn't have (Upper Level, Main Level or Basement)** · 'in-flight 2026-12-04' · 'SW v725' · 'punchLevels.js' · 'punchLevelsOff' · 'PunchSection levels' · Built 2026-12-02 as v708, never shipped; re-applied on v723 and shipped as v725 (Koy picked ship 2026-12-04). Koy 2026-12-02 (tapped an empty Upper Level on 1482 Still Branch - Sandlin and 1481 Tuhaye Lot 10, thought the FieldInk rooms were wiped): *"I think we should just add the option to remove it altogether."* Every punch list always showed Upper Level, Main Level and Basement; only extra floors could be removed. Now an EMPTY standard level shows a small **Remove Upper Level** link under it on Rough, Finish and Legacy QC. Yes on the confirm takes it off all three lists for this job (one job field, 'punchLevelsOff', e.g. ['upper']); **+ Upper Level** beside *+ Add Floor / Area* brings it back. The link only shows, and the write is re-checked against the job at tap time, while the level has nothing on ANY list: no item (done ones count), no room (an empty FieldInk room counts), no floor photo, no Rough or Finish question. A job always keeps one level. Same people who can add or remove extra floors (no admin gate, the app's pattern). Not changed: the punch trees themselves (the level's empty key stays, so the QC walk, FieldInk rooms, the scramble and the server read them as before), Questions floors and Home Runs. Guides 'rough.html', 'finish.html'. Test 'scripts/punch-levels-test.js' (prebuild, 27 checks, Sandlin-shaped). **Why it won't lose data:** a level can only come off while it is empty everywhere, nothing in a punch tree is deleted or rewritten, and the write is one new array field through the same u() save; Add back restores the view exactly.
 - **Upcoming: quote rows stand out (Quote tag, light blue band, Quotes chip) and never guess a status before Simpro is read** · 'in-flight 2026-12-04' · 'SW v723' · 'src/upcomingModel.js' · 'isQuote' · 'UP_KIND' · Koy, 2026-12-04, on live v722: *"upcoming jobs that are quotes should be easier visibly, and they dont seem to have the correct status such as won verbally etc"*. Cause: the status only comes from 'settings/upcomingSimpro', which the first pull (5:55 AM or Pull from Simpro) hadn't written yet, so every board row fell back to "Quote out". The status mapping itself checks out against Simpro: status 428 is "Quote: Won - Verbal" (15 quotes on Dec 4, among them 3244 Bird, 3205 Farnsworth, 3176 Behunin, 3127 Stagecoach 52, 3120 Elk, 3105 Moose, 3085 BLDG 2, 3019 Chapman on the board, and 3262 Stewart Garage, 3172 Welliver, 3076 Fredrick, 3034 Goodwill off it, which land in the Verbal wins fold). Now a board row's kind is 'unread' before any Simpro read ("Simpro not read yet") and 'nomatch' after a read when Simpro has no quote or job for its number or it has none ("Not found in Simpro", e.g. "Fratto Farms" with no #); Verbal win and Quote out only from Simpro. Every board row that isn't signed is 'isQuote': a white-on-blue **Quote** tag above the name, a light blue band with a blue left edge, a filled light-blue **Verbal win** pill and an outlined **Quote out** pill; signed jobs stay plain. New **Quotes** chip. Crew rows under the jobs table read the same words. Test 'scripts/upcoming-model-test.js' (isQuote, unread before a pull, nomatch after). Guide 'dashboard.html'. **Deploy:** hosting only. **Why it won't lose data:** display only; nothing new is saved.
 
 - **Job reports: Pull from Simpro reads the job's hours and margin live under any open report** · 'in-flight 2026-12-04' · 'SW v723' · 'OdLivePull' · 'odLiveLines' · 'OdReport' · 'getJobCostsLive' · Koy, 2026-12-04: *"Need to add a pull option to all of the job reports cards so I can pull fresh from"* Simpro, then *"Live numbers too"*. Every open report card on the dashboard (Claude › Reports and a job's sheet) has a **Simpro now** box with **Pull from Simpro**: it calls the Job Costs tab's own live read 'getJobCostsLive' (admins, live PIN) for the report's job number and shows Rough and Finish hours used of bid, hours left or over, margin % so far ('odCostsJobPct'), and the whole job's margin, with the time it read. Sell and spent dollars show for admins outside Foreman view only. The filed report text is never changed. A pull is kept for the visit, so reopening a card shows it again with its time; Pull again reads anew. Guide 'dashboard.html' (Reports, job sheet). **Deploy:** hosting only. **Why it won't lose data:** read-only against Simpro through the existing callable; its only write is the same server-only 'phaseCostsState' doc the Job Costs tab already writes on open; no report, job, rule or loader changes.
