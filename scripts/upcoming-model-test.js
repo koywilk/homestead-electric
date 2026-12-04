@@ -73,10 +73,30 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
   ok(by("1331").kind === "signed" && by("1331").passed, "Becker: signed, start 12/1 passed");
   ok(by("1331").booked.startsWith("Booked 1 day"), "booked elsewhere from Simpro: " + by("1331").booked);
   ok(v.verbalOff.length === 1 && v.verbalOff[0].id === "3076", "verbal win not on the board listed");
-  ok(v.rows[0].no === "1456", "ranked by hours left, biggest first");
-  ok(v.rows.findIndex(r => r.no === "1438") < v.rows.findIndex(r => r.no === "1500"), "no hours = bottom");
+  ok(v.rows[0].no === "1331", "closest start first (Becker 12/1, passed, on top)");
+  ok(v.rows.findIndex(r => r.no === "1331") < v.rows.findIndex(r => r.no === "1438"), "12/1 before 12/15");
+  ok(v.rows.findIndex(r => r.no === "1438") < v.rows.findIndex(r => r.no === "1500"), "dated before no date");
+  { const nd = v.rows.filter(r => !r.start); ok(nd.every((r, i) => i === 0 || (nd[i - 1].hrsLeft == null ? -1e9 : nd[i - 1].hrsLeft) >= (r.hrsLeft == null ? -1e9 : r.hrsLeft)), "no date: biggest hours first"); }
   const app2 = M.buildUpcoming({ upcoming: items, jobs: jobs.concat([{ id: "jb", simproNo: "1331", name: "Becker Residence", roughStatus: "waiting_date" }]), pull, now });
   ok(app2.rows.filter(r => r.no === "1331").length === 1 && app2.rows.find(r => r.no === "1331").src === "job", "a board row already in the app shows once, as the job");
+
+  // return trips + quick jobs (Koy 2026-12-04)
+  const rtJobs = [
+    { id: "jdoneA", simproNo: "1200", name: "Done Job", roughStatus: "complete", finishStatus: "complete", foreman: "Keegan Wilkinson",
+      returnTrips: [{ id: "r1", scope: "<p>Swap two cans</p>", rtStatus: "needs" }, { id: "r2", scope: "Past trip", scheduledDate: "11/20/2026", rtStatus: "scheduled" },
+        { id: "r3", scope: "Done trip", rtStatus: "complete" }, { id: "r4", scope: "Signed", signedOff: true }, { id: "r5", scope: "By date", rtStatusDate: "12/10/2026", assignedTo: "Daegan Smith" }] },
+    { id: "jq1", simproNo: "1700", name: "Quick Panel Swap", quickJob: true, quickJobStatus: "scheduled", quickJobDate: "12/8/2026", foreman: "Daegan Smith" },
+    { id: "jq2", simproNo: "1701", name: "Quick Done", quickJob: true, quickJobStatus: "complete" },
+    { id: "jped2", name: "Ped", quickJob: true, tempPed: true, quickJobStatus: "new" },
+  ];
+  const vr = M.buildUpcoming({ upcoming: [], jobs: [], allJobs: rtJobs, pull: null, now });
+  const rts = vr.rows.filter(r => r.kind === "rt");
+  ok(rts.length === 3 && rts.some(r => r.scope === "Swap two cans" && !r.start) && rts.some(r => r.scope === "Past trip" && r.passed), "open return trips: undated, passed and schedule-by; done and signed off left out");
+  ok(rts.find(r => r.scope === "By date").byOnly && rts.find(r => r.scope === "By date").foreman === "Daegan Smith", "schedule-by date + assigned person");
+  const qj = vr.rows.filter(r => r.kind === "quick");
+  ok(qj.length === 1 && qj[0].no === "1700" && qj[0].confirmed, "quick job not started is in; complete and temp peds out");
+  ok(vr.rows[0].scope === "Past trip", "sorted by date with the rest (passed trip first)");
+  ok(M.FILTERS.find(f => f[0] === "rt")[2](rts[0]) && M.FILTERS.find(f => f[0] === "quick")[2](qj[0]), "return trip and quick job chips");
 
   // dates: estimated until confirmed
   const sp = M.startPatch({ roughStatus: "waiting_date" }, "rough", { date: "2026-12-15", confirmed: false });

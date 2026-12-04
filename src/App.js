@@ -51836,7 +51836,7 @@ function odModel({ jobs, users, needs, upcoming, foreman = "", coordinator = "",
       rows: overdue.filter(s => s.type === "insp" && now - s.at <= 30*OD_DAY).map(s => ({ title: s.name, sub: `${s.label} · target was ${odShort(s.at)}`, right: `${lateOf(s)} d`, job: s.job, color: OD_R })) },
     { k: "failNoList", label: "Failed inspection with no correction list", color: OD_R, icon: "x",
       rows: failOpenG.filter(g => g.noList).map(g => ({ title: g.job.name, sub: `${g.ph} failed ${odShort(g.last)} · no items entered, ask ${g.job.foreman || "the foreman"}`, job: g.job, color: OD_R })) },
-    { k: "scanLate", label: "Pre-drywall scan not logged", color: OD_R, icon: "camera",
+    { k: "scanLate", label: "Matterport not logged", color: OD_R, icon: "camera",
       rows: scans.filter(j => scanInfo[j.id].urgent).map(j => ({ title: j.name, sub: `${scanInfo[j.id].state} · call ${j.foreman || "the foreman"}`, job: j, color: OD_R })) },
     { k: "notReady", label: "Inspection booked, job not ready", color: OD_O, icon: "checkCircle",
       rows: notReady.map(s => ({ title: s.name, sub: `${s.label} ${odDow(s.at)} ${odShort(s.at)} · ${/Final/.test(s.label) ? "finish" : "rough"} ${parseStage(/Final/.test(s.label) ? s.job.finishStage : s.job.roughStage)}% · ${info[s.job.id].punch.length} open punch`, job: s.job, color: OD_O })) },
@@ -56601,7 +56601,7 @@ const UP_PANEL_CSS = `
 const UP_KIND_LABEL = { request: "GC request", note: "Note", contact: "Talked to GC", change: "Changed" };
 // rec: the job or the Upcoming board row. isJob: rec is a job (status fields exist). phase: "rough" | "finish".
 // showStart: the status-and-start box (off on the job card, which has its own). onPatch(patch, label).
-function UpPanel({ rec, isJob, phase, canEdit, canGc, by, src, onPatch, showStart = true, wide = false, style = null }) {
+function UpPanel({ rec, isJob, phase, canEdit, canGc, by, src, onPatch, showStart = true, showStatus = true, wide = false, style = null }) {
   const P = (k) => phase + k;
   const s0 = isJob ? UpModel.startOf(rec, phase) : { date: UpModel.toDate(rec && rec.projectedStart), confirmed: !!(rec && rec.startConfirmed) };
   const [st, setSt] = useState(isJob ? String((rec && rec[P("Status")]) || "") : "");
@@ -56646,7 +56646,7 @@ function UpPanel({ rec, isJob, phase, canEdit, canGc, by, src, onPatch, showStar
       {showStart && <>
         <h4>{label} status and start</h4>
         <div className="box">
-          {isJob ? <label>Status (same as the job card)
+          {isJob && showStatus ? <label>Status (same as the job card)
             <select value={st} disabled={!canEdit} onChange={e => { setSt(e.target.value); if (["date_confirmed", "scheduled"].includes(e.target.value)) setCf(true); }}>
               {!UpModel.UP_STATUSES.some(x => x[0] === st) ? <option value={st}>{UpModel.statusLabel(st)}</option> : null}
               {UpModel.UP_STATUSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -57680,6 +57680,18 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         setClaudeReports(/permission-denied/.test(code) ? { ok: false, err: (e && e.message) || "Not allowed" } : /invalid-argument|failed-precondition/.test(code) ? { ok: false, err: (e && e.message) || "try Refresh" } : null); });
     return () => { dead = true; };
   }, [tab, claudeTick]); // eslint-disable-line
+  // v722 (Koy 2026-12-04: "also add the reports made for the jobs in there too when you click on the jobs"): a job's
+  // sheet lists that job's reports. Same callable and same list as Claude › Reports (owners-only ones reach admins
+  // alone, and the dashboard is admin-only); read once when a job sheet opens outside the Claude tab.
+  const sheetJobId = sheet && sheet.kind === "job" ? sheet.id : "";
+  useEffect(() => {
+    if (!sheetJobId || tab === "claude" || (claudeReports && claudeReports.ok)) return undefined;
+    let dead = false;
+    memberCallable("claudeReports", identity)({}).then(
+      r => { if (!dead) setClaudeReports((r && r.data) || null); },
+      () => { if (!dead) setClaudeReports(null); });
+    return () => { dead = true; };
+  }, [sheetJobId]); // eslint-disable-line
   const openReport = (id) => {
     if (reportOpen === id) { setReportOpen(null); return; }
     setReportOpen(id);
@@ -57801,7 +57813,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   // hours left. Built from the whole company; the foreman / crew pick filters it where it's drawn.
   const upModel = useMemo(() => {
     if (mode === "commercial") return null;
-    try { return UpModel.buildUpcoming({ upcoming, jobs: d.allActive, pull: upPull, now: new Date() }); } catch (e) { return null; }
+    try { return UpModel.buildUpcoming({ upcoming, jobs: d.allActive, allJobs: d.allLive, pull: upPull, now: new Date() }); } catch (e) { return null; }
   }, [upcoming, d, upPull, mode]); // eslint-disable-line
   // v629: the crew questions the OFFICE owes an answer on (asked of nobody, or of an admin). The Needs you
   // line used to count every open question, including ones out to a GC or a foreman.
@@ -57863,7 +57875,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   };
   const schedRow = (s) => { const b = schedBits(s); return { title: s.name,
     sub: [`${s.label}${s.type === "start" ? (s.confirmed ? " · confirmed" : " · projected") : ""}`, b.fm, s.detail, s.type === "rt" && s.by && "schedule-by date"].filter(Boolean).join(" · "),
-    tag: [b.late && `${b.late} d late`, b.scanMiss && "Scan not done"].filter(Boolean).join(" · "), tagColor: b.bad ? OD_R : undefined,
+    tag: [b.late && `${b.late} d late`, b.scanMiss && "Matterport not done"].filter(Boolean).join(" · "), tagColor: b.bad ? OD_R : undefined,
     right: `${odDow(s.at)} ${odShort(s.at)}`, color: OD_SCHED_COLOR[s.type], job: s.job, action: moveAct(s) }; };
   const eventRow = (e) => ({ title: e.job.name, sub: `${e.label}${e.detail ? ": " + e.detail : ""}${e.who ? " · " + odFirst(e.who) : ""}`, right: odWhen(e, d.now), color: e.tone ? TONE[e.tone] : TYPE_COLOR[e.type], job: e.job });
 
@@ -57896,7 +57908,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       <div className="od-cal">
         <div className="h">{d.now.toLocaleDateString([], { month: "long", year: "numeric" })}<small>tap a colored day</small></div>
         <div className="grid">{["Su","Mo","Tu","We","Th","Fr","Sa"].map(x => <div key={x} className="dow">{x}</div>)}{cells}</div>
-        <div className="od-legend"><span style={{ "--c": OD_O }}>Start</span><span style={{ "--c": OD_G }}>Inspection</span><span style={{ "--c": OD_B }}>QC</span><span style={{ "--c": OD_P }}>Scan</span><span style={{ "--c": OD_R }}>Return trip</span></div>
+        <div className="od-legend"><span style={{ "--c": OD_O }}>Start</span><span style={{ "--c": OD_G }}>Inspection</span><span style={{ "--c": OD_B }}>QC</span><span style={{ "--c": OD_P }}>Matterport</span><span style={{ "--c": OD_R }}>Return trip</span></div>
       </div>
     );
   };
@@ -58287,18 +58299,21 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       : <UpPanel key={r.key} rec={r.u} isJob={false} phase="rough" wide canEdit={upEdit && canManageUpcoming && !!onUpdateUpcoming} canGc={upEdit && canManageUpcoming && !!onUpdateUpcoming} by={upBy} src="dashboard"
           onPatch={(p, label) => { if (!onUpdateUpcoming) return; onUpdateUpcoming(r.u.id, p); toast.success(label); trackDash("dash_up_save", { kind: "board" }); }}/>;
     const flipUp = (k) => { setUpOpen(cur => cur === k ? "" : k); trackDash("dash_tap", { list: "upcoming-row", tab }); };
-    const UP_KIND = { signed: ["Signed", "sig"], verbal: ["Verbal win", "vw"], out: ["Quote out", "grey"] };
+    // Return trips and quick jobs open the job's own sheet (its status, return trips and GC panel live there).
+    const tapUp = (r) => { if (r.src === "rt" || r.src === "quick") { openJob(r.j); trackDash("dash_tap", { list: "upcoming-" + r.src, tab }); } else flipUp(r.key); };
+    const UP_KIND = { signed: ["Signed", "sig"], verbal: ["Verbal win", "vw"], out: ["Quote out", "grey"], rt: ["Return trip", "vw"], quick: ["Quick job", "vw"] };
     const upSize = (r) => r.total == null ? "" : fview ? `Size ${UpModel.sizeBand(r.total)}` : odMoney(r.total);
-    const upHrs = (r) => r.hrsLeft == null ? <>—<small>{r.total != null ? upSize(r) : "No Simpro hours"}</small></>
+    const upHrs = (r) => r.kind === "rt" ? <span className="dim">—</span> : r.hrsLeft == null ? <>—<small>{r.total != null ? upSize(r) : "No Simpro hours"}</small></>
       : r.over ? <><b>0</b><small className="red">{Math.round(-r.hrsLeft)} hrs over</small>{upSize(r) ? <small>{upSize(r)}</small> : null}</>
       : <><b>{Math.round(r.hrsLeft)}</b><small>hrs left{upSize(r) ? ` · ${upSize(r)}` : ""}</small></>;
     const upComing = (r) => {
       const ph = r.phase === "finish" ? "Finish" : "Rough";
-      const head = r.src === "job" ? `${ph}: ${UpModel.statusLabel(r.statusVal)}` : r.kind === "signed" ? `${ph} next` : "";
-      if (!r.start) return <>{head ? <b>{head}</b> : null}<small className="dim">No start date</small></>;
+      const head = r.src === "job" ? `${ph}: ${UpModel.statusLabel(r.statusVal)}` : r.kind === "rt" ? (r.scope || "Return trip") : r.kind === "quick" ? ((getStatusDef(QUICK_JOB_STATUSES, r.statusVal) || {}).label || "Not started") : r.kind === "signed" ? `${ph} next` : "";
+      const extra = null;
+      if (!r.start) return <>{head ? <b>{head}</b> : null}{extra}<small className={r.kind === "rt" ? "red" : "dim"}>{r.kind === "rt" ? "Needs scheduling" : "No start date"}</small></>;
       const days = Math.round((d.t0 - r.start) / OD_DAY);
-      return <>{head ? <b>{head}</b> : null}<span>{r.kind !== "signed" ? "Est. start " : "Start "}{odShort(r.start)}</span>
-        <small className={"pill2 " + (days > 0 ? "past" : r.confirmed ? "ok" : "est")}>{days > 0 ? `Passed ${days} d ago` : r.confirmed ? "Confirmed" : "Estimated"}</small></>;
+      return <>{head ? <b>{head}</b> : null}{extra}<span>{r.byOnly ? "Schedule by " : r.kind === "rt" || r.kind === "quick" ? "" : r.kind !== "signed" ? "Est. start " : "Start "}{odShort(r.start)}</span>
+        {r.byOnly ? null : <small className={"pill2 " + (days > 0 ? "past" : r.confirmed ? "ok" : "est")}>{days > 0 ? (r.kind === "rt" ? `Passed ${days} d ago, not done` : `Passed ${days} d ago`) : r.kind === "rt" || r.kind === "quick" ? (r.confirmed ? "Scheduled" : "Estimated") : r.confirmed ? "Confirmed" : "Estimated"}</small>}</>;
     };
     const upGc = (r) => {
       const g = r.gcRequest;
@@ -58400,7 +58415,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         </div>
       </div>}
       {mode !== "commercial" && (!jobsStage || jobsStage === "__up") && <div className="od-white od-pad od-upc">
-        <div className="od-ct">Upcoming<small>{odPlural(upAll.length, "job")} coming up{fmLabel ? ` · ${fmLabel.replace(/ \(foreman or lead\)$/, "")}` : ""} · biggest hours left first · {upNoFm.length} with no foreman{pulledAt && !isNaN(pulledAt) ? ` · Simpro read ${odShort(pulledAt)} ${pulledAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : " · Simpro not read yet"}</small></div>
+        <div className="od-ct">Upcoming<small>{odPlural(upAll.length, "job")} coming up{fmLabel ? ` · ${fmLabel.replace(/ \(foreman or lead\)$/, "")}` : ""} · closest start first · {upNoFm.length} with no foreman · tap a row to change its status, start date or GC request{pulledAt && !isNaN(pulledAt) ? ` · Simpro read ${odShort(pulledAt)} ${pulledAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : " · Simpro not read yet"}</small></div>
         <div className="up-bar">
           <div className="od-chips">
             {UpModel.FILTERS.map(([k, l, fn]) => { const n = upAll.filter(fn).length; return k !== "all" && !n ? null
@@ -58424,7 +58439,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           <div className="tr hd"><span className="c th">Job</span><span className="c th">Coming up</span><span className="c th">Hours left</span><span className="c th">Foreman</span><span className="c th">Contractor</span><span className="c th">Last touched</span></div>
           {upList.map(r => { const open = upOpen === r.key, kd = UP_KIND[r.kind] || UP_KIND.out; return (
             <Fragment key={r.key}>
-              <div className={"tr" + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => flipUp(r.key)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flipUp(r.key); } }}>
+              <div className={"tr" + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => tapUp(r)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapUp(r); } }}>
                 <span className="c nm"><b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.name || "Untitled"}</b>
                   <small>{[r.gc, r.fromQuote && `from quote #${r.fromQuote}`].filter(Boolean).join(" · ")}</small>
                   <small className={"pill2 " + kd[1]}>{kd[0]}</small></span>
@@ -58603,7 +58618,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     // v631: the calendar shows the 7 / 14 / 30 days picked at the top of the page, a week per row.
     const calDates = odCalDays(d.t0, week, range), ws = calDates[0], we = calDates[calDates.length - 1];
     const days = calDates.map(dd => ({ dd, items: d.sched.filter(s => localYmd(s.at) === localYmd(dd)) }));
-    const types = [["start","Starts"],["insp","Inspections"],["qc","QC walks"],["scan","Scans"],["rt","Return trips"]];
+    const types = [["start","Starts"],["insp","Inspections"],["qc","QC walks"],["scan","Matterport"],["rt","Return trips"]];
     // Past their date, oldest first (v542): split inspections vs return trips, and
     // this month vs older than 30 days, every row saying how late it is.
     const od = d.overdue.slice().sort((a, b) => a.at - b.at);
@@ -58624,7 +58639,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const noCrew14 = starts14.filter(s => (cov(s) || {}).none).length;
     const upList = () => openList("In the Upcoming tab", `${odPlural(d.up.length, "job")} not started yet · tap the app's Upcoming tab to edit`, d.up.slice().sort((a, b) => ((odDate(a.projectedStart) || 8e15) - (odDate(b.projectedStart) || 8e15))).map(u => ({ title: u.name || "Upcoming job", sub: [u.foreman || "No foreman", u.gc, u.startConfirmed ? "start confirmed" : u.projectedStart ? "start projected" : "no start date"].filter(Boolean).join(" · "), right: u.projectedStart ? (() => { const at = odDate(u.projectedStart); return at ? `${odDow(at)} ${odShort(at)}` : String(u.projectedStart); })() : "", color: OD_O, icon: "flag" })));
     main = (<>
-      <div className="od-head"><div><h1>Schedule</h1><p>Starts, inspections, QC walks, scans and return trips with a date · {odPlural(next7.length, "item")} in the next 7 days{fmLabel ? ` · ${fmLabel}` : ""}</p></div></div>
+      <div className="od-head"><div><h1>Schedule</h1><p>Starts, inspections, QC walks, Matterport and return trips with a date · {odPlural(next7.length, "item")} in the next 7 days{fmLabel ? ` · ${fmLabel}` : ""}</p></div></div>
       <div className="od-minis">
         <OdMini title="Starts, next 2 weeks" color={OD_O} icon="flag" value={starts14.length} sub={`${starts14.filter(s => !s.confirmed).length} projected`} hint={[starts14.filter(s => schedBits(s).fm === "No foreman").length && `${starts14.filter(s => schedBits(s).fm === "No foreman").length} with no foreman`, starts14.filter(s => schedBits(s).scanMiss).length && `${starts14.filter(s => schedBits(s).scanMiss).length} scan not done`, noCrew14 && `${noCrew14} with nobody on the planner`].filter(Boolean).join(" · ")}
           onClick={() => openList("Starts in the next 14 days", `${starts14.filter(s => s.confirmed).length} confirmed · crew from the Crew Planner and Simpro`, starts14.map(startRow))}><OdRing pct={starts14.length ? starts14.filter(s => s.confirmed).length/starts14.length : 0} color={OD_O} label="Share of starts confirmed"/></OdMini>
@@ -58648,7 +58663,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
               {x.items.map((s, k) => { const sb = schedBits(s); return (
                 <button type="button" className="blk" key={k} style={{ "--c": OD_SCHED_COLOR[s.type] }} onClick={s.job ? () => openJob(s.job) : undefined}>
                   <b>{s.name}</b><small>{s.label}{s.type === "start" && !s.confirmed ? " · projected" : ""}{sb.fm ? ` · ${sb.fm === "No foreman" ? "No foreman" : odFirst(sb.fm)}` : ""}</small>
-                  {sb.scanMiss ? <small className="bad">Scan not done</small> : sb.fm === "No foreman" ? <small className="bad">No foreman</small> : d.notReadyIds.has(s.job && s.job.id) && s.type === "insp" ? <small className="bad">Job not ready</small> : null}
+                  {sb.scanMiss ? <small className="bad">Matterport not done</small> : sb.fm === "No foreman" ? <small className="bad">No foreman</small> : d.notReadyIds.has(s.job && s.job.id) && s.type === "insp" ? <small className="bad">Job not ready</small> : null}
                   {s.type === "start" && cov(s) ? <small className={cov(s).none ? "bad" : "crew"}>{cov(s).text}</small> : null}
                   {s.type === "insp" && s.job ? <small className={odInspCalled(s.job, inspPh(s)).called ? "crew" : "bad"}>{odInspCalled(s.job, inspPh(s)).text}</small> : null}
                 </button>
@@ -58665,13 +58680,13 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           <OdHBars rows={types.map(([k, l]) => {
             const its = next30.filter(s => s.type === k);
             if (k === "scan") return { name: l, note: `${its.length} dated · ${d.scans.filter(j => !d.scanInfo[j.id].bookedAt).length} not booked`, v: its.length + d.scans.length, color: OD_SCHED_COLOR[k],
-              onClick: its.length || d.scans.length ? () => openList("Scans", "Dated in the next 30 days, then the jobs that need one", [...its.map(schedRow), ...(d.scans.length ? [{ divider: `Need a scan (${d.scans.length})` }] : []), ...d.scans.map(scanRow)]) : undefined };
+              onClick: its.length || d.scans.length ? () => openList("Matterport", "Dated in the next 30 days, then the jobs that need one", [...its.map(schedRow), ...(d.scans.length ? [{ divider: `Need a scan (${d.scans.length})` }] : []), ...d.scans.map(scanRow)]) : undefined };
             if (k === "rt") return { name: l, note: `${its.length} dated · ${lateRt.length} past date`, v: its.length + lateRt.length, color: OD_SCHED_COLOR[k],
               onClick: its.length || lateRt.length ? () => openList("Return trips", odRtSumText(d.rtSum), [...(lateRt.length ? [{ divider: `Past their date (${lateRt.length})` }] : []), ...lateRt.map(x => ({ title: x.job.name, sub: `${x.ri.text}${odText(x.rt.scope) ? " · " + odText(x.rt.scope) : ""}`, tag: `${x.ri.late} d late`, tagColor: OD_R, color: OD_R, icon: "returntrips", job: x.job })), ...(its.length ? [{ divider: `Dated, next 30 days (${its.length})` }] : []), ...its.map(schedRow)]) : undefined };
             return { name: l, note: its.length, v: its.length, color: OD_SCHED_COLOR[k], onClick: its.length ? () => openList(`${l}, next 30 days`, "", its.map(k === "start" ? startRow : k === "insp" ? inspRow : schedRow)) : undefined };
           })} empty="Nothing dated."/>
           <Fold k="s_scans" flat title="Matterport scans due" count={d.scans.length} sub={d.scans.length ? `${d.scans.filter(j => !d.scanInfo[j.id].bookedAt).length} not booked · ${d.scans.filter(j => d.scanInfo[j.id].urgent).length} urgent` : "none due"}>
-            <Rows rows={d.scans.map(scanRow)} empty="No scans due."/>
+            <Rows rows={d.scans.map(scanRow)} empty="No Matterport due."/>
           </Fold>
         </div>
         <div className="od-white od-pad">
@@ -59533,11 +59548,31 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
               {!d.fmName(j) && d.suggestFm(j) && <button type="button" className="od-act" onClick={() => reassign(j, d.suggestFm(j))}>Reassign to {d.suggestFm(j)} (Simpro technician)</button>}
             </div>
           )}
+          {/* v722 (Koy 2026-12-04: "Where do I click to put Finish on Hold on the dashboard side?"): the job card's rough
+              and finish status, right on the job sheet, admins only. Same values and the same patch as the job card's
+              status select (UpModel.statusPatch); Complete and Invoice stay on the job card, which also flips QC and
+              Matterport when a phase completes. */}
+          {canWrite && !fview && (
+            <div className="od-edit od-status">
+              {["rough", "finish"].map(ph => { const cur = String(j[ph + "Status"] || ""), L = ph === "finish" ? "Finish" : "Rough";
+                const offered = UpModel.UP_STATUSES.some(x => x[0] === cur);
+                return (
+                  <label key={ph}>{L} status
+                    <select value={cur} onChange={e => { const v = e.target.value; if (!v || v === cur) return;
+                      const patch = { ...UpModel.statusPatch(j, ph, v), ...UpModel.changeEntry(j, { text: `${L} status → ${UpModel.statusLabel(v)}`, by: (identity && identity.name) || "", src: "dashboard" }) };
+                      writeJob(j, patch, `${String(j.name).trim()}: ${L.toLowerCase()} is now ${UpModel.statusLabel(v)}`); trackDash("dash_status", { ph, v }); }}>
+                      {!offered ? <option value={cur} disabled={!!cur}>{cur ? (getStatusDef(ROUGH_STATUSES, cur) || {}).label || cur : "No status set"}{cur ? " (change on the job card)" : ""}</option> : null}
+                      {UpModel.UP_STATUSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                  </label>); })}
+              <small>Complete and Invoice are set on the job card.</small>
+            </div>
+          )}
           {/* v722: the one job panel (Upcoming view): start + estimated / confirmed when rough or finish hasn't started,
               the GC request and the dated notes log, saving to this job card. */}
           {mode !== "commercial" && j.division !== "commercial" && (() => { const ph = UpModel.phaseOf(j); return <>
-            <div className="od-sh">{ph ? `Upcoming · ${ph === "finish" ? "finish" : "rough"} next` : "GC request and notes"}</div>
-            <UpPanel key={j.id + ":" + (ph || "") + ":" + (ph ? j[ph + "Status"] || "" : "")} rec={j} isJob phase={ph || "rough"} showStart={!!ph} canEdit={canWrite && !fview} canGc={canWrite && !fview}
+            <div className="od-sh">{ph ? `Upcoming · ${ph === "finish" ? "finish" : "rough"} start, GC request and notes` : "GC request and notes"}</div>
+            <UpPanel key={j.id + ":" + (ph || "") + ":" + (ph ? j[ph + "Status"] || "" : "")} rec={j} isJob phase={ph || "rough"} showStart={!!ph} showStatus={!(canWrite && !fview)} canEdit={canWrite && !fview} canGc={canWrite && !fview}
               by={(identity && identity.name) || ""} src="dashboard" onPatch={(p, label) => { writeJob(j, p, label); trackDash("dash_up_save", { kind: "sheet" }); }}/>
           </>; })()}
           {j.statusUpdate ? <div className="od-note"><small>Status update{j.statusUpdateBy ? " · " + j.statusUpdateBy : ""}</small>{odText(j.statusUpdate)}</div> : null}
@@ -59550,6 +59585,23 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
               return { title: odSyncText(e), sub: [(e.changes || []).filter(c => c.co).map(c => `CO ${c.quote ? "#" + c.quote + " " : ""}${c.desc || ""}: ${c.from} → completed`).join(" · "), e.undoneAt && `undone ${odShort(odDate(e.undoneAt))}`].filter(Boolean).join(" · "),
                 right: at ? `${odDow(at)} ${odShort(at)}` : "", color: OD_B, icon: "refresh",
                 action: canUndo ? { label: "Undo", onClick: async () => { const ok = await showConfirm({ title: `Undo the Simpro sync on ${String(j.name).trim()}?`, message: `Puts back what it changed (${odSyncText(e)}). The sync won't do it again.`, confirmLabel: "Undo" }); if (!ok) return; writeJob(j, odSyncUndo(j, e), `${String(j.name).trim()}: Simpro sync undone`); } } : null }; })}/></>}
+          {(() => { const rd = claudeReports; if (rd === null) return null;
+            const no = String(j.simproNo || "").replace(/^#/, "").trim();
+            const mine = rd && rd.ok ? (rd.reports || []).filter(r => r && !r.archived && !(fview && r.ownersOnly) && (String(r.jobId || "") === String(j.id) || (no && String(r.jobNo || "").replace(/^#/, "").trim() === no)))
+              .sort((a, b) => String(b.updatedAt || b.filedAt || "") > String(a.updatedAt || a.filedAt || "") ? 1 : -1) : [];
+            const D = (x) => new Date(x);
+            return <>
+              <div className="od-sh">Reports <span>{rd === undefined ? "…" : mine.length}</span></div>
+              {rd === undefined ? <div className="od-empty">Reading reports…</div> : !mine.length ? <div className="od-empty">No reports for this job yet.</div>
+                : <div className="od-list">{mine.map(r => <Fragment key={r.id}>
+                    <OdItem color={r.ownersOnly ? OD_SLATE : OD_P} icon={r.ownersOnly ? "lock" : "fileText"}
+                      tag={[r.typeLabel, r.forWho && `For ${r.forWho}`, r.ownersOnly && "Owners only"].filter(Boolean).join(" · ")}
+                      title={r.title} sub={r.version > 1 ? `Updated ${odShort(D(r.updatedAt))} · version ${r.version}` : `Filed ${odShort(D(r.filedAt || r.updatedAt))}`}
+                      when={reportOpen === r.id ? "Close" : "Open"} onClick={() => openReport(r.id)}/>
+                    {reportOpen === r.id ? <OdReport body={reportBody[r.id]} identity={identity} fview={fview}
+                      onShareChange={(id, off) => setReportBody(m => (m[id] && typeof m[id] === "object" ? { ...m, [id]: { ...m[id], shareOff: off } } : m))}/> : null}
+                  </Fragment>)}</div>}
+            </>; })()}
           <div className="od-sh">Coming up <span>{up.length}</span></div>
           <Rows rows={up.map(x => ({ title: x.label, sub: x.type === "start" ? (x.confirmed ? "Confirmed" : "Projected") : x.detail || "", right: `${odDow(x.at)} ${odShort(x.at)}`, color: OD_SCHED_COLOR[x.type], icon: OD_SCHED_ICON[x.type], action: moveAct(x) }))} empty="No dates set."/>
           <div className="od-sh">Open punch <span>{inf.punch.length}</span></div>
@@ -68528,7 +68580,7 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 **Last manifest update:** 2026-12-04 · App SW version: v722
 ---
 
-- **Dashboard Upcoming: ranked by hours left, Simpro quote status and bookings, one job panel with the GC request and a dated notes log that syncs with the job card, + Add job, upcoming and pending-sign rows under each crew** · 'in-flight 2026-12-04' · 'SW v722' · 'src/upcomingModel.js' · 'UpModel' · 'UpPanel' · 'OfficeDash' · 'functions/upcomingPull.js' · 'upcomingPullDaily' · 'upcomingPullNow' · 'settings/upcomingSimpro' · 'scripts/upcoming-model-test.js' · Koy's Dec 3 call (mock-up claude.ai/artifact/81RmBiaR6SwWLYp5jZir1L, v8): *"we need to be able to see the entire upcoming without having to scroll to the right"*, *"we need to be able to add jobs to the upcoming. That will sync over to the main app"*, *"That goes for anything, really"*, *"the gc asked and the not ready or ready need to go hand in hand ... also should be able to assign a date they requested us"*, *"it should just go in as a potential one until it's confirmed"*, *"The book should just go strictly off of what's scheduled in Simpro"*, then *"okay lets do it"*. **List** (/dashboard › Jobs, under the jobs table, resi only, replaces the v702 table): every Upcoming board row plus every active job whose rough or finish hasn't started ('phaseOf'), ranked by Simpro hours left (estimate, or revised, minus used; a quote's estimate), with the contract total ex tax beside it (Foreman view: S under $50k, M, L $100k+, XL $250k+). Six columns, no sideways scroll (stacks on a phone): Job (number · name, GC, Signed / Verbal win / Quote out), Coming up (phase, the job card's status, start M/D with Estimated / Confirmed / Passed N d ago; a quote says Est. start), Hours left (0 and N hrs over when over the bid), Foreman (the v702 pick on board rows; under it "Booked N days in Simpro next 2 weeks · next Fri 12/4" from Simpro schedules only, this job's own days left out), Contractor (Wants us M/D, what, Ready / Not ready, pushing back on), Last touched. Chips: All, Finish coming, Rough coming, Verbal win, GC not ready, No foreman. The foreman / crew filter applies. **Job panel ('UpPanel')**, the same one in a row's inline fold, under a crew on the jobs table, in the job sheet and on the job card in the app: status (the job card's own values and patch, 'statusPatch' = the card's select) + start date + **Confirmed by the GC**; a date stays Estimated until the box is ticked or the status is Start Date Set / Scheduled ('startPatch' follows odStartPatch: saving a date never confirms it, unticking turns Start Date Set / Scheduled back to Awaiting Start Date). GC request as one flow: what they want, the date they want us, Ready / Not ready, the push-back when not ready ('requestPatch' refuses a missing piece). Notes and log: Add note, Talked to GC; status, date and foreman changes are logged too. Data, on the job ('data.gcRequest', 'data.gcLog') or the board row (same names): 'gcRequest {askedAt, by, what, wantsOn YYYY-MM-DD, ready ready|not_ready, pushback}' (a new one replaces it; the old one stays in the log), 'gcLog [{id, at, by, kind request|note|contact|change, text, src dashboard|app}]', newest 80 kept. Promote to a job or a quote carries both. Writes: jobs through the dashboard's 'writeJob' (App.updateJob patch, version lock, Undo); board rows through 'onUpdateUpcoming' (the board's own save). Dashboard edits are admins only and never in Foreman view; on the job card admins, foremen and jr. foremen can add requests and notes, everyone else reads. **+ Add job** adds a row to the Upcoming board ('onAddUpcoming' → blankUpcoming + setUpcoming + saveAllUpcoming, 'pipeline.manage'). **Simpro (read-only)**: 'upcomingPullDaily' (5:55 AM Denver) and **Pull from Simpro** ('upcomingPullNow', app key) write one doc, 'settings/upcomingSimpro': verbal-win quotes (status 428), each board number read as both a quote and a job and matched by name (#1331 is the Becker job, not quote 1331), archived quotes (72) checked for a job whose ConvertedFromQuote is the quote (converted → the job's hours and the fold; still closed with no job → Lost; reopened → Quote out), hours and totals for the app's not-started jobs, and Simpro schedules for the next 14 days. Folds: **Verbal wins in Simpro not on the Upcoming board** (Add to Upcoming) and **Converted or lost quotes**. **Jobs table**: each crew header adds "+ N upcoming · N pending sign"; opened, the crew lists its board rows with a foreman on the crew as **Upcoming · signed** or a light **Pending sign** row (admin dashboard only; the crew's My Jobs unchanged, Koy can flip that). Right rail **Upcoming by foreman** in hours and weeks at 4 people. Test 'scripts/upcoming-model-test.js' (prebuild, 51 checks). Guides 'dashboard.html', 'jobinfo.html'. Deploy-functions: upcomingPullDaily,upcomingPullNow. **Why it won't lose data:** 'gcRequest' and 'gcLog' are new optional fields inside a job's 'data' and on Upcoming rows (the loader spreads 'data', 'normalizeJob' keeps unknown fields, the Upcoming list is saved whole as before); every job write is a patch through the existing save with Undo, every board write is the board's own debounced save; the functions only read Simpro and write the new 'settings/upcomingSimpro' doc; no rule, loader, existing field or Simpro record changed.
+- **Dashboard Upcoming: ranked by hours left, Simpro quote status and bookings, one job panel with the GC request and a dated notes log that syncs with the job card, + Add job, upcoming and pending-sign rows under each crew** · 'in-flight 2026-12-04' · 'SW v722' · 'src/upcomingModel.js' · 'UpModel' · 'UpPanel' · 'OfficeDash' · 'functions/upcomingPull.js' · 'upcomingPullDaily' · 'upcomingPullNow' · 'settings/upcomingSimpro' · 'scripts/upcoming-model-test.js' · Koy's Dec 3 call (mock-up claude.ai/artifact/81RmBiaR6SwWLYp5jZir1L, v8): *"we need to be able to see the entire upcoming without having to scroll to the right"*, *"we need to be able to add jobs to the upcoming. That will sync over to the main app"*, *"That goes for anything, really"*, *"the gc asked and the not ready or ready need to go hand in hand ... also should be able to assign a date they requested us"*, *"it should just go in as a potential one until it's confirmed"*, *"The book should just go strictly off of what's scheduled in Simpro"*, then *"okay lets do it"*. **List** (/dashboard › Jobs, under the jobs table, resi only, replaces the v702 table): every Upcoming board row plus every active job whose rough or finish hasn't started ('phaseOf'), sorted closest start first (Koy, Dec 4: *"I want them sorted by date, with the closest up"*; passed dates on top, no date after, ties by most hours left), showing Simpro hours left (estimate, or revised, minus used; a quote's estimate), with the contract total ex tax beside it (Foreman view: S under $50k, M, L $100k+, XL $250k+). Six columns, no sideways scroll (stacks on a phone): Job (number · name, GC, Signed / Verbal win / Quote out), Coming up (phase, the job card's status, start M/D with Estimated / Confirmed / Passed N d ago; a quote says Est. start), Hours left (0 and N hrs over when over the bid), Foreman (the v702 pick on board rows; under it "Booked N days in Simpro next 2 weeks · next Fri 12/4" from Simpro schedules only, this job's own days left out), Contractor (Wants us M/D, what, Ready / Not ready, pushing back on), Last touched. Chips: All, Finish coming, Rough coming, Verbal win, GC not ready, No foreman. The foreman / crew filter applies. **Job panel ('UpPanel')**, the same one in a row's inline fold, under a crew on the jobs table, in the job sheet and on the job card in the app: status (the job card's own values and patch, 'statusPatch' = the card's select) + start date + **Confirmed by the GC**; a date stays Estimated until the box is ticked or the status is Start Date Set / Scheduled ('startPatch' follows odStartPatch: saving a date never confirms it, unticking turns Start Date Set / Scheduled back to Awaiting Start Date). GC request as one flow: what they want, the date they want us, Ready / Not ready, the push-back when not ready ('requestPatch' refuses a missing piece). Notes and log: Add note, Talked to GC; status, date and foreman changes are logged too. Data, on the job ('data.gcRequest', 'data.gcLog') or the board row (same names): 'gcRequest {askedAt, by, what, wantsOn YYYY-MM-DD, ready ready|not_ready, pushback}' (a new one replaces it; the old one stays in the log), 'gcLog [{id, at, by, kind request|note|contact|change, text, src dashboard|app}]', newest 80 kept. Promote to a job or a quote carries both. Writes: jobs through the dashboard's 'writeJob' (App.updateJob patch, version lock, Undo); board rows through 'onUpdateUpcoming' (the board's own save). Dashboard edits are admins only and never in Foreman view; on the job card admins, foremen and jr. foremen can add requests and notes, everyone else reads. **+ Add job** adds a row to the Upcoming board ('onAddUpcoming' → blankUpcoming + setUpcoming + saveAllUpcoming, 'pipeline.manage'). **Simpro (read-only)**: 'upcomingPullDaily' (5:55 AM Denver) and **Pull from Simpro** ('upcomingPullNow', app key) write one doc, 'settings/upcomingSimpro': verbal-win quotes (status 428), each board number read as both a quote and a job and matched by name (#1331 is the Becker job, not quote 1331), archived quotes (72) checked for a job whose ConvertedFromQuote is the quote (converted → the job's hours and the fold; still closed with no job → Lost; reopened → Quote out), hours and totals for the app's not-started jobs, and Simpro schedules for the next 14 days. Folds: **Verbal wins in Simpro not on the Upcoming board** (Add to Upcoming) and **Converted or lost quotes**. **Jobs table**: each crew header adds "+ N upcoming · N pending sign"; opened, the crew lists its board rows with a foreman on the crew as **Upcoming · signed** or a light **Pending sign** row (admin dashboard only; the crew's My Jobs unchanged, Koy can flip that). **Job sheet status** (Koy, Dec 4: *"Where do I click to put Finish on Hold on the dashboard side?"*): admins get **Rough status** and **Finish status** selects at the top of any job's sheet (Awaiting Start Date, Start Date Set, Scheduled, On Hold, In Progress; the job card's patch, logged, with Undo); Complete and Invoice stay on the job card. **Return trips and quick jobs** (Koy, Dec 4: *"i dont see any return trips ... those need to be here too for visibility of needing schedule"*, *"also quick jobs need to be in here too if they are in the app"*): every open return trip on any live job (not signed off, not Complete; no date = Needs scheduling, a schedule-by date, a date coming up, or a passed date with the trip still open) and every quick job not In Progress / Complete / Invoice (temp peds left out) join the list, sorted by date with the rest, with **Return trips** and **Quick jobs** chips; tapping one opens the job sheet. **Reports on the job sheet** (Koy, Dec 4: *"also add the reports made for the jobs in there too when you click on the jobs"*): tapping a job on the dashboard shows its reports from Claude › Reports (same 'claudeReports' callable and list; matched by job id or job number; newest first; tap to open the report in place; owners-only reports hidden in Foreman view). **Dashboard button in Command Center** (Koy, Dec 4: *"need to add a way to the dashboard from cc for us as well"*): a blue Dashboard link at the top right of the app header, admins only (the /dashboard page's own canOpenDash gate), opens /dashboard in a new tab. **Matterport naming** (Koy, Dec 4: *"Pre-drywall scans should be called Matterport"*): Needs attention's *Pre-drywall scan not logged* is now *Matterport not logged*, and the Schedule tab's Scans type, legend, list and *Scan not done* read Matterport. Right rail **Upcoming by foreman** in hours and weeks at 4 people. Test 'scripts/upcoming-model-test.js' (prebuild, 51 checks). Guides 'dashboard.html', 'jobinfo.html'. Deploy-functions: upcomingPullDaily,upcomingPullNow. **Why it won't lose data:** 'gcRequest' and 'gcLog' are new optional fields inside a job's 'data' and on Upcoming rows (the loader spreads 'data', 'normalizeJob' keeps unknown fields, the Upcoming list is saved whole as before); every job write is a patch through the existing save with Undo, every board write is the board's own debounced save; the functions only read Simpro and write the new 'settings/upcomingSimpro' doc; no rule, loader, existing field or Simpro record changed.
 
 - **Year in Review cards fit the screen** · 'in-flight 2026-12-04' · 'SW v721' · 'src/YearReview.js' · 'FitCard' · Koy, 2026-12-04: *"when i click a guys year reveiw card i cant see the top and bottom without scrolling up and down"*. Each card in the Year in Review deck (My Day and Crew stats) now measures itself and shrinks to fit the space between the top bar and Previous / Next: the content is laid out 1/s wider and scaled by s, so it keeps the card's full width, with s found by halving between 0.45 and 1 (redone on resize and rotation, ResizeObserver plus window resize). Long lists are denser: Behind the scenes rows go two to a line past 8, the rank and leaderboard grids go three across. A card that still wouldn't fit at 0.45 scrolls as before. Display only. **Why it won't lose data:** no data, rule, function or save path touched.
 
@@ -84444,6 +84496,13 @@ function App() {
           </button>
         )}
         <div style={{flex:"1 0 auto",display:"flex",alignItems:"center",justifyContent:"flex-end",gap:8}}>
+          {/* v722 (Koy 2026-12-04: "need to add a way to the dashboard from cc for us as well"): the office dashboard,
+              for admins only (the same canOpenDash gate the /dashboard page uses). Opens in its own tab. */}
+          {canOpenDash(myLiveRec || identity) && (
+            <a href="/dashboard" target="_blank" rel="noopener" aria-label="Open the office dashboard"
+              style={{fontSize:12.5,fontWeight:700,color:"#fff",background:C.accent,borderRadius:8,padding:"5px 12px",
+                textDecoration:"none",whiteSpace:"nowrap",flexShrink:0,letterSpacing:"0.02em"}}>Dashboard</a>
+          )}
           {/* ── Notification inbox bell ── */}
           {inboxBellBtn}
           {inboxOverlays}

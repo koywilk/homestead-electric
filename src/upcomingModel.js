@@ -2,7 +2,7 @@
 //
 // Koy on the call (relayed): "we need to be able to see the entire upcoming without having to scroll to
 // the right" · "we need to be able to add jobs to the upcoming. That will sync over to the main app." ·
-// biggest roughs / finishes not started ranked by hours left with contract size beside it · who's running
+// biggest roughs / finishes not started with hours left and contract size beside them (sorted closest start first, Dec 4) · who's running
 // each and whether that crew is booked elsewhere ("The book should just go strictly off of what's scheduled
 // in Simpro") · contractor requests: "the gc asked and the not ready or ready need to go hand in hand ...
 // also should be able to assign a date they requested us" · "everything needs to be dated" · quote status
@@ -175,7 +175,7 @@ function bookedText(booked, person, ownNo) {
 
 // ── The list ──────────────────────────────────────────────────────────────────
 // upcoming: settings/upcoming_jobs.items · jobs: the app's live residential jobs · pull: settings/upcomingSimpro.
-function buildUpcoming({ upcoming = [], jobs = [], pull = null, now = new Date() }) {
+function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, now = new Date() }) {
   const P = pull || {}, Q = P.quotes || {}, SJ = P.jobs || {}, BOARD = P.board || {};
   const rows = [], done = [];
   const appNos = new Set((jobs || []).map(jobNo).filter(Boolean));
@@ -219,15 +219,49 @@ function buildUpcoming({ upcoming = [], jobs = [], pull = null, now = new Date()
       gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j),
     });
   });
+  // Quick jobs not started yet, and every open return trip (Koy 2026-12-04: "i dont see any return trips ... those
+  // need to be here too for visibility of needing schedule" · "also quick jobs need to be in here too if they are in
+  // the app"). Return trips come from every live job (done jobs carry most of them): no date, a date coming up, or a
+  // date that passed while the trip is still open. Open = not signed off and not Complete.
+  const strip = (t) => String(t || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  const seenQ = new Set();
+  (allJobs || jobs || []).forEach(j => {
+    if (!j || j.archived || j.deleted || j.type === "quote") return;
+    const no = jobNo(j), sj = SJ[no] || null;
+    if (j.quickJob && !j.tempPed && !seenQ.has(j.id) && !["inprogress", "complete", "invoice"].includes(String(j.quickJobStatus || ""))) {
+      seenQ.add(j.id);
+      const st = toDate(j.quickJobDate);
+      rows.push({
+        key: "q" + j.id, src: "quick", u: null, j, no, fromQuote: "", name: String(j.name || "").trim(), gc: String(j.gc || "").trim(),
+        kind: "quick", simproStatus: sj ? sj.status : "", phase: "quick", statusVal: String(j.quickJobStatus || ""), start: st, confirmed: !!(st && j.quickJobStatus === "scheduled"),
+        hrsLeft: sj && sj.hrsEst != null ? Math.round((sj.hrsEst - (sj.hrsUsed || 0)) * 10) / 10 : null, total: sj ? sj.total : null,
+        foreman: String(j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "", gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j),
+      });
+    }
+    (Array.isArray(j.returnTrips) ? j.returnTrips : []).forEach((rt, i) => {
+      if (!rt || rt.signedOff || rt.rtStatus === "complete") return;
+      const dated = toDate(rt.scheduledDate || rt.date || (rt.rtStatus === "scheduled" ? rt.rtStatusDate : ""));
+      const by = dated ? null : toDate(rt.rtStatusDate);
+      rows.push({
+        key: "rt" + j.id + ":" + (rt.id || i), src: "rt", u: null, j, rt, no, fromQuote: "", name: String(j.name || "").trim(), gc: String(j.gc || "").trim(),
+        kind: "rt", simproStatus: "", phase: "rt", statusVal: String(rt.rtStatus || ""), start: dated || by, byOnly: !dated && !!by, confirmed: !!dated,
+        scope: strip(rt.scope).slice(0, 140), hrsLeft: null, total: null,
+        foreman: String(rt.assignedTo || j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "", gcRequest: null, gcLog: [], last: { date: toDate(rt.rtStatusDate) || null, what: rt.rtStatus ? "Status" : "" },
+      });
+    });
+  });
   rows.forEach(r => {
     r.over = r.hrsLeft != null && r.hrsLeft < 0;
     r.passed = !!(r.start && r.start < new Date(now.getFullYear(), now.getMonth(), now.getDate()));
     r.booked = r.foreman ? bookedText(P.booked, r.foreman, r.no) : "";
     r.wantsOn = r.gcRequest ? toDate(r.gcRequest.wantsOn) : null;
   });
+  // Closest start first (Koy 2026-12-04: "I want them sorted by date, with the closest up"); passed dates sit on
+  // top, rows with no start date after the dated ones; ties go biggest hours left first.
+  const hrsKey = (r) => r.hrsLeft == null ? -1e9 : r.hrsLeft < 0 ? -1 : r.hrsLeft;
   rows.sort((a, b) => {
-    const x = a.hrsLeft == null ? -1e9 : a.hrsLeft < 0 ? -1 : a.hrsLeft, y = b.hrsLeft == null ? -1e9 : b.hrsLeft < 0 ? -1 : b.hrsLeft;
-    return y - x || String(a.name).localeCompare(String(b.name));
+    const x = a.start ? a.start.getTime() : 9e15, y = b.start ? b.start.getTime() : 9e15;
+    return x - y || hrsKey(b) - hrsKey(a) || String(a.name).localeCompare(String(b.name));
   });
   // Verbal wins in Simpro that are on neither the board nor the app.
   const verbalOff = Object.values(Q).filter(q => q && q.kind === "verbal" && !boardNos.has(q.id) && !appNos.has(q.id))
@@ -242,6 +276,8 @@ const FILTERS = [
   ["verbal", "Verbal win", r => r.kind === "verbal"],
   ["notready", "GC not ready", r => !!(r.gcRequest && r.gcRequest.ready === "not_ready")],
   ["nofm", "No foreman", r => !r.foreman],
+  ["rt", "Return trips", r => r.kind === "rt"],
+  ["quick", "Quick jobs", r => r.kind === "quick"],
 ];
 
 // Hours lined up per foreman ("Upcoming by foreman"), weeks at 4 people × 40 hrs.

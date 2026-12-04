@@ -196,8 +196,9 @@
     be filed says so under its name. The right rail lists the crews and the people; the stage bars that used to
     sit there are gone, the chips above the table carry the same counts.</p>
     <p><b>Upcoming</b> (under the jobs table, SW v722): what's coming and who's on it, with no sideways scroll. Every
-    job on the Upcoming board plus every active job whose rough or finish hasn't started, <b>biggest hours left first</b>
-    (Simpro labor hours, estimate minus used; a quote uses its estimate). Six columns: <b>Job</b> (number and name, GC,
+    job on the Upcoming board plus every active job whose rough or finish hasn't started, <b>closest start date first</b>
+    (a passed date sits on top; jobs with no date come after, biggest hours left first). Open <b>return trips</b> (no date yet, a date coming up, or a date that passed with the trip still open) and
+    <b>quick jobs</b> not started yet are on the list too, with their own chips; tap one to open its job. Six columns: <b>Job</b> (number and name, GC,
     and Signed, Verbal win or Quote out from Simpro), <b>Coming up</b> (rough or finish, its status, and the start
     date marked <b>Estimated</b> or <b>Confirmed</b>; a quote reads "Est. start"), <b>Hours left</b> with the contract
     size beside it (dollars; S, M, L or XL in Foreman view; an over-bid job shows 0 and how many hours over),
@@ -212,6 +213,10 @@
     on), then Save. A new request replaces the old one, and the old one stays in the log. <b>Notes and log</b>: Add note
     or Talked to GC. Every entry is dated with who added it and where (Dashboard or App), and a note added on the job
     card in the app shows here too. Only admins see the edit controls, never in Foreman view.</p>
+    <p><b>Getting here:</b> admins have a blue <b>Dashboard</b> button at the top right of Command Center (next to the bell); it opens this page in its own tab.</p>
+    <p><b>Change a job's status</b> (say, put Finish on Hold): tap the job in the jobs table, and its sheet has <b>Rough
+    status</b> and <b>Finish status</b> at the top (Awaiting Start Date, Start Date Set, Scheduled, On Hold, In
+    Progress). It saves to the job card at once, with Undo. Complete and Invoice are set on the job card. The same sheet lists the job's <b>Reports</b> from Claude › Reports (finish plans, foreman packets and the rest), newest first; tap one to read it.</p>
     <p><b>+ Add job</b> saves a new row to the Upcoming board in the app (number and name, GC, city, estimated start,
     foreman, where it stands). <b>Pull from Simpro</b> reads the quotes, hours and bookings again (it also runs every
     morning at 5:55). Two folds at the bottom: <b>Verbal wins in Simpro not on the Upcoming board</b>, each with
@@ -267,7 +272,7 @@
     <h3>Schedule</h3>
     <p>The calendar follows the <b>7 days / 14 days / 30 days</b> switch at the top of the page (v631): 7 days is one row of columns,
     14 is two rows, 30 is a week per row. The arrows move a whole span at a time and <b>Today</b> comes back. Each day is a column. Starts name the foreman (red <b>No foreman</b> when blank) and say <b>Scan not
-    done</b> when the pre-drywall scan isn't logged. Each start also says <b>who the Crew Planner has on that job that
+    done</b> when the Matterport isn't logged. Each start also says <b>who the Crew Planner has on that job that
     day</b>: the planner's own cell (lead, then crew) plus anyone Simpro has scheduled there, in red ink reading
     <b>Nobody assigned on the planner</b> when it is empty (a weekend start or an Upcoming-tab job never reads as
     nobody). The Starts card and its list carry the same line, and the Starts tile counts "N with nobody on the
