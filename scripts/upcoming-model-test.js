@@ -71,6 +71,12 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
   ok(!by("9001"), "a lost quote leaves the main list");
   ok(by("3205").kind === "verbal" && by("2978").kind === "out", "verbal win / quote out");
   ok(by("1331").kind === "signed" && by("1331").passed, "Becker: signed, start 12/1 passed");
+  ok(by("3205").isQuote && by("2978").isQuote && !by("1331").isQuote && !by("1438").isQuote, "quote rows flagged isQuote; signed rows and app jobs are not");
+  // v723 (Koy 12/4: quotes "dont seem to have the correct status such as won verbally"): no Simpro read yet → unread, never "Quote out".
+  const v0 = M.buildUpcoming({ upcoming: items, jobs, pull: null, now });
+  ok(v0.rows.filter(r => r.src === "board").every(r => r.kind === "unread" && r.isQuote), "before the first pull every board row is unread, not quote out");
+  const vNo = M.buildUpcoming({ upcoming: [{ id: "zz", name: "Fratto Farms" }], jobs: [], pull: { ...pull, board: { ...pull.board } }, now });
+  ok(vNo.rows[0].kind === "nomatch", "after a pull, a row Simpro doesn't have (no number) says not found");
   ok(by("1331").booked.startsWith("Keegan elsewhere 1 day"), "booked elsewhere from Simpro: " + by("1331").booked);
   // v723 (Koy 12/4: "These say not in simpro when they all are booked in Simpro"): this job's own bookings, any person.
   const bk = { "Daegan Smith": [{ d: "2026-12-04", job: "1327" }], "Joel Fey": [{ d: "2026-12-04", job: "1327" }], "Braden Davis": [{ d: "2026-12-04", job: "1327" }],

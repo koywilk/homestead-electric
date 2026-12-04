@@ -15,6 +15,11 @@
    },
    {
     "h": "FIXES (OFFICE)",
+    "t": "Quotes stand out on Upcoming",
+    "d": "Quote rows now have a Quote tag and a light blue band, and there's a Quotes chip. Their status (Verbal win or Quote out) comes from Simpro; until Simpro has been read the row says \"Simpro not read yet"
+   },
+   {
+    "h": "FIXES (OFFICE)",
     "t": "Upcoming shows who's booked in Simpro",
     "d": "Under the foreman on each Upcoming row, the line now says who Simpro has booked on that job and when (like \"Booked in Simpro Fri 12/4 · Daegan, Joel, Braden +1\"), then how many other days the foreman "
    }

@@ -57412,6 +57412,11 @@ function odDashCss() {
         .odash .od-table.upc.up2 .c.num b{font-size:14px}
         .odash .od-table small.pill2.vw{background:transparent;color:${OD_B};box-shadow:inset 0 0 0 1px ${OD_B}}
         .odash .od-table small.pill2.grey{background:var(--inset);color:var(--cdim)}
+        .odash .od-table small.pill2.vwin{background:#DCE8FB;color:#1E4FAF;font-weight:700}
+        .odash .od-table small.pill2.qout{background:transparent;color:#4A6FA8;box-shadow:inset 0 0 0 1px #9DB5DA}
+        .odash .od-table.upc .tr.qrow{background:rgba(37,99,201,.06);box-shadow:inset 3px 0 0 #6E95D8}
+        .odash .od-table.upc .tr.qrow.open{background:rgba(37,99,201,.10)}
+        .odash .od-table small.qtag{display:inline-block;width:max-content;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#fff;background:#6E95D8;border-radius:4px;padding:1px 6px;margin-bottom:3px}
         .odash .od-table small.pill2.sig{background:#1E4FAF;color:#fff}
         .odash .od-table .red,.odash .vwrow .red{color:${OD_R};font-weight:700}
         .odash .od-table .tr.open{background:var(--o-soft)}
@@ -58357,7 +58362,10 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const flipUp = (k) => { setUpOpen(cur => cur === k ? "" : k); trackDash("dash_tap", { list: "upcoming-row", tab }); };
     // Return trips and quick jobs open the job's own sheet (its status, return trips and GC panel live there).
     const tapUp = (r) => { if (r.src === "rt" || r.src === "quick") { openJob(r.j); trackDash("dash_tap", { list: "upcoming-" + r.src, tab }); } else flipUp(r.key); };
-    const UP_KIND = { signed: ["Signed", "sig"], verbal: ["Verbal win", "vw"], out: ["Quote out", "grey"], rt: ["Return trip", "vw"], quick: ["Quick job", "vw"] };
+    // v723 (Koy, Dec 4: "upcoming jobs that are quotes should be easier visibly"): quote rows get a Quote tag and a
+    // light blue band; the quote's Simpro status (Verbal win / Quote out) comes only from the Simpro read.
+    const UP_KIND = { signed: ["Signed", "sig"], verbal: ["Verbal win", "vwin"], out: ["Quote out", "qout"], unread: ["Simpro not read yet", "grey"], nomatch: ["Not found in Simpro", "grey"], rt: ["Return trip", "vw"], quick: ["Quick job", "vw"] };
+    const upPend = (r) => r.kind === "verbal" ? "Verbal win in Simpro" : r.kind === "out" ? "Quote out in Simpro" : r.kind === "unread" ? "Quote · Simpro not read yet" : "Quote · not found in Simpro";
     const upSize = (r) => r.total == null ? "" : fview ? `Size ${UpModel.sizeBand(r.total)}` : odMoney(r.total);
     const upHrs = (r) => r.kind === "rt" ? <span className="dim">—</span> : r.hrsLeft == null ? <>—<small>{r.total != null ? upSize(r) : "No Simpro hours"}</small></>
       : r.over ? <><b>0</b><small className="red">{Math.round(-r.hrsLeft)} hrs over</small>{upSize(r) ? <small>{upSize(r)}</small> : null}</>
@@ -58406,7 +58414,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const upCrewRow = (x) => { const r = x.up, k = "c" + r.key, open = upOpen === k; return (
       <Fragment key={k}>
         <div className={"tr " + (x.pend ? "pend" : "upj") + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => flipUp(k)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flipUp(k); } }}>
-          <span className="c nm"><b>{r.no ? "#" + r.no + " · " : ""}{r.name}</b><small>{[r.gc, x.pend ? (r.kind === "verbal" ? "Verbal win in Simpro" : "Quote out in Simpro") : ""].filter(Boolean).join(" · ")}</small></span>
+          <span className="c nm"><b>{r.no ? "#" + r.no + " · " : ""}{r.name}</b><small>{[r.gc, x.pend ? upPend(r) : ""].filter(Boolean).join(" · ")}</small></span>
           <span className="c">{r.foreman || "—"}</span>
           <span className="c st"><em className="pill" style={{ "--c": x.pend ? OD_GREY : OD_B }}>{x.pend ? "Pending sign" : "Upcoming · signed"}</em>{r.booked ? <small>{r.booked}</small> : null}</span>
           <span className="c num">{r.hrsLeft != null ? <>{Math.max(0, Math.round(r.hrsLeft))}<small>hrs left</small></> : "—"}</span>
@@ -58495,8 +58503,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           <div className="tr hd"><span className="c th">Job</span><span className="c th">Coming up</span><span className="c th">Hours left</span><span className="c th">Foreman</span><span className="c th">Contractor</span><span className="c th">Last touched</span></div>
           {upList.map(r => { const open = upOpen === r.key, kd = UP_KIND[r.kind] || UP_KIND.out; return (
             <Fragment key={r.key}>
-              <div className={"tr" + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => tapUp(r)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapUp(r); } }}>
-                <span className="c nm"><b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.name || "Untitled"}</b>
+              <div className={"tr" + (r.isQuote ? " qrow" : "") + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => tapUp(r)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapUp(r); } }}>
+                <span className="c nm">{r.isQuote ? <small className="qtag">Quote</small> : null}<b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.name || "Untitled"}</b>
                   <small>{[r.gc, r.fromQuote && `from quote #${r.fromQuote}`].filter(Boolean).join(" · ")}</small>
                   <small className={"pill2 " + kd[1]}>{kd[0]}</small></span>
                 <span className="c">{upComing(r)}</span>
@@ -68635,6 +68643,8 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Last manifest update:** 2026-12-04 · App SW version: v723
 ---
+
+- **Upcoming: quote rows stand out (Quote tag, light blue band, Quotes chip) and never guess a status before Simpro is read** · 'in-flight 2026-12-04' · 'SW v723' · 'src/upcomingModel.js' · 'isQuote' · 'UP_KIND' · Koy, 2026-12-04, on live v722: *"upcoming jobs that are quotes should be easier visibly, and they dont seem to have the correct status such as won verbally etc"*. Cause: the status only comes from 'settings/upcomingSimpro', which the first pull (5:55 AM or Pull from Simpro) hadn't written yet, so every board row fell back to "Quote out". The status mapping itself checks out against Simpro: status 428 is "Quote: Won - Verbal" (15 quotes on Dec 4, among them 3244 Bird, 3205 Farnsworth, 3176 Behunin, 3127 Stagecoach 52, 3120 Elk, 3105 Moose, 3085 BLDG 2, 3019 Chapman on the board, and 3262 Stewart Garage, 3172 Welliver, 3076 Fredrick, 3034 Goodwill off it, which land in the Verbal wins fold). Now a board row's kind is 'unread' before any Simpro read ("Simpro not read yet") and 'nomatch' after a read when Simpro has no quote or job for its number or it has none ("Not found in Simpro", e.g. "Fratto Farms" with no #); Verbal win and Quote out only from Simpro. Every board row that isn't signed is 'isQuote': a white-on-blue **Quote** tag above the name, a light blue band with a blue left edge, a filled light-blue **Verbal win** pill and an outlined **Quote out** pill; signed jobs stay plain. New **Quotes** chip. Crew rows under the jobs table read the same words. Test 'scripts/upcoming-model-test.js' (isQuote, unread before a pull, nomatch after). Guide 'dashboard.html'. **Deploy:** hosting only. **Why it won't lose data:** display only; nothing new is saved.
 
 - **Job reports: Pull from Simpro reads the job's hours and margin live under any open report** · 'in-flight 2026-12-04' · 'SW v723' · 'OdLivePull' · 'odLiveLines' · 'OdReport' · 'getJobCostsLive' · Koy, 2026-12-04: *"Need to add a pull option to all of the job reports cards so I can pull fresh from"* Simpro, then *"Live numbers too"*. Every open report card on the dashboard (Claude › Reports and a job's sheet) has a **Simpro now** box with **Pull from Simpro**: it calls the Job Costs tab's own live read 'getJobCostsLive' (admins, live PIN) for the report's job number and shows Rough and Finish hours used of bid, hours left or over, margin % so far ('odCostsJobPct'), and the whole job's margin, with the time it read. Sell and spent dollars show for admins outside Foreman view only. The filed report text is never changed. A pull is kept for the visit, so reopening a card shows it again with its time; Pull again reads anew. Guide 'dashboard.html' (Reports, job sheet). **Deploy:** hosting only. **Why it won't lose data:** read-only against Simpro through the existing callable; its only write is the same server-only 'phaseCostsState' doc the Job Costs tab already writes on open; no report, job, rule or loader changes.
 
