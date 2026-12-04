@@ -161,16 +161,39 @@ function lastTouched(rec) {
   return fu ? { date: fu, what: "Follow-up" } : { date: null, what: "" };
 }
 
-// "Booked elsewhere" from Simpro (settings/upcomingSimpro.booked): the person's booked days in the next
-// two weeks that aren't this job.
-function bookedText(booked, person, ownNo) {
-  if (!person) return "";
-  const key = Object.keys(booked || {}).find(k => sameName(k, person));
-  const days = key ? (booked[key] || []).filter(x => x && x.d && String(x.job || "") !== String(ownNo || "")) : [];
-  const uniq = [...new Set(days.map(x => x.d))];
-  if (!uniq.length) return "Nothing booked in Simpro next 2 weeks";
-  const first = toDate(uniq[0]), dow = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][first.getDay()];
-  return `Booked ${uniq.length} ${uniq.length === 1 ? "day" : "days"} in Simpro next 2 weeks · next ${dow} ${short(first)}`;
+// Simpro bookings (settings/upcomingSimpro.booked, person → [{ d, job }], today + 14 days), Koy 2026-12-03: "The book
+// should just go strictly off of what's scheduled in Simpro". Two parts (v723, Koy 2026-12-04, "These say not in
+// simpro when they all are booked in Simpro"): who Simpro has on THIS job and when (any person, so a return trip booked
+// for Joel and Braden shows), then how many other days the foreman is booked elsewhere. Before the first pull there
+// is no data, and the line says so instead of "Nothing booked".
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const firstName = (n) => String(n || "").trim().split(/\s+/)[0] || "";
+function bookedText(booked, person, ownNo, pulled = true) {
+  if (!pulled) return "Simpro not read yet";
+  const own = String(ownNo || "").replace(/^#/, "").trim();
+  const parts = [];
+  if (own) {
+    const days = new Set(), who = [];
+    Object.entries(booked || {}).forEach(([name, list]) => (list || []).forEach(x => {
+      if (x && x.d && String(x.job || "") === own) { days.add(x.d); if (!who.includes(name)) who.push(name); }
+    }));
+    if (days.size) {
+      const ds = [...days].sort().map(toDate).filter(Boolean);
+      const first = ds[0], more = ds.length > 1 ? ` +${ds.length - 1} ${ds.length === 2 ? "day" : "days"}` : "";
+      const names = who.slice(0, 3).map(firstName).join(", ") + (who.length > 3 ? ` +${who.length - 3}` : "");
+      parts.push(`Booked in Simpro ${DOW[first.getDay()]} ${short(first)}${more} · ${names}`);
+    }
+  }
+  if (person) {
+    const key = Object.keys(booked || {}).find(k => sameName(k, person));
+    const days = key ? (booked[key] || []).filter(x => x && x.d && String(x.job || "") !== own) : [];
+    const uniq = [...new Set(days.map(x => x.d))].sort();
+    if (uniq.length) {
+      const f = toDate(uniq[0]);
+      parts.push(`${firstName(person)} elsewhere ${uniq.length} ${uniq.length === 1 ? "day" : "days"} next 2 weeks · next ${DOW[f.getDay()]} ${short(f)}`);
+    }
+  }
+  return parts.length ? parts.join(" · ") : "Nothing booked in Simpro next 2 weeks";
 }
 
 // ── The list ──────────────────────────────────────────────────────────────────
@@ -246,14 +269,14 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
         key: "rt" + j.id + ":" + (rt.id || i), src: "rt", u: null, j, rt, no, fromQuote: "", name: String(j.name || "").trim(), gc: String(j.gc || "").trim(),
         kind: "rt", simproStatus: "", phase: "rt", statusVal: String(rt.rtStatus || ""), start: dated || by, byOnly: !dated && !!by, confirmed: !!dated,
         scope: strip(rt.scope).slice(0, 140), hrsLeft: null, total: null,
-        foreman: String(rt.assignedTo || j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "", gcRequest: null, gcLog: [], last: { date: toDate(rt.rtStatusDate) || null, what: rt.rtStatus ? "Status" : "" },
+        foreman: String(rt.assignedTo || j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "", gcRequest: null, gcLog: [], last: { date: null, what: "" },
       });
     });
   });
   rows.forEach(r => {
     r.over = r.hrsLeft != null && r.hrsLeft < 0;
     r.passed = !!(r.start && r.start < new Date(now.getFullYear(), now.getMonth(), now.getDate()));
-    r.booked = r.foreman ? bookedText(P.booked, r.foreman, r.no) : "";
+    r.booked = bookedText(P.booked, r.foreman, r.no, !!(pull && pull.booked));
     r.wantsOn = r.gcRequest ? toDate(r.gcRequest.wantsOn) : null;
   });
   // Closest start first (Koy 2026-12-04: "I want them sorted by date, with the closest up"); passed dates sit on

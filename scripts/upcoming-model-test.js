@@ -71,7 +71,17 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
   ok(!by("9001"), "a lost quote leaves the main list");
   ok(by("3205").kind === "verbal" && by("2978").kind === "out", "verbal win / quote out");
   ok(by("1331").kind === "signed" && by("1331").passed, "Becker: signed, start 12/1 passed");
-  ok(by("1331").booked.startsWith("Booked 1 day"), "booked elsewhere from Simpro: " + by("1331").booked);
+  ok(by("1331").booked.startsWith("Keegan elsewhere 1 day"), "booked elsewhere from Simpro: " + by("1331").booked);
+  // v723 (Koy 12/4: "These say not in simpro when they all are booked in Simpro"): this job's own bookings, any person.
+  const bk = { "Daegan Smith": [{ d: "2026-12-04", job: "1327" }], "Joel Fey": [{ d: "2026-12-04", job: "1327" }], "Braden Davis": [{ d: "2026-12-04", job: "1327" }],
+    "Trever Worley": [{ d: "2026-12-04", job: "1327" }, { d: "2026-12-07", job: "1327" }], "Keegan Wilkinson": [{ d: "2026-12-04", job: "1483" }, { d: "2026-12-04", job: "1399" }] };
+  const t1327 = M.bookedText(bk, "Daegan Smith", "1327");
+  ok(t1327.startsWith("Booked in Simpro Fri 12/4 +1 day · ") && /Daegan/.test(t1327) && /\+1$/.test(t1327) && !/elsewhere/.test(t1327), "1327: its own bookings, everyone on it: " + t1327);
+  const t1399 = M.bookedText(bk, "Keegan Wilkinson", "1399");
+  ok(t1399.startsWith("Booked in Simpro Fri 12/4 · Keegan") && /Keegan elsewhere 1 day/.test(t1399), "1399: own booking + elsewhere: " + t1399);
+  ok(M.bookedText({}, "Keegan Wilkinson", "1399", false) === "Simpro not read yet", "before the first pull: not read yet, never Nothing booked");
+  ok(M.bookedText({}, "Keegan Wilkinson", "1399", true) === "Nothing booked in Simpro next 2 weeks", "read and empty: nothing booked");
+  ok(M.buildUpcoming({ upcoming: [], jobs: [], allJobs: [{ id: "x", simproNo: "1327", name: "Casten", foreman: "Daegan Smith", roughStatus: "complete", finishStatus: "complete", returnTrips: [{ id: "a", scope: "s", rtStatus: "scheduled", scheduledDate: "12/4/2026" }] }], pull: null, now }).rows[0].booked === "Simpro not read yet", "no pull doc: rows say not read yet");
   ok(v.verbalOff.length === 1 && v.verbalOff[0].id === "3076", "verbal win not on the board listed");
   ok(v.rows[0].no === "1331", "closest start first (Becker 12/1, passed, on top)");
   ok(v.rows.findIndex(r => r.no === "1331") < v.rows.findIndex(r => r.no === "1438"), "12/1 before 12/15");
