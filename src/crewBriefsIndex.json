@@ -1,5 +1,35 @@
 [
  {
+  "v": 721,
+  "heads": [],
+  "items": []
+ },
+ {
+  "v": 720,
+  "heads": [
+   {
+    "h": "NEW (everyone)",
+    "first": "**A \"Reload\" bar if the app ever loses its connection to the job data.** If you see a dark bar at the bottom that says \"This tab stopped syncing,\" tap Reload. Anything you typed after the bar showed u"
+   },
+   {
+    "h": "CHANGED (office)",
+    "first": "**Admin: \"Restore from Local Backup\" will usually say \"No backup found.\"** That local copy was never complete. Use Download Backup instead."
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW (everyone)",
+    "t": "A \"Reload\" bar if the app ever loses its connection to the job data",
+    "d": "If you see a dark bar at the bottom that says \"This tab stopped syncing,\" tap Reload. Anything you typed after the bar showed up may not have saved, so check your last change after it reloads."
+   },
+   {
+    "h": "CHANGED (office)",
+    "t": "Admin: \"Restore from Local Backup\" will usually say \"No backup found.\"",
+    "d": "That local copy was never complete. Use Download Backup instead."
+   }
+  ]
+ },
+ {
   "v": 719,
   "heads": [],
   "items": []
@@ -302,33 +332,6 @@
     "h": "REMOVED OR CHANGED",
     "t": "Last week's action items no longer carry over",
     "d": "Nothing needs carrying: an item stays until someone checks it off."
-   }
-  ]
- },
- {
-  "v": 696,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "Jobs booked in Simpro stay on the calendar",
-    "d": "A rough-in or finish that Simpro has had crew on this week now counts as under way, even if the job isn't marked In Progress yet, so it keeps going on the forecast with the same people."
-   },
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "Return trips with no date or crew don't take anyone's day",
-    "d": "They wait under Needs you until you pick a day or a person."
-   }
-  ]
- },
- {
-  "v": 695,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "Week view top reads clean",
-    "d": "The day headers at the top of the week view no longer run into each other. Each day shows its name and date, and the crew count sits on its own line under it."
    }
   ]
  }

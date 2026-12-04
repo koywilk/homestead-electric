@@ -10,7 +10,7 @@
 // A person gets his own year + the team page through myYearReview (his own live PIN); the
 // dashboard gets everyone through yearReviewAll (admin PIN, admin access only). Hours and counts
 // only; no dollar figure exists in this data. The callables are passed in by App.js.
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 // The crew gets it once Koy turns it on from Crew stats (the server says live); it pops up once per
 // phone, then lives on My Day. The office can open it any time, before and after.
@@ -37,9 +37,14 @@ const CSS = `
 .yir-seg button[aria-pressed="true"]{background:#2f7fe6;color:#fff}
 .yir-deck{flex:1;min-height:0;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;scrollbar-width:none;max-width:460px;width:100%;margin:0 auto}
 .yir-deck::-webkit-scrollbar{display:none}
-.yir-c{flex:0 0 100%;min-width:0;scroll-snap-align:center;border-radius:22px;padding:22px 20px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;overflow-y:auto;
+.yir-c{flex:0 0 100%;min-width:0;scroll-snap-align:center;border-radius:22px;padding:22px 20px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;
   background:radial-gradient(120% 70% at 85% 0%,#2a6fd1 0%,transparent 60%),linear-gradient(160deg,#123a70,#0d2a52)}
 .yir-c.alt{background:radial-gradient(110% 60% at 10% 100%,#1f8fff 0%,transparent 55%),linear-gradient(200deg,#0b2347,#163f7a)}
+.yir-c.scroll{overflow-y:auto}
+.yir-in{display:flex;flex-direction:column;gap:12px;transform-origin:0 0;flex:0 0 auto}
+.yir-rows.two{display:grid;grid-template-columns:1fr 1fr;column-gap:16px;row-gap:6px}
+.yir-rows.two .yir-row span{font-size:12px}.yir-rows.two .yir-row b{font-size:14px}
+.yir-grid.three{grid-template-columns:1fr 1fr 1fr;gap:6px}.yir-grid.three div{padding:7px 8px}
 .yir-k{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#8cc4ff;font-weight:700}
 .yir-c h2{font-size:26px;line-height:1.1;margin:0;text-wrap:balance}
 .yir-jn{font-size:15px;color:#8cc4ff;font-weight:700}
@@ -135,8 +140,8 @@ function personCards(d) {
   const acts = ACT_LABELS.filter(([k]) => p.act && p.act[k]);
   if (acts.length) cards.push(<><div className="yir-k">Behind the scenes</div><h2>What you logged in Command Center</h2><div className="yir-big">{fmt(p.acts)}</div>
     <div className="yir-sub">updates, notes, questions, material, tasks and more, with your name on them.</div>
-    <div className="yir-rows">{acts.map(([k, l]) => <Row key={k} l={l} v={fmt(p.act[k])}/>)}</div></>);
-  cards.push(<><div className="yir-k">Where you rank</div><h2>Out of {n} on the crews</h2><div className="yir-grid">{BADGES.map(([k, , what]) => <div key={k}><small>{what}</small><b>#{r[k] || "-"} · {fmt(sv(p, k))}</b></div>)}</div></>);
+    <div className={"yir-rows" + (acts.length > 8 ? " two" : "")}>{acts.map(([k, l]) => <Row key={k} l={l} v={fmt(p.act[k])}/>)}</div></>);
+  cards.push(<><div className="yir-k">Where you rank</div><h2>Out of {n} on the crews</h2><div className="yir-grid three">{BADGES.map(([k, , what]) => <div key={k}><small>{what}</small><b>#{r[k] || "-"} · {fmt(sv(p, k))}</b></div>)}</div></>);
   const b = badgesOf(p, r);
   cards.push(<><div className="yir-k">Your badges</div><h2>Earned in {d.year}</h2><div className="yir-grid">{b.map((x, i) => <div key={i}><b>{x.name}</b><small>{x.text}</small></div>)}</div></>);
   cards.push(<><div className="yir-k">Share it</div><h2>Your {d.year} card</h2>
@@ -167,13 +172,49 @@ function teamCards(d) {
   const crews = Object.entries(T.crewInsp || {});
   if (crews.length) cards.push(<><div className="yir-k">Inspections</div><h2>Passed this year</h2><div className="yir-rows">{crews.map(([c, v]) => <Row key={c} l={`${first(c)}'s crew`} v={`${v.roughPass} rough · ${v.finalPass} final${v.fail ? ` · ${v.fail} failed` : ""}`}/>)}</div></>);
   const tacts = ACT_LABELS.filter(([k]) => k !== "punchAssigned" && T.act && T.act[k]);
-  if (tacts.length) cards.push(<><div className="yir-k">Behind the scenes</div><h2>What the team logged</h2><div className="yir-rows">{tacts.map(([k, l]) => <Row key={k} l={l.replace(" to you", "").replace("you closed", "closed")} v={fmt(T.act[k])}/>)}</div></>);
-  cards.push(<><div className="yir-k">Leaderboards</div><h2>Top three</h2><div className="yir-grid">{BADGES.map(([k, , what]) => (L[k] || []).length ? <div key={k}><small>{what}</small>{L[k].map((x, i) => <b key={i} style={{ fontWeight: i ? 500 : 700 }}>{first(x.name)} {fmt(x.v)}</b>)}</div> : null)}</div></>);
+  if (tacts.length) cards.push(<><div className="yir-k">Behind the scenes</div><h2>What the team logged</h2><div className={"yir-rows" + (tacts.length > 8 ? " two" : "")}>{tacts.map(([k, l]) => <Row key={k} l={l.replace(" to you", "").replace("you closed", "closed")} v={fmt(T.act[k])}/>)}</div></>);
+  cards.push(<><div className="yir-k">Leaderboards</div><h2>Top three</h2><div className="yir-grid three">{BADGES.map(([k, , what]) => (L[k] || []).length ? <div key={k}><small>{what}</small>{L[k].map((x, i) => <b key={i} style={{ fontWeight: i ? 500 : 700 }}>{first(x.name)} {fmt(x.v)}</b>)}</div> : null)}</div></>);
   if ((T.crewBig || []).length) cards.push(<><div className="yir-k">Biggest job by crew</div><h2>Each crew's big one</h2><div className="yir-rows">{T.crewBig.map(x => <Row key={x.crew} l={`${first(x.crew)}'s crew`} v={`${job(x.n, x.name)} · ${fmt(x.h)} h`}/>)}</div></>);
   return cards;
 }
 
 // The swipe deck. `data` = { year, count, me, ranks, team, leaders }. me may be null (team only).
+// One card, shrunk to fit the screen so nothing needs scrolling (Koy, Dec 4: "i cant see the top and
+// bottom without scrolling up and down"). The content is laid out wider by 1/s and scaled by s, so it
+// keeps the card's full width; s is searched between 0.45 and 1. If even 0.45 can't fit it, the card
+// scrolls as before.
+function FitCard({ alt, label, children }) {
+  const box = useRef(null), inner = useRef(null);
+  const [fit, setFit] = useState({ s: 1, scroll: false });
+  useLayoutEffect(() => {
+    const run = () => {
+      const o = box.current, n = inner.current;
+      if (!o || !n) return;
+      const cs = window.getComputedStyle(o);
+      const availH = o.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      const availW = o.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      if (availH <= 0 || availW <= 0) return;
+      const fits = (s) => { n.style.width = `${availW / s}px`; n.style.minHeight = "0px"; return n.offsetHeight * s <= availH + 0.5; };
+      let s = 1;
+      if (!fits(1)) {
+        if (!fits(0.45)) s = 0;
+        else { let lo = 0.45, hi = 1; for (let i = 0; i < 8; i++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; } s = lo; }
+      }
+      const use = s || 1;
+      n.style.width = `${availW / use}px`; n.style.minHeight = s ? `${availH / use}px` : "0px";
+      setFit(f => (f.s === use && f.scroll === !s ? f : { s: use, scroll: !s }));
+    };
+    run();
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(run) : null;
+    if (ro && box.current) ro.observe(box.current);
+    window.addEventListener("resize", run);
+    return () => { if (ro) ro.disconnect(); window.removeEventListener("resize", run); };
+  }, [children]);
+  return <section ref={box} className={"yir-c" + (alt ? " alt" : "") + (fit.scroll ? " scroll" : "")} aria-label={label}>
+    <div ref={inner} className="yir-in" style={{ transform: fit.s < 1 ? `scale(${fit.s})` : undefined }}>{children}</div>
+  </section>;
+}
+
 export function YearReviewDeck({ data, onClose, title }) {
   const [view, setView] = useState(data && data.me ? "me" : "team");
   const deck = useRef(null);
@@ -196,7 +237,7 @@ export function YearReviewDeck({ data, onClose, title }) {
       <div className="yir-deck" ref={deck} tabIndex={0} aria-label="Recap cards"
         onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))}
         onKeyDown={(e) => { if (e.key === "ArrowRight") go(1); if (e.key === "ArrowLeft") go(-1); }}>
-        {cards.map((c, i) => <section key={view + i} className={"yir-c" + (i % 2 ? " alt" : "")} aria-label={`Card ${i + 1} of ${cards.length}`}>{c}</section>)}
+        {cards.map((c, i) => <FitCard key={view + i} alt={i % 2 === 1} label={`Card ${i + 1} of ${cards.length}`}>{c}</FitCard>)}
       </div>
       <div className="yir-nav">
         <button type="button" onClick={() => go(-1)} disabled={at <= 0}>Previous</button>
