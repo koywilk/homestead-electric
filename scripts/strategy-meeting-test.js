@@ -71,7 +71,7 @@ t("booked start with lead, prep 5/5 and a PO is on track", sC && sC.tag === "On 
 const t1 = by("trips", /^t_A1_t1/), t2 = by("trips", /^t_A1_t2/), co = by("trips", /^co_A1/);
 t("booked trip shows day and person, material and the PO from its text", t1 && /^Booked Tue 11\/24 · Noah/.test(t1.tag) && /PO 7224/.test(t1.detail) && !t1.bad, t1 && JSON.stringify(t1));
 t("unbooked trip is flagged", t2 && t2.bad);
-t("approved CO not on a trip is listed, one row per job", co && co.tag === "Approved CO, no trip" && /CO 1: Add two cans/.test(co.detail));
+t("v727: an approved CO not converted to a trip is not listed", !co);
 
 t("past-due unfinished trip needs a date", !!by("needsdate", /^pd_A1_t2/));
 t("Simpro Job - Scheduled with nothing booked needs a date", !!by("needsdate", /^ss_1320/));
@@ -108,7 +108,17 @@ t("sections: parked items join Needs a date", SS.needsdate.some(r => r.tag === "
 t("sections: Notes start empty", SS.notes.length === 0);
 t("no prefill yet: sections are empty, not an error", (() => { const E = M.buildStrategySections({ prefill: null, jobs, costs: [], totals: {} }); return E.top.length === 0 && E.schedule.length === 0; })());
 t("CFG: Friday Strategy is Friday 8:00", M.CFG.strategy.dow === 5 && M.meetingDate(new Date(2026, 10, 19, 12), "strategy") === "2026-11-20");
-t("SECS match between the prefill and the page", JSON.stringify(SM.SECS) === JSON.stringify(M.STRATEGY_SECS));
+t("SECS: the page is the prefill's sections, with v727's job notes first and Starts folded into Next week",
+  JSON.stringify(M.STRATEGY_SECS.map(x => x[0])) === JSON.stringify(["jobnotes"].concat(SM.SECS.map(x => x[0]).filter(k => k !== "starts"))));
+t("v727: Next week merges a booked job's start into its row", (() => { const R = M.nextWeekRows([{ key: "b_1", jobId: "1", group: "Booked next week", tag: "Rough", detail: "Mon–Thu: Keegan" }],
+  [{ key: "st_1_r", jobId: "1", tag: "On track", detail: "Rough Mon 12/7 confirmed" }, { key: "st_2_f", jobId: "2", tag: "AT RISK", bad: true, detail: "Finish Tue" }]);
+  return R.length === 2 && R.find(r => r.jobId === "1").tag === "Starts · Rough" && R[0].jobId === "2" && R[0].tag === "Starts · AT RISK"; })());
+t("v727: this week's job notes, Monday to the meeting day, notes only", (() => { const J = [{ id: "a", simproNo: "2901", name: "Chaudry", gcLog: [
+  { id: "1", at: "2026-12-04T15:00:00Z", kind: "note", text: "Windows in", by: "Koy Wilkinson" }, { id: "2", at: "2026-11-27T15:00:00Z", kind: "note", text: "old" },
+  { id: "3", at: "2026-12-02T15:00:00Z", kind: "change", text: "Foreman: Daegan" }] }];
+  const N = M.weekNotes(J, [{ id: "u", name: "#3120 - Elk", gcLog: [{ id: "4", at: "2026-12-01T15:00:00Z", kind: "contact", text: "Framing" }] }], "2026-12-04");
+  return N.length === 2 && N[0].no === "2901" && /Windows in/.test(N[0].detail) && N[1].tag === "Talked to GC" && N[1].no === "3120"; })());
+t("v727: a prefill's approved-CO rows are left out", M.buildStrategySections({ prefill: { rows: { trips: [{ key: "co_x" }, { key: "t_y" }], top: [{ key: "top_cos" }] } }, jobs: [], costs: [], totals: {} }).trips.length === 1);
 
 // ── v715: QCs to schedule (Koy: "QCs are slipping ... pulls those in auto") ──
 {

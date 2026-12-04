@@ -57,8 +57,15 @@ function parseLine(line) {
   return { link, title };
 }
 
-function rowOut(it) { return { id: it.id, title: it.title, link: it.link, kind: kindOf(it.link), addedAt: it.addedAt || "", updatedAt: it.updatedAt || "" }; }
+// v727 (Friday strategy meeting, Dec 4): the Sheets tab is on every admin's dashboard, matching Koy's, but his bonus tracker
+// and personal sheets stay his. A link is Koy's only when he marked it so ("only": true), or, until he marks it either
+// way, when its name says bonus, profit share or personal.
+const ONLY_RE = /\b(bonus|profit\s*share|personal|private)\b/i;
+const isOnly = (it) => typeof (it && it.only) === "boolean" ? it.only : ONLY_RE.test(String((it && it.title) || ""));
+function rowOut(it) { return { id: it.id, title: it.title, link: it.link, kind: kindOf(it.link), addedAt: it.addedAt || "", updatedAt: it.updatedAt || "", only: isOnly(it), onlySet: typeof it.only === "boolean" }; }
 function listOf(doc) { return (doc && Array.isArray(doc.items) ? doc.items : []).filter(it => it && ID_RE.test(it.id || "") && cleanLink(it.link)).map(rowOut); }
+// What one admin sees: Koy every link; any other admin only the shared ones (never a Koy-only link, not even its name).
+function listFor(doc, user) { const all = listOf(doc); return isKoy(user) ? all : all.filter(it => !it.only).map(it => ({ ...it, onlySet: undefined })); }
 
 // add: { text } (one or more lines) and an optional { title } that names a single link.
 // Returns { items, added, skipped, bad } or { refused }.
@@ -95,6 +102,17 @@ function planRename(doc, data, nowIso) {
   return { items };
 }
 
+// Koy marks a link his alone, or shares it with the other admins.
+function planOnly(doc, data, nowIso) {
+  const id = String((data && data.id) || "");
+  if (!ID_RE.test(id)) return { refused: "Bad link id." };
+  const items = listOf(doc);
+  const it = items.find(x => x.id === id);
+  if (!it) return { refused: "That link is gone. Refresh." };
+  it.only = !!(data && data.only); it.onlySet = true; it.updatedAt = nowIso;
+  return { items };
+}
+
 function planRemove(doc, data) {
   const id = String((data && data.id) || "");
   if (!ID_RE.test(id)) return { refused: "Bad link id." };
@@ -103,10 +121,12 @@ function planRemove(doc, data) {
   return { items: items.filter(x => x.id !== id) };
 }
 
-// Only Koy's own record may read or change the list (claudeSheets checks the live admin PIN first).
-const mayUse = (user) => !!user && user.id === "koy" && user.active !== false;
+// Only Koy's own record may change the list (claudeSheets checks the live admin PIN first); v727: any admin may read it.
+const isKoy = (user) => !!user && user.id === "koy" && user.active !== false;
+const mayUse = isKoy;
+const mayRead = (user) => !!user && user.active !== false;
 
 // What is saved: the fields above and nothing else.
-const toDoc = (items, nowIso, by) => ({ items: items.map(it => ({ id: it.id, title: it.title, link: it.link, addedAt: it.addedAt || nowIso, updatedAt: it.updatedAt || nowIso })), updatedAt: nowIso, updatedBy: clean(by, 60) });
+const toDoc = (items, nowIso, by) => ({ items: items.map(it => ({ id: it.id, title: it.title, link: it.link, ...(it.onlySet ? { only: !!it.only } : {}), addedAt: it.addedAt || nowIso, updatedAt: it.updatedAt || nowIso })), updatedAt: nowIso, updatedBy: clean(by, 60) });
 
-module.exports = { cleanLink, kindOf, fileKey, parseLine, listOf, planAdd, planRename, planRemove, mayUse, toDoc, MAX_ITEMS, ID_RE };
+module.exports = { cleanLink, kindOf, fileKey, parseLine, listOf, listFor, isOnly, planAdd, planRename, planOnly, planRemove, mayUse, mayRead, isKoy, toDoc, MAX_ITEMS, ID_RE };

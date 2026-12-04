@@ -8115,14 +8115,16 @@ exports.claudeWork = functions.https.onCall(async (data) => {
 const _claudeSheets = require("./claudeSheets.js");
 exports.claudeSheets = functions.https.onCall(async (data) => {
   const user = await requireAdmin(data);
-  if (!_claudeSheets.mayUse(user)) throw new functions.https.HttpsError("permission-denied", "Sheets are Koy's alone.");
   const ref = db.collection("claude_sheets").doc("koy");
   const act = String((data && data.action) || "list");
+  // v727: every admin reads the shared links (Koy's own stay his); only Koy changes the list.
   if (act === "list") {
+    if (!_claudeSheets.mayRead(user)) throw new functions.https.HttpsError("permission-denied", "Admins only.");
     const s = await ref.get();
-    return { ok: true, items: _claudeSheets.listOf(s.exists ? s.data() : null) };
+    return { ok: true, mine: _claudeSheets.isKoy(user), items: _claudeSheets.listFor(s.exists ? s.data() : null, user) };
   }
-  if (!["add", "rename", "remove"].includes(act)) throw new functions.https.HttpsError("invalid-argument", "Unknown sheets action.");
+  if (!_claudeSheets.mayUse(user)) throw new functions.https.HttpsError("permission-denied", "Only Koy changes Sheets.");
+  if (!["add", "rename", "remove", "only"].includes(act)) throw new functions.https.HttpsError("invalid-argument", "Unknown sheets action.");
   const nowIso = new Date().toISOString();
   const newId = () => "sh_" + require("crypto").randomBytes(6).toString("hex");
   let out = null;
@@ -8130,10 +8132,10 @@ exports.claudeSheets = functions.https.onCall(async (data) => {
     const s = await tx.get(ref);
     const cur = s.exists ? s.data() : null;
     const p = act === "add" ? _claudeSheets.planAdd(cur, data, nowIso, newId)
-      : act === "rename" ? _claudeSheets.planRename(cur, data, nowIso) : _claudeSheets.planRemove(cur, data);
+      : act === "rename" ? _claudeSheets.planRename(cur, data, nowIso) : act === "only" ? _claudeSheets.planOnly(cur, data, nowIso) : _claudeSheets.planRemove(cur, data);
     if (p.refused) { out = { ok: false, refused: p.refused }; return; }
     tx.set(ref, _claudeSheets.toDoc(p.items, nowIso, user.name));
-    out = { ok: true, items: _claudeSheets.listOf({ items: p.items }), added: p.added || 0, skipped: p.skipped || 0, bad: p.bad || [] };
+    out = { ok: true, mine: true, items: _claudeSheets.listOf({ items: p.items }), added: p.added || 0, skipped: p.skipped || 0, bad: p.bad || [] };
   });
   return out;
 });

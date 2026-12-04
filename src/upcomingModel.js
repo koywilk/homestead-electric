@@ -156,9 +156,22 @@ function changeEntry(rec, { text, by, src, now = new Date() }) {
 function lastTouched(rec) {
   const log = Array.isArray(rec && rec.gcLog) ? rec.gcLog : [];
   const newest = log.reduce((m, e) => (e && e.at && (!m || e.at >= m.at) ? e : m), null);
-  if (newest) return { date: toDate(newest.at.slice(0, 10)), what: newest.kind === "request" ? "GC request" : newest.kind === "contact" ? "Talked to GC" : newest.kind === "change" ? "Changed" : "Note" };
+  let out = newest ? { date: toDate(newest.at.slice(0, 10)), what: newest.kind === "request" ? "GC request" : newest.kind === "contact" ? "Talked to GC" : newest.kind === "change" ? "Changed" : "Note" } : null;
+  // v727: a job's own daily updates count as an update too (the crew's Rough / Finish updates on the job card).
+  ["roughUpdates", "finishUpdates"].forEach(k => (Array.isArray(rec && rec[k]) ? rec[k] : []).forEach(u => {
+    const d = u && toDate(String(u.createdAt || u.date || "").slice(0, 10) || u.date);
+    if (d && (!out || !out.date || d > out.date)) out = { date: d, what: "Daily update" };
+  }));
+  if (out) return out;
   const fu = toDate(rec && rec.lastFollowUp);
   return fu ? { date: fu, what: "Follow-up" } : { date: null, what: "" };
+}
+// v727 (Friday strategy meeting, Dec 4): flag a job with no update in 4 weeks (or none ever).
+const STALE_DAYS = 28;
+function staleDays(last, now) {
+  if (!last || !last.date) return null;
+  const t = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((t - last.date) / 864e5);
 }
 
 // Simpro bookings (settings/upcomingSimpro.booked, person → [{ d, job }], today + 14 days), Koy 2026-12-03: "The book
@@ -241,6 +254,8 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
     rows.push({
       key: "j" + j.id, src: "job", u: null, j, no, fromQuote: "", name: String(j.name || "").trim(), gc: String(j.gc || "").trim(),
       kind: "signed", simproStatus: sj ? sj.status : "", phase: ph, statusVal: String(j[ph + "Status"] || ""), start: s.date, confirmed: s.confirmed,
+      // v727 (Friday strategy meeting, Dec 4): a phase already On hold has started; it reads "Started, on hold", never past due.
+      onHold: String(j[ph + "Status"] || "") === "waiting" || !!j[ph + "OnHold"],
       hrsLeft: sj && sj.hrsEst != null ? Math.round((sj.hrsEst - (sj.hrsUsed || 0)) * 10) / 10 : null, total: sj ? sj.total : null,
       foreman: String(j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "",
       gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j),
@@ -277,9 +292,24 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
       });
     });
   });
+  // v727 (Friday strategy meeting, Dec 4): every Simpro quote marked Won - Verbal is on the list, not only the board's.
+  // One on neither the board nor the app gets its own row (Add to Upcoming on it); its last update is the quote's last
+  // change in Simpro.
+  Object.values(Q).filter(q => q && q.kind === "verbal" && !boardNos.has(q.id) && !appNos.has(q.id)).forEach(q => {
+    const md = toDate(q.modified);
+    rows.push({
+      key: "sq" + q.id, src: "simpro", isQuote: true, u: null, j: null, q, no: String(q.id), fromQuote: "", name: String(q.name || "").trim(), gc: q.gc || "",
+      kind: "verbal", simproStatus: q.status || "", phase: "rough", statusVal: "", start: null, confirmed: false,
+      hrsLeft: q.hrs == null ? null : q.hrs, total: q.total == null ? null : q.total, foreman: "", notes: "",
+      gcRequest: null, gcLog: [], last: md ? { date: md, what: "Simpro quote" } : { date: null, what: "" },
+    });
+  });
   rows.forEach(r => {
     r.over = r.hrsLeft != null && r.hrsLeft < 0;
-    r.passed = !!(r.start && r.start < new Date(now.getFullYear(), now.getMonth(), now.getDate()));
+    r.onHold = !!r.onHold;
+    r.passed = !r.onHold && !!(r.start && r.start < new Date(now.getFullYear(), now.getMonth(), now.getDate()));
+    r.quiet = r.kind === "rt" ? null : staleDays(r.last, now);
+    r.stale = r.kind !== "rt" && (r.quiet == null || r.quiet >= STALE_DAYS);
     r.booked = bookedText(P.booked, r.foreman, r.no, !!(pull && pull.booked));
     r.wantsOn = r.gcRequest ? toDate(r.gcRequest.wantsOn) : null;
   });
@@ -306,6 +336,8 @@ const FILTERS = [
   ["nofm", "No foreman", r => !r.foreman],
   ["rt", "Return trips", r => r.kind === "rt"],
   ["quick", "Quick jobs", r => r.kind === "quick"],
+  ["stale", "No update 4+ wks", r => !!r.stale],
+  ["hold", "On hold", r => !!r.onHold],
 ];
 
 // Hours lined up per foreman ("Upcoming by foreman"), weeks at 4 people × 40 hrs.
@@ -325,5 +357,5 @@ function crewUpcoming(rows, people) {
 module.exports = {
   UP_STATUSES, statusLabel, sameName, rowNo, rowTitle, toDate, ymd, mdy, short, sizeBand, phaseOf, startOf,
   statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, lastTouched,
-  bookedText, buildUpcoming, FILTERS, hoursByForeman, crewUpcoming, LOG_CAP,
+  bookedText, buildUpcoming, FILTERS, hoursByForeman, crewUpcoming, LOG_CAP, STALE_DAYS, staleDays,
 };

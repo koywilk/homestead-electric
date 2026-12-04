@@ -29,6 +29,7 @@ import ScrambleCal from "./scrambleCal";   // v651: the Scramble calendar (all c
 import JobsiteDay from "./jobsiteDay";   // v653: the My jobsite card on My Day (Louis Hoffman via Koy, 2026-11-19)
 import MyJobsModel from "./myJobs";   // v686: the My Jobs page (/myjobs) for foremen, jr. foremen and leads (Koy, 2026-11-25)
 import MyDayClaudeModel from "./myDayClaude";   // v717: My Day's "From Claude" section (Koy, 2026-12-02)
+import StartCal from "./startCal";   // v727: the start calendar (Friday strategy meeting, Koy, 2026-12-04)
 import UpModel from "./upcomingModel";   // v722: the dashboard's Upcoming view, pure half (Koy, 2026-12-03)
 import JobShape from "./jobShape";   // v608: blankJob / blankQuickJob + row factories, Projects one-liners, gcRunningToggle, jobSectionPatch — shared with duetApi (D9 ship 9)
 import { syncPostHogIdentity, trackDash, heTrack, heCaptureError } from "./posthog";
@@ -50514,7 +50515,7 @@ function PlansCard({ identity, users = [] }) {
 // (planFileByHand / planDismissByHand callables, name + PIN), Ask <foreman> to
 // import (one My Day task through the stamped needs write) and Run now on the
 // Wednesday / Friday meeting-prep docs (their existing test-trigger callables).
-const OD_TABS = [["overview","Overview"],["jobs","Jobs"],["activity","Activity"],["links","Shared links"],["schedule","Schedule"],["quality","Quality"],["people","People"],["meetings","Meetings"],["cc","Automations"],["claude","Claude"],["goals","Goals"],["costs","Job Costs"],["stats","Crew stats"]];
+const OD_TABS = [["overview","Overview"],["jobs","Jobs"],["activity","Activity"],["links","Shared links"],["schedule","Schedule"],["quality","Quality"],["people","People"],["meetings","Meetings"],["cc","Automations"],["claude","Claude"],["goals","Goals"],["costs","Job Costs"],["stats","Crew stats"],["sheets","Sheets"]];
 // v711 (Koy 2026-12-02, "Build it", from the dashboard mock-up): six sections in a sidebar, plus a My Day link.
 // Every old tab lives on inside a section as a view, so nothing is lost; the stored tab key still works.
 const OD_SECTIONS = [
@@ -50525,10 +50526,12 @@ const OD_SECTIONS = [
   // v719 (Koy 2026-12-03): "a view of all of the stats and everyone ranking in the dashboard".
   { key: "stats",    label: "Crew stats", icon: "star",    views: [["stats", "Crew stats"]] },
   { key: "meetings", label: "Meetings", icon: "users",     views: [["meetings", "Meetings"]] },
+  // v727 (Friday strategy meeting, Dec 4): Sheets on every admin's dashboard, matching Koy's; his own sheets stay his.
+  { key: "sheets",   label: "Sheets",   icon: "fileText",  views: [["sheets", "Sheets"]] },
   { key: "claude",   label: "Claude",   icon: "sliders",   views: [["claude", "Claude"], ["cc", "Automations"], ["links", "Shared links"]] },
 ];
 const odSectionOf = (tab) => OD_SECTIONS.find(s => s.views.some(v => v[0] === tab)) || OD_SECTIONS[0];
-const OD_TABS_MONEY = new Set(["goals"]);   // v569: hidden in Foreman view (the Goals tab is mostly revenue)
+const OD_TABS_MONEY = new Set(["goals", "sheets"]);   // v569: hidden in Foreman view (the Goals tab is mostly revenue). v727: Sheets too (bonus and profit sheets).
 // Automations tab (v533; tab key stays "cc" so a remembered tab still opens):
 // what Koy's two Claude Routines produced, read from where they already put it.
 // Plan intake → agentFindings (the Today Plans card's source, live listener
@@ -51008,8 +51011,13 @@ function OdRatingsRelease({ identity }) {
 // live admin PIN and then Koy's own record. Nothing here is in the app bundle. Paste one link (optional name), or
 // several, one per line ("Name | link" or just the link). Rename and Remove on each row.
 const OD_SHEET_KIND = { sheet: ["fileText", "Google Sheet"], doc: ["fileText", "Google Doc"], slides: ["fileText", "Google Slides"], folder: ["folder", "Drive folder"], email: ["mail", "Gmail"], file: ["fileText", "Drive file"] };
-function OdSheets({ identity }) {
-  const [open, setOpen] = useState(false);
+// v727 (Friday strategy meeting, Dec 4): its own tab on every admin's dashboard. Koy's list is everyone's list, but a link
+// he marks "Only me" (and, until he marks it, one whose name says bonus, profit share or personal) shows on his alone; the
+// server leaves those out for anyone else. Only Koy adds, renames, removes or marks.
+const OD_SHEET_ONLY_RE = /\b(bonus|profit\s*share|personal|private)\b/i;
+const odSheetOnly = (it) => typeof (it && it.only) === "boolean" ? it.only : OD_SHEET_ONLY_RE.test(String((it && it.title) || ""));
+function OdSheets({ identity, mine = true, asTab = false }) {
+  const [open, setOpen] = useState(asTab);
   const [st, setSt] = useState(undefined);   // undefined loading · null not deployed · { ok:false, err } · { ok, items }
   const [text, setText] = useState("");
   const [name, setName] = useState("");
@@ -51037,13 +51045,14 @@ function OdSheets({ identity }) {
     setMsg([d.added ? `Added ${d.added}.` : "", d.skipped ? `${d.skipped} already on the list.` : "", d.bad && d.bad.length ? `${d.bad.length} line${d.bad.length > 1 ? "s" : ""} not a Google link, left out.` : ""].filter(Boolean).join(" "));
   });
   const many = text.split(/\r?\n/).filter(l => l.trim()).length > 1;
-  const items = st && st.ok ? st.items || [] : [];
+  const own = st && st.ok && typeof st.mine === "boolean" ? st.mine : mine;
+  const items = (st && st.ok ? st.items || [] : []).filter(it => own || !odSheetOnly(it));
   const qq = q.trim().toLowerCase();
   const shown = items.filter(it => !qq || it.title.toLowerCase().includes(qq)).slice().sort((a, b) => a.title.localeCompare(b.title));
   return (
     <div className="od-white od-pad">
       <button type="button" className="od-ct od-fold" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-        <Icon name={open ? "chevronDown" : "chevronRight"} size={14} stroke={2.5}/>Sheets<small>your links · only you see these</small>
+        <Icon name={open ? "chevronDown" : "chevronRight"} size={14} stroke={2.5}/>Sheets<small>{own ? "every admin sees these · the locked ones only you" : "Koy's shared sheets · each opens with its own Google sharing"}</small>
         {st && st.ok ? <span className="od-fold-n">{items.length}</span> : null}
       </button>
       {open ? <div className="od-fold-body">
@@ -51051,28 +51060,29 @@ function OdSheets({ identity }) {
           : st === null ? <div className="od-sub">Sheets show here once this version's server part is live.</div>
           : st.ok === false ? <div className="od-sub">Couldn't load Sheets: {st.err} <button type="button" className="od-mini-btn" onClick={load}>Try again</button></div>
           : <>
-            <div className="od-sheets-add">
+            {own ? <div className="od-sheets-add">
               <textarea className="od-q" rows={many ? 4 : 1} value={text} onChange={e => setText(e.target.value)} placeholder="Paste a Google Sheets, Docs, Drive or Gmail link (or several, one per line)" aria-label="Paste a link"/>
               {!many ? <input className="od-q" type="text" value={name} onChange={e => setName(e.target.value)} placeholder="Name (optional)" aria-label="Name for the link" maxLength={120}/> : null}
               <button type="button" className="od-mini-btn od-sheets-go" disabled={busy || !text.trim()} onClick={add}>{busy ? "Saving…" : "Add"}</button>
-            </div>
+            </div> : null}
             {msg ? <div className="od-sub" role="status">{msg}</div> : null}
             {items.length > 8 ? <input className="od-q" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Find a sheet by name" aria-label="Find a sheet"/> : null}
             {shown.length ? <div className="od-list">{shown.map(it => { const k = OD_SHEET_KIND[it.kind] || OD_SHEET_KIND.file; return (
               <Fragment key={it.id}>
-                <OdItem color={OD_B} icon={k[0]} tag={k[1]} title={it.title} sub={it.addedAt ? `added ${new Date(it.addedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}
+                <OdItem color={own && odSheetOnly(it) ? OD_SLATE : OD_B} icon={k[0]} tag={own && odSheetOnly(it) ? "Only you" : k[1]} title={it.title} sub={it.addedAt ? `added ${new Date(it.addedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}
                   when="Open" onClick={() => { try { window.open(it.link, "_blank", "noopener,noreferrer"); } catch (e) {} }}/>
-                {edit && edit.id === it.id ? <div className="od-sheets-edit">
+                {!own ? null : edit && edit.id === it.id ? <div className="od-sheets-edit">
                     <input className="od-q" type="text" value={edit.title} maxLength={120} onChange={e => setEdit({ id: it.id, title: e.target.value })} aria-label="New name" autoFocus/>
                     <button type="button" className="od-mini-btn" disabled={busy || !edit.title.trim()} onClick={() => run({ action: "rename", id: it.id, title: edit.title }, () => setEdit(null))}>Save</button>
                     <button type="button" className="od-mini-btn" onClick={() => setEdit(null)}>Cancel</button>
                   </div>
                   : <div className="od-sheets-edit">
                     <button type="button" className="od-mini-btn" onClick={() => setEdit({ id: it.id, title: it.title })}>Rename</button>
+                    <button type="button" className="od-mini-btn" disabled={busy} onClick={() => run({ action: "only", id: it.id, only: !odSheetOnly(it) })}>{odSheetOnly(it) ? "Share with admins" : "Only me"}</button>
                     <button type="button" className="od-mini-btn" disabled={busy} onClick={() => { if (window.confirm(`Remove "${it.title}" from Sheets? The sheet itself stays in Google.`)) run({ action: "remove", id: it.id }); }}>Remove</button>
                   </div>}
               </Fragment>); })}</div>
-              : <div className="od-sub">{items.length ? "No sheet matches." : "No links yet. Paste one above."}</div>}
+              : <div className="od-sub">{items.length ? "No sheet matches." : own ? "No links yet. Paste one above." : "Koy hasn't shared any sheets yet."}</div>}
           </>}
       </div> : null}
     </div>);
@@ -53019,7 +53029,8 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
   const [simOnly, setSimOnly] = useState(false);
   // v697 Crew Lineup: its filter, the moves kept this visit, and whether the old auto-schedule's guesses show on Week and Month (off)
   const [luF, setLuF] = useState("all"), [luKept, setLuKept] = useState({});
-  const [showGuess, setShowGuess] = useState(() => { try { return localStorage.getItem("he_scal_guess") === "1"; } catch (_) { return false; } });
+  // v727 (Friday strategy meeting, Dec 4, Koy: the auto-scheduling view, "I don't even want to see it"): its guesses never show and the switch is gone.
+  const showGuess = false;
   // v697: the calendar opens on the Crew Lineup the first time; after that it remembers the last view picked
   const [view, setView] = useState(() => { try { if (!localStorage.getItem("he_scal_lu")) { localStorage.setItem("he_scal_lu", "1"); localStorage.setItem("he_scal_view", "lineup"); return "lineup"; }
     const v = localStorage.getItem("he_scal_view"); return v === "month" || v === "months" || v === "crew" || v === "lineup" ? v : "week"; } catch (_) { return "lineup"; } });
@@ -54240,7 +54251,6 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
       {LU.coming.length ? <section className="lu-sec"><div className="lu-h"><h3>Coming up, no crew yet</h3></div>
         {LU.coming.map(c => <div key={c.key} className="lu-come"><span>{SC.short(c.iso)}</span><b>#{c.no} {c.name} · {c.what}</b><small>{c.how}{c.foreman ? ` · ${luName(c.foreman)}` : ""}{c.left != null ? ` · ${c.left} h` : ""}</small></div>)}
       </section> : null}
-      <label className="lu-guess"><input type="checkbox" checked={showGuess} onChange={e => { const v = e.target.checked; setShowGuess(v); try { localStorage.setItem("he_scal_guess", v ? "1" : "0"); } catch (_) {} }}/>Show the old auto-schedule's guesses on Week and Month</label>
     </div>);
 
   return (
@@ -54611,6 +54621,120 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
   );
 }
 
+// ── v727 start calendar (Friday strategy meeting, Koy 2026-12-04) ────────────────────────────────────────────
+// "Every job on its confirmed or estimated start day", as skinny bars with the job's number and name. A phase spans its
+// hours ÷ 40 (4 people × 10 h) in workdays, Mon–Thu, rounded up. Solid blue = confirmed and booked in Simpro, red =
+// confirmed with nobody booked, gray = estimated date. Real dates only: no auto-schedule. Rows are the Upcoming list's
+// (src/upcomingModel.js: board rows, Simpro verbal quotes, not-started phases, quick jobs); hours from the nightly
+// rough / finish split (settings/phaseHours), else the job's or quote's hours left; bookings from Simpro's schedule
+// (getSimproSchedule, read only) for the weeks shown. Pure half: src/startCal.js. Read only: nothing here writes.
+const STC_STATE = { booked: ["Confirmed, booked in Simpro", "#1E4FAF"], unbooked: ["Confirmed, nobody booked", "#C43B3B"], est: ["Estimated date", "#A9B2BE"] };
+function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 6 }) {
+  const [pull, setPull] = useState(null);
+  const [ph, setPh] = useState({});
+  const [sched, setSched] = useState(undefined);   // undefined reading · null failed · [] entries
+  const [wk, setWk] = useState(startWk);
+  const [sel, setSel] = useState("");
+  useEffect(() => onSnapshot(doc(db, "settings", "upcomingSimpro"), s => setPull(s.exists() ? (s.data() || {}) : {}), () => setPull({})), []);
+  useEffect(() => { loadPhaseHours().then(h => setPh(h || {})); }, []);
+  const mon0 = useMemo(() => StartCal.addDays(StartCal.mondayOf(new Date()), 7 * wk), [wk]);
+  const monIso = StartCal.ymd(mon0);
+  useEffect(() => {
+    let dead = false; setSched(undefined);
+    const fn = httpsCallable(functions, "getSimproSchedule"), parts = [];
+    for (let w = -1; w < weeks; w += 3) parts.push(fn({ dateFrom: StartCal.ymd(StartCal.addDays(mon0, 7 * w)), dateTo: StartCal.ymd(StartCal.addDays(mon0, 7 * Math.min(weeks, w + 3) - 1)) }));
+    Promise.all(parts).then(xs => { if (!dead) setSched(xs.flatMap(x => Array.isArray(x && x.data) ? x.data : [])); }, () => { if (!dead) setSched(null); });
+    return () => { dead = true; };
+  }, [monIso, weeks]); // eslint-disable-line
+  const resi = useMemo(() => (jobs || []).filter(j => j && !j.archived && !j.deleted && j.division !== "commercial"), [jobs]);
+  const cal = useMemo(() => {
+    let rows = [];
+    try { rows = UpModel.buildUpcoming({ upcoming, jobs: resi, allJobs: resi, pull, now: new Date() }).rows; } catch (e) { rows = []; }
+    const bookings = Array.isArray(sched) ? ScrambleCal.bookingsByNo(sched) : {};
+    return StartCal.buildStartCal({ rows, phaseHours: ph, bookings, now: new Date(), weeks, startWk: wk, isHoliday: ScrambleCal.isHoliday });
+  }, [upcoming, resi, pull, ph, sched, wk, weeks]);
+  const it = sel ? cal.items.concat(cal.passed).find(x => x.key === sel) : null;
+  const md = (d) => `${d.getMonth() + 1}/${d.getDate()}`, dow = (d) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()];
+  const label = (x) => `${x.no ? "#" + x.no + " " : ""}${x.name}`;
+  const pick = (x) => { setSel(s => s === x.key ? "" : x.key); trackDash("dash_tap", { list: "start-cal" }); };
+  const job = it && it.row && it.row.j ? it.row.j : null;
+  return (
+    <div className="stc">
+      <style>{`
+        .stc{display:flex;flex-direction:column;gap:10px;color:#1C2029}
+        .stc .stc-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+        .stc .stc-lg{display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px;color:#5D6571}
+        .stc .stc-lg span{display:inline-flex;align-items:center;gap:6px}
+        .stc .stc-lg i{width:20px;height:8px;border-radius:3px;display:inline-block}
+        .stc .stc-nav{margin-left:auto;display:inline-flex;gap:4px}
+        .stc .stc-nav button{border:1px solid #E2E5EA;background:#fff;border-radius:999px;min-width:30px;height:30px;padding:0 11px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;color:#1C2029}
+        .stc .stc-rule{font-size:12px;color:#5D6571}
+        .stc .stc-wl{font-size:12.5px;font-weight:800;margin:6px 0 4px}
+        .stc .stc-wk{border:1px solid #E2E5EA;border-radius:12px;overflow:hidden;background:#fff}
+        .stc .stc-wh,.stc .stc-wb{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) 40px}
+        .stc .stc-wh{background:rgba(27,33,45,.045);font-size:11.5px;font-weight:800;color:#5D6571}
+        .stc .stc-wh div{padding:5px 8px;border-left:1px solid #E2E5EA}.stc .stc-wh div:first-child{border-left:0}
+        .stc .stc-wh .fri{font-weight:600;font-size:11px;text-align:center;padding:5px 2px}
+        .stc .stc-wh .td{color:#1A3F8C}
+        .stc .stc-wb{grid-auto-rows:22px;gap:3px 0;padding:5px 0 7px;background-image:linear-gradient(90deg,#E2E5EA 1px,transparent 1px);background-size:calc((100% - 40px)/4) 100%}
+        .stc .stc-bar{all:unset;box-sizing:border-box;cursor:pointer;margin:0 3px;height:20px;border-radius:5px;padding:0 7px;font-size:12px;font-weight:700;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}
+        .stc .stc-bar.est{color:#1C2029}
+        .stc .stc-bar.cont{border-top-left-radius:0;border-bottom-left-radius:0;margin-left:0}
+        .stc .stc-bar.more{border-top-right-radius:0;border-bottom-right-radius:0;margin-right:0}
+        .stc .stc-bar.q{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.7)}
+        .stc .stc-bar:focus-visible{outline:2px solid #1C2029;outline-offset:1px}
+        .stc .stc-bar.on{box-shadow:0 0 0 2px #fff,0 0 0 4px #1C2029}
+        .stc .stc-fri{grid-column:5;grid-row:1/-1;background:rgba(27,33,45,.045)}
+        .stc .stc-none{grid-column:1/5;padding:1px 10px;font-size:12px;color:#5D6571}
+        .stc .stc-det{border-left:3px solid #1E4FAF;background:rgba(37,99,201,.08);border-radius:0 12px 12px 0;padding:9px 12px;font-size:13.5px;display:flex;flex-direction:column;gap:3px}
+        .stc .stc-det b{font-size:14.5px}.stc .stc-det small{color:#5D6571;font-size:12.5px}
+        .stc .stc-det button{align-self:flex-start;margin-top:4px;border:1px solid rgba(37,99,201,.35);background:#fff;color:#1A3F8C;border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+        .stc .stc-foot{font-size:12px;color:#5D6571;display:flex;flex-direction:column;gap:4px}
+        .stc .stc-foot details summary{cursor:pointer;font-weight:700;color:#1C2029}
+        .stc .stc-foot details div{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+        .stc .stc-foot details button{border:1px solid #E2E5EA;background:#fff;border-radius:999px;padding:4px 10px;font:inherit;font-size:12px;cursor:pointer;color:#1C2029}
+        @media (max-width:640px){.stc .stc-wh,.stc .stc-wb{grid-template-columns:repeat(4,minmax(0,1fr)) 18px}.stc .stc-wh .fri{font-size:0}.stc .stc-wb{background-size:calc((100% - 18px)/4) 100%}.stc .stc-bar{font-size:11px;padding:0 4px}}
+      `}</style>
+      <div className="stc-top">
+        <div className="stc-lg">{Object.entries(STC_STATE).map(([k, [l, c]]) => <span key={k}><i style={{ background: c }}/>{l}</span>)}</div>
+        <span className="stc-nav">
+          <button type="button" onClick={() => setWk(w => w - 1)} aria-label="Week before">‹</button>
+          {wk !== startWk ? <button type="button" onClick={() => setWk(startWk)}>{startWk ? "Next week" : "This week"}</button> : null}
+          <button type="button" onClick={() => setWk(w => w + 1)} aria-label="Week after">›</button>
+        </span>
+      </div>
+      <div className="stc-rule">Each bar starts on the job's confirmed or estimated start day and runs its phase hours ÷ 40 (4 people × 10 h) in workdays, Mon–Thu, rounded up. Tap a bar for the details.
+        {sched === undefined ? " Reading Simpro bookings…" : sched === null ? " Couldn't read Simpro bookings, so confirmed starts show red until it reads." : ""}</div>
+      {it ? <div className="stc-det" role="status">
+        <b>{label(it)} · {it.phase}</b>
+        <span>{it.hours != null ? `${Math.round(it.hours)} h ÷ 40 = ${it.n} workday${it.n === 1 ? "" : "s"}` : "No hours yet, shown as 1 day"} · {dow(it.start)} {md(it.start)} → {dow(it.end)} {md(it.end)}</span>
+        <small>{STC_STATE[it.state][0]}{it.state === "booked" && it.who.length ? `: ${it.who.slice(0, 5).join(", ")}${it.who.length > 5 ? ` +${it.who.length - 5}` : ""}` : ""} · {it.hoursSrc}{it.isQuote ? " · quote" : ""}</small>
+        {job && onOpenJob ? <button type="button" onClick={() => onOpenJob(job)}>Open the job</button> : null}
+      </div> : null}
+      {cal.weeks.map((w, wi) => (
+        <div key={wi}>
+          <div className="stc-wl">Week of {md(w.mon)}</div>
+          <div className="stc-wk">
+            <div className="stc-wh">{w.cols.map((c, i) => <div key={i} className={StartCal.ymd(c) === StartCal.ymd(new Date()) ? "td" : ""}>{dow(c)} {md(c)}</div>)}<div className="fri">Fri</div></div>
+            <div className="stc-wb" style={{ gridTemplateRows: `repeat(${Math.max(1, w.lanes.length)},22px)` }}>
+              <div className="stc-fri"/>
+              {w.segs.length ? w.segs.map(sg => (
+                <button type="button" key={sg.it.key + ":" + wi} className={"stc-bar " + sg.it.state + (sg.cont ? " cont" : "") + (sg.more ? " more" : "") + (sg.it.isQuote ? " q" : "") + (sel === sg.it.key ? " on" : "")}
+                  style={{ gridColumn: `${sg.a + 1}/${sg.b + 2}`, gridRow: sg.lane + 1, background: STC_STATE[sg.it.state][1] }}
+                  title={`${label(sg.it)} · ${sg.it.phase} · ${STC_STATE[sg.it.state][0]}`} onClick={() => pick(sg.it)}>{label(sg.it)}</button>
+              )) : <div className="stc-none">Nothing starting or running from a start this week</div>}
+            </div>
+          </div>
+        </div>))}
+      <div className="stc-foot">
+        {cal.passed.length ? <details><summary>{odPlural(cal.passed.length, "start")} with a date that passed, not started yet</summary>
+          <div>{cal.passed.map(x => <button type="button" key={x.key} onClick={() => pick(x)}>{label(x)} · {md(x.start)}</button>)}</div></details> : null}
+        {cal.noDate.length ? <span>{odPlural(cal.noDate.length, "job")} with no start date yet (on the Upcoming list)</span> : null}
+        {cal.later ? <span>{odPlural(cal.later, "more start")} after these weeks</span> : null}
+      </div>
+    </div>);
+}
+
 // ── v656 (Koy 2026-11-19: "the Forecast tab calendar will be replaced with this, as well as meetings") ──────
 // The Scramble calendar on the Forecast tab, with the auto-schedule. It shares the Weekly Scramble's kept plans
 // (meetings/scramble__prefs, merged one map key per plan, the same write the Meetings tab makes), so a block kept
@@ -54639,7 +54763,7 @@ function ForecastScrambleCal({ jobs, upcoming = [], users = [], identity, onOpen
         .fsc .fsc-h{font-size:13px;color:var(--dim)}
         @media (max-width:640px){.fsc{padding:10px 10px 4px}}
       `}</style>
-      <div className="fsc-h">All crews, the same calendar as the Weekly Scramble. Light blocks are laid out by the auto-schedule from the Crew Board; nothing goes to Simpro until someone books it.</div>
+      <div className="fsc-h">All crews, the same calendar as the Weekly Scramble: Simpro bookings and the plans people placed. Nothing goes to Simpro until someone books it.</div>
       <OdScrambleCal jobs={jobs} upcoming={upcoming} users={users} identity={identity} prefs={prefs} savePrefs={savePrefs} onOpenJob={onOpenJob} say={say}/>
     </div>
   );
@@ -55067,9 +55191,9 @@ function OdJobCosts({ jobs, users = [], identity, fview = false, owns = null, on
 // v657: what each Friday Strategy section is, under its heading.
 const STRAT_SRC = {
   top: "The five or six things that matter most this week, worst first. Built from the sections below when the meeting was prefilled.",
-  schedule: "The crew calendar, opened on next week: Simpro bookings, kept plans and the auto-schedule. Under it, every job booked next week, then every job in progress with nobody booked (phase %, last update, punch, questions, what it waits on, crew or NO CREW).",
-  starts: "Next week's rough and finish starts. AT RISK when nobody is booked, no lead, Job Prep not 5 of 5, or no material PO on the phase.",
-  trips: "Every open return trip in Command Center: what it's for, material and PO numbers, booked or not. Approved change orders not on a trip are listed too.",
+  jobnotes: "Notes typed on the dashboard's Jobs tab this week (Add note, Talked to GC, GC requests on a job or an Upcoming row), Monday to today, newest first.",
+  schedule: "Next week's prep, one list: the start calendar opened on next week (every job on its start day, blue confirmed and booked in Simpro, red confirmed with nobody booked, gray estimated). Under it, each job that starts or is booked next week (tagged Starts, Booked or both), then every job in progress with nobody booked.",
+  trips: "Every open return trip in Command Center: what it's for, material and PO numbers, booked or not. A change order shows here once it's converted to a return trip.",
   qcs: "Every active job whose rough or finish QC walk is due and not booked or done: the card says QC Needs to be Scheduled or Failed, or rough is Complete or finish at 90% with no QC status. Foreman and how long it has waited, longest first. Set the walk on the job card's QC status.",
   needsdate: "Return trips past their date and not finished, jobs Simpro calls Job - Scheduled with nothing booked next week, and anything taken off the crew calendar and left open.",
   moved: "Start, inspection, QC, scan and return-trip dates that changed since last Friday, then dates that passed with nothing logged.",
@@ -55769,11 +55893,9 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
     return () => { u1(); u2(); };
   }, [mid]); // eslint-disable-line
   useEffect(() => { setPrefs(null); if (prefsId === "strategy__prefs") { setPrefs({}); return undefined; } return onSnapshot(doc(db, "meetings", prefsId), s => setPrefs(s.exists() ? s.data() : {}), () => setPrefs({})); }, [prefsId]);
-  // v657: the Friday Strategy's Schedule is the crew calendar itself, the same shared plans as the Scramble's (scramble__prefs).
+  // v657: the Scramble's shared plans (scramble__prefs), read for Needs a date's parked rows. v727: the Friday page no longer shows the crew calendar.
   const [calPrefs, setCalPrefs] = useState(null);
   useEffect(() => { if (!strat) return undefined; return onSnapshot(doc(db, "meetings", "scramble__prefs"), s => setCalPrefs(s.exists() ? s.data() : {}), () => setCalPrefs({})); }, [strat]);
-  const saveCalPrefs = (patch) => setDoc(doc(db, "meetings", "scramble__prefs"), { type: "scramble_prefs", ...patch, updated_at: new Date().toISOString(), saved_by: me }, { merge: true })
-    .catch(e => say("Didn't save: " + ((e && e.message) || "check the connection")));
   const [prefillBusy, setPrefillBusy] = useState(false);
   const prefillNow = () => {
     if (!strat) { savePrefill(false); return; }
@@ -55822,7 +55944,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
     users, requests: leadSrc.requests, pto: leadSrc.pto, today: new Date(), meeting: week, effRS, effFS,
     briefs: CrewBriefsIndex, sinceVersion: (prev && prev.prefill && +prev.prefill.appVersion) || 0 });
   const S = useMemo(() => kind === "strategy"
-    ? M.buildStrategySections({ prefill: mdoc && mdoc.prefill, jobs, users, costs: leadSrc.costs, totals: leadSrc.totals, effFS, calPrefs })
+    ? M.buildStrategySections({ prefill: mdoc && mdoc.prefill, jobs, upcoming, users, costs: leadSrc.costs, totals: leadSrc.totals, effFS, calPrefs, meeting: week })
     : kind === "foreman" ? (() => {
       // v666: each guy gets his time off under his name. v699: Team check is gone (Koy's doc order: Jobs, Notes, Action items).
       const inp = prefillInput(), F = M.buildForemanSections(inp), sug = M.foremanSuggestions(inp);
@@ -56300,7 +56422,13 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
   const carried = M.carriedSteps(prev, prevDate, md);
   // v699: this week's page follows the meeting's layout (its Google Doc's order, admins' renames, removes and added
   // sections) and every section holds the running list. A past week keeps the page it had, read only.
-  const lay = st.layouts[kind];
+  // v727 (Friday strategy meeting, Dec 4): the Friday page opens on the week's job notes, and Schedule next week + Starts
+  // next week are one section, Next week. Applied to the saved layout here so it holds before the server's default moves.
+  const lay = strat && st.layouts[kind] ? (() => {
+    const L = st.layouts[kind], secs = (L.secs || []).filter(x => x && x.key !== "starts" && x.key !== "jobnotes")
+      .map(x => x.key === "schedule" && !x.renamed ? { ...x, title: "Next week" } : x);
+    return { ...L, secs: [{ key: "jobnotes", title: "This week's job notes", typed: false, custom: false, renamed: false }, ...secs] };
+  })() : st.layouts[kind];
   const NEW = !ro && !!lay;
   const LIST = NEW || SNAP;   // v713: a past week's copy is laid out like the live page, read only
   // v650: the Lead sections Koy cut still show, last, for a week that has something typed in them.
@@ -56309,7 +56437,8 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
     const typedNew = LIST && !!(so && so.typed);
     const typed = !LIST && wed && M.TYPED.includes(sec);
     const base = sec === "nextsteps" || typedNew ? [] : rowsFor(sec);
-    const items = NEW ? mtgOpenItems(st, kind, sec) : SNAP ? (snap.items || []).filter(it => it && it.sec === sec) : [];
+    // v727: items once added under Starts next week now sit under Next week.
+    const items = NEW ? mtgOpenItems(st, kind, sec).concat(strat && sec === "schedule" ? mtgOpenItems(st, kind, "starts") : []) : SNAP ? (snap.items || []).filter(it => it && it.sec === sec) : [];
     // v657: the Friday Strategy keeps its hides and adds on the week's own record. v666: so do the typed sections' suggestions.
     const prefHid = (prefs && prefs.hidden) || {};
     const typedHid = typed ? { ...prefHid, [sec]: { ...(prefHid[sec] || {}), ...((md.hidden || {})[sec] || {}) } } : prefHid;
@@ -56378,7 +56507,8 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
             {kind === "foreman" && sec === "guys" ? <div className="mt-src">Each foreman's crew from Settings › Team. A line on how each is doing this week.</div> : null}
             {kind === "lead" && sec === "crewout" ? <div className="mt-src">Field crew time off in the next six weeks, approved and asked for.</div> : null}
             {strat && STRAT_SRC[sec] ? <div className="mt-src">{STRAT_SRC[sec]}</div> : null}
-            {strat && sec === "schedule" ? <div className="mt-cal"><OdScrambleCal jobs={jobs} upcoming={upcoming} users={users} identity={identity} prefs={calPrefs} savePrefs={saveCalPrefs} onOpenJob={onOpenJob} say={say} startWk={1}/></div> : null}
+            {/* v727 (Friday strategy meeting, Dec 4): the start calendar, opened on next week; the auto-scheduling crew calendar is gone from here. */}
+            {strat && sec === "schedule" ? <div className="mt-cal"><OdStartCal jobs={jobs} upcoming={upcoming} onOpenJob={onOpenJob} startWk={1} weeks={4}/></div> : null}
             {sec === "schedule" && sched === null ? <div className="mt-empty warn">Couldn't read Simpro bookings right now; jobs show without days.</div> : null}
             {sec === "watches" ? <div className="mt-src">{kind === "lead" ? "Open Needs-you flags from the Asks watch and the Crew schedule watch, oldest first, then My Day asks to Koy from someone else." : "Open Needs-you flags from the Job issues watch and the CC and Simpro sync check."} <button type="button" className="mt-lnk" onClick={() => onGoTab && onGoTab("claude")}>Answer them in the Claude tab ›</button></div> : null}
             {sec === "watches" && flags === undefined ? <div className="mt-empty">Reading the flags…</div> : null}
@@ -57455,6 +57585,11 @@ function odDashCss() {
         .odash .od-table.upc.up2 .c.num b{font-size:14px}
         .odash .od-table small.pill2.vw{background:transparent;color:${OD_B};box-shadow:inset 0 0 0 1px ${OD_B}}
         .odash .od-table small.pill2.grey{background:var(--inset);color:var(--cdim)}
+        .odash .od-table small.pill2.hold,.odash .od-table small.pill2.stale{display:inline-block;width:max-content;margin-top:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:rgba(91,107,132,.13);color:${OD_SLATE}}
+        .odash .od-table small.pill2.stale{box-shadow:inset 0 0 0 1px rgba(91,107,132,.35)}
+        .odash .up-sq{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px;color:var(--cink);padding:4px 2px}
+        .odash .od-daygrid > summary{cursor:pointer;list-style:none}.odash .od-daygrid > summary::-webkit-details-marker{display:none}
+        .odash .od-daygrid[open] > summary{margin-bottom:10px}
         .odash .od-table small.pill2.vwin{background:#DCE8FB;color:#1E4FAF;font-weight:700}
         .odash .od-table small.pill2.qout{background:transparent;color:#4A6FA8;box-shadow:inset 0 0 0 1px #9DB5DA}
         .odash .od-table.upc .tr.qrow{background:rgba(37,99,201,.06);box-shadow:inset 3px 0 0 #6E95D8}
@@ -58405,6 +58540,9 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const flipUp = (k) => { setUpOpen(cur => cur === k ? "" : k); trackDash("dash_tap", { list: "upcoming-row", tab }); };
     // Return trips and quick jobs open the job's own sheet (its status, return trips and GC panel live there).
     const tapUp = (r) => { if (r.src === "rt" || r.src === "quick") { openJob(r.j); trackDash("dash_tap", { list: "upcoming-" + r.src, tab }); } else flipUp(r.key); };
+    // v727: a Won - Verbal quote that is only in Simpro has no board row yet; its fold offers Add to Upcoming.
+    const simproPanel = (r) => <div className="up-sq"><span>Won - Verbal in Simpro{r.last && r.last.date ? `, last changed there ${odShort(r.last.date)}` : ""}. Add it to the Upcoming board to give it a start date, foreman and notes.</span>
+      {canManageUpcoming && onAddUpcoming && !fview ? <button type="button" className="up-add on" onClick={() => addUp({ name: `#${r.no} - ${r.name}`, customer: r.gc || "", notes: "Verbal win in Simpro" }, `#${r.no} · ${r.name} added to Upcoming`)}>Add to Upcoming</button> : null}</div>;
     // v723 (Koy, Dec 4: "upcoming jobs that are quotes should be easier visibly"): quote rows get a Quote tag and a
     // light blue band; the quote's Simpro status (Verbal win / Quote out) comes only from the Simpro read.
     const UP_KIND = { signed: ["Signed", "sig"], verbal: ["Verbal win", "vwin"], out: ["Quote out", "qout"], unread: ["Simpro not read yet", "grey"], nomatch: ["Not found in Simpro", "grey"], rt: ["Return trip", "vw"], quick: ["Quick job", "vw"] };
@@ -58417,6 +58555,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       const ph = r.phase === "finish" ? "Finish" : "Rough";
       const head = r.src === "job" ? `${ph}: ${UpModel.statusLabel(r.statusVal)}` : r.kind === "rt" ? (r.scope || "Return trip") : r.kind === "quick" ? ((getStatusDef(QUICK_JOB_STATUSES, r.statusVal) || {}).label || "Not started") : r.kind === "signed" ? `${ph} next` : "";
       const extra = null;
+      // v727 (Friday strategy meeting, Dec 4): a phase already On hold has started, so it reads that way, never "Passed".
+      if (r.onHold) return <><b>{r.phase === "finish" ? "Finish" : "Rough"}</b><small className="pill2 hold">Started, on hold</small>{r.start ? <small>{r.confirmed ? "Was set for" : "Was estimated"} {odShort(r.start)}</small> : null}</>;
       if (!r.start) return <>{head ? <b>{head}</b> : null}{extra}<small className={r.kind === "rt" ? "red" : "dim"}>{r.kind === "rt" ? "Needs scheduling" : "No start date"}</small></>;
       const days = Math.round((d.t0 - r.start) / OD_DAY);
       return <>{head ? <b>{head}</b> : null}{extra}<span>{r.byOnly ? "Schedule by " : r.kind === "rt" || r.kind === "quick" ? "" : r.kind !== "signed" ? "Est. start " : "Start "}{odShort(r.start)}</span>
@@ -58526,7 +58666,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         <div className="up-bar">
           <div className="od-chips">
             {UpModel.FILTERS.map(([k, l, fn]) => { const n = upAll.filter(fn).length; return k !== "all" && !n ? null
-              : <button type="button" key={k} aria-pressed={upFilter === k} onClick={() => setUpFilter(upFilter === k && k !== "all" ? "all" : k)} style={k === "notready" || k === "nofm" ? { "--c": OD_R } : k === "all" ? null : { "--c": OD_B }}>{k !== "all" ? <i/> : null}{l} <span>{n}</span></button>; })}
+              : <button type="button" key={k} aria-pressed={upFilter === k} onClick={() => setUpFilter(upFilter === k && k !== "all" ? "all" : k)} style={k === "notready" || k === "nofm" ? { "--c": OD_R } : k === "stale" || k === "hold" ? { "--c": OD_SLATE } : k === "all" ? null : { "--c": OD_B }}>{k !== "all" ? <i/> : null}{l} <span>{n}</span></button>; })}
           </div>
           <div className="up-acts">
             {canWrite && <button type="button" className="up-add" disabled={upPullBusy} onClick={pullNow}>{upPullBusy ? "Reading Simpro…" : "Pull from Simpro"}</button>}
@@ -58548,7 +58688,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             <Fragment key={r.key}>
               <div className={"tr" + (r.isQuote ? " qrow" : "") + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => tapUp(r)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapUp(r); } }}>
                 <span className="c nm">{r.isQuote ? <small className="qtag">Quote</small> : null}<b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.name || "Untitled"}</b>
-                  <small>{[r.gc, r.fromQuote && `from quote #${r.fromQuote}`].filter(Boolean).join(" · ")}</small>
+                  <small>{[r.gc, r.fromQuote && `from quote #${r.fromQuote}`, r.src === "simpro" && "in Simpro, not on the board yet"].filter(Boolean).join(" · ")}</small>
                   <small className={"pill2 " + kd[1]}>{kd[0]}</small></span>
                 <span className="c">{upComing(r)}</span>
                 <span className="c num">{upHrs(r)}</span>
@@ -58560,21 +58700,14 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                   : (r.foreman ? <b>{r.foreman}</b> : <span className="red">No foreman</span>)}
                   {r.booked ? <small>{r.booked}</small> : null}</span>
                 <span className="c">{upGc(r)}</span>
-                <span className="c">{r.last && r.last.date ? <>{odShort(r.last.date)}<small>{r.last.what}</small></> : <span className="dim">—</span>}</span>
+                <span className="c">{r.last && r.last.date ? <>{odShort(r.last.date)}<small>{r.last.what}</small></> : <span className="dim">—</span>}
+                  {r.stale ? <small className="pill2 stale">{r.quiet == null ? "No update yet" : `No update ${Math.floor(r.quiet / 7)} wks`}</small> : null}</span>
               </div>
-              {open && <div className="upx">{upPanelFor(r)}{r.src === "job" && onSelectJob ? <button type="button" className="up-add" onClick={() => goApp(r.j)}>Open the job card</button> : null}</div>}
+              {open && <div className="upx">{r.src === "simpro" ? simproPanel(r) : upPanelFor(r)}{r.src === "job" && onSelectJob ? <button type="button" className="up-add" onClick={() => goApp(r.j)}>Open the job card</button> : null}</div>}
             </Fragment>); })}
           {!upList.length && <div className="od-empty">{upAll.length ? "Nothing in this filter." : "Nothing coming up."}</div>}
         </div>
-        {upM.verbalOff.length > 0 && <details className="up-fold">
-          <summary>Verbal wins in Simpro not on the Upcoming board <span>{upM.verbalOff.length}</span></summary>
-          {upM.verbalOff.map(q => <div className="vwrow" key={q.id}>
-            <span><b>#{q.id} · {q.name}</b><small>{[q.gc, q.status].filter(Boolean).join(" · ")}</small></span>
-            <span>{q.hrs != null ? `${Math.round(q.hrs)} hrs` : "—"}<small>{q.total != null ? (fview ? `Size ${UpModel.sizeBand(q.total)}` : odMoney(q.total)) : ""}</small></span>
-            <span>{q.modified ? (() => { const at = UpModel.toDate(q.modified); return at ? `Touched ${odShort(at)}` : ""; })() : ""}</span>
-            {canManageUpcoming && onAddUpcoming && !fview ? <button type="button" className="up-add" onClick={() => addUp({ name: `#${q.id} - ${q.name}`, customer: q.gc || "", notes: "Verbal win in Simpro" }, `#${q.id} · ${q.name} added to Upcoming`)}>Add to Upcoming</button> : <span/>}
-          </div>)}
-        </details>}
+        {/* v727: Won - Verbal quotes in Simpro are rows on the list now (Quote tag, "Not on the board yet"), not a fold. */}
         {upM.done.length > 0 && <details className="up-fold">
           <summary>Converted or lost quotes <span>{upM.done.length}</span></summary>
           {upM.done.map(x => <div className="vwrow" key={x.key}>
@@ -58757,7 +58890,13 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           onClick={() => openList("Past their date", "Oldest first · inspections with no result, then return trips", [...(odInsp.length ? [{ divider: `Inspections, no result logged (${odInsp.length})` }] : []), ...odInsp.map(schedRow), ...(odRt.length ? [{ divider: `Return trips (${odRt.length})` }] : []), ...odRt.map(schedRow), ...(odOther.length ? [{ divider: `QC walks and scans (${odOther.length})` }] : []), ...odOther.map(schedRow)])}>
           <OdRing pct={d.sched.length ? od.length/d.sched.length : 0} color={OD_WARN} label="Share of dated items past due"/></OdMini>
       </div>
-      <div className="od-white od-pad">
+      {/* v727 (Friday strategy meeting, Dec 4): the start calendar, every job on its confirmed or estimated start day. The
+          dated items (inspections, QC walks, Matterport, return trips) stay in the lists below and the old day grid folds away. */}
+      {mode !== "commercial" ? <div className="od-white od-pad">
+        <div className="od-ct">Start calendar<small>every job on its start day · blue confirmed and booked in Simpro · red confirmed, nobody booked · gray estimated</small></div>
+        <OdStartCal jobs={allJobs || jobs} upcoming={upcoming} onOpenJob={openJob} weeks={6}/>
+      </div> : null}
+      <details className="od-white od-pad od-daygrid"><summary className="od-ct">Inspections, QC walks, Matterport and return trips by day<small>the old day grid</small></summary>
         <div className="od-ct">{week === 0 ? `Next ${range} days` : `${odShort(ws)} – ${odShort(we)}`}<small>tap an item for the job · 7, 14 or 30 days at the top of the page</small>
           <span className="od-nav"><button type="button" onClick={() => setWeek(w => w - 1)} aria-label={`Previous ${range} days`}><Icon name="chevronLeft" size={14}/></button>
             {week !== 0 && <button type="button" onClick={() => setWeek(0)}>Today</button>}
@@ -58780,7 +58919,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             </div>
           ))}
         </div></div>
-      </div>
+      </details>
       <div className="od-row2">
         <div className="od-white od-pad">
           <div className="od-ct">Next 30 days<small>tap a kind to list it</small></div>
@@ -58930,6 +59069,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       <Sec right={`${d.qcRows.length}`}>QC walks</Sec>
       <div className="od-list">{d.qcRows.slice(0, 6).map((r, i) => <OdItem key={i} color={OD_B} icon="clipboard" tag={`${r.phase} · ${OD_QC_BUCKET[r.st]}`} title={r.job.name} sub={r.job.foreman || ""} when={r.at ? `${odDow(r.at)} ${odShort(r.at)}` : ""} onClick={() => openJob(r.job)}/>)}{!d.qcRows.length && <div className="od-empty dark">No QC walks open.</div>}</div>
     </>);
+  } else if (tab === "sheets") {
+    main = <OdSheets identity={identity} mine={isKoy} asTab/>;
   } else if (tab === "meetings") {
     // v648: the Weekly Scramble (OdMeetings above). Full width, like Job Costs.
     main = <OdMeetings jobs={jobs} needs={needs} upcoming={upcoming} users={users} identity={identity} flags={claudeWork} onOpenJob={openJob} onGoTab={pickTab} money={!fview}/>;
@@ -59285,7 +59426,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         <OdRatingsRelease identity={identity}/>
       </div></div> : null}
       {/* v718: Sheets, the links Koy pastes himself, kept on the server for his login only (OdSheets). */}
-      {isKoy && !claudeOwners ? <OdSheets identity={identity}/> : null}
+      {/* v727: Sheets moved to its own tab in the sidebar, on every admin's dashboard. */}
       {/* v633: Needs you (Koy's view: every open flag, answered in place) and Automations (every routine). */}
       {claudeWork === null ? <div className="od-white od-pad">Needs you and Automations show here once the new Claude functions are deployed.</div>
         : claudeWork && claudeWork.ok === false ? <div className="od-white od-pad">Couldn't load Needs you and Automations: {claudeWork.err || "try Refresh"}</div>
@@ -59812,9 +59953,9 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           </div>
         </div>
       )}
-      <div className={"od-grid" + (tab === "costs" || tab === "meetings" || tab === "stats" ? " one" : "")}>
+      <div className={"od-grid" + (tab === "costs" || tab === "meetings" || tab === "stats" || tab === "sheets" ? " one" : "")}>
         <div className="od-panel">{main}</div>
-        {tab === "costs" || tab === "meetings" || tab === "stats" ? null : <div className="od-panel">{right}</div>}
+        {tab === "costs" || tab === "meetings" || tab === "stats" || tab === "sheets" ? null : <div className="od-panel">{right}</div>}
       </div>
       </div>
       </div>

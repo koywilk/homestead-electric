@@ -76,7 +76,7 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
   const v0 = M.buildUpcoming({ upcoming: items, jobs, pull: null, now });
   ok(v0.rows.filter(r => r.src === "board").every(r => r.kind === "unread" && r.isQuote), "before the first pull every board row is unread, not quote out");
   const vNo = M.buildUpcoming({ upcoming: [{ id: "zz", name: "Fratto Farms" }], jobs: [], pull: { ...pull, board: { ...pull.board } }, now });
-  ok(vNo.rows[0].kind === "nomatch", "after a pull, a row Simpro doesn't have (no number) says not found");
+  ok(vNo.rows.find(r => r.src === "board").kind === "nomatch", "after a pull, a row Simpro doesn't have (no number) says not found");
   ok(by("1331").booked.startsWith("Keegan elsewhere 1 day"), "booked elsewhere from Simpro: " + by("1331").booked);
   // v723 (Koy 12/4: "These say not in simpro when they all are booked in Simpro"): this job's own bookings, any person.
   const bk = { "Daegan Smith": [{ d: "2026-12-04", job: "1327" }], "Joel Fey": [{ d: "2026-12-04", job: "1327" }], "Braden Davis": [{ d: "2026-12-04", job: "1327" }],
@@ -89,6 +89,9 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
   ok(M.bookedText({}, "Keegan Wilkinson", "1399", true) === "Nothing booked in Simpro next 2 weeks", "read and empty: nothing booked");
   ok(M.buildUpcoming({ upcoming: [], jobs: [], allJobs: [{ id: "x", simproNo: "1327", name: "Casten", foreman: "Daegan Smith", roughStatus: "complete", finishStatus: "complete", returnTrips: [{ id: "a", scope: "s", rtStatus: "scheduled", scheduledDate: "12/4/2026" }] }], pull: null, now }).rows[0].booked === "Simpro not read yet", "no pull doc: rows say not read yet");
   ok(v.verbalOff.length === 1 && v.verbalOff[0].id === "3076", "verbal win not on the board listed");
+  // v727: every Won - Verbal quote is a row on the list (Simpro's own), its last update the quote's last change.
+  { const sq = v.rows.find(r => r.src === "simpro"); ok(sq && sq.no === "3076" && sq.kind === "verbal" && sq.isQuote && !sq.u && !sq.j, "v727: verbal win not on the board is a row"); }
+  ok(M.FILTERS.some(f => f[0] === "stale") && M.FILTERS.some(f => f[0] === "hold"), "v727: No update 4+ wks and On hold chips");
   ok(v.rows[0].no === "1331", "closest start first (Becker 12/1, passed, on top)");
   ok(v.rows.findIndex(r => r.no === "1331") < v.rows.findIndex(r => r.no === "1438"), "12/1 before 12/15");
   ok(v.rows.findIndex(r => r.no === "1438") < v.rows.findIndex(r => r.no === "1500"), "dated before no date");
@@ -149,5 +152,16 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
   ok(M.sameName("Keegan Wilkinson", "keegan w.") && !M.sameName("Keegan Wilkinson", "Keegan Jones") && !M.sameName("Keegan", "Keegan Wilkinson"), "name match");
   ok(M.hoursByForeman(v.rows)[0].hrs > 0, "hours by foreman");
   if (fails) { console.error(`\n${fails} FAILED`); process.exit(1); }
+  // v727: on hold reads started, never past due; no update in 4 weeks is flagged
+  {
+    const hj = [{ id: "h1", simproNo: "1260", name: "Colton Residence", roughStatus: "complete", finishStatus: "waiting", finishOnHold: true, finishProjectedStart: "11/16/2026", finishStartConfirmed: true,
+      finishUpdates: [{ createdAt: "2026-12-03T00:17:44.503Z", text: "x" }] }];
+    const hv = M.buildUpcoming({ upcoming: [{ id: "s1", name: "#1984 - Young Residence", lastFollowUp: "9/17/2026" }, { id: "s2", name: "#3205 - Farnsworth", lastFollowUp: "11/30/2026" }], jobs: hj, pull, now });
+    const col = hv.rows.find(r => r.no === "1260");
+    ok(col && col.onHold && !col.passed, "v727: on hold finish is not past due");
+    ok(col && !col.stale && col.last.what === "Daily update", "v727: a daily update counts as an update");
+    ok(hv.rows.find(r => r.no === "1984").stale, "v727: no update since 9/17 is flagged");
+    ok(!hv.rows.find(r => r.no === "3205").stale, "v727: updated 11/30 is not flagged");
+  }
   console.log("\nupcoming-model-test: all passed");
 })().catch(e => { console.error(e); process.exit(1); });

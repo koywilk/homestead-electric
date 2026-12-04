@@ -28,7 +28,8 @@ const posIn = (s) => Array.from(new Set((String(s || "").match(/\bP\.?O\.?\s*#?\
 const phasePos = (j, phase) => arr(j && j[phase + "Materials"]).filter(c => c && String(c.po || "").trim()).map(c => String(c.po).trim());
 const coIsConverted = (co, rts) => !!co && (String(co.coStatus || "").toLowerCase() === "converted" ||
   (!co.convertUndoneAt && co.id != null && arr(rts).some(rt => rt && rt.fromCOId === co.id)));
-const coOpenApproved = (co, rts) => !!co && String(co.coStatus || "").toLowerCase() === "approved" && !coIsConverted(co, rts);
+// v727: approved COs not on a trip are no longer listed here (coOpenApproved removed).
+void coIsConverted;
 
 const SECS = [
   ["top", "Top of the meeting"],
@@ -159,7 +160,7 @@ function buildPrefill({ model, jobs, totals = {}, now = new Date(), qcSince = {}
     });
   }
 
-  // 4 · Return trips: every open trip in Command Center, plus approved change orders not on a trip.
+  // 4 · Return trips: every open trip in Command Center (a CO counts once it's converted to a trip).
   live.forEach(j => {
     arr(j.returnTrips).forEach((t, i) => {
       if (!tripOpen(t)) return;
@@ -172,10 +173,8 @@ function buildPrefill({ model, jobs, totals = {}, now = new Date(), qcSince = {}
         tag: booked ? `Booked ${dayOf(d)}${who ? " · " + first(who) : " · nobody"}` : d ? `Needs by ${fmtMD(d)}` : "Not booked", bad: !booked || !who,
         detail: [forWhat, mat ? "material: " + mat : "no material listed", pos.length ? "PO " + pos.join(", ") : mat ? "no PO" : ""].filter(Boolean).join(" · ") }));
     });
-    // One row per job for its approved change orders not on a trip (a job can carry a dozen), each CO named.
-    const cos = arr(j.changeOrders).map((co, i) => ({ co, i })).filter(x => coOpenApproved(x.co, j.returnTrips));
-    if (cos.length) R.trips.push(jobRow(j, { key: "co_" + safeKey(j.id), tag: cos.length > 1 ? `${cos.length} approved COs, no trip` : "Approved CO, no trip", bad: true,
-      detail: cos.slice(0, 8).map(x => `CO ${x.i + 1}: ${clip(stripHtml(x.co.desc || x.co.task || ""), 60) || "no description"}`).join(" · ") + (cos.length > 8 ? ` · +${cos.length - 8} more` : "") }));
+    // v727 (Friday strategy meeting, Dec 4): a change order shows as a return trip only once it's converted to one, so
+    // approved COs that aren't on a trip (punch-list COs included) are no longer listed or flagged here.
   });
   R.trips.sort((a, b) => (a.bad === b.bad ? 0 : a.bad ? -1 : 1) || (+a.no || 0) - (+b.no || 0));
 
@@ -243,9 +242,6 @@ function buildPrefill({ model, jobs, totals = {}, now = new Date(), qcSince = {}
     detail: hard.slice(0, 4).map(s => { const j = byId.get(s.jobId); return `#${j ? snOf(j) : ""} ${s.name}${s.hardBy ? " by " + fmtMD(s.hardBy) : ""}`; }).join(" · ") });
   if (R.qcs.length) T.push({ key: "top_qcs", title: `${R.qcs.length} QC${R.qcs.length > 1 ? "s" : ""} to schedule`, tag: "QCs", bad: R.qcs.some(r => r.bad),
     detail: R.qcs.slice(0, 4).map(r => `#${r.no} ${r.title} ${r.tag.replace(" QC", "").toLowerCase()}`).join(" · ") + (R.qcs.length > 4 ? ` +${R.qcs.length - 4}` : "") });
-  const noTrip = R.trips.filter(r => /^co_/.test(r.key));
-  if (noTrip.length && T.length < 6) T.push({ key: "top_cos", title: `${noTrip.length} job${noTrip.length > 1 ? "s" : ""} with approved change orders not on a trip`, tag: "COs", bad: true,
-    detail: noTrip.slice(0, 4).map(r => `#${r.no} ${r.title}`).join(" · ") + (noTrip.length > 4 ? ` +${noTrip.length - 4}` : "") });
   R.top = T.slice(0, 6);
 
   void addDays;

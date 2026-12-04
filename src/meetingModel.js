@@ -251,10 +251,12 @@ const LEAD_WATCHES = ["Asks watch", "Crew schedule watch"];
 // The rows come from the Thursday-night prefill (functions/strategyMeeting.js, saved under
 // meetings/strategy_<Friday>.prefill); Job numbers are read live (Job Costs + Simpro totals) and
 // carry dollars. Everything on this page belongs to its week: hides, edits, adds, notes, items.
+// v727 (Friday strategy meeting, Dec 4): the week's job notes come first; the page is next week's prep, so "Schedule next
+// week" and "Starts next week" are one section, "Next week" (each row says Starts, Booked or both).
 const STRATEGY_SECS = [
+  ["jobnotes", "This week's job notes"],
   ["top", "Top of the meeting"],
-  ["schedule", "Schedule next week"],
-  ["starts", "Starts next week"],
+  ["schedule", "Next week"],
   ["trips", "Return trips needed"],
   ["qcs", "QCs to schedule"],
   ["needsdate", "Needs a date"],
@@ -424,11 +426,47 @@ function parkedRows(jobs, cal) {
   });
   return out;
 }
+// v727: the week's job notes, as typed on the dashboard's Jobs tab (the Upcoming job panel's Add note, Talked to GC and GC
+// requests: gcLog on a job or an Upcoming board row), Monday through the meeting day. Status / date changes are left out.
+const NOTE_KIND = { note: "Note", contact: "Talked to GC", request: "GC request" };
+function weekNotes(jobs, upcoming, dateYmd) {
+  const day = parseYmd(dateYmd || ymd(new Date())), from = ymd(weekStart(day)), to = ymd(day);
+  const out = [];
+  const take = (rec, jobId, no, title) => (Array.isArray(rec && rec.gcLog) ? rec.gcLog : []).forEach(e => {
+    if (!e || !NOTE_KIND[e.kind] || !e.at || !String(e.text || "").trim()) return;
+    const at = new Date(e.at); if (isNaN(at)) return;
+    const d = ymd(at); if (d < from || d > to) return;
+    out.push({ key: "jn_" + safeKey((jobId || no || title) + "_" + (e.id || e.at)), jobId: jobId || "", no: no || "", title: title || "",
+      tag: NOTE_KIND[e.kind], detail: `${String(e.text).trim()} · ${dayHead(at)}${e.by ? " · " + firstOf(e.by) : ""}`, at: e.at, days: [] });
+  });
+  (jobs || []).forEach(j => { if (j && !j.archived && !j.deleted) take(j, String(j.id), jobNo(j), String(j.name || "").trim()); });
+  (upcoming || []).forEach(u => { if (!u || u.archived) return; const m = /^#?\s*(\d{3,6})\s*[-–:]?\s*(.*)$/.exec(String(u.name || "").trim());
+    take(u, "", m ? m[1] : "", m ? m[2] || String(u.name) : String(u.name || "").trim()); });
+  return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+// v727: Next week = the prefill's Schedule next week + Starts next week, one row per job. A job in both keeps its
+// booked line and gains the start (tag "Starts · Booked"); a start nobody booked stays flagged.
+function nextWeekRows(schedule, starts) {
+  const out = (schedule || []).map(r => ({ ...r }));
+  (starts || []).forEach(s => {
+    const hit = s.jobId ? out.find(r => r.jobId === s.jobId && r.group === "Booked next week") : null;
+    if (hit) { hit.tag = `Starts · ${hit.tag || "Booked"}`; hit.detail = [s.detail, hit.detail].filter(Boolean).join(" · "); hit.bad = !!(hit.bad || s.bad); return; }
+    out.push({ ...s, group: "Starts next week", tag: s.tag === "On track" ? "Starts" : `Starts · ${s.tag}` });
+  });
+  const rank = { "Starts next week": 0, "Booked next week": 1, "Needs booking": 2, "On hold": 3 };
+  return out.sort((a, b) => (rank[a.group] ?? 4) - (rank[b.group] ?? 4));
+}
 function buildStrategySections(input) {
-  const { prefill = null, jobs = [], calPrefs = null } = input || {};
+  const { prefill = null, jobs = [], upcoming = [], calPrefs = null, meeting = "" } = input || {};
   const P = (prefill && prefill.rows) || {};
   const S = {};
   STRATEGY_SECS.forEach(([k]) => { S[k] = (Array.isArray(P[k]) ? P[k] : []).filter(r => r && r.key).map(r => ({ ...r, days: [] })); });
+  S.schedule = nextWeekRows(S.schedule, (Array.isArray(P.starts) ? P.starts : []).filter(r => r && r.key).map(r => ({ ...r, days: [] })));
+  // v727 (Friday strategy meeting, Dec 4): a change order shows as a return trip only once it's converted to one, so the
+  // "approved CO, no trip" rows a prefill may still carry are left out (and their Top of the meeting line).
+  S.trips = S.trips.filter(r => !/^co_/.test(r.key));
+  S.top = S.top.filter(r => r.key !== "top_cos");
+  S.jobnotes = weekNotes(jobs, upcoming, meeting);
   S.numbers = strategyNumbers(input);
   S.needsdate = S.needsdate.concat(parkedRows(jobs, calPrefs && calPrefs.cal));
   S.notes = [];
@@ -867,5 +905,5 @@ function reportsForJob(reports, jobNo) {
 module.exports = { SECS, ATTENDEES, WATCHES, ymd, parseYmd, anyDate, meetingDate, meetingId, prevMeetingDate, weekRange, safeKey, firstOf,
   bookingsByJob, buildSections, applyPrefs, carriedSteps, SEED_2026_11_10, needIdFor,
   CFG, LEAD_SECS, LEAD_OLD, TYPED, LEAD_WATCHES, buildLeadSections, rangeText, seedFor, SEED_LEAD_2026_11_11, leadRange, secHasContent, phaseOf,
-  FOREMAN_SECS, marginRows, buildForemanSections, isMainGroup, STRATEGY_SECS, strategyNumbers, parkedRows, buildStrategySections,
+  FOREMAN_SECS, marginRows, buildForemanSections, isMainGroup, STRATEGY_SECS, strategyNumbers, parkedRows, buildStrategySections, weekNotes, nextWeekRows,
   jobPeople, peopleText, PREFILL_SECS, leadSuggestions, foremanSuggestions, buildPrefill, outIn, trainingIdeas, trainingPicks, STANDARDS, appIdeas, reportRank, reportsForJob };

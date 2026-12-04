@@ -82,13 +82,31 @@ check("only Koy's own, active record may use it", () => {
   assert.strictEqual(S.mayUse(null), false);
 });
 
-check("the claudeSheets callable takes the live admin PIN, then Koy's record, and writes in a transaction", () => {
+check("the claudeSheets callable takes the live admin PIN; v727: any admin lists (filtered), only Koy's record changes it, in a transaction", () => {
   const idx = fs.readFileSync(path.join(__dirname, "../functions/index.js"), "utf8");
   const i = idx.indexOf("exports.claudeSheets"), body = idx.slice(i, idx.indexOf("exports.claudeFlagAnswer"));
   assert.ok(i > 0, "exports.claudeSheets missing");
-  assert.ok(/await requireAdmin\(data\)/.test(body) && /_claudeSheets\.mayUse\(user\)/.test(body));
-  assert.ok(body.indexOf("mayUse") < body.indexOf('collection("claude_sheets")'), "gate before any read");
+  assert.ok(body.indexOf("await requireAdmin(data)") < body.indexOf("ref.get()"), "the admin PIN before any read");
+  assert.ok(/_claudeSheets\.listFor\(/.test(body), "the list is filtered per person");
+  assert.ok(body.indexOf("_claudeSheets.mayUse(user)") < body.indexOf("runTransaction"), "only Koy writes");
   assert.ok(/runTransaction/.test(body));
+});
+
+check("v727: other admins see the shared links only; Koy marks a link his alone or shared", () => {
+  const doc = { items: [
+    { id: "sh_aaaaaa1", title: "Koy Bonus Tracker", link: "https://docs.google.com/spreadsheets/d/aaaaaaaaaaaa/edit" },
+    { id: "sh_aaaaaa2", title: "Profit Share 2026", link: "https://docs.google.com/spreadsheets/d/bbbbbbbbbbbb/edit" },
+    { id: "sh_aaaaaa3", title: "QC Tracker", link: "https://docs.google.com/spreadsheets/d/cccccccccccc/edit" },
+    { id: "sh_aaaaaa4", title: "Goals", link: "https://docs.google.com/spreadsheets/d/dddddddddddd/edit", only: true },
+  ] };
+  const koy = { id: "koy" }, josh = { id: "u_1", name: "Josh Cloward" };
+  assert.strictEqual(S.listFor(doc, koy).length, 4);
+  assert.deepStrictEqual(S.listFor(doc, josh).map(x => x.title), ["QC Tracker"], "bonus, profit share and a marked link stay Koy's");
+  const p = S.planOnly(doc, { id: "sh_aaaaaa1", only: false }, "2026-12-04T00:00:00Z");
+  const saved = S.toDoc(p.items, "2026-12-04T00:00:00Z", "Koy");
+  assert.ok(S.listFor(saved, josh).some(x => x.title === "Koy Bonus Tracker"), "shared on Koy's word");
+  assert.ok(!S.listFor(saved, josh).some(x => x.title === "Goals"), "a marked link stays marked through a save");
+  assert.ok(S.planOnly(doc, { id: "bad" }).refused);
 });
 
 check("firestore.rules closes claude_sheets to every browser", () => {
