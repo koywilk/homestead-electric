@@ -63,10 +63,11 @@ function bookedOn(bookings, no, fromIso) {
 // v727 round 2 (Koy, Dec 4: "The calendar needs to show all jobs, even the in-progress jobs"): a phase under way runs
 // from today for its hours left, laid out the same way. It counts as confirmed (blue when Simpro has the job booked,
 // red when nobody is). A phase whose bid hours are used up shows 1 day, marked so.
-function inProgressRows(jobs, { effRS, effFS } = {}) {
+function inProgressRows(jobs, { effRS, effFS, division = "resi" } = {}) {
   const out = [];
   (jobs || []).forEach(j => {
-    if (!j || j.archived || j.deleted || j.type === "quote" || j.tempPed || j.quickJob || j.division === "commercial") return;
+    if (!j || j.archived || j.deleted || j.type === "quote" || j.tempPed || j.quickJob) return;
+    if ((j.division === "commercial") !== (division === "commercial")) return;   // v727: commercial's Forecast shows its own
     const rs = String(effRS ? effRS(j) : j.roughStatus || ""), fs = String(effFS ? effFS(j) : j.finishStatus || "");
     const no = String(j.simproNo || "").replace(/^#/, "").trim();
     const row = (ph) => out.push({ key: "ip" + j.id + ph.charAt(0), src: "job", inProgress: true, j, no, name: String(j.name || "").trim(), phase: ph,

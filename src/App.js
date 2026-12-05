@@ -18401,7 +18401,7 @@ function ChangeOrders({orders, onChange, jobName, jobSimproNo, jobId, onEmail, r
 
   return (
     <div>
-      {sortedOrders.map((o, i) => {
+      {(() => { const renderCO = (o) => {
         const coDef = getStatusDef(CO_STATUSES_NEW, o.coStatus||"pending");
         // Derived, not just coStatus — the RT back-link keeps the converted
         // state alive even if coStatus gets flipped back (see coIsConverted).
@@ -18702,7 +18702,11 @@ function ChangeOrders({orders, onChange, jobName, jobSimproNo, jobId, onEmail, r
             </>} {/* end !isCollapsed body */}
           </div>
         );
-      })}
+      };
+        // v727 (Koy's Build list): denied change orders fold away under a closed "Denied" list, still there to open.
+        const live = sortedOrders.filter(o => o.coStatus !== "denied"), denied = sortedOrders.filter(o => o.coStatus === "denied");
+        return <>{live.map(renderCO)}{denied.length ? <details style={{margin:"6px 0 10px"}}><summary style={{cursor:"pointer",fontSize:13,fontWeight:700,color:C.dim,padding:"6px 2px"}}>Denied change orders ({denied.length})</summary>{denied.map(renderCO)}</details> : null}</>;
+      })()}
 
       <Btn onClick={add} variant="ghost" style={{marginTop:4}}>+ New change order</Btn>
 
@@ -44225,7 +44229,9 @@ function SchedulingForecast({ jobs: _allJobs, strictDivision = false, onSelectJo
   // v672 (Koy 2026-11-20: "This is going to totally replace the crew planner ... not used at all today"): residential
   // opens on the crew calendar, and the Crew Planner's button is gone (a small "Old Crew Planner" link keeps it reachable).
   // Commercial keeps its own board as it was.
-  const [viewMode,   setViewMode]   = useState(strictDivision ? "crew" : "calendar"); // crew | kanban | week | attention | calendar
+  // v727 (Koy's Build list, Dec 5: "Build 1-6 first"): the Crew Planner is out for both divisions; the Forecast opens on
+  // the start calendar (the dashboard's view-only calendar), commercial too.
+  const [viewMode,   setViewMode]   = useState("calendar"); // kanban | week | attention | calendar | starts
   const [calMonth,   setCalMonth]   = useState(() => { const d=new Date(); d.setDate(1); d.setHours(0,0,0,0); return d; });
   const [calDayDetail, setCalDayDetail] = useState(null); // date string YYYY-MM-DD for expanded day
   // Inline-clear reversible undo (mirrors the PhaseInstruction undoToast pattern).
@@ -45792,6 +45798,8 @@ function SchedulingForecast({ jobs: _allJobs, strictDivision = false, onSelectJo
   const eventsForDate=(dateStr)=>allEvents.filter(ev=>eventCoversDate(ev,dateStr));
 
   // ── Calendar view ─────────────────────────────────────────────
+  // v727: unused since the Forecast's calendar is the start calendar for both divisions.
+  // eslint-disable-next-line no-unused-vars
   const CalendarView=()=>{
     const year=calMonth.getFullYear();
     const month=calMonth.getMonth();
@@ -45910,7 +45918,7 @@ function SchedulingForecast({ jobs: _allJobs, strictDivision = false, onSelectJo
           <div style={PAGE_TITLE}>Scheduling Forecast</div>
           <div style={{fontSize:12.5,color:"var(--dim)"}}>{allEvents.length} item{allEvents.length!==1?"s":""}</div>
           <div style={{marginLeft:"auto",display:"flex",gap:4}}>
-            {[{k:"kanban",l:"Kanban",icon:null},{k:"week",l:"Week",icon:"clipboard"},{k:"attention",l:"Attention",icon:"alertTriangle"},{k:"calendar",l:"Calendar",icon:"calendar"},{k:"starts",l:"Starts",icon:"clock"},{k:"crew",l:"Crew",icon:"users"}].filter(v => v.k !== "crew" || strictDivision || viewMode === "crew").map(({k,l,icon})=>(
+            {[{k:"kanban",l:"Kanban",icon:null},{k:"week",l:"Week",icon:"clipboard"},{k:"attention",l:"Attention",icon:"alertTriangle"},{k:"calendar",l:"Calendar",icon:"calendar"},{k:"starts",l:"Starts",icon:"clock"},].map(({k,l,icon})=>(
               <button key={k} onClick={()=>setViewMode(k)}
                 style={{padding:"6px 14px",borderRadius:8,fontSize:12.5,fontWeight:viewMode===k?700:500,
                   cursor:"pointer",fontFamily:"inherit",border:`1px solid ${viewMode===k?C.accent:C.border}`,
@@ -45918,8 +45926,6 @@ function SchedulingForecast({ jobs: _allJobs, strictDivision = false, onSelectJo
                 {icon&&<Icon name={icon} size={11}/>} {l}
               </button>
             ))}
-            {!strictDivision && viewMode !== "crew" ? <button onClick={()=>setViewMode("crew")} title="The board the crew calendar replaced. Kept for reference."
-              style={{padding:"6px 8px",border:"none",background:"none",color:C.faint,fontSize:12,cursor:"pointer",fontFamily:"inherit",textDecoration:"underline"}}>Old Crew Planner</button> : null}
           </div>
         </div>
         {/* Coordinator book filter — shows once foremen have a coordinator
@@ -49099,7 +49105,9 @@ function SchedulingForecast({ jobs: _allJobs, strictDivision = false, onSelectJo
 
       {/* ── CALENDAR ── */}
       {/* v656: the Scramble calendar (all crews, auto-schedule) replaces the month calendar; Commercial mode keeps the old one so no residential booking shows there (v454). */}
-      {viewMode==="calendar"&&(strictDivision?<CalendarView/>:<ForecastScrambleCal jobs={_allJobs} upcoming={upcoming} users={users} identity={identity} onOpenJob={onSelectJob}/>)}
+      {/* v727: the start calendar, view only (Koy: "It's just a view. And then we'll schedule off of it ourselves."); the old Scramble calendar
+          with Lineup and Book in Simpro is off. Commercial gets its own jobs on it. */}
+      {viewMode==="calendar"&&<div style={{padding:"14px 26px 6px"}}><OdStartCal jobs={_allJobs} upcoming={strictDivision?[]:upcoming} onOpenJob={onSelectJob} division={strictDivision?"commercial":"resi"}/></div>}
       {viewMode==="starts"&&<StartsReport jobs={jobs} upcoming={upcoming} onSelectJob={onSelectJob} onSelectUpcoming={onSelectUpcoming}/>}
 
       {/* ── Color Key ── */}
@@ -50523,7 +50531,8 @@ const OD_SECTIONS = [
   { key: "claude",   label: "Claude",   icon: "sliders",   views: [["claude", "Claude"], ["cc", "Automations"], ["links", "Shared links"]] },
 ];
 const odSectionOf = (tab) => OD_SECTIONS.find(s => s.views.some(v => v[0] === tab)) || OD_SECTIONS[0];
-const OD_TABS_MONEY = new Set(["goals", "sheets"]);   // v569: hidden in Foreman view (the Goals tab is mostly revenue). v727: Sheets too (bonus and profit sheets).
+const OD_TABS_MONEY = new Set(["goals", "sheets"]);
+const OD_TABS_ADMIN = new Set(["goals", "sheets", "stats", "claude", "cc"]);   // v727: not shown to a foreman who opens the dashboard   // v569: hidden in Foreman view (the Goals tab is mostly revenue). v727: Sheets too (bonus and profit sheets).
 // Automations tab (v533; tab key stays "cc" so a remembered tab still opens):
 // what Koy's two Claude Routines produced, read from where they already put it.
 // Plan intake → agentFindings (the Today Plans card's source, live listener
@@ -54635,7 +54644,7 @@ const STC_STATE = {
   est: ["Estimated date", "#A9B2BE", "#1C2029"],
   quote: ["Quote, estimated date", "#7DB8EA", "#1C2029"],
 };
-function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 6 }) {
+function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 6, division = "resi" }) {
   const [pull, setPull] = useState(null);
   const [ph, setPh] = useState({});
   const [sched, setSched] = useState(undefined);   // undefined reading · null failed · [] entries
@@ -54652,15 +54661,15 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
     Promise.all(parts).then(xs => { if (!dead) setSched(xs.flatMap(x => Array.isArray(x && x.data) ? x.data : [])); }, () => { if (!dead) setSched(null); });
     return () => { dead = true; };
   }, [monIso, weeks]); // eslint-disable-line
-  const resi = useMemo(() => (jobs || []).filter(j => j && !j.archived && !j.deleted && j.division !== "commercial"), [jobs]);
+  const resi = useMemo(() => (jobs || []).filter(j => j && !j.archived && !j.deleted && (division === "commercial" ? j.division === "commercial" : j.division !== "commercial")), [jobs, division]);
   const cal = useMemo(() => {
     let rows = [];
     try { rows = UpModel.buildUpcoming({ upcoming, jobs: resi, allJobs: resi, pull, now: new Date() }).rows; } catch (e) { rows = []; }
     // v727 round 2 (Koy: "The calendar needs to show all jobs, even the in-progress jobs"): phases under way, from today.
-    try { rows = rows.concat(StartCal.inProgressRows(resi, { effRS, effFS })); } catch (e) { /* the starts still show */ }
+    try { rows = rows.concat(StartCal.inProgressRows(resi, { effRS, effFS, division })); } catch (e) { /* the starts still show */ }
     const bookings = Array.isArray(sched) ? ScrambleCal.bookingsByNo(sched) : {};
     return StartCal.buildStartCal({ rows, phaseHours: ph, bookings, now: new Date(), weeks, startWk: wk, isHoliday: ScrambleCal.isHoliday });
-  }, [upcoming, resi, pull, ph, sched, wk, weeks]);
+  }, [upcoming, resi, pull, ph, sched, wk, weeks, division]);
   const it = sel ? cal.items.concat(cal.passed).find(x => x.key === sel) : null;
   const md = (d) => `${d.getMonth() + 1}/${d.getDate()}`, dow = (d) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()];
   const label = (x) => `${x.no ? "#" + x.no + " " : ""}${x.name}`;
@@ -54760,6 +54769,8 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
 // (meetings/scramble__prefs, merged one map key per plan, the same write the Meetings tab makes), so a block kept
 // here shows in the meeting and the other way round. Outside the dashboard the calendar's colors and buttons
 // need their own small style block (the dashboard's lives in OwnerDashboard).
+// v727: no longer mounted (the Forecast and the Weekly Scramble show the start calendar); kept so the crew calendar can come back.
+// eslint-disable-next-line no-unused-vars
 function ForecastScrambleCal({ jobs, upcoming = [], users = [], identity, onOpenJob }) {
   const [prefs, setPrefs] = useState(null);
   const me = (identity && identity.name) || "";
@@ -56749,10 +56760,10 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
       </div> : null}
       {kind === "scramble" ? <section className="od-fold od-white mt-sec">
         <button type="button" className="od-foldh" aria-expanded={calOpen} onClick={() => setCalOpen(o => !o)}>
-          <span className="mt-num">0</span>Calendar · all crews<small>Simpro bookings, forecasts and what isn't on the calendar yet</small>
+          <span className="mt-num">0</span>Calendar · every job<small>Starts and jobs in progress, colored by Simpro booking (view only)</small>
           <small className="tog">{calOpen ? "Hide" : "Show"}</small>
         </button>
-        {calOpen ? <div className="od-foldb"><OdScrambleCal jobs={jobs} upcoming={upcoming} users={users} identity={identity} prefs={prefs} savePrefs={savePrefs} onOpenJob={onOpenJob} say={say}/></div> : null}
+        {calOpen ? <div className="od-foldb"><OdStartCal jobs={jobs} upcoming={upcoming} onOpenJob={onOpenJob}/></div> : null}
       </section> : null}
       <datalist id="mt-joblist">{(jobs || []).filter(j => j && !j.archived && j.name).slice(0, 400).map(j => <option key={j.id} value={j.simproNo ? `#${j.simproNo} ${j.name}` : j.name}/>)}</datalist>
       {!ro && st.loaded && st.err && !lay ? <div className="mt-ro"><b>Couldn't open the meeting list.</b> {st.err} <button type="button" className="mt-lnk" onClick={() => mtgStore.refresh(identity, true)}>Try again</button></div> : null}
@@ -57726,10 +57737,13 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   // v569 Foreman view (Koy: "a foreman friendly version that show no dollar amounts everywhere so i can show
   // them"): a switch on this screen, kept per device. Every $ comes off the page (margin % stays, Koy's pick),
   // and the money-only tabs hide. The dashboard itself stays admin-only (canOpenDash).
-  const [fview, setFview] = useState(() => read("he_odash_fview", v => v === "1" || v === "0", "0") === "1");
+  const odAdmin = getAccess(identity || {}) === "admin";
+  const [fviewPick, setFview] = useState(() => read("he_odash_fview", v => v === "1" || v === "0", "0") === "1");
+  const fview = fviewPick || !odAdmin;   // v727: a foreman's dashboard is always Foreman view
+  const odHidden = (k) => (fview && OD_TABS_MONEY.has(k)) || (!odAdmin && OD_TABS_ADMIN.has(k));
   const pickFview = (on) => { setFview(on); keep("he_odash_fview", on ? "1" : "0"); trackDash("dash_fview", { on }); };
   const [tabPicked, setTab] = useState(() => read("he_odash_tab", v => OD_TABS.some(x => x[0] === v), "overview"));
-  const tab = fview && OD_TABS_MONEY.has(tabPicked) ? "overview" : tabPicked;
+  const tab = odHidden(tabPicked) ? "overview" : tabPicked;
   const odRoot = useRef(null);
   // v594: the whole page, so a job card opened here is masked too.
   const odPage = useRef(document.body);
@@ -58822,6 +58836,15 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             <span>{x.at ? (() => { const at = UpModel.toDate(x.at); return at ? odShort(at) : ""; })() : ""}</span><span/>
           </div>)}
         </details>}
+        {/* v727: archived jobs come back from here (Archive job is on the job's sheet). */}
+        {canWrite && !fview && (() => { const arch = (allJobs || jobs || []).filter(x => x && x.archived && !x.deleted && (mode === "commercial" ? x.division === "commercial" : x.division !== "commercial"))
+            .sort((a, b) => String(b.archivedAt || "").localeCompare(String(a.archivedAt || "")));
+          return arch.length ? <details className="up-fold"><summary>Archived jobs <span>{arch.length}</span></summary>
+            {arch.slice(0, 80).map(x => <div className="vwrow" key={x.id}>
+              <span><b>{x.simproNo ? "#" + x.simproNo + " · " : ""}{x.name}</b><small>{x.gc || ""}</small></span>
+              <span>{x.archivedAt ? `Archived ${odShort(new Date(x.archivedAt))}` : "Archived"}<small>{x.archivedBy || ""}</small></span><span/>
+              <span><button type="button" className="up-add" onClick={() => writeJob(x, { archived: false, archivedAt: "", archivedBy: "" }, `${String(x.name).trim()}: back on the boards`)}>Unarchive</button></span>
+            </div>)}</details> : null; })()}
         {upM.errors.length > 0 && canWrite ? <small className="up-err">Simpro pull: {upM.errors.slice(0, 3).join(" · ")}</small> : null}
       </div>}
     </>);
@@ -59903,6 +59926,23 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             </div>
           )}
           {jobActions(j)}
+          {/* v727 (Koy's Build list, Dec 5): Archive job, admins. Only when nothing is open (punch, change orders, return trips);
+              otherwise it says what's open and Archive anyway asks first. Reversible: the job's own archived / archivedAt /
+              archivedBy (Duet's shape), and Archived jobs on the Jobs tab has Unarchive. Nothing is deleted. */}
+          {canWrite && !fview && !j.archived && (() => {
+            const OPEN_CO = ["needs_sending", "pending", "approved", "scheduled"];
+            const cos = (Array.isArray(j.changeOrders) ? j.changeOrders : []).filter(c => c && OPEN_CO.includes(String(c.coStatus || "")));
+            const trips = (Array.isArray(j.returnTrips) ? j.returnTrips : []).filter(r => r && !r.signedOff && String(r.rtStatus || "") !== "complete");
+            const blockers = [inf.punch.length && `${inf.punch.length} open punch item${inf.punch.length === 1 ? "" : "s"}`, cos.length && `${cos.length} open change order${cos.length === 1 ? "" : "s"}`, trips.length && `${trips.length} open return trip${trips.length === 1 ? "" : "s"}`].filter(Boolean);
+            const doArchive = async () => {
+              const ok = await showConfirm({ title: `Archive ${String(j.name).trim()}?`, message: (blockers.length ? `It still has ${blockers.join(", ")}. ` : "") + "It leaves the Job Board, the dashboard, My Day and every chase. Nothing is deleted, and Archived jobs on the dashboard's Jobs tab can bring it back.", confirmLabel: blockers.length ? "Archive anyway" : "Archive job", cancelLabel: "Cancel" });
+              if (!ok) return;
+              writeJob(j, { archived: true, archivedAt: new Date().toISOString(), archivedBy: (identity && identity.name) || "" }, `${String(j.name).trim()}: archived`);
+              trackDash("dash_archive_job", { forced: !!blockers.length }); setSheet(null);
+            };
+            return <div className="od-edit od-arch"><button type="button" className="od-act" onClick={doArchive}>{blockers.length ? "Archive anyway…" : "Archive job"}</button>
+              <small>{blockers.length ? `Still open: ${blockers.join(", ")}.` : "Nothing open on it. Archiving can be undone."}</small></div>;
+          })()}
           {/* v722 (Koy 2026-12-04: "Where do I click to put Finish on Hold on the dashboard side?"): the job card's rough
               and finish status, right on the job sheet, admins only. Same values and the same patch as the job card's
               status select (UpModel.statusPatch); Complete and Invoice stay on the job card, which also flips QC and
@@ -60013,19 +60053,19 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       <div className="od-shell">
       <nav className="od-side" aria-label="Dashboard sections">
         <div className="od-brand">Homestead<small>Office dashboard</small></div>
-        {OD_SECTIONS.map(sec => { const on = odSectionOf(tab).key === sec.key; const first = sec.views.find(([k]) => !(fview && OD_TABS_MONEY.has(k)));
+        {OD_SECTIONS.map(sec => { const on = odSectionOf(tab).key === sec.key; const first = sec.views.find(([k]) => !odHidden(k));
           return first ? <button type="button" key={sec.key} className={on ? "on" : ""} aria-current={on ? "page" : undefined} onClick={() => { if (!on) pickTab(sec.views.some(([k]) => k === tabPicked) ? tabPicked : first[0]); }}><Icon name={sec.icon} size={17}/><span>{sec.label}</span></button> : null; })}
         <button type="button" className="od-myday" onClick={() => openApp("/?view=myday")}><Icon name="myday" size={17}/><span>My Day</span><Icon name="external" size={12}/></button>
       </nav>
       <div className="od-body">
       <div className="od-top">
-        {(() => { const sec = odSectionOf(tab), vs = sec.views.filter(([k]) => !(fview && OD_TABS_MONEY.has(k)));
+        {(() => { const sec = odSectionOf(tab), vs = sec.views.filter(([k]) => !odHidden(k));
           return vs.length > 1 ? <div className="od-tabs" role="tablist" aria-label={`${sec.label} views`}>
             {vs.map(([k, l]) => <button type="button" role="tab" key={k} aria-selected={tab === k} onClick={() => pickTab(k)}>{l}</button>)}
           </div> : <h2 className="od-sech">{sec.label}</h2>; })()}
-        <button type="button" className="od-fv" aria-pressed={fview} onClick={() => pickFview(!fview)}
+        {odAdmin ? <button type="button" className="od-fv" aria-pressed={fview} onClick={() => pickFview(!fview)}
           title={fview ? "Foreman view is on: no dollar amounts. Tap to show everything." : "Foreman view: hide every dollar amount before showing a foreman"}>
-          <Icon name={fview ? "eyeOff" : "eye"} size={14}/><span className="t">Foreman view</span></button>
+          <Icon name={fview ? "eyeOff" : "eye"} size={14}/><span className="t">Foreman view</span></button> : null}
         <span className="od-help"><HelpDot section="dashboard" color={OD_A}/></span>
         <span className="live">Live · {mode === "commercial" ? "Commercial" : "Residential"} jobs</span>
       </div>
@@ -60081,6 +60121,11 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
 // team list, not only Koy's record. Uses the live record, so a deactivated admin or
 // one moved to another access level is locked out on the next load.
 const canOpenDash = (u) => !!u && u.active !== false && getAccess(u) === "admin";
+// v727 (Koy's Build list, Dec 5: "Build 1-6 first"): foremen and junior foremen open the dashboard too, always in
+// Foreman view (no dollar amounts; hours, %, margin % and progress stay) and without Sheets, Goals, Crew stats,
+// Claude and Automations. canOpenDash stays the admin gate everywhere else (Pull from Simpro, office-only bits).
+const isDashForeman = (u) => !!u && u.active !== false && ["foreman", "jrforeman"].includes(String(u.title || "").toLowerCase()) && getAccess(u) !== "contractor";
+const canOpenDashPage = (u) => canOpenDash(u) || isDashForeman(u);
 const IS_DASH_PAGE = (() => { try { return /^\/dashboard\/?$/.test(window.location.pathname); } catch (e) { return false; } })();
 // Add to Home Screen on /dashboard must make a Dashboard icon, not another copy of
 // the crew app: the site's only manifest is the app's (start_url "/"). Swap in the
@@ -84420,7 +84465,7 @@ function App() {
   const saveHud = <HeSaveHud status={hudStatus} offlineLabel={offlineLabel} onRetry={retrySaves}/>;
 
   if (IS_DASH_PAGE) {
-    const dashOk = canOpenDash(myLiveRec);
+    const dashOk = canOpenDashPage(myLiveRec);
     return (
       <ProjectsCtx.Provider value={projectsCtx}>
         {dashOk && appGlobalStyle}
@@ -84860,7 +84905,7 @@ function App() {
         <div style={{flex:"1 0 auto",display:"flex",alignItems:"center",justifyContent:"flex-end",gap:8}}>
           {/* v722 (Koy 2026-12-04: "need to add a way to the dashboard from cc for us as well"): the office dashboard,
               for admins only (the same canOpenDash gate the /dashboard page uses). Opens in its own tab. */}
-          {canOpenDash(myLiveRec || identity) && (
+          {canOpenDashPage(myLiveRec || identity) && (
             <a href="/dashboard" target="_blank" rel="noopener" aria-label="Open the office dashboard"
               style={{fontSize:12.5,fontWeight:700,color:"#fff",background:C.accent,borderRadius:8,padding:"5px 12px",
                 textDecoration:"none",whiteSpace:"nowrap",flexShrink:0,letterSpacing:"0.02em"}}>Dashboard</a>
