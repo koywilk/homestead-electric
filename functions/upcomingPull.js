@@ -56,6 +56,9 @@ function shapeQuote(q) {
   return {
     id: String(q.ID), name: String(q.Name || "").trim(), kind: quoteKind(q.Status), status: String((q.Status && q.Status.Name) || ""),
     closed: q.IsClosed === true, total: num(q.Total && q.Total.ExTax), hrs: r1(hrs), gc: cust,
+    // v727: the job a converted quote became (Simpro's JobNo), and why an archived quote was archived.
+    jobNo: q.JobNo ? String(q.JobNo) : "",
+    archive: q.ArchiveReason && q.ArchiveReason.ID ? { id: Number(q.ArchiveReason.ID), name: String(q.ArchiveReason.ArchiveReason || "") } : null,
     modified: String(q.DateModified || "").slice(0, 10), issued: String(q.DateIssued || "").slice(0, 10),
   };
 }
@@ -113,7 +116,7 @@ async function runUpcomingPull({ get, upcomingItems = [], appJobs = [], now = ne
   const each = async (list, fn) => { for (let i = 0; i < list.length; i += CH) await Promise.all(list.slice(i, i + CH).map(x => fn(x).catch(e => errors.push(String(e && e.message || e).slice(0, 120))))); };
 
   // 1. Every quote Simpro marks verbally won.
-  const verbal = await get(`/quotes/?Status.ID=${Q_VERBAL}&pageSize=250&columns=ID,Name,Status,Stage,Total,Totals,IsClosed,DateModified,DateIssued,Customer`);
+  const verbal = await get(`/quotes/?Status.ID=${Q_VERBAL}&pageSize=250&columns=ID,Name,Status,Stage,Total,Totals,IsClosed,DateModified,DateIssued,Customer,JobNo,ArchiveReason`);
   (Array.isArray(verbal) ? verbal : []).forEach(q => { const s = shapeQuote(q); if (s) quotes[s.id] = s; });
   if (!Array.isArray(verbal)) errors.push("verbal quotes unreadable");
 
@@ -121,7 +124,7 @@ async function runUpcomingPull({ get, upcomingItems = [], appJobs = [], now = ne
   const rows = (Array.isArray(upcomingItems) ? upcomingItems : []).filter(u => u && !u.archived);
   const rowNos = [...new Set(rows.map(u => rowNo(u.name)).filter(Boolean))];
   const asQuote = {}, asJob = {};
-  await each(rowNos.filter(n => !quotes[n]), async (n) => { const q = await get(`/quotes/${n}?columns=ID,Name,Status,Stage,Total,Totals,IsClosed,DateModified,DateIssued,Customer`); if (q && !Array.isArray(q) && q.ID) asQuote[n] = shapeQuote(q); });
+  await each(rowNos.filter(n => !quotes[n]), async (n) => { const q = await get(`/quotes/${n}?columns=ID,Name,Status,Stage,Total,Totals,IsClosed,DateModified,DateIssued,Customer,JobNo,ArchiveReason`); if (q && !Array.isArray(q) && q.ID) asQuote[n] = shapeQuote(q); });
   await each(rowNos, async (n) => { const j = await get(`/jobs/${n}?columns=ID,Name,Status,Stage,Total,Totals,Technician`); if (j && !Array.isArray(j) && j.ID) asJob[n] = shapeJob(j); });
   const board = {};
   rows.forEach(u => {
@@ -134,7 +137,10 @@ async function runUpcomingPull({ get, upcomingItems = [], appJobs = [], now = ne
 
   // 3. Archived quotes: converted to a job (Simpro job whose ConvertedFromQuote is the quote) or lost.
   // The API can't filter on ConvertedFromQuote, so search jobs by the quote's key words and check the field.
-  const archived = Object.values(quotes).filter(q => q.kind === "archived");
+  // v727: Simpro's JobNo says it outright (quote 2691 → job 1456); the name search below is for a quote with none.
+  Object.values(quotes).forEach(q => { if (q.jobNo) q.converted = { id: q.jobNo, name: "" }; });
+  const LOSS = [1, 4, 5, 6, 17];   // Lost to Competitor, Response Time, Winning Contractor Unknown, Customer Changed Mind, No award / project stalled
+  const archived = Object.values(quotes).filter(q => q.kind === "archived" && !q.converted);
   await each(archived, async (q) => {
     const w = keyWords(q.name).sort((a, b) => b.length - a.length)[0];
     if (!w) return;
@@ -142,11 +148,13 @@ async function runUpcomingPull({ get, upcomingItems = [], appJobs = [], now = ne
     const hit = (Array.isArray(hits) ? hits : []).find(x => x && x.ConvertedFromQuote && String(x.ConvertedFromQuote.ID) === q.id);
     if (hit) q.converted = { id: String(hit.ID), name: String(hit.Name || "").trim() };
     // Archived and still closed with no job = lost. Archived but open again (2978 Perkes, 12/3) = back out.
-    else if (q.closed) q.lost = true;
+    else if (q.closed && q.archive && LOSS.includes(q.archive.id)) { q.lost = true; q.lostReason = q.archive.name; }
+    else if (q.closed) q.closedNotLost = q.archive ? q.archive.name : "no reason given";   // archived, but not a loss
     else { q.reopened = true; q.kind = "out"; }
   });
   // A converted quote's job is upcoming work: pull its hours too.
   await each(Object.values(quotes).filter(q => q.converted && !jobs[q.converted.id]), async (q) => { const j = await get(`/jobs/${q.converted.id}?columns=ID,Name,Status,Stage,Total,Totals,Technician`); if (j && j.ID) jobs[String(j.ID)] = shapeJob(j); });
+  Object.values(quotes).forEach(q => { if (q.converted && !q.converted.name && jobs[q.converted.id]) q.converted.name = jobs[q.converted.id].name; });
 
   // 4. The app's own jobs whose rough or finish has not started.
   const started = new Set(["inprogress", "complete", "invoice"]);

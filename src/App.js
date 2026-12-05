@@ -57649,6 +57649,12 @@ function odDashCss() {
         .odash .od-table.upc small.pill2.gcnot{background:#E02424;color:#fff}
         .odash .od-table.upc small.gcpb{color:#E02424;font-weight:700}
         .odash .od-table.upc .nofm{color:#2B2F3A;font-weight:800}
+        .odash .up-tolink{border:1px solid rgba(30,79,175,.3);background:rgba(30,79,175,.05);border-radius:12px;padding:10px 12px;margin:2px 0 8px;display:flex;flex-direction:column;gap:6px}
+        .odash .up-tolink > b{font-size:13px;color:#1A3F8C}
+        .odash .up-tolink .tl-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-size:13px}
+        .odash .up-tolink .tl-row small{display:block;color:var(--cdim);font-size:12px}
+        .odash .up-tolink button{border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;border:1px solid #1E4FAF}
+        .odash .up-tolink button.go{background:#1E4FAF;color:#fff}.odash .up-tolink button.q{background:#fff;color:#1A3F8C}
         .odash .up-gcchk{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin-top:4px;max-width:100%}
         .odash .up-gcchk button{border:1px solid rgba(214,96,155,.45);background:#fff;color:#1C2029;border-radius:999px;padding:1px 8px;font:inherit;font-size:10.5px;font-weight:700;cursor:pointer;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
         .odash .upx-acts{width:100%;border:1px solid var(--cline);background:var(--card);border-radius:12px;padding:8px 12px}
@@ -57731,7 +57737,7 @@ function odDashCss() {
         @media (prefers-reduced-motion:reduce){.odash *,.od-sheet{transition:none!important;animation:none!important}.odash .od-tap:hover{transform:none}}
       `;
 }
-function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [], identity, mode = "resi", onSelectJob, onOpenApp, onUpdateJob, onUpdateUpcoming = null, onAddUpcoming = null, canManageUpcoming = false, foremenList = [] }) {
+function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [], identity, mode = "resi", onSelectJob, onOpenApp, onUpdateJob, onUpdateUpcoming = null, onAddUpcoming = null, canManageUpcoming = false, foremenList = [], upcomingClosed = [], onLinkQuote = null }) {
   const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   const read = (k, ok, dflt) => { try { const v = localStorage.getItem(k); return ok(v) ? v : dflt; } catch (e) { return dflt; } };
   // v569 Foreman view (Koy: "a foreman friendly version that show no dollar amounts everywhere so i can show
@@ -58125,8 +58131,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   // hours left. Built from the whole company; the foreman / crew pick filters it where it's drawn.
   const upModel = useMemo(() => {
     if (mode === "commercial") return null;
-    try { return UpModel.buildUpcoming({ upcoming, jobs: d.allActive, allJobs: d.allLive, pull: upPull, now: new Date() }); } catch (e) { return null; }
-  }, [upcoming, d, upPull, mode]); // eslint-disable-line
+    try { return UpModel.buildUpcoming({ upcoming, jobs: d.allActive, allJobs: d.allLive, pull: upPull, closed: upcomingClosed, now: new Date() }); } catch (e) { return null; }
+  }, [upcoming, d, upPull, mode, upcomingClosed]); // eslint-disable-line
   // v629: the crew questions the OFFICE owes an answer on (asked of nobody, or of an admin). The Needs you
   // line used to count every open question, including ones out to a GC or a foreman.
   const qSplit = useMemo(() => odSplitQuestions(d.active, users, d.now), [d, users]); // eslint-disable-line
@@ -58789,6 +58795,15 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             {canManageUpcoming && onAddUpcoming && !fview && <button type="button" className={"up-add" + (upAddOpen ? "" : " on")} aria-expanded={upAddOpen} onClick={() => setUpAddOpen(v => !v)}>{upAddOpen ? "Close" : "+ Add job"}</button>}
           </div>
         </div>
+        {/* v727 (Build list item 3): Simpro says these quotes became jobs or were lost. One tap each: link to the job (made
+            with its Simpro number, or merged into the one the inbox made) or move to closed. */}
+        {upM.toLink && upM.toLink.length > 0 && canManageUpcoming && onLinkQuote && !fview ? <div className="up-tolink">
+          <b>From Simpro: {odPlural(upM.toLink.length, "quote")} to close out</b>
+          {upM.toLink.map(x => <div key={x.key} className="tl-row">
+            <span>Quote #{x.quoteNo} · {x.name}<small>{x.out === "converted" ? `Simpro made it job #${x.jobNo}${x.jobName ? " · " + x.jobName : ""}${x.appJob ? ". That job is already in the app." : ""}` : `Archived in Simpro: ${x.reason}`}</small></span>
+            <button type="button" className={x.out === "converted" ? "go" : "q"} onClick={() => { onLinkQuote(x); trackDash("dash_up_link", { out: x.out, merge: !!x.appJob }); }}>{x.out === "converted" ? (x.appJob ? `Merge into job #${x.jobNo}` : `Make it job #${x.jobNo}`) : "Move to closed"}</button>
+          </div>)}
+        </div> : null}
         <div className="up-key"><b>Key</b>{UP_KEY.map(([l, c, t]) => <span key={l}><i style={{ background: c, color: t }}/>{l}</span>)}</div>
         {upAddOpen && canManageUpcoming && onAddUpcoming && <div className="up-form">
           <label>Job # and name<input type="text" value={upForm.name} onChange={e => setUpForm(f => ({ ...f, name: e.target.value }))} placeholder="#2701 - Smith Residence"/></label>
@@ -58829,10 +58844,10 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         </div>
         {/* v727: Won - Verbal quotes in Simpro are rows on the list now (Quote tag, "Not on the board yet"), not a fold. */}
         {upM.done.length > 0 && <details className="up-fold">
-          <summary>Converted or lost quotes <span>{upM.done.length}</span></summary>
+          <summary>Closed quotes <span>{upM.done.length}</span></summary>
           {upM.done.map(x => <div className="vwrow" key={x.key}>
-            <span><b>Quote #{x.quoteNo} · {x.name}</b><small>{x.gc}</small></span>
-            <span className={x.out === "lost" ? "red" : ""}>{x.out === "converted" ? <>Converted to job<small>#{x.job.id} · {x.job.name}</small></> : "Lost"}</span>
+            <span><b>Quote #{x.quoteNo} · {x.name}</b><small>{x.gc}{x.by ? ` · closed by ${x.by}` : ""}</small></span>
+            <span className={x.out === "lost" ? "red" : ""}>{x.out === "converted" && x.job ? <>Became job<small>#{x.job.id}{x.job.name ? " · " + x.job.name : ""}</small></> : <>Lost<small>{x.reason || ""}</small></>}</span>
             <span>{x.at ? (() => { const at = UpModel.toDate(x.at); return at ? odShort(at) : ""; })() : ""}</span><span/>
           </div>)}
         </details>}
@@ -60142,7 +60157,7 @@ if (IS_DASH_PAGE) {
     if (th) th.setAttribute("content", "#F3F5F8");
   } catch (e) {}
 }
-function DashPage({ ok, jobs, allJobs, users, needs, upcoming, identity, mode, setMode, canCommercial, onUpdateJob, onOpenJob, actions, onUpdateUpcoming, onAddUpcoming, canManageUpcoming, foremenList }) {
+function DashPage({ ok, jobs, allJobs, users, needs, upcoming, identity, mode, setMode, canCommercial, onUpdateJob, onOpenJob, actions, onUpdateUpcoming, onAddUpcoming, canManageUpcoming, foremenList, upcomingClosed = [], onLinkQuote = null }) {
   useEffect(() => { try { document.title = "Dashboard · Homestead Electric"; } catch (e) {} }, []);
   // v594: a job opens right here on the real job card, on the tab asked for; no reload, Close comes back.
   const openJob = (job, section) => { if (onOpenJob) onOpenJob(job, section); };
@@ -60189,7 +60204,7 @@ function DashPage({ ok, jobs, allJobs, users, needs, upcoming, identity, mode, s
         </span>
       </div>
       {ok ? (
-        <OdBoundary><OfficeDash jobs={jobs} allJobs={allJobs} users={users} needs={needs} upcoming={upcoming} identity={identity} mode={mode} onSelectJob={openJob} onOpenApp={openApp} onUpdateJob={onUpdateJob} onUpdateUpcoming={onUpdateUpcoming} onAddUpcoming={onAddUpcoming} canManageUpcoming={canManageUpcoming} foremenList={foremenList}/></OdBoundary>
+        <OdBoundary><OfficeDash jobs={jobs} allJobs={allJobs} users={users} needs={needs} upcoming={upcoming} identity={identity} mode={mode} onSelectJob={openJob} onOpenApp={openApp} onUpdateJob={onUpdateJob} onUpdateUpcoming={onUpdateUpcoming} onAddUpcoming={onAddUpcoming} canManageUpcoming={canManageUpcoming} foremenList={foremenList} upcomingClosed={upcomingClosed} onLinkQuote={onLinkQuote}/></OdBoundary>
       ) : (
         <div className="od-private">
           <b>This page is private.</b>
@@ -80992,6 +81007,10 @@ function App() {
   const stampDivision = (j) => mode === "commercial" ? { ...j, division: "commercial" } : j;
   const jobs = useMemo(() => allJobs.filter(j => jobDivision(j) === mode), [allJobs, mode]);
   const [upcoming, setUpcoming] = useState([]);
+  // v727 (Build list item 3): quotes that left Upcoming as a job or a loss (settings/upcoming_jobs.closed), and the
+  // Simpro read that says which board quotes became jobs (settings/upcomingSimpro), for the inbox's no-duplicate rule.
+  const [upcomingClosed, setUpcomingClosed] = useState([]);
+  const [upPullDoc, setUpPullDoc] = useState(null);
   // Which Upcoming entry to expand when the Upcoming tab mounts — set by tapping
   // a pipeline row in Forecast → Starts (Koy 2026-07-29). Cleared by UpcomingJobs
   // once consumed, so tapping the same entry again still opens it.
@@ -81424,7 +81443,9 @@ function App() {
       if (d.tab === TAB_ID && d.updatedAt === _settingsLastWrite["upcoming_jobs"] && !d.merged) return;
       // Doc missing → treat as empty. Do NOT re-seed from anywhere.
       setUpcoming(snap.exists() ? (d.items || []) : []);
+      setUpcomingClosed(snap.exists() && Array.isArray(d.closed) ? d.closed : []);
     }, err => console.error("Upcoming listener error:", err));
+    const unsubUpPull = onSnapshot(doc(db,"settings","upcomingSimpro"), snap => setUpPullDoc(snap.exists() ? (snap.data() || {}) : {}), () => setUpPullDoc({}));
 
     // Simpro inbox subscription. The cloud function refreshes the doc every
     // 4 hours; this listener picks up changes in real time so the header
@@ -81514,7 +81535,7 @@ function App() {
       window.removeEventListener('focus', onReturn);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('online', onNetUp);
-      unsubUpcoming(); unsubSimproCands(); unsubNeeds(); unsubProjects(); unsubRedlineWalks(); unsubMydayFocus(); unsubMydayPrio(); unsubSuggestions(); unsubVersion(); unsubBackupStatus();
+      unsubUpcoming(); unsubUpPull(); unsubSimproCands(); unsubNeeds(); unsubProjects(); unsubRedlineWalks(); unsubMydayFocus(); unsubMydayPrio(); unsubSuggestions(); unsubVersion(); unsubBackupStatus();
     }; // cleanup on unmount
 
   },[]);
@@ -83033,6 +83054,46 @@ function App() {
   // 2026-09-17: "when importing job i need option to import as normal, temp
   // ped, or quick job"). Mirrors the three "+ New" buttons exactly: temp ped =
   // blankJob + tempPed:true; quick job = blankQuickJob(). Same Simpro stamps.
+  // v727 (Build list item 3): link a converted Upcoming quote to its Simpro job, or move a lost one to the closed list.
+  // Converted: the app job with that Simpro number gets what it's missing from the row (never overwritten); with none,
+  // a new job is made with the number. Then the row leaves Upcoming for the closed list, and that job leaves the Simpro
+  // inbox, so it can't be imported a second time.
+  const linkUpcomingQuote = async (x) => {
+    if (!x || !x.u || !can(identity, "pipeline.manage")) return;
+    const by = (identity && identity.name) || "";
+    const u = upcoming.find(r => r && r.id === x.u.id);
+    if (!u) { toast.error("That row isn't on Upcoming any more."); return; }
+    const title = String(u.name || "").trim();
+    let jobName = x.jobName || "";
+    if (x.out === "converted") {
+      const no = String(x.jobNo || "").replace(/^#/, "").trim();
+      const appJob = allJobs.find(j => j && !j.archived && !j.deleted && j.type !== "quote" && String(j.simproNo || "").replace(/^#/, "").trim() === no) || null;
+      const ok = await showConfirm({ title: appJob ? `Merge ${title} into job #${no}?` : `Make ${title} job #${no}?`,
+        message: appJob ? `Job #${no} is already in the app. It gets what it's missing from this row (foreman, start date, GC, notes and log); nothing on it is overwritten. The quote moves to the closed list.`
+          : `Simpro made quote #${x.quoteNo} into job #${no}. This makes the job here with that number, the foreman, start date, GC, notes and log, and moves the quote to the closed list.`,
+        confirmLabel: appJob ? "Merge into the job" : "Make the job", cancelLabel: "Cancel" });
+      if (!ok) return;
+      const plan = UpModel.linkPlan({ u, jobNo: no, jobName, quoteNo: x.quoteNo, appJob, by });
+      if (appJob) { jobName = appJob.name || jobName; if (Object.keys(plan.patch).length) updateJob({ ...appJob, ...plan.patch }, plan.patch); }
+      else { const j = stampDivision(blankJob()); Object.assign(j, plan.create); jobName = j.name; setAllJobs(js => [j, ...js]); saveJob(j); }
+      if (simproCandidates.some(c => String(c.simproId) === no)) {
+        try { await setDoc(doc(db, "settings", "simproCandidates"), { candidates: simproCandidates.filter(c => String(c.simproId) !== no), updated_at: new Date().toISOString() }, { merge: true }); }
+        catch (e) { console.error("[HE] link quote: inbox update failed", e); }
+      }
+    } else {
+      const ok = await showConfirm({ title: `Move ${title} to closed?`, message: `Simpro archived quote #${x.quoteNo}: ${x.reason || "lost"}. It leaves Upcoming and stays on the closed list.`, confirmLabel: "Move to closed", cancelLabel: "Cancel" });
+      if (!ok) return;
+    }
+    const entry = UpModel.closedEntry({ u, out: x.out, quoteNo: x.quoteNo, jobNo: x.jobNo || "", jobName, reason: x.reason || "", by });
+    const next = upcoming.filter(r => r && r.id !== u.id), closed = [entry, ...upcomingClosed].slice(0, 300);
+    setUpcoming(next); setUpcomingClosed(closed); saveAllUpcoming(next);
+    try { await mergeSaveSettingsFields("upcoming_jobs", { closed, updated_at: new Date().toISOString() }); }
+    catch (e) { console.error("[HE] closed list save failed", e); toast.error("The closed list didn't save. Try again."); return; }
+    toast.success(x.out === "converted" ? `${title} is job #${x.jobNo} now` : `${title} moved to closed`);
+  };
+  // The Simpro inbox leaves out jobs that came from an Upcoming quote (that row links them), so nothing comes in twice.
+  const upLinkedNos = useMemo(() => { try { return UpModel.linkedJobNos({ upcoming, pull: upPullDoc, closed: upcomingClosed }); } catch (e) { return new Set(); } }, [upcoming, upPullDoc, upcomingClosed]);
+  const inboxCands = useMemo(() => simproCandidates.filter(c => !upLinkedNos.has(String(c && c.simproId))), [simproCandidates, upLinkedNos]);
   const importSimproCandidate = async (cand, kind = "job") => {
     // Belt-and-suspenders gate. The badge / modal already hide for non-admins,
     // but if someone hits this code path another way (cached UI, dev tools)
@@ -84478,6 +84539,7 @@ function App() {
           </> : null}
           onUpdateJob={(job, patch) => { const cur = (jobs || []).find(x => x.id === job.id) || job; updateJob({ ...cur, ...patch }, patch); }}
           canManageUpcoming={can(identity,"pipeline.manage")} foremenList={_foremen}
+          upcomingClosed={mode==="commercial"?[]:upcomingClosed} onLinkQuote={linkUpcomingQuote}
           onUpdateUpcoming={(id, patch) => {
             // v702: the dashboard's Upcoming foreman pick. Same list, same save as the Upcoming board's onChange.
             if (!can(identity,"pipeline.manage")) return;
@@ -84567,7 +84629,7 @@ function App() {
       {!isContractor && can(identity,"tasks.create") && ON_MOBILE && !selected && ["myday","home","foreman","needs"].includes(view) && (
         <button onClick={()=>setQuickAdd({})} aria-label="Add a need or task"
           style={{position:"fixed", right:20,
-            bottom:`calc(${(getAccess(identity)==="admin" && simproCandidates.filter(c=>!c.ignored).length>0) ? 92 : 24}px + env(safe-area-inset-bottom, 0px))`,
+            bottom:`calc(${(getAccess(identity)==="admin" && inboxCands.filter(c=>!c.ignored).length>0) ? 92 : 24}px + env(safe-area-inset-bottom, 0px))`,
             zIndex:8990, width:56, height:56, borderRadius:"50%", background:C.accent, color:"#fff", border:"none", cursor:"pointer",
             boxShadow:"0 8px 20px rgba(59,91,165,0.45)", display:"flex", alignItems:"center", justifyContent:"center"}}>
           <Icon name="plus" size={26} stroke={2.5}/>
@@ -84596,8 +84658,8 @@ function App() {
           short-circuits if a non-admin somehow opens it. Anything in this
           block is a no-op for non-admins. */}
       {getAccess(identity)==="admin" && (() => {
-        const pendingCount = simproCandidates.filter(c => !c.ignored).length;
-        const ignoredCount = simproCandidates.filter(c =>  c.ignored).length;
+        const pendingCount = inboxCands.filter(c => !c.ignored).length;
+        const ignoredCount = inboxCands.filter(c =>  c.ignored).length;
         if(pendingCount === 0 && !simproInboxOpen && ignoredCount === 0) return null;
         return (
           <>
@@ -84664,7 +84726,7 @@ function App() {
                       </div>
                     )}
                     {/* Pending */}
-                    {simproCandidates.filter(c=>!c.ignored).map(c => (
+                    {inboxCands.filter(c=>!c.ignored).map(c => (
                       <div key={c.simproId}
                         style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:9,
                           padding:"10px 14px",marginBottom:8}}>
@@ -84737,7 +84799,7 @@ function App() {
                           Ignored ({ignoredCount})
                         </summary>
                         <div style={{marginTop:6}}>
-                          {simproCandidates.filter(c=>c.ignored).map(c => (
+                          {inboxCands.filter(c=>c.ignored).map(c => (
                             <div key={c.simproId}
                               style={{background:"transparent",border:`1px dashed ${C.border}`,borderRadius:8,
                                 padding:"8px 12px",marginBottom:6,opacity:0.7,
@@ -85191,11 +85253,11 @@ function App() {
                               color:"#2F5BD9",fontSize:13,fontWeight:600,
                               padding:"10px 16px",cursor:"pointer",fontFamily:"inherit"}}>
                             <Icon name="inbox" size={13}/> Simpro Inbox
-                            {simproCandidates.filter(c=>!c.ignored).length > 0 && (
+                            {inboxCands.filter(c=>!c.ignored).length > 0 && (
                               <span style={{marginLeft:"auto",fontSize:12,fontWeight:800,
                                 background:"#2F5BD9",color:"#fff",borderRadius:99,
                                 padding:"1px 7px",lineHeight:1.4}}>
-                                {simproCandidates.filter(c=>!c.ignored).length}
+                                {inboxCands.filter(c=>!c.ignored).length}
                               </span>
                             )}
                           </button>

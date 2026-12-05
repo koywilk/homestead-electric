@@ -44,6 +44,94 @@ function sameName(a, b) {
 
 function rowNo(name) { const m = String(name || "").trim().match(/^#?\s*(\d{3,6})\b/); return m ? m[1] : ""; }
 function rowTitle(name) { return String(name || "").trim().replace(/^#?\s*\d{3,6}\s*[-–:]?\s*/, "") || String(name || "").trim(); }
+
+// ── Quote outcomes (v727, Koy's Build list item 3, Dec 4–5: "will it convert correctly in the app from the upcoming as a
+// quote to a real job and like get the job number" · "I don't want ... duplicates") ─────────────────────────────────
+// Simpro (read 12/4): a quote that became a job has JobNo set (status "Quote - Convert to Job", or archived with JobNo,
+// e.g. quote 2691 → job 1456). An archived quote with no job is lost ONLY for Koy's five reasons: Lost to Competitor (1),
+// Response Time (4), Winning Contractor Unknown (5), Customer Changed Mind (6), No award / project stalled (17).
+// User Error, Superseded by revision, Quote Cancelled and a blank reason are not a loss: the row stays on Upcoming with
+// what Simpro says, so nothing drops off quietly.
+const LOST_REASON_IDS = [1, 4, 5, 6, 17];
+const LOST_REASON_RE = /lost to competitor|response time|winning contractor unknown|customer changed mind|no award|project stalled/i;
+function isLossReason(r) {
+  if (!r) return false;
+  if (r.id != null && LOST_REASON_IDS.includes(Number(r.id))) return true;
+  return LOST_REASON_RE.test(String(r.name || ""));
+}
+// One pulled quote → { out: "converted", jobNo, jobName } | { out: "lost", reason } | { out: "closed", reason } | null.
+// Before the pull reads JobNo / ArchiveReason (functions deploy), a quote it matched to a job by name still converts;
+// an old "lost" with no reason read yet is not called lost (it shows as archived instead).
+function quoteOutcome(q) {
+  if (!q) return null;
+  const jobNo = String(q.jobNo || (q.converted && q.converted.id) || "").trim();
+  if (jobNo) return { out: "converted", jobNo, jobName: String((q.converted && q.converted.name) || q.jobName || "").trim() };
+  const r = q.archive || null;
+  if (q.kind === "archived" || r || q.lost) {
+    if (isLossReason(r)) return { out: "lost", reason: String(r.name || "") };
+    return { out: "closed", reason: r && r.name ? String(r.name) : "no reason given" };
+  }
+  return null;
+}
+// Job numbers that came from a quote on the Upcoming board (board quotes Simpro converted, plus the closed list). The
+// Simpro inbox hides these: the quote's own row links it to the job, so the inbox never offers it a second time.
+function linkedJobNos({ upcoming = [], pull = null, closed = [] } = {}) {
+  const out = new Set(), P = pull || {}, Q = P.quotes || {}, B = P.board || {};
+  (upcoming || []).filter(u => u && !u.archived).forEach(u => {
+    const b = B[u.id];
+    const o = quoteOutcome(b && b.kind === "quote" ? Q[b.no] : null);
+    if (o && o.out === "converted") out.add(o.jobNo);
+  });
+  (closed || []).forEach(c => { if (c && c.jobNo) out.add(String(c.jobNo)); });
+  return out;
+}
+// What linking a converted Upcoming quote does. appJob = the app job already carrying that Simpro job number (the inbox
+// may have made it): fill only what it is missing, never overwrite. No app job: the new job's fields (the caller lays
+// them over blankJob()). Either way the board row's notes go into the job's log, dated.
+function linkPlan({ u, jobNo, jobName = "", quoteNo = "", appJob = null, now = new Date(), by = "" }) {
+  const no = String(jobNo || "").replace(/^#/, "").trim();
+  const nowIso = now.toISOString();
+  const name = String(jobName || "").trim() || rowTitle(u && u.name);
+  const fm = String((u && u.foreman) || "").trim();
+  const log = Array.isArray(u && u.gcLog) ? u.gcLog.slice() : [];
+  const note = String((u && u.notes) || "").trim();
+  const qn = String(quoteNo || rowNo(u && u.name) || "");
+  const extra = [];
+  if (note) extra.push({ id: "uq" + no + "n", at: nowIso, by, kind: "note", text: `From Upcoming: ${note}`, src: "dashboard" });
+  extra.push({ id: "uq" + no + "c", at: nowIso, by, kind: "change", text: `Quote #${qn} became job #${no} in Simpro; linked from Upcoming`, src: "dashboard" });
+  if (!appJob) {
+    const f = { name, simproNo: no, simproQuoteNo: qn, address: String((u && u.address) || ""), gc: String((u && u.customer) || ""),
+      foreman: fm || "Unassigned", _fromUpcomingQuote: qn, gcLog: [...log, ...extra].slice(-LOG_CAP) };
+    if (u && u.projectedStart) f.roughProjectedStart = u.projectedStart;
+    if (u && u.startConfirmed && u.projectedStart) f.roughStartConfirmed = true;
+    if (u && Array.isArray(u.photos) && u.photos.length) f.photos = u.photos;
+    if (u && u.gcRequest) f.gcRequest = u.gcRequest;
+    return { create: f, patch: null };
+  }
+  const j = appJob, patch = {};
+  const blank = (v) => !String(v || "").trim() || /^unassigned$/i.test(String(v).trim());
+  if (fm && blank(j.foreman)) patch.foreman = fm;
+  if (u.projectedStart && blank(j.roughProjectedStart)) { patch.roughProjectedStart = u.projectedStart; if (u.startConfirmed) patch.roughStartConfirmed = true; }
+  if (u.customer && blank(j.gc)) patch.gc = u.customer;
+  if (u.address && blank(j.address)) patch.address = u.address;
+  if (qn && blank(j.simproQuoteNo)) patch.simproQuoteNo = qn;
+  if (u.gcRequest && !j.gcRequest) patch.gcRequest = u.gcRequest;
+  if (Array.isArray(u.photos) && u.photos.length) {
+    const have = new Set((Array.isArray(j.photos) ? j.photos : []).map(p => p && (p.url || p.id)));
+    const add = u.photos.filter(p => p && !have.has(p.url || p.id));
+    if (add.length) patch.photos = [...(Array.isArray(j.photos) ? j.photos : []), ...add];
+  }
+  const jl = Array.isArray(j.gcLog) ? j.gcLog : [], ids = new Set(jl.map(e => e && e.id));
+  const add = [...log, ...extra].filter(e => e && !ids.has(e.id));
+  if (add.length) patch.gcLog = [...jl, ...add].sort((a, b) => String(a.at || "").localeCompare(String(b.at || ""))).slice(-LOG_CAP);
+  return { create: null, patch };
+}
+// The closed-list record (settings/upcoming_jobs.closed): what the row was, what it became, when, who.
+function closedEntry({ u, out, quoteNo = "", jobNo = "", jobName = "", reason = "", now = new Date(), by = "" }) {
+  return { id: String((u && u.id) || ""), quoteNo: String(quoteNo || rowNo(u && u.name) || ""), name: rowTitle(u && u.name), gc: String((u && u.customer) || ""),
+    out, jobNo: String(jobNo || ""), jobName: String(jobName || ""), reason: String(reason || ""), at: now.toISOString(), by: String(by || ""),
+    row: { foreman: String((u && u.foreman) || ""), projectedStart: String((u && u.projectedStart) || ""), notes: String((u && u.notes) || "") } };
+}
 const jobNo = (j) => String((j && j.simproNo) || "").replace(/^#/, "").trim();
 
 // Dates: "12/1/2026", "2026-12-01", ISO strings → local Date (date only). Bad input → null.
@@ -243,9 +331,11 @@ function bookedText(booked, person, ownNo, pulled = true) {
 
 // ── The list ──────────────────────────────────────────────────────────────────
 // upcoming: settings/upcoming_jobs.items · jobs: the app's live residential jobs · pull: settings/upcomingSimpro.
-function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, now = new Date() }) {
+function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, closed = [], now = new Date() }) {
   const P = pull || {}, Q = P.quotes || {}, SJ = P.jobs || {}, BOARD = P.board || {};
-  const rows = [], done = [];
+  const rows = [], done = [], toLink = [];
+  const appByNo = {};
+  [...(jobs || []), ...(allJobs || [])].forEach(j => { const n = jobNo(j); if (n && !appByNo[n] && j && !j.archived && !j.deleted && j.type !== "quote") appByNo[n] = j; });
   const appNos = new Set((jobs || []).map(jobNo).filter(Boolean));
   const boardNos = new Set();
   (upcoming || []).filter(u => u && !u.archived).forEach(u => {
@@ -258,12 +348,21 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
     // doesn't have (or a row with no number) says it wasn't found. Verbal win / Quote out come only from Simpro.
     const read = !!(pull && pull.board);
     let kind = b && b.kind === "job" ? "signed" : q ? q.kind : !read ? "unread" : "nomatch";
-    let convertedJob = null;
-    if (q && q.converted) { convertedJob = SJ[q.converted.id] || { id: q.converted.id, name: q.converted.name }; }
-    if (q && (q.converted || q.lost)) {
-      done.push({ key: "q" + q.id, quoteNo: q.id, name: rowTitle(u.name), gc: u.customer || q.gc || "", out: q.converted ? "converted" : "lost", job: q.converted || null, at: q.modified || "" });
-      if (!q.converted) return;                    // lost: only in the fold
-      kind = "signed";                              // converted: the job is real upcoming work
+    let convertedJob = null, archNote = "";
+    const oc = quoteOutcome(q);
+    if (oc && oc.out === "converted") {
+      // The quote became a job in Simpro (JobNo). One tap links it: into the app job that already has that number (the
+      // inbox may have made it; filled in, never a second job), else a new job with the number.
+      convertedJob = SJ[oc.jobNo] || { id: oc.jobNo, name: oc.jobName };
+      const appJob = appByNo[oc.jobNo] || null;
+      toLink.push({ key: "tl" + u.id, u, out: "converted", quoteNo: q.id, jobNo: oc.jobNo, jobName: convertedJob.name || oc.jobName || "", appJob, name: rowTitle(u.name), gc: u.customer || q.gc || "" });
+      if (appJob) return;                           // the app job's own row shows below: no duplicate
+      kind = "signed";                              // real upcoming work until it is linked
+    } else if (oc && oc.out === "lost") {
+      toLink.push({ key: "tl" + u.id, u, out: "lost", quoteNo: q.id, reason: oc.reason, name: rowTitle(u.name), gc: u.customer || q.gc || "" });
+      return;                                       // lost: only in the "from Simpro" list until it's moved to closed
+    } else if (oc && oc.out === "closed") {
+      archNote = `Archived in Simpro: ${oc.reason}`;
     }
     if (kind === "archived") kind = "out";
     const rec = convertedJob && convertedJob.hrsEst != null ? convertedJob : sj;
@@ -273,7 +372,7 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
     rows.push({
       key: "u" + u.id, src: "board", isQuote: kind !== "signed", u, j: null, no: convertedJob ? String(convertedJob.id) : no, fromQuote: convertedJob ? no : "",
       name: convertedJob && convertedJob.name ? convertedJob.name : rowTitle(u.name), gc: u.customer || (q && q.gc) || "",
-      kind, simproStatus: q ? q.status : sj ? sj.status : "", phase: "rough", statusVal: "", start, confirmed: !!(u.startConfirmed && start),
+      kind, simproStatus: archNote || (q ? q.status : sj ? sj.status : ""), archNote, convert: convertedJob ? { jobNo: String(convertedJob.id), jobName: convertedJob.name || "", quoteNo: no } : null, phase: "rough", statusVal: "", start, confirmed: !!(u.startConfirmed && start),
       hrsLeft: hrs, total: total == null ? null : total, foreman: String(u.foreman || "").trim(), notes: u.notes || "",
       gcRequest: u.gcRequest || null, gcLog: Array.isArray(u.gcLog) ? u.gcLog : [], last: lastTouched(u), gcLast: gcTouched(u),
     });
@@ -355,7 +454,11 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
   // Verbal wins in Simpro that are on neither the board nor the app.
   const verbalOff = Object.values(Q).filter(q => q && q.kind === "verbal" && !boardNos.has(q.id) && !appNos.has(q.id))
     .sort((a, b) => (b.hrs || 0) - (a.hrs || 0));
-  return { rows, done, verbalOff, pulledAt: P.at || "", errors: Array.isArray(P.errors) ? P.errors : [] };
+  // The closed list (settings/upcoming_jobs.closed): quotes that became jobs or were lost, newest first.
+  (Array.isArray(closed) ? closed : []).filter(c => c && c.out).forEach(c => done.push({ key: "c" + (c.id || c.quoteNo) + (c.at || ""), quoteNo: c.quoteNo, name: c.name, gc: c.gc, out: c.out,
+    job: c.jobNo ? { id: c.jobNo, name: c.jobName || "" } : null, reason: c.reason || "", at: c.at || "", by: c.by || "" }));
+  done.sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
+  return { rows, done, toLink, verbalOff, pulledAt: P.at || "", errors: Array.isArray(P.errors) ? P.errors : [] };
 }
 
 const FILTERS = [
@@ -390,5 +493,5 @@ function crewUpcoming(rows, people) {
 module.exports = {
   UP_STATUSES, statusLabel, sameName, rowNo, rowTitle, toDate, ymd, mdy, short, sizeBand, phaseOf, startOf,
   statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, lastTouched, gcCheckPatch, gcTouched, GC_CHECK_TEXT, archivePatch, liveLog,
-  bookedText, buildUpcoming, FILTERS, hoursByForeman, crewUpcoming, LOG_CAP, STALE_DAYS, staleDays,
+  bookedText, buildUpcoming, FILTERS, LOST_REASON_IDS, isLossReason, quoteOutcome, linkedJobNos, linkPlan, closedEntry, hoursByForeman, crewUpcoming, LOG_CAP, STALE_DAYS, staleDays,
 };

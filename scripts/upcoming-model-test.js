@@ -32,7 +32,7 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
     "/quotes/2691": { ID: 2691, Name: "Peterson Residence - Midway", Status: { ID: 72, Name: "Quote - Archive Quote" }, IsClosed: true, Total: { ExTax: 293389.45 }, Totals: { ResourcesCost: { LaborHours: { Estimate: 1846.59 } } } },
     "/quotes/2978": { ID: 2978, Name: "Perkes Residence - Springville", Status: { ID: 72, Name: "Quote - Archive Quote" }, IsClosed: false, Total: { ExTax: 77282.9 }, Totals: { ResourcesCost: { LaborHours: { Estimate: 596.6 } } } },
     "/quotes/1331": { ID: 1331, Name: "Lot 103 River Ridge - Riverton", Status: { ID: 74, Name: "Quote - Convert to Job" } },
-    "/quotes/9001": { ID: 9001, Name: "Lost House", Status: { ID: 72, Name: "Quote - Archive Quote" }, IsClosed: true },
+    "/quotes/9001": { ID: 9001, Name: "Lost House", Status: { ID: 72, Name: "Quote - Archive Quote" }, IsClosed: true, ArchiveReason: { ID: 1, ArchiveReason: "Lost to Competitor" } },
     "/jobs/1331": { ID: 1331, Name: "Becker Residence", Status: { Name: "Job - Plan Prep" }, Total: { ExTax: 107939.47 }, Totals: { ResourcesCost: { LaborHours: { Estimate: 744.66, Actual: 26.03 } } } },
     "/jobs/1456": { ID: 1456, Name: "Peterson Residence - Midway", Status: { Name: "Job - Plan Prep" }, Total: { ExTax: 293389.45 }, Totals: { ResourcesCost: { LaborHours: { Estimate: 1846.59, Actual: 0 } } } },
     "/jobs/1438": { ID: 1438, Name: "Miller Residence - Alpine", Total: { ExTax: 200500.09 }, Totals: { ResourcesCost: { LaborHours: { Actual: 1077.09, Estimate: 1529.43 } } } },
@@ -67,7 +67,7 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
   ok(by("1500") && by("1500").phase === "rough", "rough not started is upcoming");
   ok(!by("1501") && !by("1502") && !by("1503"), "rough or finish under way leaves Upcoming; temp peds never in");
   ok(by("1456") && by("1456").kind === "signed" && by("1456").fromQuote === "2691", "converted quote shows as its job, signed, from quote 2691");
-  ok(v.done.some(d => d.quoteNo === "2691" && d.out === "converted") && v.done.some(d => d.quoteNo === "9001" && d.out === "lost"), "converted and lost quotes go to the fold");
+  ok(v.toLink.some(d => d.quoteNo === "2691" && d.out === "converted" && d.jobNo === "1456") && v.toLink.some(d => d.quoteNo === "9001" && d.out === "lost" && d.reason === "Lost to Competitor"), "v727: converted and lost quotes wait for one tap (link to the job / move to closed)");
   ok(!by("9001"), "a lost quote leaves the main list");
   ok(by("3205").kind === "verbal" && by("2978").kind === "out", "verbal win / quote out");
   ok(by("1331").kind === "signed" && by("1331").passed, "Becker: signed, start 12/1 passed");
@@ -181,6 +181,45 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
     const p2 = M.archivePatch({ gcLog: p1.gcLog }, { id: "a1", archived: false, now });
     ok(!("archived" in p2.gcLog[0]) && !("archivedAt" in p2.gcLog[0]) && p2.gcLog[0].text === "Talked", "v727: unarchive puts it back as it was");
     ok(M.archivePatch(rec, { id: "zz" }).error, "v727: unknown entry refused");
+  }
+  // v727 Build list item 3: quote → job link
+  {
+    const DB2 = {
+      "/quotes/?Status.ID=428": [],
+      "/quotes/3183": { ID: 3183, Name: "Still Branch - Sandlin Residence - Tuhaye", Status: { ID: 74, Name: "Quote - Convert to Job" }, IsClosed: true, JobNo: 1482 },
+      "/quotes/5001": { ID: 5001, Name: "Revised House", Status: { ID: 72, Name: "Quote - Archive Quote" }, IsClosed: true, JobNo: null, ArchiveReason: { ID: 16, ArchiveReason: "Superseded by revision" } },
+      "/quotes/5002": { ID: 5002, Name: "Stalled House", Status: { ID: 72, Name: "Quote - Archive Quote" }, IsClosed: true, JobNo: null, ArchiveReason: { ID: 17, ArchiveReason: "No award / project stalled" } },
+      "/quotes/5003": { ID: 5003, Name: "Blank House", Status: { ID: 72, Name: "Quote - Archive Quote" }, IsClosed: true, JobNo: null, ArchiveReason: {} },
+      "/jobs/1482": { ID: 1482, Name: "Sandlin Residence - Tuhaye", Status: { Name: "Job - Plan Prep" }, Total: { ExTax: 1 }, Totals: { ResourcesCost: { LaborHours: { Estimate: 400, Actual: 0 } } } },
+      "/jobs/?Name=": [], "/schedules/": [],
+    };
+    const get2 = async (path) => { const k = Object.keys(DB2).sort((a, b) => b.length - a.length).find(k => path.startsWith(k)); return k ? DB2[k] : null; };
+    const it2 = [{ id: "s", name: "#3183 - Sandlin Residence", foreman: "Keegan Wilkinson", projectedStart: "1/5/2027", startConfirmed: true, notes: "Framing done", customer: "Still Branch",
+      gcLog: [{ id: "g1", at: "2026-11-01T12:00:00.000Z", kind: "contact", text: "Talked" }] },
+      { id: "r", name: "#5001 - Revised House" }, { id: "t", name: "#5002 - Stalled House" }, { id: "k", name: "#5003 - Blank House" }];
+    const p2 = await U.runUpcomingPull({ get: get2, upcomingItems: it2, appJobs: [], now });
+    ok(p2.quotes["3183"].converted && p2.quotes["3183"].converted.id === "1482" && p2.quotes["3183"].converted.name === "Sandlin Residence - Tuhaye", "v727: JobNo links quote 3183 to job 1482, no name search needed");
+    ok(p2.quotes["5002"].lost && !p2.quotes["5001"].lost && !p2.quotes["5003"].lost, "v727: only a real loss reason is lost (stalled yes; superseded and blank no)");
+    const v2 = M.buildUpcoming({ upcoming: it2, jobs: [], pull: p2, now });
+    const tl = (q) => v2.toLink.find(x => x.quoteNo === q);
+    ok(tl("3183") && tl("3183").out === "converted" && !tl("3183").appJob && v2.rows.find(r => r.key === "us").convert.jobNo === "1482", "v727: converted, no app job yet: row stays (as the job) with Link to job #1482");
+    ok(tl("5002") && tl("5002").out === "lost" && !v2.rows.find(r => r.key === "ut"), "v727: lost leaves the list, waits for Move to closed");
+    ok(v2.rows.find(r => r.key === "ur").simproStatus === "Archived in Simpro: Superseded by revision" && v2.rows.find(r => r.key === "uk").archNote === "Archived in Simpro: no reason given", "v727: archived for another reason stays on the list, tagged");
+    // the inbox made job 1482 already: no duplicate row, the tap merges
+    const app = { id: "J", simproNo: "1482", name: "Sandlin Residence - Tuhaye", foreman: "Unassigned", roughStatus: "", finishStatus: "", gcLog: [] };
+    const v3 = M.buildUpcoming({ upcoming: it2, jobs: [app], pull: p2, now });
+    ok(!v3.rows.some(r => r.key === "us") && v3.rows.filter(r => r.no === "1482").length === 1 && v3.toLink.find(x => x.quoteNo === "3183").appJob === app, "v727: inbox-made job 1482 shows once; the quote row hides and waits to merge");
+    ok(M.linkedJobNos({ upcoming: it2, pull: p2 }).has("1482") && M.linkedJobNos({ upcoming: [], closed: [{ jobNo: "1456" }] }).has("1456"), "v727: the inbox hides jobs that came from an Upcoming quote");
+    const m = M.linkPlan({ u: it2[0], jobNo: "1482", quoteNo: "3183", appJob: app, now, by: "Koy" });
+    ok(m.patch.foreman === "Keegan Wilkinson" && m.patch.roughProjectedStart === "1/5/2027" && m.patch.roughStartConfirmed === true && m.patch.gc === "Still Branch" && m.patch.simproQuoteNo === "3183", "v727: merge fills foreman, start, GC and quote number");
+    ok(m.patch.gcLog.some(e => e.text === "From Upcoming: Framing done") && m.patch.gcLog.some(e => e.id === "g1"), "v727: merge carries the notes and the GC log");
+    const m2 = M.linkPlan({ u: it2[0], jobNo: "1482", quoteNo: "3183", appJob: { ...app, foreman: "Daegan Smith", gc: "Other GC" }, now });
+    ok(!("foreman" in m2.patch) && !("gc" in m2.patch), "v727: merge never overwrites what the job already has");
+    const c = M.linkPlan({ u: it2[0], jobNo: "1482", jobName: "Sandlin Residence - Tuhaye", quoteNo: "3183", now });
+    ok(c.create.simproNo === "1482" && c.create.name === "Sandlin Residence - Tuhaye" && c.create.foreman === "Keegan Wilkinson" && c.create.roughStartConfirmed, "v727: a new job gets the Simpro job number, its name and the row's details");
+    const ce = M.closedEntry({ u: it2[0], out: "converted", quoteNo: "3183", jobNo: "1482", jobName: "Sandlin Residence - Tuhaye", now, by: "Koy" });
+    const v4 = M.buildUpcoming({ upcoming: [], jobs: [], pull: null, closed: [ce], now });
+    ok(v4.done.length === 1 && v4.done[0].job.id === "1482" && v4.done[0].quoteNo === "3183", "v727: the closed list keeps it to look back at");
   }
   if (fails) { console.error(`\n${fails} FAILED`); process.exit(1); }
   console.log("\nupcoming-model-test: all passed");
