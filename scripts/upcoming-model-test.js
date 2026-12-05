@@ -173,6 +173,15 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
     ok(hv.rows.find(r => r.no === "1984").stale, "v727: no update since 9/17 is flagged");
     ok(!hv.rows.find(r => r.no === "3205").stale, "v727: updated 11/30 is not flagged");
   }
+  {
+    const rec = { gcLog: [{ id: "a1", at: "2026-12-01T12:00:00.000Z", kind: "contact", text: "Talked" }, { id: "a2", at: "2026-11-01T12:00:00.000Z", kind: "note", text: "old" }] };
+    const p1 = M.archivePatch(rec, { id: "a1", archived: true, by: "Koy", now });
+    ok(p1.gcLog.length === 2 && p1.gcLog[0].archived && p1.gcLog[0].archivedBy === "Koy" && !p1.gcLog[1].archived, "v727: archive keeps the entry, marked");
+    ok(M.gcTouched({ gcLog: p1.gcLog }).date == null, "v727: an archived GC contact no longer resets the 4-week clock");
+    const p2 = M.archivePatch({ gcLog: p1.gcLog }, { id: "a1", archived: false, now });
+    ok(!("archived" in p2.gcLog[0]) && !("archivedAt" in p2.gcLog[0]) && p2.gcLog[0].text === "Talked", "v727: unarchive puts it back as it was");
+    ok(M.archivePatch(rec, { id: "zz" }).error, "v727: unknown entry refused");
+  }
   if (fails) { console.error(`\n${fails} FAILED`); process.exit(1); }
   console.log("\nupcoming-model-test: all passed");
 })().catch(e => { console.error(e); process.exit(1); });

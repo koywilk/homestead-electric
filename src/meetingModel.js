@@ -433,7 +433,7 @@ function weekNotes(jobs, upcoming, dateYmd) {
   const day = parseYmd(dateYmd || ymd(new Date())), from = ymd(weekStart(day)), to = ymd(day);
   const out = [];
   const take = (rec, jobId, no, title) => (Array.isArray(rec && rec.gcLog) ? rec.gcLog : []).forEach(e => {
-    if (!e || !NOTE_KIND[e.kind] || !e.at || !String(e.text || "").trim()) return;
+    if (!e || e.archived || !NOTE_KIND[e.kind] || !e.at || !String(e.text || "").trim()) return;
     const at = new Date(e.at); if (isNaN(at)) return;
     const d = ymd(at); if (d < from || d > to) return;
     out.push({ key: "jn_" + safeKey((jobId || no || title) + "_" + (e.id || e.at)), jobId: jobId || "", no: no || "", title: title || "",

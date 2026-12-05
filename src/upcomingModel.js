@@ -152,6 +152,15 @@ function notePatch(rec, { kind = "note", text, by, src, now = new Date() }) {
 // ... Then it should flag it. We can either clear it and say we don't need to check right now, or we can check and get
 // an update"). The two buttons on the 4-week flag: "check" = Checked with GC, "snooze" = Not needed right now. Both
 // are dated log entries, and both restart the 4 weeks.
+// v727 (Koy, Dec 5: "make it so i can archive a gc note or job note etc"): archive / unarchive one log entry. It stays
+// on the record (archived, archivedAt, archivedBy) and drops out of the list, the 4-week clock and the week's notes;
+// Unarchive puts it back. The panel is the same on the dashboard and the job card, so it hides in both.
+function archivePatch(rec, { id, archived = true, by = "", now = new Date() }) {
+  const log = Array.isArray(rec && rec.gcLog) ? rec.gcLog : [];
+  if (!id || !log.some(e => e && e.id === id)) return { error: "That entry isn't on this record any more." };
+  return { gcLog: log.map(e => e && e.id === id ? (archived ? { ...e, archived: true, archivedAt: now.toISOString(), archivedBy: String(by || "").trim() } : (({ archived: _a, archivedAt: _b, archivedBy: _c, ...rest }) => rest)(e)) : e) };
+}
+const liveLog = (rec) => (Array.isArray(rec && rec.gcLog) ? rec.gcLog : []).filter(e => e && !e.archived);
 const GC_CHECK_TEXT = { check: "Checked with GC", snooze: "Not needed right now" };
 function gcCheckPatch(rec, { kind, text = "", by, src, now = new Date() }) {
   if (kind !== "check" && kind !== "snooze") return { error: "Pick Checked with GC or Not needed right now." };
@@ -164,7 +173,7 @@ function changeEntry(rec, { text, by, src, now = new Date() }) {
 }
 // Last touched: the newest log entry, else the board row's last follow-up.
 function lastTouched(rec) {
-  const log = Array.isArray(rec && rec.gcLog) ? rec.gcLog : [];
+  const log = liveLog(rec);
   const newest = log.reduce((m, e) => (e && e.at && (!m || e.at >= m.at) ? e : m), null);
   let out = newest ? { date: toDate(newest.at.slice(0, 10)), what: newest.kind === "request" ? "GC request" : newest.kind === "contact" ? "Talked to GC" : newest.kind === "change" ? "Changed" : GC_CHECK_TEXT[newest.kind] || "Note" } : null;
   // v727: a job's own daily updates count as an update too (the crew's Rough / Finish updates on the job card).
@@ -180,7 +189,7 @@ function lastTouched(rec) {
 // Not needed right now on the record, or the board row's last follow-up. Daily updates and office notes don't count.
 const GC_TOUCH_KINDS = ["contact", "request", "check", "snooze"];
 function gcTouched(rec) {
-  const log = (Array.isArray(rec && rec.gcLog) ? rec.gcLog : []).filter(e => e && e.at && GC_TOUCH_KINDS.includes(e.kind));
+  const log = liveLog(rec).filter(e => e.at && GC_TOUCH_KINDS.includes(e.kind));
   const newest = log.reduce((m, e) => (!m || e.at >= m.at ? e : m), null);
   let out = newest ? { date: toDate(String(newest.at).slice(0, 10)), what: newest.kind === "request" ? "GC request" : newest.kind === "contact" ? "Talked to GC" : GC_CHECK_TEXT[newest.kind] } : null;
   const asked = rec && rec.gcRequest && toDate(String(rec.gcRequest.askedAt || "").slice(0, 10));
@@ -380,6 +389,6 @@ function crewUpcoming(rows, people) {
 
 module.exports = {
   UP_STATUSES, statusLabel, sameName, rowNo, rowTitle, toDate, ymd, mdy, short, sizeBand, phaseOf, startOf,
-  statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, lastTouched, gcCheckPatch, gcTouched, GC_CHECK_TEXT,
+  statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, lastTouched, gcCheckPatch, gcTouched, GC_CHECK_TEXT, archivePatch, liveLog,
   bookedText, buildUpcoming, FILTERS, hoursByForeman, crewUpcoming, LOG_CAP, STALE_DAYS, staleDays,
 };

@@ -56836,6 +56836,12 @@ const UP_PANEL_CSS = `
 .upn ul{list-style:none;margin:0;padding:0}
 .upn li{display:grid;grid-template-columns:46px minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--uline);font-size:13px}
 .upn li:first-child{border-top:0}
+.upn li:has(.arcb){grid-template-columns:46px minmax(0,1fr) auto}
+.upn li .arcb{align-self:start;border:1px solid var(--uline);background:transparent;color:var(--udim);border-radius:999px;padding:2px 9px;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer}
+.upn li .arcb:hover{color:var(--uink);background:var(--uin)}
+.upn li.arch{opacity:.7}
+.upn .arcl summary{cursor:pointer;font-size:12px;font-weight:800;color:var(--udim);margin-top:4px}
+.upn .arcl summary span{font-weight:600}
 .upn li time{color:var(--udim);font-variant-numeric:tabular-nums;font-size:12px;padding-top:1px}
 .upn li small{display:block;color:var(--udim);font-size:11.5px}
 .upn .src{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:800;color:var(--udim);background:var(--uin);border-radius:999px;padding:0 7px}
@@ -56881,7 +56887,12 @@ function UpPanel({ rec, isJob, phase, canEdit, canGc, by, src, onPatch, showStar
     setErr(""); onPatch(r, `${name}: ${kind === "contact" ? "talked to GC" : "note"} added`); setNote("");
   };
   const gq = rec && rec.gcRequest, wantsOn = gq ? UpModel.toDate(gq.wantsOn) : null, asked = gq ? UpModel.toDate(String(gq.askedAt || "").slice(0, 10)) : null;
-  const log = (Array.isArray(rec && rec.gcLog) ? rec.gcLog : []).slice().sort((a, b) => (String(b.at) > String(a.at) ? 1 : -1));
+  const all = (Array.isArray(rec && rec.gcLog) ? rec.gcLog : []).slice().sort((a, b) => (String(b.at) > String(a.at) ? 1 : -1));
+  const log = all.filter(e => e && !e.archived), archivedLog = all.filter(e => e && e.archived);
+  const archiveIt = (e, on) => { const r = UpModel.archivePatch(rec, { id: e.id, archived: on, by }); if (r.error) { setErr(r.error); return; } setErr(""); onPatch(r, `${name}: ${on ? "archived" : "put back"} ${(UP_KIND_LABEL[e.kind] || "note").toLowerCase()}`); };
+  const logRow = (e, arch) => { const d = UpModel.toDate(String(e.at || "").slice(0, 10)); return (
+    <li key={e.id || e.at} className={arch ? "arch" : ""}><time>{d ? UpModel.short(d) : ""}</time><span><b>{UP_KIND_LABEL[e.kind] || "Note"}</b> · {e.text}<small>{e.by || ""}<span className="src">{e.src === "app" ? "App" : "Dashboard"}</span>{arch && e.archivedBy ? ` · archived by ${e.archivedBy}` : ""}</small></span>
+      {canGc && e.id ? <button type="button" className="arcb" onClick={() => archiveIt(e, !arch)}>{arch ? "Unarchive" : "Archive"}</button> : null}</li>); };
   return (
     <div className={"upn" + (wide ? " wide" : "")} style={style || undefined} onClick={e => e.stopPropagation()}>
       <style>{UP_PANEL_CSS}</style>
@@ -56930,9 +56941,9 @@ function UpPanel({ rec, isJob, phase, canEdit, canGc, by, src, onPatch, showStar
           <div className="acts"><button type="button" className="go q" onClick={() => addNote("note")}>Add note</button><button type="button" className="go q" onClick={() => addNote("contact")}>Talked to GC</button></div>
         </> : null}
         {err ? <span className="err">{err}</span> : null}
-        {log.length ? <ul>{log.slice(0, 40).map(e => { const d = UpModel.toDate(String(e.at || "").slice(0, 10)); return (
-          <li key={e.id || e.at}><time>{d ? UpModel.short(d) : ""}</time><span><b>{UP_KIND_LABEL[e.kind] || "Note"}</b> · {e.text}<small>{e.by || ""}<span className="src">{e.src === "app" ? "App" : "Dashboard"}</span></small></span></li>); })}</ul>
-          : <span className="dim">Nothing logged yet. Everything added here, on the dashboard or in the app, shows in both.</span>}
+        {log.length ? <ul>{log.slice(0, 40).map(e => logRow(e, false))}</ul>
+          : <span className="dim">{archivedLog.length ? "Nothing showing. Archived entries are below." : "Nothing logged yet. Everything added here, on the dashboard or in the app, shows in both."}</span>}
+        {archivedLog.length ? <details className="arcl"><summary>Archived <span>{archivedLog.length}</span></summary><ul>{archivedLog.slice(0, 40).map(e => logRow(e, true))}</ul></details> : null}
       </div>
       </div>
     </div>
@@ -57606,7 +57617,7 @@ function odDashCss() {
         .odash .od-upfm:focus-visible{outline:2px solid var(--o);outline-offset:2px}
         /* v722 Upcoming view: six columns that wrap instead of scrolling sideways, the inline job panel, Add job, folds. */
         .odash .od-table.upc.up2{min-width:0}
-        .odash .od-table.upc.up2 .tr{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,.75fr) minmax(0,1.15fr) minmax(0,1.3fr) minmax(0,.75fr);gap:10px;align-items:start;padding:10px 4px}
+        .odash .od-table.upc.up2 .tr{grid-template-columns:minmax(0,1.9fr) minmax(0,1fr) minmax(0,.7fr) minmax(0,1.1fr) minmax(0,1.1fr) minmax(0,1fr);gap:10px;align-items:start;padding:10px 4px}
         .odash .od-table.upc.up2 .tr:not(.hd){cursor:pointer}
         .odash .od-table.upc.up2 .c{white-space:normal;line-height:1.35;overflow:visible}
         .odash .od-table.upc.up2 .c small{display:block}
@@ -57617,7 +57628,7 @@ function odDashCss() {
         .odash .od-table small.pill2.grey{background:var(--inset);color:var(--cdim)}
         /* v727 round 3: each status its own color, matching the calendar key (Koy: "none of the colors should be the same"). */
         .odash .od-table small.pill2.hold,.odash .od-table small.pill2.stale{display:inline-block;width:max-content;margin-top:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:${OD_SLATE};color:#fff}
-        .odash .od-table small.pill2.stale{background:#F4A7C8;color:#1C2029}
+        .odash .od-table small.pill2.stale{background:#F4A7C8;color:#1C2029;width:auto;max-width:100%;white-space:normal;line-height:1.25}
         .odash .od-table.upc .tr.gcreq{box-shadow:inset 4px 0 0 #6D4AE0;background:rgba(109,74,224,.06)}
         .odash .od-table.upc .tr.gcno{box-shadow:inset 4px 0 0 #E02424;background:rgba(224,36,36,.07)}
         .odash .od-table.upc small.gctag{display:inline-block;width:max-content;margin-bottom:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:#6D4AE0;color:#fff}
@@ -57627,8 +57638,10 @@ function odDashCss() {
         .odash .od-table.upc small.pill2.gcnot{background:#E02424;color:#fff}
         .odash .od-table.upc small.gcpb{color:#E02424;font-weight:700}
         .odash .od-table.upc .nofm{color:#2B2F3A;font-weight:800}
-        .odash .up-gcchk{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
-        .odash .up-gcchk button{border:1px solid rgba(214,96,155,.45);background:#fff;color:#1C2029;border-radius:999px;padding:2px 8px;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+        .odash .up-gcchk{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin-top:4px;max-width:100%}
+        .odash .up-gcchk button{border:1px solid rgba(214,96,155,.45);background:#fff;color:#1C2029;border-radius:999px;padding:1px 8px;font:inherit;font-size:10.5px;font-weight:700;cursor:pointer;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+        .odash .upx-acts{width:100%;border:1px solid var(--cline);background:var(--card);border-radius:12px;padding:8px 12px}
+        .odash .upx-acts .od-edit{margin:2px 0}
         .odash .up-gcchk button:hover{background:rgba(244,167,200,.25)}
         .odash .up-key{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--cdim);padding:2px 2px 6px}
         .odash .up-key > b,.stc .stc-lg > b{font-weight:800;color:#1C2029;margin-right:2px}
@@ -58127,6 +58140,38 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   const moveAct = (s) => canWrite && s && s.type === "start" && s.job && /^(Rough|Finish) start$/.test(s.label)
     ? { label: s.confirmed ? "Move / unconfirm" : "Move", onClick: () => setSheet({ kind: "move", s }) } : null;
   const goApp = (job, section) => { if (job && onSelectJob) onSelectJob(job, section); };
+  // v727 (Koy 2026-12-05: "shoul be able to add return trip, co, and log inspection failure etc and have it show on the job
+  // card as if we did it there" · "i dont see any inspection anywhere"): inspection target dates and Pass / Fail through
+  // the job card's own fields and patch (inspResultPatch), and buttons that open the real job card on the dashboard on
+  // the tab that holds the rest. Shown at the top of an Upcoming row's fold and on the job sheet.
+  const jobActions = (j) => !j ? null : (<>
+          {canWrite && !fview && j.division !== "commercial" && (
+            <div className="od-edit od-insp">
+              {[["rough", "Rough (4-way) inspection", "fourWayTargetDate", "roughInspectionResult", "roughInspectionItems", "Rough"],
+                ["final", "Final inspection", "finalInspectionTargetDate", "finalInspectionResult", "finalInspectionItems", "Finish"]].map(([w, L, D, R, I, tabName]) => {
+                const res = String(j[R] || ""), open = (j[I] || []).filter(x => x && !x.done && String(x.text || "").trim()).length;
+                return (
+                  <div key={w} className="od-insp-row">
+                    <label>{L} target<DateInp value={j[D] || ""} onChange={e => writeJob(j, { [D]: e.target.value }, `${String(j.name).trim()}: ${L.toLowerCase()} target ${e.target.value || "cleared"}`)}/></label>
+                    <span className="od-pf">
+                      {["pass", "fail"].map(r => <button key={r} type="button" className={r + (res === r ? " on" : "")}
+                        onClick={() => { writeJob(j, inspResultPatch(j, w, r), `${String(j.name).trim()}: ${L.toLowerCase()} ${res === r ? "result cleared" : r === "pass" ? "passed" : "failed, logged"}`); trackDash("dash_insp", { w, r }); }}>
+                        {r === "pass" ? "Pass" : "Fail"}</button>)}
+                    </span>
+                    {res === "fail" && onSelectJob ? <button type="button" className="od-act" onClick={() => goApp(j, tabName)}>{open ? `${open} failed item${open === 1 ? "" : "s"} · add or fix on the job card` : "Add what failed on the job card"}</button> : null}
+                  </div>); })}
+            </div>
+          )}
+          {onSelectJob && j.division !== "commercial" && (
+            <div className="od-jacts">
+              <button type="button" onClick={() => goApp(j, "Return Trips")}>+ Return trip</button>
+              <button type="button" onClick={() => goApp(j, "Change Orders")}>+ Change order</button>
+              <button type="button" onClick={() => goApp(j, UpModel.phaseOf(j) === "finish" || ["inprogress", "complete", "invoice"].includes(String(effRS(j))) ? "Finish" : "Rough")}>Inspections and punch</button>
+              <button type="button" onClick={() => goApp(j, "Open Items")}>Open items</button>
+            </div>
+          )}
+  </>);
+
   // A deep link into the app (My Day on a task, a view): /?view=myday&need=<id>.
   const openApp = (url) => { if (onOpenApp) onOpenApp(url); else { try { window.location.href = url; } catch (e) {} } };
   const ahead = (days) => d.sched.filter(s => s.at >= d.t0 && s.at < odAddDays(d.t0, days));
@@ -58759,12 +58804,12 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                   {r.booked ? <small>{r.booked}</small> : null}</span>
                 <span className="c">{upGc(r)}</span>
                 <span className="c">{r.last && r.last.date ? <>{odShort(r.last.date)}<small>{r.last.what}</small></> : <span className="dim">—</span>}
-                  {r.stale ? <small className="pill2 stale" title="No GC update or check in 4+ weeks. Worth a look.">{r.quiet == null ? "No GC check yet · worth a look" : `No GC check ${Math.floor(r.quiet / 7)} wks · worth a look`}</small> : null}
+                  {r.stale ? <small className="pill2 stale" title="No GC update or check in 4+ weeks. Worth a look.">{r.quiet == null ? "No GC check yet" : `No GC check ${Math.floor(r.quiet / 7)} wks`}</small> : null}
                   {r.stale && gcCheckOk(r) ? <span className="up-gcchk" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                     <button type="button" onClick={() => gcCheck(r, "check")}>Checked with GC</button>
-                    <button type="button" onClick={() => gcCheck(r, "snooze")}>Not needed right now</button></span> : null}</span>
+                    <button type="button" title="Not needed right now" onClick={() => gcCheck(r, "snooze")}>Not needed now</button></span> : null}</span>
               </div>
-              {open && <div className="upx">{r.src === "simpro" ? simproPanel(r) : upPanelFor(r)}{r.src === "job" && onSelectJob ? <button type="button" className="up-add" onClick={() => goApp(r.j)}>Open the job card</button> : null}</div>}
+              {open && <div className="upx">{r.src === "job" ? <div className="upx-acts">{jobActions(r.j)}</div> : null}{r.src === "simpro" ? simproPanel(r) : upPanelFor(r)}{r.src === "job" && onSelectJob ? <button type="button" className="up-add" onClick={() => goApp(r.j)}>Open the job card</button> : null}</div>}
             </Fragment>); })}
           {!upList.length && <div className="od-empty">{upAll.length ? "Nothing in this filter." : "Nothing coming up."}</div>}
         </div>
@@ -59857,35 +59902,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
               {!d.fmName(j) && d.suggestFm(j) && <button type="button" className="od-act" onClick={() => reassign(j, d.suggestFm(j))}>Reassign to {d.suggestFm(j)} (Simpro technician)</button>}
             </div>
           )}
-          {/* v727 (Koy 2026-12-05: "shoul be able to add return trip, co, and log inspection failure etc and have it show on
-              the job card as if we did it there"): inspection target dates and Pass / Fail right here, through the job
-              card's own fields and its own Pass / Fail patch (inspResultPatch); the rest opens the job card itself on
-              the dashboard, on the tab that holds it, so every save is the job card's own. */}
-          {canWrite && !fview && j.division !== "commercial" && (
-            <div className="od-edit od-insp">
-              {[["rough", "Rough (4-way) inspection", "fourWayTargetDate", "roughInspectionResult", "roughInspectionItems", "Rough"],
-                ["final", "Final inspection", "finalInspectionTargetDate", "finalInspectionResult", "finalInspectionItems", "Finish"]].map(([w, L, D, R, I, tabName]) => {
-                const res = String(j[R] || ""), open = (j[I] || []).filter(x => x && !x.done && String(x.text || "").trim()).length;
-                return (
-                  <div key={w} className="od-insp-row">
-                    <label>{L} target<DateInp value={j[D] || ""} onChange={e => writeJob(j, { [D]: e.target.value }, `${String(j.name).trim()}: ${L.toLowerCase()} target ${e.target.value || "cleared"}`)}/></label>
-                    <span className="od-pf">
-                      {["pass", "fail"].map(r => <button key={r} type="button" className={r + (res === r ? " on" : "")}
-                        onClick={() => { writeJob(j, inspResultPatch(j, w, r), `${String(j.name).trim()}: ${L.toLowerCase()} ${res === r ? "result cleared" : r === "pass" ? "passed" : "failed, logged"}`); trackDash("dash_insp", { w, r }); }}>
-                        {r === "pass" ? "Pass" : "Fail"}</button>)}
-                    </span>
-                    {res === "fail" && onSelectJob ? <button type="button" className="od-act" onClick={() => goApp(j, tabName)}>{open ? `${open} failed item${open === 1 ? "" : "s"} · add or fix on the job card` : "Add what failed on the job card"}</button> : null}
-                  </div>); })}
-            </div>
-          )}
-          {onSelectJob && j.division !== "commercial" && (
-            <div className="od-jacts">
-              <button type="button" onClick={() => goApp(j, "Return Trips")}>+ Return trip</button>
-              <button type="button" onClick={() => goApp(j, "Change Orders")}>+ Change order</button>
-              <button type="button" onClick={() => goApp(j, UpModel.phaseOf(j) === "finish" || ["inprogress", "complete", "invoice"].includes(String(effRS(j))) ? "Finish" : "Rough")}>Inspections and punch</button>
-              <button type="button" onClick={() => goApp(j, "Open Items")}>Open items</button>
-            </div>
-          )}
+          {jobActions(j)}
           {/* v722 (Koy 2026-12-04: "Where do I click to put Finish on Hold on the dashboard side?"): the job card's rough
               and finish status, right on the job sheet, admins only. Same values and the same patch as the job card's
               status select (UpModel.statusPatch); Complete and Invoice stay on the job card, which also flips QC and
