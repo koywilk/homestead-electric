@@ -51112,7 +51112,9 @@ function reportCopy(text, preEl, setMsg) {
 // copy from the server, and the link stops when the report is archived or sharing is turned off.
 // Owners-only reports have no foreman copy and no link. In Foreman view only the foreman copy shows.
 // v723 (Koy, Dec 4: "Need to add a pull option to all of the job reports cards so I can pull fresh from" Simpro, then
-// "Live numbers too"): an open report card has Pull from Simpro, which reads that one job live (getJobCostsLive, the
+// "Live numbers too"). v729 (Koy, Dec 4: "i dont see pull from simpro"): it sat inside an opened report, so it moved up
+// to where the job's reports are listed: at the top of each job's reports in Claude › Reports (once the job is
+// tapped open) and under the Reports heading on a job's sheet, before any report is opened. The box has Pull from Simpro, which reads that one job live (getJobCostsLive, the
 // Job Costs tab's own read, admins) and shows its numbers now under the report's own: rough and finish hours (bid,
 // used, left) and margin %, with sell and spent dollars for admins outside Foreman view only. The report text itself
 // is never changed. Reopening a card in the same visit shows the last pull with its time.
@@ -51150,18 +51152,22 @@ function OdLivePull({ no, identity, fview }) {
     <div className="od-live">
       <div className="od-live-head">
         <b>Simpro now · #{key}</b>
-        <button type="button" className="od-mini-btn od-yes" disabled={st === "busy"} onClick={pull}>{st === "busy" ? "Reading Simpro…" : st && st.row ? "Pull again" : "Pull from Simpro"}</button>
+        <button type="button" className="od-mini-btn od-yes" disabled={st === "busy"} onClick={pull}>{st === "busy" ? "Reading Simpro…" : st && st.row ? "Check again" : "Check live numbers"}</button>
       </div>
       {st === "err" ? <div className="od-live-note" role="status">Couldn't read Simpro. Try again.</div> : null}
       {st && st.row ? <>
         {lines.length ? lines.map(l => <div key={l.k} className={"od-live-row" + (l.over ? " over" : "")}><span>{l.label}</span>{l.text}</div>)
           : <div className="od-live-note">Simpro has no hours or sell on this job yet.</div>}
-        <div className="od-live-note">Read from Simpro {at ? `${odShort(at)} ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}. The report above is as it was filed.</div>
-      </> : st !== "err" && st !== "busy" ? <div className="od-live-note">Reads this job's hours and margin from Simpro right now.</div> : null}
+        <div className="od-live-note">Read from Simpro {at ? `${odShort(at)} ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}. Reports stay as they were filed.</div>
+      </> : st !== "err" && st !== "busy" ? <div className="od-live-note">Reads this job's hours and margin from Simpro right now. To update a report itself, open it and tap Pull from Simpro.</div> : null}
     </div>);
 }
-function OdReport({ body, identity, fview, onShareChange }) {
+function OdReport({ body, identity, fview, onShareChange, onUpdated }) {
   const [sheet, setSheet] = useState(null);     // null | "copy" | "share"
+  // v729 (Koy, Dec 4: "when i pull a new report on jobs tab i want the whole report brought up to date"): Pull from
+  // Simpro rewrites the whole report from the job read live from Simpro and Command Center (refreshReport, admins,
+  // about a minute or two) and files it as the next version; the one it replaces is kept on the server.
+  const [upd, setUpd] = useState(null);         // null | "busy" | { ok, msg }
   const [who, setWho] = useState(null);         // "foreman" | "owners"
   const [fmt, setFmt] = useState("text");
   const [msg, setMsg] = useState("");
@@ -51177,6 +51183,17 @@ function OdReport({ body, identity, fview, onShareChange }) {
   const canShare = !body.ownersOnly && !fview;
   const link = `${window.location.origin}/?report=${encodeURIComponent(body.id || "")}`;
   const open = (k) => { setSheet(s => s === k ? null : k); setMsg(""); };
+  const canPull = !fview && !!onUpdated && !!body.id && getAccess(identity || {}) === "admin";
+  const pull = async () => {
+    if (upd === "busy") return;
+    setUpd("busy");
+    try {
+      const r = await memberCallable("refreshReport", identity, { timeout: 300000 })({ id: body.id });
+      const d = r && r.data;
+      if (d && d.ok && d.report) { onUpdated(body.id, d.report); setUpd({ ok: true, msg: `Brought up to date from Simpro and Command Center: version ${d.report.version}.` }); }
+      else setUpd({ ok: false, msg: (d && d.refused) || "Couldn't bring it up to date. Nothing was changed." });
+    } catch (e) { setUpd({ ok: false, msg: "Couldn't bring it up to date (" + ((e && e.message) || "try again") + "). Nothing was changed." }); }
+  };
   const setShare = async (on) => {
     if (busy) return;
     setBusy(true); setMsg("");
@@ -51190,9 +51207,12 @@ function OdReport({ body, identity, fview, onShareChange }) {
   };
   return (
     <div className="od-rep-body">
+      {canPull ? <div className="od-rep-pull">
+        <button type="button" className="od-mini-btn od-yes" disabled={upd === "busy"} onClick={pull}>{upd === "busy" ? "Updating from Simpro…" : "Pull from Simpro"}</button>
+        <span className="od-rep-msg" role="status">{upd === "busy" ? "Rewriting the whole report from Simpro and Command Center. Takes a minute or two; you can keep working." : upd && upd.msg ? upd.msg : "Brings the whole report up to date."}</span>
+      </div> : null}
       <ReportBlocks content={body.content}/>
       <div className="od-rep-foot">{body.ownersOnly ? "Owners only: has dollar figures" : "No dollar figures"}{body.forWho ? ` · for ${body.forWho}` : ""} · version {body.version || 1}</div>
-      <OdLivePull no={body.jobNo} identity={identity} fview={fview}/>
       {whoNow || canShare ? <div className="od-rep-acts">
         {whoNow ? <button type="button" className={"od-mini-btn" + (sheet === "copy" ? " on" : "")} aria-expanded={sheet === "copy"} onClick={() => open("copy")}>Copy</button> : null}
         {canShare ? <button type="button" className={"od-mini-btn" + (sheet === "share" ? " on" : "")} aria-expanded={sheet === "share"} onClick={() => open("share")}>Share link</button> : null}
@@ -57078,7 +57098,8 @@ function odDashCss() {
         .odash .od-rep-body th{font-weight:700;color:var(--cdim);white-space:nowrap}
         .odash .od-rep-foot{margin-top:10px;font-size:11.5px;color:var(--cdim)}
         .odash .od-rep-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
-        .odash .od-live{margin-top:10px;border:1px solid var(--cline);border-left:3px solid #2563C9;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:5px}
+        .odash .od-rep-pull{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px;padding:8px 10px;border-radius:10px;background:rgba(37,99,201,.06)}
+        .odash .od-live{margin:10px 0;border:1px solid var(--cline);border-left:3px solid #2563C9;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:5px}
         .odash .od-live-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px}
         .odash .od-live-row{font-size:12.5px;line-height:1.4}
         .odash .od-live-row span{font-weight:700;margin-right:6px}
@@ -58010,6 +58031,11 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       () => { if (!dead) setClaudeReports(null); });
     return () => { dead = true; };
   }, [sheetJobId]); // eslint-disable-line
+  // v729: a report brought up to date from Simpro: the new version replaces the open one and its row in the list.
+  const repUpdated = (id, rep) => {
+    setReportBody(m => ({ ...m, [id]: rep }));
+    setClaudeReports(rd => (rd && rd.ok ? { ...rd, reports: (rd.reports || []).map(x => (x.id === id ? { ...x, version: rep.version, updatedAt: rep.updatedAt } : x)) } : rd));
+  };
   const openReport = (id) => {
     if (reportOpen === id) { setReportOpen(null); return; }
     setReportOpen(id);
@@ -59555,7 +59581,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           title={r.title} sub={r.version > 1 ? `Updated ${odShort(D(r.updatedAt))} · version ${r.version} · first filed ${odShort(D(r.filedAt))}` : `Filed ${odShort(D(r.filedAt))}`}
           when={reportOpen === r.id ? "Close" : dayName(D(r.updatedAt))} onClick={() => openReport(r.id)}/>
         {reportOpen === r.id ? <OdReport body={reportBody[r.id]} identity={identity} fview={fview}
-          onShareChange={(id, off) => setReportBody(m => (m[id] && typeof m[id] === "object" ? { ...m, [id]: { ...m[id], shareOff: off } } : m))}/> : null}
+          onShareChange={(id, off) => setReportBody(m => (m[id] && typeof m[id] === "object" ? { ...m, [id]: { ...m[id], shareOff: off } } : m))} onUpdated={repUpdated}/> : null}
       </Fragment>);
     main = (<>
       <div className="od-head"><div><h1>Claude</h1><p>{full ? "Every change I made in Simpro and Command Center, and every message I checked" : "Every change Claude made in Simpro and Command Center for Koy"} · last 14 days</p></div>
@@ -59711,6 +59737,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                   <span style={{ minWidth: 0 }}>{g.label}<small>{repTypesLine(g)}</small></span></span>
                 <span className="n">{g.n}</span>
               </button>
+              {open ? <OdLivePull no={g.no} identity={identity} fview={fview}/> : null}
               {open ? g.types.map(t => <div key={t.type}><div className="od-rep-tl">{t.label}</div><div className="od-list">{t.rows.map(repItem)}</div></div>) : null}
             </div>; }) : <div className="od-empty">{rq ? "No reports match." : "No reports yet. Claude files them here as it makes them."}</div>}
           </>, OD_P)}
@@ -60006,6 +60033,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             const D = (x) => new Date(x);
             return <>
               <div className="od-sh">Reports <span>{rd === undefined ? "…" : mine.length}</span></div>
+              <OdLivePull no={j.simproNo} identity={identity} fview={fview}/>
               {rd === undefined ? <div className="od-empty">Reading reports…</div> : !mine.length ? <div className="od-empty">No reports for this job yet.</div>
                 : <div className="od-list">{mine.map(r => <Fragment key={r.id}>
                     <OdItem color={r.ownersOnly ? OD_SLATE : OD_P} icon={r.ownersOnly ? "lock" : "fileText"}
@@ -60013,7 +60041,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                       title={r.title} sub={r.version > 1 ? `Updated ${odShort(D(r.updatedAt))} · version ${r.version}` : `Filed ${odShort(D(r.filedAt || r.updatedAt))}`}
                       when={reportOpen === r.id ? "Close" : "Open"} onClick={() => openReport(r.id)}/>
                     {reportOpen === r.id ? <OdReport body={reportBody[r.id]} identity={identity} fview={fview}
-                      onShareChange={(id, off) => setReportBody(m => (m[id] && typeof m[id] === "object" ? { ...m, [id]: { ...m[id], shareOff: off } } : m))}/> : null}
+                      onShareChange={(id, off) => setReportBody(m => (m[id] && typeof m[id] === "object" ? { ...m, [id]: { ...m[id], shareOff: off } } : m))} onUpdated={repUpdated}/> : null}
                   </Fragment>)}</div>}
             </>; })()}
           <div className="od-sh">Coming up <span>{up.length}</span></div>
@@ -68996,8 +69024,12 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-05 · App SW version: v728
+**Last manifest update:** 2026-12-05 · App SW version: v729
 ---
+
+- **Job reports: Pull from Simpro brings the whole report up to date (rewritten from live Simpro and Command Center, filed as the next version)** · 'in-flight 2026-12-05' · 'SW v729' · 'refreshReport' · 'functions/reportRefresh.js' · 'OdReport' · 'scripts/report-refresh-test.js' · Built as v724 on 2026-12-04, held, shipped as v729 (Koy 2026-12-05: *"Deploy all 3"*). Koy, 2026-12-04: *"when i pull a new report on jobs tab i want the whole report brought up to date"*. An open report on the dashboard (Claude › Reports or a job's sheet), admins only and never in Foreman view, has **Pull from Simpro** at its top. The new callable 'refreshReport' (live PIN, admin tier): reads the report's job live from Simpro with the Job Costs tab's own read ('pcJob', saved to 'phaseCostsState' as 'getJobCostsLive' does) and from Command Center ('jobs/<id>': statuses and starts, open punch, change orders, open return trips, material cards and POs, the latest daily updates), then has Claude (claude-opus-5-5, effort medium, server-side refusal fallback) rewrite the whole report: same title, headings and purpose, every number, status, date and count from the fresh facts, anything the facts don't cover kept and marked "(not rechecked <date>)", an "Updated … from Simpro and Command Center" line on top. A report that isn't owners-only is given no dollar or cost amount at all (percentages, hours and counts only), and the rewrite goes through 'reports.js' planFile's own checks (dollar guard, cost-word guard, size), with one retry, else nothing changes. It lands on the same report id as version + 1 (first filed date and sharing kept); the version it replaces is copied to 'claude_reports/<id>/versions/<n>' (server-only); if the report changed meanwhile, nothing is written. Takes about a minute or two; the button says so and the page stays usable. The job-level box above a job's reports is now **Check live numbers** (the v723 quick read, unchanged). Guide 'dashboard.html'. **Deploy-functions: refreshReport.** **Why it won't lose data:** the old version is kept server-side before the new one is written, in one transaction that refuses if the report changed; the only other write is the existing 'phaseCostsState' doc; no job, rule or loader changes.
+
+- **Job reports: Pull from Simpro moved up to where a job's reports are listed** · 'in-flight 2026-12-05' · 'SW v729' · 'OdLivePull' · Koy, 2026-12-04 on live v723: *"i dont see pull from simpro"*. v723 put the Simpro now box inside an opened report, so it never showed on the report list. Now it sits at the top of a job's reports in Claude › Reports once the job is tapped open, and right under the Reports heading on a job's sheet (shown even when the job has no reports yet), so one box covers all of that job's reports. Same read ('getJobCostsLive', admins), same numbers, dollars only for admins outside Foreman view. Also: 'scripts/crew-briefs-index.js' keeps the newest 30 crew briefs (was 20), because two office-only ships in a row left the Lead Meeting's Training picks under 10 (the meeting-model test caught it). Guide 'dashboard.html'. **Deploy:** hosting only. **Why it won't lose data:** display only; the same read-only call as v723; the briefs index is a generated file.
 
 - **Dashboard fixes for foremen: the artifacts list is admins only, Upcoming's help line matches who can edit, the calendar's color line matches the key** · 'in-flight 2026-12-05' · 'SW v728' · 'OD_ARTIFACTS' · 'od-arts' · 'upEdit' · Koy (Dec 5, on the foreman dashboard guide): *"Fix all three"*. (1) Today's **Meeting and planning artifacts** fold (Koy's private claude.ai pages) shows only for admins ('odAdmin'); a foreman or junior foreman who opens the dashboard no longer sees it. (2) The Upcoming header says *tap a row to change its status, start date or GC request* only to someone who can ('upEdit': admins, not in Foreman view); everyone else reads *tap a row for its details*. (3) The Jobs › Calendar card's line reads *navy confirmed and booked in Simpro · charcoal confirmed, nobody booked · gray estimated · red Not ready* (it still said blue / red from before v727 round 3). Guide 'dashboard.html'. **Why it won't lose data:** display only; no write, field, rule or function changed.
 - **Friday strategy meeting changes: start calendar, on hold reads started, every verbal quote on Upcoming, 4-week no-update flag, Friday page is next week's prep, no auto-schedule, Sheets for every admin** · 'in-flight 2026-12-04' · 'SW v727' · 'src/startCal.js' · 'OdStartCal' · 'src/upcomingModel.js' · 'onHold' · 'stale' · 'weekNotes' · 'nextWeekRows' · 'claudeSheets listFor / planOnly' · Settled with Koy item by item at the Dec 4 Friday strategy meeting; mock-up claude.ai/artifact/P3n1SdnhJS5BMchJ19HFmh, then *"is there a way to show me like a realistic preview of what it actually would look like in the dashboard?"* **1 · On hold:** an Upcoming row whose rough or finish is already On Hold ('finishStatus' "waiting" / 'finishOnHold') reads **Started, on hold** and is never "Passed N d ago" (1260 Colton). **2 · Friday page:** opens on **This week's job notes** (gcLog notes, Talked to GC and GC requests on jobs and Upcoming rows, Monday to the meeting day, newest first; 'weekNotes'); the page is next week's prep. **3 · No update in 4 weeks:** 'lastTouched' also counts a job's daily updates; a row with nothing for 28+ days (or never) gets a **No update N wks** pill and the **No update 4+ wks** chip (a Simpro-only quote counts its last change in Simpro). **4 · Verbal wins:** every Simpro quote at Won - Verbal (status 428) is a row on the Upcoming list ('src: "simpro"'), with Add to Upcoming in its fold; the separate fold is gone. **5 · Start calendar** (Jobs › Calendar, on top, and the Friday page's Next week, opened on next week): every job on its confirmed or estimated start day as a skinny bar with number and name; a phase runs its hours ÷ 40 (4 × 10 h) in workdays, Mon–Thu, rounded up, holidays skipped; hours from 'settings/phaseHours' (rough / finish split) else the row's hours left, 1 day when none; **navy** confirmed and booked in Simpro (any booking on that job number from a week before the start, via getSimproSchedule for the weeks shown), **red** confirmed with nobody booked, **gray** estimated; on hold phases and return trips left off; passed starts and no-date counts under it; the old day grid of inspections, QC, Matterport and trips folds below. **Round 2** (Koy on the preview, Dec 4: *"The calendar needs to show all jobs, even the in-progress jobs"*, *"if there's a contractor request, it needs to be easier to see there"*, *"if ... we mark it as not ready for us to come, that needs to be super visible too"*): phases in progress run from today for their hours left (same ÷ 40, Mon–Thu, round up; counted as confirmed, so blue when booked and red when not; 1 day marked when the bid hours are used up; 'inProgressRows'); a bar whose job has a contractor request carries a white **GC M/D** badge, and a red **Not ready** badge when marked not ready, with the request and push-back in the bar's details; Upcoming rows with a request get a blue left band and a **Contractor wants us M/D** tag, not ready a red band, a red **Contractor: NOT READY** tag and the push-back in red; new **Contractor request** chip. **Round 3** (Koy, Dec 4: *"none of the colors should be the same"*): one color per status, shared by the calendar and Upcoming, with a key on each: navy confirmed and booked, charcoal confirmed nobody booked (was red; Koy 5:58pm: *"Just make not ready. Red. And make nobody booked something else."*), gray estimated, light blue quote ('quote' state), teal in progress booked ('ipbooked'), magenta in progress nobody booked ('ipunbooked'), purple contractor request badge / band, bright red not ready, slate started on hold, charcoal no foreman, pink no update 4+ wks, orange passed start; no yellow, brown or green. **Round 4** (Koy, Dec 4: *"there's been no update from like the GC or we haven't checked for an update from the GC ... Then it should flag it. We can either clear it and say we don't need to check right now, or we can check and get an update"*, *"just something to flag that it's been sitting for a while"*): the 4-week flag counts GC touches only ('gcTouched': Talked to GC, GC request, Checked with GC, Not needed right now, the board's last follow-up; daily updates and office notes don't), reads **No GC check N wks · worth a look**, and carries two buttons, **Checked with GC** and **Not needed right now** ('gcCheckPatch', new gcLog kinds 'check' / 'snooze', dated, either restarts the 4 weeks; Checked with GC also lists in This week's job notes). **Job sheet actions** (Koy, Dec 5: *"shoul be able to add return trip, co, and log inspection failure etc and have it show on the job card as if we did it there"*): the dashboard's job sheet has the rough (4-way) and final inspection target dates ('fourWayTargetDate' / 'finalInspectionTargetDate') and Pass / Fail through the job card's own patch, now one shared helper 'inspResultPatch' (the card's two rows call it too; 'insp-attempts-test' pins it), plus **+ Return trip**, **+ Change order**, **Inspections and punch** and **Open items**, which open the real JobDetail on the dashboard on that tab. **Archive** (Koy, Dec 5: *"make it so i can archive a gc note or job note etc"*): every entry in Notes and log (the one panel on the dashboard and the job card) has Archive / Unarchive ('archivePatch': 'archived' / 'archivedAt' / 'archivedBy' on the entry, never removed); archived entries fold under Archived and are left out of last touched, the 4-week clock and the week's job notes. The inspection and job-card buttons also show at the top of an Upcoming row's fold (Koy: *"i dont see any inspection anywhere"*), and Last touched no longer runs past the table. **Build list 1-6** (Koy, Dec 5: *"Build 1-6 first"*): (1) the Weekly Scramble's calendar fold and the Forecast's Calendar show 'OdStartCal' (view only; Koy: *"It's just a view. And then we'll schedule off of it ourselves."*); the crew calendar (Lineup, Book in Simpro) is no longer mounted, its code kept. (2) The Crew Planner is unreachable; commercial's Forecast opens on the start calendar with its own jobs ('division' prop; 'inProgressRows' takes it). (3) Quote → job: the pull reads Simpro's 'JobNo' and 'ArchiveReason' ('functions/upcomingPull.js'); 'quoteOutcome': JobNo = converted; lost only for reasons 1, 4, 5, 6, 17; any other archive stays on the list tagged. **From Simpro: quotes to close out** above the list: **Make it job #N** (blankJob + 'linkPlan.create': the Simpro number, name, foreman, start, GC, photos, GC request, notes and log, 'simproQuoteNo') or **Merge into job #N** when the app already has it (fills only what's blank, never overwrites; the board row hides so it shows once), **Move to closed** for a loss; the row leaves Upcoming for 'settings/upcoming_jobs.closed' (**Closed quotes** fold) and its job leaves the Simpro inbox; the inbox also hides any job an Upcoming quote became ('linkedJobNos'), so nothing comes in twice. Live case: #2691 Peterson Residence - Midway → job #1456. (4) **Archive job** on the job sheet (asks first, lists open punch / COs / trips; '{archived, archivedAt, archivedBy}', Duet's reversible shape) and **Archived jobs** with Unarchive. (5) Denied change orders fold under a closed list on the job card. (6) Foremen and junior foremen ('title' foreman / jrforeman) open /dashboard ('canOpenDashPage'), always in Foreman view, without Goals, Sheets, Crew stats, Claude and Automations; every admin-only action keeps 'canOpenDash' / admin. Deploy-functions adds upcomingPullDaily,upcomingPullNow. **6 · Auto-schedule removed:** the crew calendar's guesses never show and the switch is gone; the Friday page shows the start calendar, not the crew calendar; the Forecast tab's line no longer mentions it. **7 · Next week:** the Friday page's Schedule next week and Starts next week are one section ('nextWeekRows': a booked job's start joins its row as "Starts · Rough"; unbooked starts first, tagged Starts or Starts · AT RISK); items added under Starts show under Next week; the layout change is applied in the app and in 'functions/meetingItems.js' DEFAULT_LAYOUT. **8 · Return trips:** approved change orders not converted to a trip are no longer listed or flagged (prefill 'functions/strategyMeeting.js' and the page both drop 'co_' rows and the Top of the meeting line). **9 · Sheets:** its own sidebar section on every admin's dashboard (hidden in Foreman view); 'claudeSheets' list is open to any admin (live PIN) and returns the shared links only, Koy all; Koy marks a link **Only me** / **Share with admins** ('action: "only"'); until marked, a name with bonus, profit share or personal stays his; only Koy adds, renames or removes. Tests: 'scripts/start-cal-test.js' (new), 'scripts/upcoming-model-test.js' (+6), 'scripts/strategy-meeting-test.js' (+4), 'scripts/claude-sheets-test.js' (+1), now all in prebuild. Guides 'dashboard.html', 'meetings.html'. **Deploy:** hosting and 'Deploy-functions: claudeSheets,meetingsApi,strategyMeetingPrefill'. **Why it won't lose data:** display only on the dashboard; the one new saved field is 'only' on a Sheets link (server-only doc, written only by Koy through the callable); meeting items under Starts keep their section and show under Next week; nothing writes to Simpro, no job field or stage changes, no rule change.

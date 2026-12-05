@@ -8079,6 +8079,87 @@ exports.claudeReports = functions.https.onCall(async (data) => {
   return { ok: true, isAdmin, reports: _claudeReports.buildList(snap.docs.map(d => [d.id, d.data()]), { isAdmin, includeArchived: false }) };
 });
 
+// ─── Pull from Simpro: bring a whole report up to date (SW v729) ───────────────
+// Koy, 2026-12-04: "when i pull a new report on jobs tab i want the whole report brought up to date". Admins only
+// (live PIN). Reads the report's job live from Simpro (pcJob, the Job Costs tab's own read, saved to phaseCostsState
+// like getJobCostsLive) and from Command Center (jobs/<id>), has Claude rewrite the report from those fresh facts
+// (functions/reportRefresh.js), and files it as the next version through reports.js planFile's own checks: a report
+// that isn't owners-only gets no dollar figures in its facts and is refused if the rewrite still has a money line.
+// The version it replaces is kept in claude_reports/<id>/versions/<n> (server-only). Takes about a minute or two.
+const _reportRefresh = require("./reportRefresh.js");
+const REPORT_MODEL = "claude-opus-5-5";
+async function callClaudeReport({ system, user }) {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) throw new Error("ANTHROPIC_API_KEY not configured");
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-beta": "server-side-fallback-2026-07-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: REPORT_MODEL, max_tokens: 16000, output_config: { effort: "medium" }, fallbacks: "default",
+      system, messages: [{ role: "user", content: user }] }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    functions.logger.warn("[refreshReport] API error", { status: r.status, error: data && data.error });
+    throw new Error((data && data.error && data.error.message) || `Claude API ${r.status}`);
+  }
+  if (data.stop_reason === "refusal") throw new Error("Claude declined to rewrite this report.");
+  if (data.stop_reason === "max_tokens") throw new Error("The rewrite ran too long. Nothing was changed.");
+  return (data.content || []).filter(b => b && b.type === "text").map(b => b.text || "").join("").trim();
+}
+exports.refreshReport = functions
+  .runWith({ timeoutSeconds: 300, memory: "512MB", secrets: ["ANTHROPIC_API_KEY"] })
+  .https.onCall(async (data) => {
+    const user = await requireMember(data);
+    if (gcAdminAccessOf(user) !== "admin") throw new functions.https.HttpsError("permission-denied", "Only admins bring reports up to date.");
+    const id = String((data && data.id) || "");
+    if (!/^rep_[A-Za-z0-9_-]{6,48}$/.test(id)) throw new functions.https.HttpsError("invalid-argument", "Bad report id.");
+    const ref = db.collection("claude_reports").doc(id);
+    const s0 = await ref.get();
+    const rep = s0.exists ? s0.data() : null;
+    if (!rep || rep.archived) return { ok: false, refused: "That report isn't there any more." };
+    const no = String(rep.jobNo || "").replace(/^#/, "");
+    const js = rep.jobId ? await db.collection("jobs").doc(String(rep.jobId)).get() : null;
+    const job = js && js.exists ? ((js.data() || {}).data || null) : null;
+    if (!job) return { ok: false, refused: "The report's job isn't in Command Center any more, so it can't be brought up to date." };
+    if (!/^\d{1,6}$/.test(no)) return { ok: false, refused: "The report has no Simpro job number." };
+    const nowIso = new Date().toISOString();
+    // Live Simpro job costs (same as getJobCostsLive), saved for the Job Costs tab too.
+    const pref = db.collection(PC_STATE).doc(no);
+    const ps = await pref.get(); const prev = ps.exists ? ps.data() : null;
+    const meta = (prev && prev.meta) || { no };
+    let live;
+    try { live = await pcJob({ ...meta, no }, prev); }
+    catch (e) { functions.logger.warn("[refreshReport] Simpro read failed", { id, no, error: e.message }); return { ok: false, refused: "Couldn't read the job from Simpro just now. Nothing was changed. Try again in a minute." }; }
+    await pref.set({ at: nowIso, meta, row: live.row, ccs: live.ccs, cache: live.cache });
+    const meta2 = _claudeReports.buildList([[id, rep]], { isAdmin: true, includeArchived: true })[0] || {};
+    const factsText = _reportRefresh.facts(job, live, { ownersOnly: !!rep.ownersOnly, nowIso });
+    const pr = _reportRefresh.prompts({ ...meta2, content: rep.content, version: rep.version }, factsText, nowIso);
+    let plan = null, lastRefusal = "";
+    for (let attempt = 0; attempt < 2 && !(plan && plan.doc); attempt++) {
+      let text;
+      try { text = _reportRefresh.clean(await callClaudeReport(attempt ? { system: pr.system + "\nYour last draft was refused: " + lastRefusal + " Fix that.", user: pr.user } : pr)); }
+      catch (e) { functions.logger.warn("[refreshReport] rewrite failed", { id, error: e.message }); return { ok: false, refused: `Couldn't rewrite the report: ${e.message}. Nothing was changed.` }; }
+      if (!text) { lastRefusal = "It was empty."; continue; }
+      plan = _claudeReports.planFile({ jobId: String(rep.jobId), type: rep.type, title: rep.title, content: text, ownersOnly: !!rep.ownersOnly, forWho: rep.forWho || "", key: id.slice(4) },
+        { simproNo: job.simproNo, name: job.name }, rep, nowIso);
+      if (plan.refused) { lastRefusal = plan.refused; plan = null; }
+    }
+    if (!plan || !plan.doc || plan.id !== id) return { ok: false, refused: `The rewrite didn't pass the report checks (${lastRefusal || "unknown"}). Nothing was changed.` };
+    const doc = { ...plan.doc, filedBy: `Pull from Simpro (${String(user.name || "admin").slice(0, 60)})`, refreshedAt: nowIso, refreshedFromVersion: rep.version || 1 };
+    let clash = false;
+    await db.runTransaction(async (tx) => {
+      const cur = await tx.get(ref);
+      const c = cur.exists ? cur.data() : null;
+      if (!c || (c.version || 1) !== (rep.version || 1) || c.content !== rep.content) { clash = true; return; }
+      tx.set(ref.collection("versions").doc(String(rep.version || 1)), { ...c, keptAt: nowIso, keptBecause: "pulled from Simpro" });
+      tx.set(ref, { ...doc, shareOff: !!c.shareOff, shareOffAt: c.shareOffAt || "" });
+    });
+    if (clash) return { ok: false, refused: "Someone else updated this report while it was being rewritten. Nothing was changed; open it again to see the newer one." };
+    const fresh = await ref.get();
+    functions.logger.info("[refreshReport] updated", { id, no, from: rep.version || 1, to: doc.version, by: user.name || "" });
+    return { ok: true, at: nowIso, ..._claudeReports.buildOne(id, fresh.data(), { isAdmin: true }) };
+  });
+
 // ─── Automations + Needs you in the Claude tab (SW v633) ──────────────────────
 // Koy, 2026-11-12: every automation listed in the dashboard's Claude section, and
 // "be able to click on what on see, see all of it. So I can work in one spot";
