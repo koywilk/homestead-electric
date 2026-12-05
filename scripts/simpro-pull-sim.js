@@ -5,6 +5,14 @@
 // removed, receipt = Picked Up once, and the app's save keeps a card the server added.
 "use strict";
 const assert = require("assert");
+// The fixtures are dated October 2026 and the pull only reads 45 days back, so on the real clock this sim started
+// failing on 2026-12-05 (Oct 20 + 45 days). Run it on a fixed clock inside the window the fixtures were written for;
+// time still moves forward from there so fresh stamps stay ordered.
+{
+  const RealDate = Date, T0 = RealDate.now(), FIXED = RealDate.parse("2026-11-20T18:00:00.000Z");
+  const now = () => FIXED + (RealDate.now() - T0);
+  global.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [now()])); } static now() { return now(); } };
+}
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");

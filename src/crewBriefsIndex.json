@@ -1,5 +1,61 @@
 [
  {
+  "v": 727,
+  "heads": [
+   {
+    "h": "REMOVED",
+    "first": "**The auto-schedule** on the crew calendar, and its \"Show the old auto-schedule's guesses\" switch."
+   }
+  ],
+  "items": [
+   {
+    "h": "DASHBOARD",
+    "t": "Start calendar",
+    "d": "Jobs, Calendar now opens on every job on its start day as a thin bar. Every status has its own color, with a key above it: navy is confirmed and booked in Simpro, red is confirmed with nobody booked, "
+   },
+   {
+    "h": "DASHBOARD",
+    "t": "On hold reads on hold",
+    "d": "A job whose rough or finish is On Hold shows \"Started, on hold\" in Upcoming, not \"Passed\"."
+   },
+   {
+    "h": "DASHBOARD",
+    "t": "Every verbal win is on Upcoming",
+    "d": "Every Simpro quote marked Won - Verbal is a row now. Tap one that isn't on the board yet to add it."
+   },
+   {
+    "h": "DASHBOARD",
+    "t": "No update in 4 weeks",
+    "d": "Upcoming rows with no note, GC request or daily update in 4 weeks get a \"No update\" tag, and a chip lists them."
+   },
+   {
+    "h": "DASHBOARD",
+    "t": "Contractor requests stand out",
+    "d": "On Upcoming, a request gets a purple band and tag; not ready gets a black band and NOT READY. On hold is slate, no GC check in 4 weeks is pink (with Checked with GC / Not needed right now buttons), a "
+   },
+   {
+    "h": "DASHBOARD",
+    "t": "Sheets for every admin",
+    "d": "Sheets has its own spot in the sidebar. Koy's bonus and personal sheets stay his."
+   },
+   {
+    "h": "FRIDAY STRATEGY",
+    "t": "This week's job notes",
+    "d": "come first, then Next week: what starts and what's booked, in one list, with the start calendar."
+   },
+   {
+    "h": "FRIDAY STRATEGY",
+    "t": "Return trips",
+    "d": "list a change order only once it's converted to a trip."
+   },
+   {
+    "h": "REMOVED",
+    "t": "The auto-schedule",
+    "d": "on the crew calendar, and its \"Show the old auto-schedule's guesses\" switch."
+   }
+  ]
+ },
+ {
   "v": 725,
   "heads": [],
   "items": [
@@ -311,17 +367,6 @@
     "h": "OFFICE (HOME RUNS)",
     "t": "Import appliances is safe to press again",
     "d": "When the appliance sheet gets new rows, press Import appliances again: it adds only the new ones and never a second copy of a home run that's already there. That keeps copies off the FieldInk plan too"
-   }
-  ]
- },
- {
-  "v": 703,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (TOOLS)",
-    "t": "Appliance Loads knows what's already in Home Runs",
-    "d": "If a job's Home Runs has a run with the same name as the appliance (like after Import appliances to Home Runs), it shows IN CC right away. No more tapping Yes, same on every row or waiting for the wee"
    }
   ]
  }

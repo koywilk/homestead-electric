@@ -54629,15 +54629,15 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
 // rough / finish split (settings/phaseHours), else the job's or quote's hours left; bookings from Simpro's schedule
 // (getSimproSchedule, read only) for the weeks shown. Pure half: src/startCal.js. Read only: nothing here writes.
 // v727 round 3 (Koy, Dec 4: "none of the colors should be the same"): one color per status, shared with the Upcoming
-// list. [label, fill, text]. Contractor request (violet #6D4AE0) and not ready (black #1C2029) are badges on the bar,
+// list. [label, fill, text]. Contractor request (violet #6D4AE0) and not ready (bright red #E02424, Koy 12/4 5:58pm) are badges on the bar,
 // on hold (slate) and no update 4+ wks (pink) live on Upcoming; none reuse a bar color. No yellow, brown or green.
 // Upcoming filter chips use the same key (v727 round 3).
-const UP_CHIP_C = { quotes: "#7DB8EA", verbal: "#7DB8EA", gcreq: "#6D4AE0", notready: "#1C2029", nofm: "#C43B3B", stale: "#F4A7C8", hold: "#5B6B84" };
-const UP_KEY = [["Confirmed", "#1E4FAF"], ["Estimated", "#A9B2BE"], ["Passed, not started", "#E8590C"], ["Quote", "#7DB8EA"],
-  ["Contractor request", "#6D4AE0"], ["Contractor not ready", "#1C2029"], ["Started, on hold", "#5B6B84"], ["No GC check 4+ wks", "#F4A7C8"], ["No foreman", "#C43B3B"]];
+const UP_CHIP_C = { quotes: "#7DB8EA", verbal: "#7DB8EA", gcreq: "#6D4AE0", notready: "#E02424", nofm: "#2B2F3A", stale: "#F4A7C8", hold: "#5B6B84" };
+const UP_KEY = [["Confirmed", "#1E4FAF"], ["Estimated", "#A9B2BE"], ["Passed, not started", "#F2811D"], ["Quote", "#7DB8EA"],
+  ["Contractor request", "#6D4AE0"], ["Contractor not ready", "#E02424"], ["Started, on hold", "#5B6B84"], ["No GC check 4+ wks", "#F4A7C8"], ["No foreman", "#2B2F3A"]];
 const STC_STATE = {
   booked: ["Confirmed, booked in Simpro", "#1E4FAF", "#fff"],
-  unbooked: ["Confirmed, nobody booked", "#C43B3B", "#fff"],
+  unbooked: ["Confirmed, nobody booked", "#2B2F3A", "#fff"],   // Koy, Dec 4 5:58pm: "make nobody booked something else" (red is Not ready now)
   ipbooked: ["In progress, booked", "#127A90", "#fff"],
   ipunbooked: ["In progress, nobody booked", "#B0307A", "#fff"],
   est: ["Estimated date", "#A9B2BE", "#1C2029"],
@@ -54696,10 +54696,10 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
         .stc .stc-bar{all:unset;box-sizing:border-box;cursor:pointer;margin:0 3px;height:20px;border-radius:5px;padding:0 7px;font-size:12px;font-weight:700;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}
         .stc .stc-gc,.stc .stc-ip{display:inline-block;margin-right:6px;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:800;line-height:15px;vertical-align:1px}
         .stc .stc-gc{background:#6D4AE0;color:#fff;box-shadow:0 0 0 1.5px #fff}
-        .stc .stc-gc.no{background:#1C2029;color:#fff;box-shadow:0 0 0 1.5px #fff}
+        .stc .stc-gc.no{background:#E02424;color:#fff;box-shadow:0 0 0 1.5px #fff;font-weight:900}
         .stc .stc-ip{background:rgba(255,255,255,.28);color:inherit}
         .stc .stc-bar.est .stc-ip,.stc .stc-bar.quote .stc-ip{background:rgba(27,33,45,.12)}
-        .stc .stc-gcl{font-weight:700;color:#6D4AE0}.stc .stc-gcl.no{color:#1C2029;font-weight:800}
+        .stc .stc-gcl{font-weight:700;color:#6D4AE0}.stc .stc-gcl.no{color:#E02424;font-weight:800}
         .stc .stc-lg .stc-gc{margin-right:4px}
         .stc .stc-bar.cont{border-top-left-radius:0;border-bottom-left-radius:0;margin-left:0}
         .stc .stc-bar.more{border-top-right-radius:0;border-bottom-right-radius:0;margin-right:0}
@@ -57598,9 +57598,9 @@ function odDashCss() {
         .odash .od-table.upc .dim{color:var(--cdim);font-weight:500}
         .odash .od-table.upc small.who{display:block;color:var(--cink);font-size:12px}.odash .od-table.upc small.who em{font-style:normal;color:var(--cdim);font-size:11px}
         .odash .od-table.upc small.pill2{display:inline-block;width:max-content;margin-top:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800}
-        .odash .od-table.upc small.pill2.est{background:rgba(169,178,190,.35);color:#3D4452}.odash .od-table.upc small.pill2.ok{background:rgba(37,99,201,.16);color:${OD_B}}.odash .od-table.upc small.pill2.past{background:#E8590C;color:#fff}
+        .odash .od-table.upc small.pill2.est{background:rgba(169,178,190,.35);color:#3D4452}.odash .od-table.upc small.pill2.ok{background:rgba(37,99,201,.16);color:${OD_B}}.odash .od-table.upc small.pill2.past{background:#F2811D;color:#1C2029}
         .odash .od-upfm{width:100%;border:1px solid var(--cline);background:var(--card);border-radius:999px;padding:6px 10px;font:inherit;font-size:12.5px;font-weight:700;color:var(--cink);cursor:pointer;color-scheme:light}
-        .odash .od-upfm.none{color:${OD_R};border-color:rgba(196,59,59,.45);background:rgba(196,59,59,.06)}
+        .odash .od-upfm.none{color:#2B2F3A;border-color:rgba(43,47,58,.5);background:rgba(43,47,58,.07)}
         .odash .od-upfm:focus-visible{outline:2px solid var(--o);outline-offset:2px}
         /* v722 Upcoming view: six columns that wrap instead of scrolling sideways, the inline job panel, Add job, folds. */
         .odash .od-table.upc.up2{min-width:0}
@@ -57617,13 +57617,14 @@ function odDashCss() {
         .odash .od-table small.pill2.hold,.odash .od-table small.pill2.stale{display:inline-block;width:max-content;margin-top:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:${OD_SLATE};color:#fff}
         .odash .od-table small.pill2.stale{background:#F4A7C8;color:#1C2029}
         .odash .od-table.upc .tr.gcreq{box-shadow:inset 4px 0 0 #6D4AE0;background:rgba(109,74,224,.06)}
-        .odash .od-table.upc .tr.gcno{box-shadow:inset 4px 0 0 #1C2029;background:rgba(28,32,41,.07)}
+        .odash .od-table.upc .tr.gcno{box-shadow:inset 4px 0 0 #E02424;background:rgba(224,36,36,.07)}
         .odash .od-table.upc small.gctag{display:inline-block;width:max-content;margin-bottom:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:#6D4AE0;color:#fff}
-        .odash .od-table.upc small.gctag.no{background:#1C2029}
-        .odash .od-table.upc b.gcw{color:#6D4AE0}.odash .od-table.upc b.gcw.no{color:#1C2029}
+        .odash .od-table.upc small.gctag.no{background:#E02424}
+        .odash .od-table.upc b.gcw{color:#6D4AE0}.odash .od-table.upc b.gcw.no{color:#E02424}
         .odash .od-table.upc small.pill2.gcok{background:rgba(109,74,224,.14);color:#4B2FB8}
-        .odash .od-table.upc small.pill2.gcnot{background:#1C2029;color:#fff}
-        .odash .od-table.upc small.gcpb{color:#1C2029;font-weight:700}
+        .odash .od-table.upc small.pill2.gcnot{background:#E02424;color:#fff}
+        .odash .od-table.upc small.gcpb{color:#E02424;font-weight:700}
+        .odash .od-table.upc .nofm{color:#2B2F3A;font-weight:800}
         .odash .up-gcchk{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
         .odash .up-gcchk button{border:1px solid rgba(214,96,155,.45);background:#fff;color:#1C2029;border-radius:999px;padding:2px 8px;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
         .odash .up-gcchk button:hover{background:rgba(244,167,200,.25)}
@@ -58752,7 +58753,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                       <option value="">No foreman</option>
                       {upOpts(r.foreman).map(n => <option key={n} value={n}>{n}</option>)}
                     </select>
-                  : (r.foreman ? <b>{r.foreman}</b> : <span className="red">No foreman</span>)}
+                  : (r.foreman ? <b>{r.foreman}</b> : <span className="nofm">No foreman</span>)}
                   {r.booked ? <small>{r.booked}</small> : null}</span>
                 <span className="c">{upGc(r)}</span>
                 <span className="c">{r.last && r.last.date ? <>{odShort(r.last.date)}<small>{r.last.what}</small></> : <span className="dim">—</span>}
