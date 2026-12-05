@@ -54634,7 +54634,7 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
 // Upcoming filter chips use the same key (v727 round 3).
 const UP_CHIP_C = { quotes: "#7DB8EA", verbal: "#7DB8EA", gcreq: "#6D4AE0", notready: "#1C2029", nofm: "#C43B3B", stale: "#F4A7C8", hold: "#5B6B84" };
 const UP_KEY = [["Confirmed", "#1E4FAF"], ["Estimated", "#A9B2BE"], ["Passed, not started", "#E8590C"], ["Quote", "#7DB8EA"],
-  ["Contractor request", "#6D4AE0"], ["Contractor not ready", "#1C2029"], ["Started, on hold", "#5B6B84"], ["No update 4+ wks", "#F4A7C8"]];
+  ["Contractor request", "#6D4AE0"], ["Contractor not ready", "#1C2029"], ["Started, on hold", "#5B6B84"], ["No GC check 4+ wks", "#F4A7C8"]];
 const STC_STATE = {
   booked: ["Confirmed, booked in Simpro", "#1E4FAF", "#fff"],
   unbooked: ["Confirmed, nobody booked", "#C43B3B", "#fff"],
@@ -56848,7 +56848,7 @@ const UP_PANEL_CSS = `
 .upn .src{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:800;color:var(--udim);background:var(--uin);border-radius:999px;padding:0 7px}
 .upn .dim{color:var(--udim);font-size:12.5px}
 `;
-const UP_KIND_LABEL = { request: "GC request", note: "Note", contact: "Talked to GC", change: "Changed" };
+const UP_KIND_LABEL = { request: "GC request", note: "Note", contact: "Talked to GC", change: "Changed", check: "Checked with GC", snooze: "Not needed right now" };
 // rec: the job or the Upcoming board row. isJob: rec is a job (status fields exist). phase: "rough" | "finish".
 // showStart: the status-and-start box (off on the job card, which has its own). onPatch(patch, label).
 function UpPanel({ rec, isJob, phase, canEdit, canGc, by, src, onPatch, showStart = true, showStatus = true, wide = false, style = null }) {
@@ -57623,6 +57623,9 @@ function odDashCss() {
         .odash .od-table.upc small.pill2.gcok{background:rgba(109,74,224,.14);color:#4B2FB8}
         .odash .od-table.upc small.pill2.gcnot{background:#1C2029;color:#fff}
         .odash .od-table.upc small.gcpb{color:#1C2029;font-weight:700}
+        .odash .up-gcchk{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+        .odash .up-gcchk button{border:1px solid rgba(214,96,155,.45);background:#fff;color:#1C2029;border-radius:999px;padding:2px 8px;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+        .odash .up-gcchk button:hover{background:rgba(244,167,200,.25)}
         .odash .up-key{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--cdim);padding:2px 2px 6px}
         .odash .up-key span{display:inline-flex;align-items:center;gap:5px}.odash .up-key i{width:16px;height:8px;border-radius:3px;display:inline-block}
         .odash .up-sq{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px;color:var(--cink);padding:4px 2px}
@@ -58575,6 +58578,16 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           onPatch={(p, label) => { writeJob(r.j, p, label); trackDash("dash_up_save", { kind: "job" }); }}/>
       : <UpPanel key={r.key} rec={r.u} isJob={false} phase="rough" wide canEdit={upEdit && canManageUpcoming && !!onUpdateUpcoming} canGc={upEdit && canManageUpcoming && !!onUpdateUpcoming} by={upBy} src="dashboard"
           onPatch={(p, label) => { if (!onUpdateUpcoming) return; onUpdateUpcoming(r.u.id, p); toast.success(label); trackDash("dash_up_save", { kind: "board" }); }}/>;
+    // v727 round 4 (Koy, Dec 4): the 4-week flag's two buttons. A dated log entry on the job or board row; both restart
+    // the 4 weeks. Same writers as the row's panel.
+    const gcCheckOk = (r) => upEdit && (r.src === "job" || (r.src === "board" && canManageUpcoming && !!onUpdateUpcoming));
+    const gcCheck = (r, kind) => {
+      const rec = r.src === "job" ? r.j : r.u, p = UpModel.gcCheckPatch(rec, { kind, by: upBy, src: "dashboard" });
+      if (p.error) { toast.error(p.error); return; }
+      const label = `${r.no ? "#" + r.no + " · " : ""}${r.name}: ${UpModel.GC_CHECK_TEXT[kind]}`;
+      if (r.src === "job") writeJob(r.j, p, label); else { onUpdateUpcoming(r.u.id, p); toast.success(label); }
+      trackDash("dash_up_gccheck", { kind });
+    };
     const flipUp = (k) => { setUpOpen(cur => cur === k ? "" : k); trackDash("dash_tap", { list: "upcoming-row", tab }); };
     // Return trips and quick jobs open the job's own sheet (its status, return trips and GC panel live there).
     const tapUp = (r) => { if (r.src === "rt" || r.src === "quick") { openJob(r.j); trackDash("dash_tap", { list: "upcoming-" + r.src, tab }); } else flipUp(r.key); };
@@ -58741,7 +58754,10 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                   {r.booked ? <small>{r.booked}</small> : null}</span>
                 <span className="c">{upGc(r)}</span>
                 <span className="c">{r.last && r.last.date ? <>{odShort(r.last.date)}<small>{r.last.what}</small></> : <span className="dim">—</span>}
-                  {r.stale ? <small className="pill2 stale">{r.quiet == null ? "No update yet" : `No update ${Math.floor(r.quiet / 7)} wks`}</small> : null}</span>
+                  {r.stale ? <small className="pill2 stale" title="No GC update or check in 4+ weeks. Worth a look.">{r.quiet == null ? "No GC check yet · worth a look" : `No GC check ${Math.floor(r.quiet / 7)} wks · worth a look`}</small> : null}
+                  {r.stale && gcCheckOk(r) ? <span className="up-gcchk" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+                    <button type="button" onClick={() => gcCheck(r, "check")}>Checked with GC</button>
+                    <button type="button" onClick={() => gcCheck(r, "snooze")}>Not needed right now</button></span> : null}</span>
               </div>
               {open && <div className="upx">{r.src === "simpro" ? simproPanel(r) : upPanelFor(r)}{r.src === "job" && onSelectJob ? <button type="button" className="up-add" onClick={() => goApp(r.j)}>Open the job card</button> : null}</div>}
             </Fragment>); })}

@@ -428,7 +428,7 @@ function parkedRows(jobs, cal) {
 }
 // v727: the week's job notes, as typed on the dashboard's Jobs tab (the Upcoming job panel's Add note, Talked to GC and GC
 // requests: gcLog on a job or an Upcoming board row), Monday through the meeting day. Status / date changes are left out.
-const NOTE_KIND = { note: "Note", contact: "Talked to GC", request: "GC request" };
+const NOTE_KIND = { note: "Note", contact: "Talked to GC", request: "GC request", check: "Checked with GC" };
 function weekNotes(jobs, upcoming, dateYmd) {
   const day = parseYmd(dateYmd || ymd(new Date())), from = ymd(weekStart(day)), to = ymd(day);
   const out = [];

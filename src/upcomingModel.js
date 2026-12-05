@@ -148,6 +148,16 @@ function notePatch(rec, { kind = "note", text, by, src, now = new Date() }) {
   if (!t) return { error: "Write the note first." };
   return { gcLog: capLog([...(Array.isArray(rec && rec.gcLog) ? rec.gcLog : []), logEntry({ kind: kind === "contact" ? "contact" : "note", text: t, by, src, now })]) };
 }
+// v727 round 4 (Koy, Dec 4: "there's been no update from like the GC or we haven't checked for an update from the GC
+// ... Then it should flag it. We can either clear it and say we don't need to check right now, or we can check and get
+// an update"). The two buttons on the 4-week flag: "check" = Checked with GC, "snooze" = Not needed right now. Both
+// are dated log entries, and both restart the 4 weeks.
+const GC_CHECK_TEXT = { check: "Checked with GC", snooze: "Not needed right now" };
+function gcCheckPatch(rec, { kind, text = "", by, src, now = new Date() }) {
+  if (kind !== "check" && kind !== "snooze") return { error: "Pick Checked with GC or Not needed right now." };
+  const t = String(text || "").trim();
+  return { gcLog: capLog([...(Array.isArray(rec && rec.gcLog) ? rec.gcLog : []), logEntry({ kind, text: t ? `${GC_CHECK_TEXT[kind]}: ${t}` : GC_CHECK_TEXT[kind], by, src, now })]) };
+}
 // A change made from the panel (status, date, foreman) also lands in the log, dated, so both places show it.
 function changeEntry(rec, { text, by, src, now = new Date() }) {
   return { gcLog: capLog([...(Array.isArray(rec && rec.gcLog) ? rec.gcLog : []), logEntry({ kind: "change", text, by, src, now })]) };
@@ -156,7 +166,7 @@ function changeEntry(rec, { text, by, src, now = new Date() }) {
 function lastTouched(rec) {
   const log = Array.isArray(rec && rec.gcLog) ? rec.gcLog : [];
   const newest = log.reduce((m, e) => (e && e.at && (!m || e.at >= m.at) ? e : m), null);
-  let out = newest ? { date: toDate(newest.at.slice(0, 10)), what: newest.kind === "request" ? "GC request" : newest.kind === "contact" ? "Talked to GC" : newest.kind === "change" ? "Changed" : "Note" } : null;
+  let out = newest ? { date: toDate(newest.at.slice(0, 10)), what: newest.kind === "request" ? "GC request" : newest.kind === "contact" ? "Talked to GC" : newest.kind === "change" ? "Changed" : GC_CHECK_TEXT[newest.kind] || "Note" } : null;
   // v727: a job's own daily updates count as an update too (the crew's Rough / Finish updates on the job card).
   ["roughUpdates", "finishUpdates"].forEach(k => (Array.isArray(rec && rec[k]) ? rec[k] : []).forEach(u => {
     const d = u && toDate(String(u.createdAt || u.date || "").slice(0, 10) || u.date);
@@ -166,7 +176,20 @@ function lastTouched(rec) {
   const fu = toDate(rec && rec.lastFollowUp);
   return fu ? { date: fu, what: "Follow-up" } : { date: null, what: "" };
 }
-// v727 (Friday strategy meeting, Dec 4): flag a job with no update in 4 weeks (or none ever).
+// The 4-week flag's clock (v727 round 4): the newest GC touch only. Talked to GC, a GC request, Checked with GC or
+// Not needed right now on the record, or the board row's last follow-up. Daily updates and office notes don't count.
+const GC_TOUCH_KINDS = ["contact", "request", "check", "snooze"];
+function gcTouched(rec) {
+  const log = (Array.isArray(rec && rec.gcLog) ? rec.gcLog : []).filter(e => e && e.at && GC_TOUCH_KINDS.includes(e.kind));
+  const newest = log.reduce((m, e) => (!m || e.at >= m.at ? e : m), null);
+  let out = newest ? { date: toDate(String(newest.at).slice(0, 10)), what: newest.kind === "request" ? "GC request" : newest.kind === "contact" ? "Talked to GC" : GC_CHECK_TEXT[newest.kind] } : null;
+  const asked = rec && rec.gcRequest && toDate(String(rec.gcRequest.askedAt || "").slice(0, 10));
+  if (asked && (!out || !out.date || asked > out.date)) out = { date: asked, what: "GC request" };
+  const fu = toDate(rec && rec.lastFollowUp);
+  if (fu && (!out || !out.date || fu > out.date)) out = { date: fu, what: "Follow-up" };
+  return out || { date: null, what: "" };
+}
+// v727 (Friday strategy meeting, Dec 4): flag a job with no GC update or check in 4 weeks (or none ever).
 const STALE_DAYS = 28;
 function staleDays(last, now) {
   if (!last || !last.date) return null;
@@ -243,7 +266,7 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
       name: convertedJob && convertedJob.name ? convertedJob.name : rowTitle(u.name), gc: u.customer || (q && q.gc) || "",
       kind, simproStatus: q ? q.status : sj ? sj.status : "", phase: "rough", statusVal: "", start, confirmed: !!(u.startConfirmed && start),
       hrsLeft: hrs, total: total == null ? null : total, foreman: String(u.foreman || "").trim(), notes: u.notes || "",
-      gcRequest: u.gcRequest || null, gcLog: Array.isArray(u.gcLog) ? u.gcLog : [], last: lastTouched(u),
+      gcRequest: u.gcRequest || null, gcLog: Array.isArray(u.gcLog) ? u.gcLog : [], last: lastTouched(u), gcLast: gcTouched(u),
     });
   });
   (jobs || []).forEach(j => {
@@ -258,7 +281,7 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
       onHold: String(j[ph + "Status"] || "") === "waiting" || !!j[ph + "OnHold"],
       hrsLeft: sj && sj.hrsEst != null ? Math.round((sj.hrsEst - (sj.hrsUsed || 0)) * 10) / 10 : null, total: sj ? sj.total : null,
       foreman: String(j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "",
-      gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j),
+      gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j), gcLast: gcTouched(j),
     });
   });
   // Quick jobs not started yet, and every open return trip (Koy 2026-12-04: "i dont see any return trips ... those
@@ -277,7 +300,7 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
         key: "q" + j.id, src: "quick", u: null, j, no, fromQuote: "", name: String(j.name || "").trim(), gc: String(j.gc || "").trim(),
         kind: "quick", simproStatus: sj ? sj.status : "", phase: "quick", statusVal: String(j.quickJobStatus || ""), start: st, confirmed: !!(st && j.quickJobStatus === "scheduled"),
         hrsLeft: sj && sj.hrsEst != null ? Math.round((sj.hrsEst - (sj.hrsUsed || 0)) * 10) / 10 : null, total: sj ? sj.total : null,
-        foreman: String(j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "", gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j),
+        foreman: String(j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "", gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j), gcLast: gcTouched(j),
       });
     }
     (Array.isArray(j.returnTrips) ? j.returnTrips : []).forEach((rt, i) => {
@@ -308,7 +331,7 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
     r.over = r.hrsLeft != null && r.hrsLeft < 0;
     r.onHold = !!r.onHold;
     r.passed = !r.onHold && !!(r.start && r.start < new Date(now.getFullYear(), now.getMonth(), now.getDate()));
-    r.quiet = r.kind === "rt" ? null : staleDays(r.last, now);
+    r.quiet = r.kind === "rt" ? null : staleDays(r.gcLast || r.last, now);
     r.stale = r.kind !== "rt" && (r.quiet == null || r.quiet >= STALE_DAYS);
     r.booked = bookedText(P.booked, r.foreman, r.no, !!(pull && pull.booked));
     r.wantsOn = r.gcRequest ? toDate(r.gcRequest.wantsOn) : null;
@@ -337,7 +360,7 @@ const FILTERS = [
   ["nofm", "No foreman", r => !r.foreman],
   ["rt", "Return trips", r => r.kind === "rt"],
   ["quick", "Quick jobs", r => r.kind === "quick"],
-  ["stale", "No update 4+ wks", r => !!r.stale],
+  ["stale", "No GC check 4+ wks", r => !!r.stale],
   ["hold", "On hold", r => !!r.onHold],
 ];
 
@@ -357,6 +380,6 @@ function crewUpcoming(rows, people) {
 
 module.exports = {
   UP_STATUSES, statusLabel, sameName, rowNo, rowTitle, toDate, ymd, mdy, short, sizeBand, phaseOf, startOf,
-  statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, lastTouched,
+  statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, lastTouched, gcCheckPatch, gcTouched, GC_CHECK_TEXT,
   bookedText, buildUpcoming, FILTERS, hoursByForeman, crewUpcoming, LOG_CAP, STALE_DAYS, staleDays,
 };

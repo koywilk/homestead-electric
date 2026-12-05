@@ -151,7 +151,6 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
   ok(M.sizeBand(601000) === "XL" && M.sizeBand(120000) === "L" && M.sizeBand(60000) === "M" && M.sizeBand(30000) === "S", "size bands");
   ok(M.sameName("Keegan Wilkinson", "keegan w.") && !M.sameName("Keegan Wilkinson", "Keegan Jones") && !M.sameName("Keegan", "Keegan Wilkinson"), "name match");
   ok(M.hoursByForeman(v.rows)[0].hrs > 0, "hours by foreman");
-  if (fails) { console.error(`\n${fails} FAILED`); process.exit(1); }
   // v727: on hold reads started, never past due; no update in 4 weeks is flagged
   {
     const hj = [{ id: "h1", simproNo: "1260", name: "Colton Residence", roughStatus: "complete", finishStatus: "waiting", finishOnHold: true, finishProjectedStart: "11/16/2026", finishStartConfirmed: true,
@@ -159,9 +158,21 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
     const hv = M.buildUpcoming({ upcoming: [{ id: "s1", name: "#1984 - Young Residence", lastFollowUp: "9/17/2026" }, { id: "s2", name: "#3205 - Farnsworth", lastFollowUp: "11/30/2026" }], jobs: hj, pull, now });
     const col = hv.rows.find(r => r.no === "1260");
     ok(col && col.onHold && !col.passed, "v727: on hold finish is not past due");
-    ok(col && !col.stale && col.last.what === "Daily update", "v727: a daily update counts as an update");
+    ok(col && col.stale && col.last.what === "Daily update", "v727 r4: a daily update shows as last touched but does not clear the GC flag");
+    const chk = M.gcCheckPatch(hj[0], { kind: "check", by: "Koy", src: "dashboard", now });
+    const sn = M.gcCheckPatch(hj[0], { kind: "snooze", text: "framing", by: "Koy", src: "dashboard", now });
+    ok(chk.gcLog.slice(-1)[0].kind === "check" && chk.gcLog.slice(-1)[0].text === "Checked with GC", "v727 r4: Checked with GC logs a dated entry");
+    ok(sn.gcLog.slice(-1)[0].text === "Not needed right now: framing", "v727 r4: Not needed right now logs with its note");
+    ok(M.gcCheckPatch(hj[0], { kind: "note" }).error, "v727 r4: only the two flag actions");
+    const hv2 = M.buildUpcoming({ upcoming: [], jobs: [{ ...hj[0], gcLog: chk.gcLog }], pull, now });
+    ok(!hv2.rows.find(r => r.no === "1260").stale, "v727 r4: Checked with GC restarts the 4 weeks");
+    const hv3 = M.buildUpcoming({ upcoming: [], jobs: [{ ...hj[0], gcLog: sn.gcLog }], pull, now });
+    ok(!hv3.rows.find(r => r.no === "1260").stale && hv3.rows.find(r => r.no === "1260").gcLast.what === "Not needed right now", "v727 r4: Not needed right now restarts the 4 weeks");
+    const old = [{ id: "o", at: "2026-10-01T12:00:00.000Z", kind: "contact", text: "x" }, { id: "n", at: "2026-12-02T12:00:00.000Z", kind: "note", text: "office note" }];
+    ok(M.buildUpcoming({ upcoming: [], jobs: [{ ...hj[0], gcLog: old }], pull, now }).rows.find(r => r.no === "1260").stale, "v727 r4: an office note alone does not count as a GC check");
     ok(hv.rows.find(r => r.no === "1984").stale, "v727: no update since 9/17 is flagged");
     ok(!hv.rows.find(r => r.no === "3205").stale, "v727: updated 11/30 is not flagged");
   }
+  if (fails) { console.error(`\n${fails} FAILED`); process.exit(1); }
   console.log("\nupcoming-model-test: all passed");
 })().catch(e => { console.error(e); process.exit(1); });
