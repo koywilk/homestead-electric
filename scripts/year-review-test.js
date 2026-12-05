@@ -29,6 +29,8 @@ const schedules = [
   row("Keegan Wilkinson", "job", "1438-1", 11, "2026-03-04"), row("Keegan Wilkinson", "job", "1438-1", 11, "2026-03-05"),
   row("Keegan Wilkinson", "job", "929-2", 4, "2026-03-06"), row("Keegan Wilkinson", "activity", "42", 1, "2026-03-06"),
   row("Keegan Wilkinson", "activity", "7", 10, "2026-03-09"),
+  row("Keegan Wilkinson", "activity", "2", 10, "2026-03-10"), row("Keegan Wilkinson", "activity", "2", 1.5, "2026-03-11"),
+  row("Keegan Wilkinson", "activity", "6", 10, "2026-01-01"),
   row("Austin Schut", "job", "1438-1", 10, "2026-03-02"), row("Austin Schut", "job", "1438-1", 10, "2026-03-03"),
   // Koy: office time counts as work, a quote counts, last year and next week don't
   row("Koy Wilkinson", "activity", "41", 6, "2026-03-02"), row("Koy Wilkinson", "job", "929-2", 3, "2026-03-02"),
@@ -60,6 +62,7 @@ const K = doc.people.k, A = doc.people.a, Koy = doc.people.koy;
 eq(Object.keys(doc.people).sort(), ["a", "k", "koy", "z"], "only eligible people with time");
 eq([K.hours, K.jobHours, K.days, K.jobs], [48, 48, 5, 2], "Keegan's hours skip lunch and PTO");
 eq([K.otWeeks, K.otHours, K.friSat], [1, 8, 1], "one 48-hour week, one Friday");
+eq(K.daysOff, { total: 2, pto: 1, sick: 1, ptoH: 10, sickH: 11.5 }, "days off: PTO and sick count, a 1.5 h sick visit and the holiday don't");
 eq(K.top[0], { n: "1438", name: "Miller Residence - Alpine", h: 44, d: 4 }, "top job with its Simpro name");
 eq(K.mates[0], { id: "a", name: "Austin Schut", d: 2 }, "Austin, two days together");
 eq(K.cities.map(c => c.c), ["Alpine", "Provo"], "cities in title case, hours order");

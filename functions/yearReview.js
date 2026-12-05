@@ -20,6 +20,10 @@
 
 const WORK_ACTIVITIES = new Set(["41", "4"]);
 const OFFICE_ACTIVITY = "41";
+// Days off (Koy, Dec 4: Daegan's showed PTO only; count Sick / Personal Leave too, holidays stay out).
+// A date counts as a day off at 4 hours or more of these between them; hours are kept too.
+const OFF_ACTIVITIES = { "7": "pto", "2": "sick" };
+const OFF_DAY_HOURS = 4;
 const MONTHS = 12;
 
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
@@ -146,7 +150,7 @@ function build({ year, today, users, schedules, jobs, simJobs, jobsClosed, needs
 
   // ── Simpro time ──
   const P = {};
-  for (const u of people) P[u.id] = { day: {}, jobH: {}, jobDays: {}, month: Array(MONTHS).fill(0), office: 0, quote: 0, toolbox: 0, jobHours: 0, entries: [] };
+  for (const u of people) P[u.id] = { off: { pto: {}, sick: {} }, day: {}, jobH: {}, jobDays: {}, month: Array(MONTHS).fill(0), office: 0, quote: 0, toolbox: 0, jobHours: 0, entries: [] };
   const teamMonth = Array(MONTHS).fill(0), teamDow = Array(7).fill(0), teamJob = {}, teamJobPeople = {}, crewDay = {}, teamCity = {};
   let teamHours = 0;
   for (const s of schedules || []) {
@@ -156,6 +160,7 @@ function build({ year, today, users, schedules, jobs, simJobs, jobsClosed, needs
     if (!u || !P[u.id]) continue;
     const p = P[u.id], h = num(s.TotalHours), t = String(s.Type || ""), ref = String(s.Reference || "");
     if (!(h > 0)) continue;
+    if (t === "activity" && OFF_ACTIVITIES[ref]) { const o = p.off[OFF_ACTIVITIES[ref]]; o[d] = (o[d] || 0) + h; continue; }
     const isWork = t === "job" || t === "quote" || (t === "activity" && WORK_ACTIVITIES.has(ref));
     if (!isWork) continue;
     p.day[d] = (p.day[d] || 0) + h;
@@ -303,6 +308,9 @@ function build({ year, today, users, schedules, jobs, simJobs, jobsClosed, needs
     const p = P[u.id], c = C[u.id];
     const days = Object.keys(p.day).sort();
     if (!p.jobHours && !c.punch && !c.trips) continue;
+    const offDays = (m) => Object.values(m).filter(h => h >= OFF_DAY_HOURS).length;
+    const offH = (m) => Object.values(m).reduce((a, h) => a + h, 0);
+    const offAll = {}; for (const k of ["pto", "sick"]) for (const [d, h] of Object.entries(p.off[k])) offAll[d] = (offAll[d] || 0) + h;
     const hours = days.reduce((a, d) => a + p.day[d], 0);
     const weeks = {}; days.forEach(d => { const w = isoWeekKey(d); weeks[w.key] = weeks[w.key] || { h: 0, monday: w.monday }; weeks[w.key].h += p.day[d]; });
     const wk = Object.values(weeks).sort((a, b) => a.monday - b.monday);
@@ -326,6 +334,7 @@ function build({ year, today, users, schedules, jobs, simJobs, jobsClosed, needs
     let solo = 0; for (const e of p.entries) { const k = `${e.n}|${e.d}`; if (crewDay[k] && crewDay[k].size === 1) solo += 1; }
     out[u.id] = {
       id: u.id, name: u.name, first: clean(u.name).split(" ")[0], title: u.title || (u.id === "koy" ? "head" : ""), crew: crewOf(u),
+      daysOff: { total: offDays(offAll), pto: offDays(p.off.pto), sick: offDays(p.off.sick), ptoH: r1(offH(p.off.pto)), sickH: r1(offH(p.off.sick)) },
       hours: Math.round(hours), jobHours: Math.round(p.jobHours), office: Math.round(p.office), quote: Math.round(p.quote), toolbox: r1(p.toolbox),
       days: days.length, jobs: Object.keys(p.jobH).length, firstDate: days[0] || "", lastDate: days[days.length - 1] || "",
       month: p.month.map(x => Math.round(x)), avgDay: days.length ? r1(hours / days.length) : 0,
