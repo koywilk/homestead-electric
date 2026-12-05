@@ -6169,7 +6169,7 @@ exports.scheduledSimproCoStatusSync = functions
     const db = admin.firestore();
     const nowIso = new Date().toISOString();
 
-    // MODE SWITCH. Off since 2026-06-09, when the first version read the quote's Stage (which says
+    // MODE SWITCH. Briefly off 2026-06-09/10, after the first version read the quote's Stage (which says
     // "Approved" early) and approved nearly every eligible CO. It now reads Status.Name and, for an
     // archived quote, the archive reason (coStatusSync.js). settings/simproCoSyncStatus.mode:
     // "off" (default) | "dry" (lists what it would change in .preview, no job writes) | "live".

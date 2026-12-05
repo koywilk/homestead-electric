@@ -2,8 +2,9 @@
 //
 // History: shipped 2026-06-08 reading the quote's Stage. Stage reads "Approved" early in a quote's
 // life, so on 2026-06-09 it approved nearly every eligible CO. The same day it was moved to the
-// quote's Status.Name and put behind a kill switch (settings/simproCoSyncStatus.enabled), which has
-// stayed off since. Koy, 2026-12-04: "it needs to be on."
+// quote's Status.Name and put behind a kill switch (settings/simproCoSyncStatus.enabled). The switch
+// went back on by 2026-06-10 and the sync has run hourly since (CO stamps through 2026-12-02).
+// 2026-12-04: an archived quote denies a CO only for a real "no"; Waiting on GC counts as pending.
 //
 // It never creates a CO, so it can't duplicate one: it only changes the status of a CO already in
 // the app that carries a Quote #, and only while that CO is Needs to be Sent or Pending.
