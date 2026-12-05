@@ -1,5 +1,26 @@
 [
  {
+  "v": 728,
+  "heads": [],
+  "items": [
+   {
+    "h": "DASHBOARD",
+    "t": "Foremen see only what they can use",
+    "d": "The \"Meeting and planning artifacts\" list on Today is for the office only now."
+   },
+   {
+    "h": "DASHBOARD",
+    "t": "Upcoming's help line is right for you",
+    "d": "Office: \"tap a row to change its status, start date or GC request\". Foremen: \"tap a row for its details\"."
+   },
+   {
+    "h": "DASHBOARD",
+    "t": "Calendar color line fixed",
+    "d": "Jobs, Calendar now reads navy confirmed and booked, charcoal confirmed with nobody booked, gray estimated, red Not ready, same as the key."
+   }
+  ]
+ },
+ {
   "v": 727,
   "heads": [
    {
@@ -11,7 +32,7 @@
    {
     "h": "DASHBOARD",
     "t": "Start calendar",
-    "d": "Jobs, Calendar now opens on every job on its start day as a thin bar. Every status has its own color, with a key above it: navy is confirmed and booked in Simpro, red is confirmed with nobody booked, "
+    "d": "Jobs, Calendar now opens on every job on its start day as a thin bar. Every status has its own color, with a key above it: navy is confirmed and booked in Simpro, charcoal is confirmed with nobody boo"
    },
    {
     "h": "DASHBOARD",
@@ -31,7 +52,7 @@
    {
     "h": "DASHBOARD",
     "t": "Contractor requests stand out",
-    "d": "On Upcoming, a request gets a purple band and tag; not ready gets a black band and NOT READY. On hold is slate, no GC check in 4 weeks is pink (with Checked with GC / Not needed right now buttons), a "
+    "d": "On Upcoming, a request gets a purple band and tag; not ready gets a red band and NOT READY. On hold is slate, no GC check in 4 weeks is pink (with Checked with GC / Not needed right now buttons), a pa"
    },
    {
     "h": "DASHBOARD",
@@ -49,9 +70,29 @@
     "d": "list a change order only once it's converted to a trip."
    },
    {
+    "h": "FRIDAY STRATEGY",
+    "t": "Office: job actions on the dashboard",
+    "d": "Tapping a job on the dashboard lets the office set inspection dates, mark Pass or Fail, and add a return trip or change order. It all lands on the job card the same as if it was done there."
+   },
+   {
+    "h": "FRIDAY STRATEGY",
+    "t": "Foremen and junior foremen can open the dashboard",
+    "d": "(no dollar amounts). Tap the blue Dashboard button in the app."
+   },
+   {
+    "h": "FRIDAY STRATEGY",
+    "t": "Denied change orders fold away",
+    "d": "at the bottom of the Change Orders tab."
+   },
+   {
     "h": "REMOVED",
     "t": "The auto-schedule",
     "d": "on the crew calendar, and its \"Show the old auto-schedule's guesses\" switch."
+   },
+   {
+    "h": "REMOVED",
+    "t": "The old crew calendar and the Crew Planner",
+    "d": "The Forecast's Calendar and the Weekly Scramble show the new start calendar. Book crews in Simpro."
    }
   ]
  },
@@ -356,17 +397,6 @@
     "h": "SHARE LINKS (QUESTIONS, PUNCH, JOB NOTES)",
     "t": "Fixed: a good share link could show \"not available\" on someone's phone",
     "d": "A GC super opened a questions link and got \"This questions form is not available.\" even though the link was fine. Now the page checks with the server before it ever says that. If the phone has bad sig"
-   }
-  ]
- },
- {
-  "v": 705,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (HOME RUNS)",
-    "t": "Import appliances is safe to press again",
-    "d": "When the appliance sheet gets new rows, press Import appliances again: it adds only the new ones and never a second copy of a home run that's already there. That keeps copies off the FieldInk plan too"
    }
   ]
  }
