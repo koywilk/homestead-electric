@@ -54634,7 +54634,7 @@ function OdScrambleCal({ jobs, upcoming = [], users = [], identity, prefs, saveP
 // Upcoming filter chips use the same key (v727 round 3).
 const UP_CHIP_C = { quotes: "#7DB8EA", verbal: "#7DB8EA", gcreq: "#6D4AE0", notready: "#1C2029", nofm: "#C43B3B", stale: "#F4A7C8", hold: "#5B6B84" };
 const UP_KEY = [["Confirmed", "#1E4FAF"], ["Estimated", "#A9B2BE"], ["Passed, not started", "#E8590C"], ["Quote", "#7DB8EA"],
-  ["Contractor request", "#6D4AE0"], ["Contractor not ready", "#1C2029"], ["Started, on hold", "#5B6B84"], ["No GC check 4+ wks", "#F4A7C8"]];
+  ["Contractor request", "#6D4AE0"], ["Contractor not ready", "#1C2029"], ["Started, on hold", "#5B6B84"], ["No GC check 4+ wks", "#F4A7C8"], ["No foreman", "#C43B3B"]];
 const STC_STATE = {
   booked: ["Confirmed, booked in Simpro", "#1E4FAF", "#fff"],
   unbooked: ["Confirmed, nobody booked", "#C43B3B", "#fff"],
@@ -54718,9 +54718,10 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
         @media (max-width:640px){.stc .stc-wh,.stc .stc-wb{grid-template-columns:repeat(4,minmax(0,1fr)) 18px}.stc .stc-wh .fri{font-size:0}.stc .stc-wb{background-size:calc((100% - 18px)/4) 100%}.stc .stc-bar{font-size:11px;padding:0 4px}}
       `}</style>
       <div className="stc-top">
-        <div className="stc-lg">{Object.entries(STC_STATE).map(([k, [l, c]]) => <span key={k}><i style={{ background: c }}/>{l}</span>)}
+        <div className="stc-lg"><b>Key</b>{Object.entries(STC_STATE).map(([k, [l, c]]) => <span key={k}><i style={{ background: c }}/>{l}</span>)}
           <span><b className="stc-gc">GC 12/15</b>contractor asked for that date</span>
-          <span><b className="stc-gc no">Not ready</b>contractor marked not ready</span></div>
+          <span><b className="stc-gc no">Not ready</b>contractor marked not ready</span>
+          <span><b className="stc-ip" style={{ background: "#127A90", color: "#fff" }}>In progress</b>phase under way, runs from today</span></div>
         <span className="stc-nav">
           <button type="button" onClick={() => setWk(w => w - 1)} aria-label="Week before">‹</button>
           {wk !== startWk ? <button type="button" onClick={() => setWk(startWk)}>{startWk ? "Next week" : "This week"}</button> : null}
@@ -57627,6 +57628,7 @@ function odDashCss() {
         .odash .up-gcchk button{border:1px solid rgba(214,96,155,.45);background:#fff;color:#1C2029;border-radius:999px;padding:2px 8px;font:inherit;font-size:11px;font-weight:700;cursor:pointer}
         .odash .up-gcchk button:hover{background:rgba(244,167,200,.25)}
         .odash .up-key{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--cdim);padding:2px 2px 6px}
+        .odash .up-key > b,.stc .stc-lg > b{font-weight:800;color:#1C2029;margin-right:2px}
         .odash .up-key span{display:inline-flex;align-items:center;gap:5px}.odash .up-key i{width:16px;height:8px;border-radius:3px;display:inline-block}
         .odash .up-sq{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px;color:var(--cink);padding:4px 2px}
         .odash .od-daygrid > summary{cursor:pointer;list-style:none}.odash .od-daygrid > summary::-webkit-details-marker{display:none}
@@ -58725,7 +58727,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             {canManageUpcoming && onAddUpcoming && !fview && <button type="button" className={"up-add" + (upAddOpen ? "" : " on")} aria-expanded={upAddOpen} onClick={() => setUpAddOpen(v => !v)}>{upAddOpen ? "Close" : "+ Add job"}</button>}
           </div>
         </div>
-        <div className="up-key">{UP_KEY.map(([l, c, t]) => <span key={l}><i style={{ background: c, color: t }}/>{l}</span>)}</div>
+        <div className="up-key"><b>Key</b>{UP_KEY.map(([l, c, t]) => <span key={l}><i style={{ background: c, color: t }}/>{l}</span>)}</div>
         {upAddOpen && canManageUpcoming && onAddUpcoming && <div className="up-form">
           <label>Job # and name<input type="text" value={upForm.name} onChange={e => setUpForm(f => ({ ...f, name: e.target.value }))} placeholder="#2701 - Smith Residence"/></label>
           <label>GC<input type="text" value={upForm.customer} onChange={e => setUpForm(f => ({ ...f, customer: e.target.value }))} placeholder="Builder or customer"/></label>
