@@ -67,7 +67,10 @@ console.log("wiring:");
 const app = fs.readFileSync(path.join(__dirname, "../src/App.js"), "utf8");
 const idx = fs.readFileSync(path.join(__dirname, "../functions/index.js"), "utf8");
 t("both Pass / Fail rows log through inspLogTap", () => {
-  assert.strictEqual((app.match(/InspectionAttempts = inspAtt\.inspLogTap\(job\.(rough|final)InspectionAttempts,/g) || []).length, 2);
+  // v727: one shared helper (inspResultPatch) logs through inspLogTap; the job card's two rows and the dashboard's job
+  // sheet all call it.
+  assert.ok(/patch\[A\] = inspAtt\.inspLogTap\(job\[A\], \{ id: uid\(\), date: ymd, result: newResult, items: snapshot, by: who\?\.name \|\| "" \}\)/.test(app), "inspResultPatch logs through inspLogTap");
+  assert.strictEqual((app.match(/u\(inspResultPatch\(job, "(rough|final)", r\)\)/g) || []).length, 2, "both job card rows use it");
   assert.ok(!/\.\.\.\(job\.(rough|final)InspectionAttempts\|\|\[\]\),\s*\{ id:uid\(\), date:ymd/.test(app), "no raw append left on the Pass / Fail buttons");
 });
 t("both rows show History", () => assert.strictEqual((app.match(/<InspHistory attempts=\{job\.(rough|final)InspectionAttempts\}/g) || []).length, 2));

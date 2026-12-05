@@ -33048,6 +33048,24 @@ function JobProgressStrip({ job, tabs, onPick, className }) {
   );
 }
 
+// The job card's inspection Pass / Fail tap (v727: shared with the dashboard's job sheet, so both save the same way).
+// Tapping the lit result again clears it. Moving INTO pass or fail logs an attempt with today's date, who, and a
+// snapshot of the failed-items list. which: "rough" (4-way) | "final".
+function inspResultPatch(job, which, r) {
+  const R = which === "final" ? "finalInspectionResult" : "roughInspectionResult";
+  const A = which === "final" ? "finalInspectionAttempts" : "roughInspectionAttempts";
+  const I = which === "final" ? "finalInspectionItems" : "roughInspectionItems";
+  const newResult = job[R] === r ? "" : r;
+  const patch = { [R]: newResult };
+  if (newResult && newResult !== job[R]) {
+    const who = getIdentity();
+    const now = new Date();
+    const ymd = `${now.getMonth()+1}/${now.getDate()}/${now.getFullYear()}`;
+    const snapshot = (job[I] || []).map(x => ({ text: x.text || "" }));
+    patch[A] = inspAtt.inspLogTap(job[A], { id: uid(), date: ymd, result: newResult, items: snapshot, by: who?.name || "" });
+  }
+  return patch;
+}
 function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canConvertQuote=false, onConvertQuote, onMoveQuoteBackToUpcoming, onMoveBackToUpcoming, initialTab, users=[], identity=null, jobs=[], onQuickAdd=null, needs=[], onUpdateOtherJob=null, offline=false}) {
 
   const [job, setJob] = useState(()=>normalizeJob(rawJob));
@@ -35172,21 +35190,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
                           <DateInp value={job.fourWayTargetDate||""} onChange={e=>u({fourWayTargetDate:e.target.value})}
                             style={{fontSize:12.5,fontWeight:700,borderColor:C.rough+"55",background:`${C.rough}08`,color:C.rough}}/>
                           {["pass","fail"].map(r=>(
-                            <button key={r} onClick={()=>{
-                              const newResult = job.roughInspectionResult===r ? "" : r;
-                              const patch = { roughInspectionResult: newResult };
-                              // Log a new attempt only when transitioning INTO pass/fail
-                              // (not when toggling off). Snapshots current items, date, and user.
-                              if (newResult && newResult !== job.roughInspectionResult) {
-                                const who = getIdentity();
-                                const now = new Date();
-                                const ymd = `${now.getMonth()+1}/${now.getDate()}/${now.getFullYear()}`;
-                                const snapshot = (job.roughInspectionItems||[]).map(x=>({text:x.text||""}));
-                                patch.roughInspectionAttempts = inspAtt.inspLogTap(job.roughInspectionAttempts,
-                                  { id:uid(), date:ymd, result:newResult, items:snapshot, by:who?.name||"" });
-                              }
-                              u(patch);
-                            }}
+                            <button key={r} onClick={()=>u(inspResultPatch(job, "rough", r))}
                               style={{padding:"3px 9px",borderRadius:6,fontSize:12,fontWeight:700,cursor:"pointer",border:"none",fontFamily:"inherit",transition:"background .4s,color .4s",
                                 background:job.roughInspectionResult===r?(r==="pass"?"#1F7A3F":"#C62828"):(r==="pass"?"#1F7A3F18":"#C6282818"),
                                 color:job.roughInspectionResult===r?"#fff":(r==="pass"?"#1F7A3F":"#C62828")}}>
@@ -35572,19 +35576,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
                           <DateInp value={job.finalInspectionTargetDate||""} onChange={e=>u({finalInspectionTargetDate:e.target.value})}
                             style={{fontSize:12.5,fontWeight:700,borderColor:C.finish+"55",background:`${C.finish}08`,color:C.finish}}/>
                           {["pass","fail"].map(r=>(
-                            <button key={r} onClick={()=>{
-                              const newResult = job.finalInspectionResult===r ? "" : r;
-                              const patch = { finalInspectionResult: newResult };
-                              if (newResult && newResult !== job.finalInspectionResult) {
-                                const who = getIdentity();
-                                const now = new Date();
-                                const ymd = `${now.getMonth()+1}/${now.getDate()}/${now.getFullYear()}`;
-                                const snapshot = (job.finalInspectionItems||[]).map(x=>({text:x.text||""}));
-                                patch.finalInspectionAttempts = inspAtt.inspLogTap(job.finalInspectionAttempts,
-                                  { id:uid(), date:ymd, result:newResult, items:snapshot, by:who?.name||"" });
-                              }
-                              u(patch);
-                            }}
+                            <button key={r} onClick={()=>u(inspResultPatch(job, "final", r))}
                               style={{padding:"3px 9px",borderRadius:6,fontSize:12,fontWeight:700,cursor:"pointer",border:"none",fontFamily:"inherit",transition:"background .4s,color .4s",
                                 background:job.finalInspectionResult===r?(r==="pass"?"#1F7A3F":"#C62828"):(r==="pass"?"#1F7A3F18":"#C6282818"),
                                 color:job.finalInspectionResult===r?"#fff":(r==="pass"?"#1F7A3F":"#C62828")}}>
@@ -57220,6 +57212,16 @@ function odDashCss() {
         .odash .od-act:hover{background:rgba(37,99,201,.06)}
         .odash .od-act:focus-visible{outline:2px solid ${OD_A};outline-offset:2px}
         .odash .od-edit{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0 4px}
+        .odash .od-insp{flex-direction:column;align-items:stretch;gap:8px}
+        .odash .od-insp-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+        .odash .od-insp-row label input{font:inherit;font-size:14px;border:1px solid ${C.border};border-radius:10px;padding:7px 9px;background:#fff;min-height:38px}
+        .odash .od-pf{display:inline-flex;gap:4px}
+        .odash .od-pf button{border:1px solid ${C.border};background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;font-weight:800;cursor:pointer;color:#1C2029}
+        .odash .od-pf button.pass.on{background:#1E4FAF;border-color:#1E4FAF;color:#fff}
+        .odash .od-pf button.fail.on{background:#E02424;border-color:#E02424;color:#fff}
+        .odash .od-jacts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+        .odash .od-jacts button{border:1px solid rgba(30,79,175,.35);background:#fff;color:#1A3F8C;border-radius:999px;padding:7px 12px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+        .odash .od-jacts button:hover{background:rgba(30,79,175,.07)}
         .odash .od-edit label{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:${C.dim}}
         .odash .od-edit select{font:inherit;font-size:14px;color:${C.text};border:1px solid ${C.border};border-radius:10px;padding:8px 10px;background:#fff;min-height:40px}
         .odash .od-move p{margin:4px 0 12px;color:${C.dim};font-size:14px}
@@ -59853,6 +59855,35 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                 </select>
               </label>
               {!d.fmName(j) && d.suggestFm(j) && <button type="button" className="od-act" onClick={() => reassign(j, d.suggestFm(j))}>Reassign to {d.suggestFm(j)} (Simpro technician)</button>}
+            </div>
+          )}
+          {/* v727 (Koy 2026-12-05: "shoul be able to add return trip, co, and log inspection failure etc and have it show on
+              the job card as if we did it there"): inspection target dates and Pass / Fail right here, through the job
+              card's own fields and its own Pass / Fail patch (inspResultPatch); the rest opens the job card itself on
+              the dashboard, on the tab that holds it, so every save is the job card's own. */}
+          {canWrite && !fview && j.division !== "commercial" && (
+            <div className="od-edit od-insp">
+              {[["rough", "Rough (4-way) inspection", "fourWayTargetDate", "roughInspectionResult", "roughInspectionItems", "Rough"],
+                ["final", "Final inspection", "finalInspectionTargetDate", "finalInspectionResult", "finalInspectionItems", "Finish"]].map(([w, L, D, R, I, tabName]) => {
+                const res = String(j[R] || ""), open = (j[I] || []).filter(x => x && !x.done && String(x.text || "").trim()).length;
+                return (
+                  <div key={w} className="od-insp-row">
+                    <label>{L} target<DateInp value={j[D] || ""} onChange={e => writeJob(j, { [D]: e.target.value }, `${String(j.name).trim()}: ${L.toLowerCase()} target ${e.target.value || "cleared"}`)}/></label>
+                    <span className="od-pf">
+                      {["pass", "fail"].map(r => <button key={r} type="button" className={r + (res === r ? " on" : "")}
+                        onClick={() => { writeJob(j, inspResultPatch(j, w, r), `${String(j.name).trim()}: ${L.toLowerCase()} ${res === r ? "result cleared" : r === "pass" ? "passed" : "failed, logged"}`); trackDash("dash_insp", { w, r }); }}>
+                        {r === "pass" ? "Pass" : "Fail"}</button>)}
+                    </span>
+                    {res === "fail" && onSelectJob ? <button type="button" className="od-act" onClick={() => goApp(j, tabName)}>{open ? `${open} failed item${open === 1 ? "" : "s"} · add or fix on the job card` : "Add what failed on the job card"}</button> : null}
+                  </div>); })}
+            </div>
+          )}
+          {onSelectJob && j.division !== "commercial" && (
+            <div className="od-jacts">
+              <button type="button" onClick={() => goApp(j, "Return Trips")}>+ Return trip</button>
+              <button type="button" onClick={() => goApp(j, "Change Orders")}>+ Change order</button>
+              <button type="button" onClick={() => goApp(j, UpModel.phaseOf(j) === "finish" || ["inprogress", "complete", "invoice"].includes(String(effRS(j))) ? "Finish" : "Rough")}>Inspections and punch</button>
+              <button type="button" onClick={() => goApp(j, "Open Items")}>Open items</button>
             </div>
           )}
           {/* v722 (Koy 2026-12-04: "Where do I click to put Finish on Hold on the dashboard side?"): the job card's rough
