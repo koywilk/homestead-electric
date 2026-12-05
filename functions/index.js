@@ -132,6 +132,7 @@ async function getUsers() {
 // exact name first, word-boundary first-name match second, deactivated users
 // never; a shared first name is logged instead of silently picking whoever's first.
 const { findUserByName } = require("./nameMatch.js");
+const COS = require("./coStatusSync.js"); // CO status from Simpro quote status (scheduledSimproCoStatusSync)
 const { countAnswers } = require("./qaCount.js");
 const { newPunchNotes, punchNoteNotification } = require("./punchNotes.js");
 const userByName = (users, name) => findUserByName(users, name,
@@ -6142,6 +6143,9 @@ exports.sendTestNotification = functions.https.onCall(async (data, context) => {
 //   Status.Name "Quote - Convert to Job"        → CO "approved" (customer accepted)
 //   Status.Name "Quote - Archive Quote"         → CO "denied"   (customer declined / killed)
 //   Status.Name "Quote: Sent, Pending Response" → CO "pending"  (sent, awaiting; auto-marks sent if still needs_sending)
+//   Status.Name "Quote: Change Order - Waiting on GC" → CO "pending" (added 2026-12-04)
+//   "Quote - Archive Quote" is "denied" only when its archive reason is a decline (coStatusSync.js);
+//   User Error, Superseded by revision or no reason leave the CO alone (added 2026-12-04)
 //   anything else / unknown                     → no-op + logged so we can learn new labels
 //
 // SAFETY — why this can't wrongly kill a live CO:
@@ -6155,17 +6159,7 @@ exports.sendTestNotification = functions.https.onCall(async (data, context) => {
 //     field edits to other COs (or other job fields) are preserved.
 //   • Each flip is stamped (coStatusSource:"simpro" + label + timestamp) so the
 //     origin of every auto-change is auditable and reversible.
-const SIMPRO_STATUS_TO_CO = (statusName) => {
-  const s = String(statusName || "").trim().toLowerCase();
-  if (s === "quote - convert to job")        return "approved";
-  if (s === "quote - archive quote")         return "denied";
-  if (s === "quote: sent, pending response") return "pending";
-  return null; // any other label → leave the CO alone
-};
-const CO_ELIGIBLE_FOR_SIMPRO_FLIP = (coStatus) => {
-  const cur = String(coStatus || "needs_sending");
-  return cur === "needs_sending" || cur === "pending";
-};
+const CO_ELIGIBLE_FOR_SIMPRO_FLIP = COS.eligible;
 
 exports.scheduledSimproCoStatusSync = functions
   .runWith({ timeoutSeconds: 540, memory: "512MB" })
@@ -6175,18 +6169,16 @@ exports.scheduledSimproCoStatusSync = functions
     const db = admin.firestore();
     const nowIso = new Date().toISOString();
 
-    // KILL SWITCH — DISABLED 2026-06-09. Simpro quote "Stage" is NOT a reliable
-    // customer-approval signal on this tenant: Stage reads "Approved" early in the
-    // quote lifecycle, so this auto-approved nearly every eligible CO. Off by
-    // default; the function stays deployed (no-op) so its schedule + history
-    // remain. To re-enable once a trustworthy signal exists, set
-    // settings/simproCoSyncStatus.enabled = true.
+    // MODE SWITCH. Off since 2026-06-09, when the first version read the quote's Stage (which says
+    // "Approved" early) and approved nearly every eligible CO. It now reads Status.Name and, for an
+    // archived quote, the archive reason (coStatusSync.js). settings/simproCoSyncStatus.mode:
+    // "off" (default) | "dry" (lists what it would change in .preview, no job writes) | "live".
     const cfgSnap = await db.doc("settings/simproCoSyncStatus").get().catch(() => null);
-    const enabled = !!(cfgSnap && cfgSnap.exists && cfgSnap.data() && cfgSnap.data().enabled === true);
-    if (!enabled) {
-      functions.logger.warn("scheduledSimproCoStatusSync: DISABLED (Stage signal unreliable) — no-op until settings/simproCoSyncStatus.enabled=true");
+    const mode = COS.syncMode(cfgSnap && cfgSnap.exists ? cfgSnap.data() : null);
+    if (mode === "off") {
+      functions.logger.warn("scheduledSimproCoStatusSync: off — set settings/simproCoSyncStatus.mode to dry or live");
       await db.doc("settings/simproCoSyncStatus").set(
-        { lastRunAt: nowIso, disabled: true, flipped: 0 },
+        { lastRunAt: nowIso, disabled: true, mode, flipped: 0 },
         { merge: true }
       ).catch(() => {});
       return null;
@@ -6210,7 +6202,9 @@ exports.scheduledSimproCoStatusSync = functions
         if (!CO_ELIGIBLE_FOR_SIMPRO_FLIP(co.coStatus)) return;
         targets.push({
           jobId: docSnap.id,
+          jobName: String(job.name || ""),
           coId: co.id,
+          coDesc: String(co.desc || "").slice(0, 80),
           quoteNo,
           currentStatus: co.coStatus || "needs_sending",
         });
@@ -6244,6 +6238,7 @@ exports.scheduledSimproCoStatusSync = functions
             qn,
             stage: r.data.Stage ?? null,
             statusName: (r.data.Status && r.data.Status.Name) || null,
+            quote: { Status: r.data.Status || null, ArchiveReason: r.data.ArchiveReason || null },
             ok: true,
           };
         }
@@ -6265,19 +6260,42 @@ exports.scheduledSimproCoStatusSync = functions
         lookupFailures.push({ quoteNo: t.quoteNo, jobId: t.jobId });
         return;
       }
-      const mapped = SIMPRO_STATUS_TO_CO(info.statusName);
-      if (mapped === null) {
-        // Unrecognized status label — log so we can learn/extend the mapping.
-        unknownStages.push({ quoteNo: t.quoteNo, statusName: info.statusName, stage: info.stage });
+      const r = COS.statusFor(info.quote);
+      if (!r.to) {
+        // Not mapped, or archived for a reason that isn't a decline — logged so we can learn labels.
+        unknownStages.push({ quoteNo: t.quoteNo, statusName: info.statusName, why: r.why });
         return;
       }
-      if (mapped === t.currentStatus) return; // already there — no write
+      const plan = COS.planFlip({ coStatus: t.currentStatus }, info.quote);
+      if (!plan) return; // already there — no write
       (changesByJob[t.jobId] = changesByJob[t.jobId] || []).push({
         coId: t.coId,
-        newStatus: mapped,
-        statusLabel: info.statusName,
+        newStatus: plan.to,
+        statusLabel: plan.statusLabel,
+        jobName: t.jobName,
+        coDesc: t.coDesc,
+        quoteNo: t.quoteNo,
+        from: plan.from,
+        reason: plan.reason,
       });
     });
+
+    // Dry run: write the list of what would change, touch no job.
+    if (mode === "dry") {
+      const preview = [];
+      Object.keys(changesByJob).forEach((jobId) => changesByJob[jobId].forEach((c) => preview.push({
+        jobId, jobName: c.jobName, coId: c.coId, coDesc: c.coDesc, quoteNo: c.quoteNo,
+        from: c.from, to: c.newStatus, statusLabel: c.statusLabel, reason: c.reason,
+      })));
+      const dry = {
+        lastRunAt: nowIso, mode, eligibleCOs: targets.length, quotesChecked: uniqueNos.length,
+        wouldFlip: preview.length, preview: preview.slice(0, 300), flipped: 0,
+        lookupFailures: lookupFailures.length, unknownStages: unknownStages.slice(0, 100),
+      };
+      functions.logger.info("scheduledSimproCoStatusSync: dry run", dry);
+      await db.doc("settings/simproCoSyncStatus").set(dry, { merge: true });
+      return null;
+    }
 
     // 4. Apply per job inside a transaction (re-reads live doc, preserves
     //    concurrent edits, rewrites only data.changeOrders).
@@ -6335,6 +6353,8 @@ exports.scheduledSimproCoStatusSync = functions
 
     const summary = {
       lastRunAt: nowIso,
+      mode,
+      disabled: false,
       eligibleCOs: targets.length,
       quotesChecked: uniqueNos.length,
       flipped,
