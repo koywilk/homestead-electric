@@ -73,6 +73,21 @@ t("both Pass / Fail rows log through inspLogTap", () => {
   assert.strictEqual((app.match(/u\(inspResultPatch\(job, "(rough|final)", r\)\)/g) || []).length, 2, "both job card rows use it");
   assert.ok(!/\.\.\.\(job\.(rough|final)InspectionAttempts\|\|\[\]\),\s*\{ id:uid\(\), date:ymd/.test(app), "no raw append left on the Pass / Fail buttons");
 });
+t("v731: start date and Confirm save the same way on the job card and the dashboard's Schedule lists", () => {
+  const src = (name) => { const m = app.match(new RegExp("function " + name + "\\(job, ph(, v)?\\) \\{[\\s\\S]*?\\n\\}")); assert.ok(m, name + " found"); return m[0]; };
+  // eslint-disable-next-line no-new-func
+  const mk = (name) => new Function("return " + src(name))();
+  const sd = mk("startDatePatch"), sc = mk("startConfirmPatch");
+  assert.deepStrictEqual(sd({}, "rough", "12/9/2026"), { roughProjectedStart: "12/9/2026", roughStatus: "waiting_date" });
+  assert.deepStrictEqual(sd({ finishStatus: "scheduled" }, "finish", "1/5/2027"), { finishProjectedStart: "1/5/2027" });
+  assert.deepStrictEqual(sd({}, "rough", ""), { roughProjectedStart: "" });
+  assert.deepStrictEqual(sc({}, "rough"), { roughStartConfirmed: true, roughStatus: "date_confirmed" });
+  assert.deepStrictEqual(sc({ roughStartConfirmed: true, roughStatus: "date_confirmed" }, "rough"), { roughStartConfirmed: false, roughStatus: "waiting_date" });
+  assert.deepStrictEqual(sc({ finishStartConfirmed: true, finishStatus: "scheduled" }, "finish"), { finishStartConfirmed: false });
+  assert.strictEqual((app.match(/u\(startDatePatch\(job, "(rough|finish)", e\.target\.value\)\)/g) || []).length, 2, "both job card start dates use it");
+  assert.strictEqual((app.match(/u\(startConfirmPatch\(job, "(rough|finish)"\)\)/g) || []).length, 2, "both job card Confirm taps use it");
+  assert.ok(/writeJob\(j, startDatePatch\(j, ph, e\.target\.value\)/.test(app) && /writeJob\(j, startConfirmPatch\(j, ph\)/.test(app), "the dashboard's Starts list uses them");
+});
 t("both rows show History", () => assert.strictEqual((app.match(/<InspHistory attempts=\{job\.(rough|final)InspectionAttempts\}/g) || []).length, 2));
 t("onJobUpdate's push uses newAttempts", () => assert.ok(/const _newFail = \(b, a\) => gcNotify\.newAttempts\(b, a\)/.test(idx)));
 
