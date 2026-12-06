@@ -1,5 +1,21 @@
 [
  {
+  "v": 731,
+  "heads": [
+   {
+    "h": "NEW (OFFICE)",
+    "first": "**Starts and Inspections lists on the dashboard.** On the dashboard's Jobs › Calendar view, tap the Starts or Inspections tile at the top: a list opens under the tiles with every start and inspection "
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW (OFFICE)",
+    "t": "Starts and Inspections lists on the dashboard",
+    "d": "On the dashboard's Jobs › Calendar view, tap the Starts or Inspections tile at the top: a list opens under the tiles with every start and inspection that has a date, soonest first, late ones on top. A"
+   }
+  ]
+ },
+ {
   "v": 730,
   "heads": [],
   "items": []
@@ -585,17 +601,6 @@
     "h": "OFFICE (CREW CALENDAR)",
     "t": "Return trips with no date or crew don't take anyone's day",
     "d": "They wait under Needs you until you pick a day or a person."
-   }
-  ]
- },
- {
-  "v": 695,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "Week view top reads clean",
-    "d": "The day headers at the top of the week view no longer run into each other. Each day shows its name and date, and the crew count sits on its own line under it."
    }
   ]
  }

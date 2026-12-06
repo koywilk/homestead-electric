@@ -33070,6 +33070,18 @@ function inspResultPatch(job, which, r) {
   }
   return patch;
 }
+// v731: the job card's start date and Confirm taps, shared with the dashboard's Schedule lists so both save the same way.
+// ph: "rough" | "finish". A date set on a phase with no status starts it at Waiting on date; Confirm sets Date confirmed,
+// and unconfirming a Date confirmed phase puts it back to Waiting on date (any other status is left alone).
+function startDatePatch(job, ph, v) {
+  const patch = { [ph + "ProjectedStart"]: v };
+  if (v && !job[ph + "Status"]) patch[ph + "Status"] = "waiting_date";
+  return patch;
+}
+function startConfirmPatch(job, ph) {
+  const cf = ph + "StartConfirmed", st = ph + "Status", confirm = !job[cf];
+  return { [cf]: confirm, ...(confirm ? { [st]: "date_confirmed" } : (job[st] === "date_confirmed" ? { [st]: "waiting_date" } : {})) };
+}
 function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canConvertQuote=false, onConvertQuote, onMoveQuoteBackToUpcoming, onMoveBackToUpcoming, initialTab, users=[], identity=null, jobs=[], onQuickAdd=null, needs=[], onUpdateOtherJob=null, offline=false}) {
 
   const [job, setJob] = useState(()=>normalizeJob(rawJob));
@@ -35178,12 +35190,8 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
                           <span style={{fontSize:12,color:job.roughStartConfirmed?"#1F7A3F":C.dim,fontWeight:700,letterSpacing:"0.07em",whiteSpace:"nowrap"}}>
                             {job.roughStartConfirmed?"READY TO START":"PROJ. START"}
                           </span>
-                          <DateInp value={job.roughProjectedStart||""} onChange={e=>{
-                            const patch={roughProjectedStart:e.target.value};
-                            if(e.target.value && !job.roughStatus) patch.roughStatus="waiting_date";
-                            u(patch);
-                          }} style={{fontSize:12.5,fontWeight:700,borderColor:(job.roughStartConfirmed?"#1F7A3F":C.rough)+"55",background:job.roughStartConfirmed?"#1F7A3F08":`${C.rough}08`,color:job.roughStartConfirmed?"#1F7A3F":C.rough}}/>
-                          <button onClick={()=>{const confirm=!job.roughStartConfirmed;u({roughStartConfirmed:confirm,...(confirm?{roughStatus:"date_confirmed"}:(job.roughStatus==="date_confirmed"?{roughStatus:"waiting_date"}:{}))});}}
+                          <DateInp value={job.roughProjectedStart||""} onChange={e=>u(startDatePatch(job, "rough", e.target.value))} style={{fontSize:12.5,fontWeight:700,borderColor:(job.roughStartConfirmed?"#1F7A3F":C.rough)+"55",background:job.roughStartConfirmed?"#1F7A3F08":`${C.rough}08`,color:job.roughStartConfirmed?"#1F7A3F":C.rough}}/>
+                          <button onClick={()=>u(startConfirmPatch(job, "rough"))}
                             style={{display:"flex",alignItems:"center",gap:3,padding:"2px 7px",borderRadius:99,fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit",border:"none",background:job.roughStartConfirmed?"#1F7A3F18":"#6E768218",color:job.roughStartConfirmed?"#1F7A3F":C.faint}}>
                             {job.roughStartConfirmed?"✓ CONFIRMED":"○ CONFIRM"}
                           </button>
@@ -35564,12 +35572,8 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
                           <span style={{fontSize:12,color:job.finishStartConfirmed?"#1F7A3F":C.dim,fontWeight:700,letterSpacing:"0.07em",whiteSpace:"nowrap"}}>
                             {job.finishStartConfirmed?"READY TO START":"PROJ. START"}
                           </span>
-                          <DateInp value={job.finishProjectedStart||""} onChange={e=>{
-                            const patch={finishProjectedStart:e.target.value};
-                            if(e.target.value && !job.finishStatus) patch.finishStatus="waiting_date";
-                            u(patch);
-                          }} style={{fontSize:12.5,fontWeight:700,borderColor:(job.finishStartConfirmed?"#1F7A3F":C.finish)+"55",background:job.finishStartConfirmed?"#1F7A3F08":`${C.finish}08`,color:job.finishStartConfirmed?"#1F7A3F":C.finish}}/>
-                          <button onClick={()=>{const confirm=!job.finishStartConfirmed;u({finishStartConfirmed:confirm,...(confirm?{finishStatus:"date_confirmed"}:(job.finishStatus==="date_confirmed"?{finishStatus:"waiting_date"}:{}))});}}
+                          <DateInp value={job.finishProjectedStart||""} onChange={e=>u(startDatePatch(job, "finish", e.target.value))} style={{fontSize:12.5,fontWeight:700,borderColor:(job.finishStartConfirmed?"#1F7A3F":C.finish)+"55",background:job.finishStartConfirmed?"#1F7A3F08":`${C.finish}08`,color:job.finishStartConfirmed?"#1F7A3F":C.finish}}/>
+                          <button onClick={()=>u(startConfirmPatch(job, "finish"))}
                             style={{display:"flex",alignItems:"center",gap:3,padding:"2px 7px",borderRadius:99,fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit",border:"none",background:job.finishStartConfirmed?"#1F7A3F18":"#6E768218",color:job.finishStartConfirmed?"#1F7A3F":C.faint}}>
                             {job.finishStartConfirmed?"✓ CONFIRMED":"○ CONFIRM"}
                           </button>
@@ -57687,6 +57691,20 @@ function odDashCss() {
         .odash .up-sq{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px;color:var(--cink);padding:4px 2px}
         .odash .od-daygrid > summary{cursor:pointer;list-style:none}.odash .od-daygrid > summary::-webkit-details-marker{display:none}
         .odash .od-daygrid[open] > summary{margin-bottom:10px}
+        .odash .od-dl > summary{cursor:pointer;list-style:none}.odash .od-dl > summary::-webkit-details-marker{display:none}
+        .odash .od-dl > summary .od-ct small b{color:${OD_B}}
+        .odash .od-dl[open] > summary{margin-bottom:8px}
+        .odash .od-dl-row{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 2px;border-top:1px solid ${C.border}}
+        .odash .od-dl-row:first-of-type{border-top:0}
+        .odash .od-dl-day{font-size:12px;font-weight:800;color:${OD_B};line-height:1.2}.odash .od-dl-day small{display:block;font-weight:600;color:var(--cdim)}
+        .odash .od-dl-row.late .od-dl-day{color:${OD_R}}
+        .odash .od-dl-main{min-width:0}.odash .od-dl-main button{all:unset;cursor:pointer;font-weight:700;font-size:14px;color:#1C2029;overflow-wrap:anywhere}
+        .odash .od-dl-main small{display:block;font-size:12px;color:var(--cdim)}
+        .odash .od-dl-ed{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end}
+        .odash .od-dl-ed input{font:inherit;font-size:14px;border:1px solid ${C.border};border-radius:10px;padding:6px 8px;background:#fff;min-height:36px;width:150px}
+        .odash .od-dl-ed .cf{font:inherit;font-size:12px;font-weight:700;border:1px solid ${OD_B};color:${OD_B};background:#fff;border-radius:99px;padding:5px 10px;cursor:pointer;min-height:32px}
+        .odash .od-dl-ed .cf.on{background:${OD_B};color:#fff}
+        @media (max-width:640px){.odash .od-dl-row{grid-template-columns:56px minmax(0,1fr)}.odash .od-dl-ed{grid-column:1 / -1;justify-content:flex-start}}
         .odash .od-table small.pill2.vwin{background:#DCE8FB;color:#1E4FAF;font-weight:700}
         .odash .od-table small.pill2.qout{background:transparent;color:#4A6FA8;box-shadow:inset 0 0 0 1px #9DB5DA}
         .odash .od-table.upc .tr.qrow{background:rgba(125,184,234,.12);box-shadow:inset 3px 0 0 #7DB8EA}
@@ -57790,6 +57808,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [sheet, setSheet] = useState(null);
   const [actFilter, setActFilter] = useState("all");
+  // v731 (Koy, Dec 6): the Schedule tab's Starts and Inspections tiles open a dated, editable list folded under the tiles.
+  const [schedFold, setSchedFold] = useState("");
   const [actQ, setActQ] = useState("");
   const [actPerson, setActPerson] = useState("");
   const [actDay, setActDay] = useState("");
@@ -58169,6 +58189,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
 
   const openJob = (job) => { if (job) setSheet({ kind: "job", id: job.id }); };
   const openPerson = (name) => setSheet({ kind: "person", name });
+  const openFold = (k) => { setSchedFold(k); trackDash("dash_tap", { list: "fold-" + k, tab }); setTimeout(() => { try { const el = document.getElementById("od-dl-" + k); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {} }, 60); };
   const openList = (title, sub, rows) => { setSheet({ kind: "list", title, sub, rows }); trackDash("dash_tap", { list: String(title || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60), tab }); };
   // v552: the dashboard's one-tap writes (Reassign, Move / unconfirm, Coordinator) go through
   // the app's own job save (onUpdateJob → App.updateJob: patch mode, version lock, saved_by),
@@ -59049,21 +59070,77 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const inspPh = (s) => /Final/.test(s.label) ? "Final" : "Rough";
     const startRow = (s) => { const r = schedRow(s), c = cov(s); return c ? { ...r, sub: [r.sub, c.text].filter(Boolean).join(" · "), tag: [r.tag, c.none && "Nobody assigned"].filter(Boolean).join(" · "), tagColor: c.none ? redInk : r.tagColor, ink: c.none ? redInk : undefined } : r; };
     const inspRow = (s) => { const r = schedRow(s), ic = s.job ? odInspCalled(s.job, inspPh(s)) : null; return ic ? { ...r, tag: [r.tag, ic.called ? "Called in" : "Not called in"].filter(Boolean).join(" · "), tagColor: ic.called ? r.tagColor : redInk } : r; };
-    const toCallRow = (x) => ({ title: x.job.name, sub: `${x.ph} inspection · ${x.ph === "Rough" ? "rough" : "finish"} ${x.pct}% · ${x.job.foreman || "No foreman"}`, tag: "Not called in", tagColor: redInk, color: OD_R, icon: "checkCircle", job: x.job });
     const noCrew14 = starts14.filter(s => (cov(s) || {}).none).length;
+    // v731 (Koy, Dec 6: "can we make it so when you click the starts and inspections tabs at the top they are clickable and
+    // editable, and maybe all the ones with a date are in a folded drop down underneath sorted by date so we can see and edit
+    // from there too"): every start and inspection with a date, soonest first (past ones first, marked late), in two folds
+    // under the tiles; a tile opens its fold. Dates save through the job card's own patches (startDatePatch /
+    // startConfirmPatch, the inspection target fields), admins only; foremen see the same lists read-only.
+    const liveOf = (j) => (j && d.allLive.find(x => x.id === j.id)) || j;
+    const noName = (j) => `${j.simproNo ? "#" + String(j.simproNo).trim() + " " : ""}${String(j.name || "").trim()}`;
+    const dlDay = (s) => { const late = localYmd(s.at) < localYmd(d.t0); return (<div className="od-dl-day">{odDow(s.at)} {odShort(s.at)}{late ? <small>{d.lateOf ? `${d.lateOf(s)} d late` : "past"}</small> : null}</div>); };
+    const dlStart = (s) => {
+      const j = liveOf(s.job), ph = /^Finish/.test(s.label) ? "finish" : /^Rough/.test(s.label) ? "rough" : "";
+      const late = localYmd(s.at) < localYmd(d.t0), cf = j && ph ? !!j[ph + "StartConfirmed"] : !!s.confirmed;
+      return (
+        <div key={`${s.label}|${j ? j.id : s.name}|${s.at}`} className={"od-dl-row" + (late ? " late" : "")}>
+          {dlDay(s)}
+          <div className="od-dl-main">
+            {j ? <button type="button" onClick={() => openJob(j)}>{noName(j)}</button> : <b>{s.name || "Upcoming job"}</b>}
+            <small>{[s.label, j ? (j.foreman || "No foreman") : "edit on Upcoming", cf ? "confirmed" : "projected"].join(" · ")}</small>
+          </div>
+          {canWrite && !fview && j && ph ? (
+            <div className="od-dl-ed">
+              <DateInp value={j[ph + "ProjectedStart"] || ""} onChange={e => writeJob(j, startDatePatch(j, ph, e.target.value), `${String(j.name).trim()}: ${ph} start ${e.target.value || "cleared"}`)}/>
+              <button type="button" className={"cf" + (cf ? " on" : "")} onClick={() => writeJob(j, startConfirmPatch(j, ph), `${String(j.name).trim()}: ${ph} start ${cf ? "unconfirmed" : "confirmed"}`)}>{cf ? "Confirmed" : "Confirm"}</button>
+            </div>) : <span/>}
+        </div>);
+    };
+    const dlInsp = (s) => {
+      const j = liveOf(s.job), D = /^Final/.test(s.label) ? "finalInspectionTargetDate" : "fourWayTargetDate";
+      const late = localYmd(s.at) < localYmd(d.t0), ic = odInspCalled(j, inspPh(s));
+      return (
+        <div key={`${s.label}|${j.id}`} className={"od-dl-row" + (late ? " late" : "")}>
+          {dlDay(s)}
+          <div className="od-dl-main">
+            <button type="button" onClick={() => openJob(j)}>{noName(j)}</button>
+            <small>{[s.label, j.foreman || "No foreman", ic ? (ic.called ? "called in" : "not called in") : "", d.notReadyIds.has(j.id) ? "job not ready" : ""].filter(Boolean).join(" · ")}</small>
+          </div>
+          {canWrite && !fview ? (
+            <div className="od-dl-ed">
+              <DateInp value={j[D] || ""} onChange={e => writeJob(j, { [D]: e.target.value }, `${String(j.name).trim()}: ${s.label.toLowerCase()} target ${e.target.value || "cleared"}`)}/>
+            </div>) : <span/>}
+        </div>);
+    };
+    const startsAll = d.sched.filter(s => s.type === "start"), inspAll = d.sched.filter(s => s.type === "insp" && s.job);
     const upList = () => openList("In the Upcoming tab", `${odPlural(d.up.length, "job")} not started yet · tap the app's Upcoming tab to edit`, d.up.slice().sort((a, b) => ((odDate(a.projectedStart) || 8e15) - (odDate(b.projectedStart) || 8e15))).map(u => ({ title: u.name || "Upcoming job", sub: [u.foreman || "No foreman", u.gc, u.startConfirmed ? "start confirmed" : u.projectedStart ? "start projected" : "no start date"].filter(Boolean).join(" · "), right: u.projectedStart ? (() => { const at = odDate(u.projectedStart); return at ? `${odDow(at)} ${odShort(at)}` : String(u.projectedStart); })() : "", color: OD_O, icon: "flag" })));
     main = (<>
       <div className="od-head"><div><h1>Schedule</h1><p>Starts, inspections, QC walks, Matterport and return trips with a date · {odPlural(next7.length, "item")} in the next 7 days{fmLabel ? ` · ${fmLabel}` : ""}</p></div></div>
       <div className="od-minis">
         <OdMini title="Starts, next 2 weeks" color={OD_O} icon="flag" value={starts14.length} sub={`${starts14.filter(s => !s.confirmed).length} projected`} hint={[starts14.filter(s => schedBits(s).fm === "No foreman").length && `${starts14.filter(s => schedBits(s).fm === "No foreman").length} with no foreman`, starts14.filter(s => schedBits(s).scanMiss).length && `${starts14.filter(s => schedBits(s).scanMiss).length} scan not done`, noCrew14 && `${noCrew14} with nobody on the planner`].filter(Boolean).join(" · ")}
-          onClick={() => openList("Starts in the next 14 days", `${starts14.filter(s => s.confirmed).length} confirmed · crew from the Crew Planner and Simpro`, starts14.map(startRow))}><OdRing pct={starts14.length ? starts14.filter(s => s.confirmed).length/starts14.length : 0} color={OD_O} label="Share of starts confirmed"/></OdMini>
-        <OdMini title="Inspections, 7 days" color={OD_G} icon="checkCircle" value={insp7.length} sub="called in" hint={[insp7.filter(s => d.notReadyIds.has(s.job && s.job.id)).length && `${insp7.filter(s => d.notReadyIds.has(s.job && s.job.id)).length} on a job not ready`, toCall.length && `${toCall.length} still to call in`].filter(Boolean).join(" · ")} onClick={() => openList("Inspections in the next 7 days", toCall.length ? `then the ${odPlural(toCall.length, "job")} at 85%+ with no inspection called in` : "", [...insp7.map(s => ({ ...inspRow(s), tag: d.notReadyIds.has(s.job && s.job.id) ? `Job not ready · ${inspRow(s).tag}` : inspRow(s).tag, tagColor: d.notReadyIds.has(s.job && s.job.id) ? redInk : inspRow(s).tagColor })), ...(toCall.length ? [{ divider: `Not called in yet (${toCall.length})` }] : []), ...toCall.map(toCallRow)])}><OdBars vals={[0,1,2,3,4,5,6].map(i => insp7.filter(s => localYmd(s.at) === localYmd(odAddDays(d.t0, i))).length)} color={OD_G} hi={0} max={3} label="Inspections per day, next 7 days"/></OdMini>
+          onClick={() => openFold("starts")}><OdRing pct={starts14.length ? starts14.filter(s => s.confirmed).length/starts14.length : 0} color={OD_O} label="Share of starts confirmed"/></OdMini>
+        <OdMini title="Inspections, 7 days" color={OD_G} icon="checkCircle" value={insp7.length} sub="called in" hint={[insp7.filter(s => d.notReadyIds.has(s.job && s.job.id)).length && `${insp7.filter(s => d.notReadyIds.has(s.job && s.job.id)).length} on a job not ready`, toCall.length && `${toCall.length} still to call in`].filter(Boolean).join(" · ")} onClick={() => openFold("insp")}><OdBars vals={[0,1,2,3,4,5,6].map(i => insp7.filter(s => localYmd(s.at) === localYmd(odAddDays(d.t0, i))).length)} color={OD_G} hi={0} max={3} label="Inspections per day, next 7 days"/></OdMini>
         <OdMini title="Needs a date" color={OD_R} icon="calendar" value={d.needsDate.length} sub="jobs" hint={`least recent work first${d.upNoDate.length ? ` · ${odPlural(d.upNoDate.length, "Upcoming-tab job")} with no start date not counted` : ""}`} onClick={() => openList("Needs a date", "Least recent work first", d.needsDate.map(needsRow))}><OdRing pct={d.active.length ? d.needsDate.length/d.active.length : 0} color={OD_R} label="Share of active jobs needing a date"/></OdMini>
         <OdMini title="Past their date" color={OD_WARN} icon="alertTriangle" value={od.length} sub={[odInsp.length && `${odInsp.length} inspection${odInsp.length === 1 ? "" : "s"}`, odRt.length && `${odRt.length} return trip${odRt.length === 1 ? "" : "s"}`, odOther.length && `${odOther.length} other`].filter(Boolean).join(" · ") || "none"}
           hint={odOld ? `${odOld} older than 30 days` : ""}
           onClick={() => openList("Past their date", "Oldest first · inspections with no result, then return trips", [...(odInsp.length ? [{ divider: `Inspections, no result logged (${odInsp.length})` }] : []), ...odInsp.map(schedRow), ...(odRt.length ? [{ divider: `Return trips (${odRt.length})` }] : []), ...odRt.map(schedRow), ...(odOther.length ? [{ divider: `QC walks and scans (${odOther.length})` }] : []), ...odOther.map(schedRow)])}>
           <OdRing pct={d.sched.length ? od.length/d.sched.length : 0} color={OD_WARN} label="Share of dated items past due"/></OdMini>
       </div>
+      {[["starts", "Starts", startsAll, dlStart, "every rough and finish start, quick job and Upcoming start with a date"],
+        ["insp", "Inspections", inspAll, dlInsp, "every rough and final inspection target with no pass logged"]].map(([k, L, list, row, what]) => (
+        <details key={k} id={"od-dl-" + k} className="od-white od-pad od-dl" open={schedFold === k} onToggle={e => { const o = e.currentTarget.open; setSchedFold(f => o ? k : (f === k ? "" : f)); }}>
+          <summary><div className="od-ct">{L} · {list.length} with a date<small>{what} · soonest first, past dates first{canWrite && !fview ? " · change a date here and it saves to the job card" : ""}</small></div></summary>
+          {list.length ? list.map(row) : <div className="od-empty">Nothing with a date.</div>}
+          {k === "insp" && toCall.length ? (<>
+            <div className="od-ct" style={{ marginTop: 12 }}>Not called in yet · {toCall.length}<small>rough at 85% or more with no inspection date</small></div>
+            {toCall.map(x => { const j = liveOf(x.job); return (
+              <div key={"tc|" + j.id} className="od-dl-row">
+                <div className="od-dl-day">No date<small>{x.pct}%</small></div>
+                <div className="od-dl-main"><button type="button" onClick={() => openJob(j)}>{noName(j)}</button><small>{x.ph} inspection · {j.foreman || "No foreman"}</small></div>
+                {canWrite && !fview ? <div className="od-dl-ed"><DateInp value={j.fourWayTargetDate || ""} onChange={e => writeJob(j, { fourWayTargetDate: e.target.value }, `${String(j.name).trim()}: rough inspection target ${e.target.value || "cleared"}`)}/></div> : <span/>}
+              </div>); })}
+          </>) : null}
+        </details>))}
       {/* v727 (Friday strategy meeting, Dec 4): the start calendar, every job on its confirmed or estimated start day. The
           dated items (inspections, QC walks, Matterport, return trips) stay in the lists below and the old day grid folds away. */}
       {mode !== "commercial" ? <div className="od-white od-pad">
@@ -69024,8 +69101,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-05 · App SW version: v730
+**Last manifest update:** 2026-12-06 · App SW version: v731
 ---
+
+- **Dashboard Schedule: the Starts and Inspections tiles open dated lists you can edit (soonest first, folded under the tiles)** · 'in-flight 2026-12-06' · 'SW v731' · 'schedFold' · 'od-dl' · 'startDatePatch' · 'startConfirmPatch' · Koy, 2026-12-06: *"can we make it so when youclick the starts and isnpections tabs at the top they are clickable and editable, and maybe all the ones with a date are in a folded drop down underneath sorted by date so we can see and edit from ther eotoo"*. Jobs › Calendar (tab 'schedule'): the **Starts, next 2 weeks** and **Inspections, 7 days** tiles no longer open a read-only pop-up; each opens and scrolls to its fold under the tiles. **Starts · N with a date**: every 'start' item in 'd.sched' (rough / finish projected starts not yet started, scheduled quick jobs and temp peds, Upcoming starts), soonest first, past dates first marked late; rough and finish rows have the date box and **Confirm** / **Confirmed** for admins, saving through the job card's own patches, now shared helpers 'startDatePatch' (date; no status → Waiting on date) and 'startConfirmPatch' (Date confirmed; unconfirm puts Date confirmed back to Waiting on date), which the card's two rows call too ('insp-attempts-test' pins both). **Inspections · N with a date**: every 'insp' item (rough 4-way and final targets with no pass), date box on 'fourWayTargetDate' / 'finalInspectionTargetDate', called in / not ready noted; then **Not called in yet** (rough 85%+ with no target, 'odInspToCall') with a date box. Each write goes through writeJob (onUpdateJob, Undo). Admins only ('canWrite', never in Foreman view); foremen see the lists read-only. Guide 'dashboard.html'. **Deploy:** hosting only. **Why it won't lose data:** the same fields and the same patches the job card writes, one job at a time through the app's own save with Undo; no new field, rule or function.
 
 - **Year in Review: days off count sick / personal leave too** · 'in-flight 2026-12-05' · 'SW v730' · 'functions/yearReview.js' · 'OFF_ACTIVITIES' · 'daysOff' · Built as v726 on 2026-12-04, held, shipped as v730 (Koy 2026-12-05: *"Deploy all 3"*). Koy, 2026-12-04 (voice, main chat): *"Okay, show that in the wraps, please."* after Daegan's recap showed PTO only. Simpro activity schedules: 7 Paid Time Off and 2 Sick / Personal Leave both count; holidays (6) stay out. A date counts as a day off at 4 hours or more of those two between them (a 1.5-hour sick visit doesn't make a day), hours are kept too. Each person gets 'daysOff' {total, pto, sick, ptoH, sickH}: a row on the first Year in Review card ("Days off (PTO · sick / personal)") and three Crew stats columns (Days off, PTO days, Sick / personal days). Not ranked and no badge. Checked against Simpro: Daegan Smith 22 (11 PTO, 11 sick / personal), Austin Schut 10 (3, 7). Test 'scripts/year-review-test.js' (52 checks). Deploy-functions: yearReviewNightly,yearReviewAll. **Why it won't lose data:** read-only from Simpro; only the server-only 'yearReview/<year>' doc changes shape (one added field).
 
