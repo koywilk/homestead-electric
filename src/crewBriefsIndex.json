@@ -1,5 +1,21 @@
 [
  {
+  "v": 732,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**The job's status update follows the GC.** When you save a GC request, a Talked to GC or a note in GC request and notes on the job card, it becomes the job's status update with its date. Tap Set as s"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "The job's status update follows the GC",
+    "d": "When you save a GC request, a Talked to GC or a note in GC request and notes on the job card, it becomes the job's status update with its date. Tap Set as status on any older entry to put that one up "
+   }
+  ]
+ },
+ {
   "v": 731,
   "heads": [
    {
@@ -585,22 +601,6 @@
     "h": "REMOVED OR CHANGED",
     "t": "Last week's action items no longer carry over",
     "d": "Nothing needs carrying: an item stays until someone checks it off."
-   }
-  ]
- },
- {
-  "v": 696,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "Jobs booked in Simpro stay on the calendar",
-    "d": "A rough-in or finish that Simpro has had crew on this week now counts as under way, even if the job isn't marked In Progress yet, so it keeps going on the forecast with the same people."
-   },
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "Return trips with no date or crew don't take anyone's day",
-    "d": "They wait under Needs you until you pick a day or a person."
    }
   ]
  }

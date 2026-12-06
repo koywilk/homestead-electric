@@ -56871,7 +56871,10 @@ const UP_PANEL_CSS = `
 .upn ul{list-style:none;margin:0;padding:0}
 .upn li{display:grid;grid-template-columns:46px minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--uline);font-size:13px}
 .upn li:first-child{border-top:0}
-.upn li:has(.arcb){grid-template-columns:46px minmax(0,1fr) auto}
+.upn li:has(.lbt){grid-template-columns:46px minmax(0,1fr) auto}
+.upn li .lbt{display:flex;flex-direction:column;align-items:flex-end;gap:4px;align-self:start}
+.upn li .stsb{border:1px solid var(--ublue);background:transparent;color:var(--ublue);border-radius:999px;padding:2px 9px;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer;white-space:nowrap}
+.upn li .stsb.on{background:var(--ublue);color:#fff;cursor:default}
 .upn li .arcb{align-self:start;border:1px solid var(--uline);background:transparent;color:var(--udim);border-radius:999px;padding:2px 9px;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer}
 .upn li .arcb:hover{color:var(--uink);background:var(--uin)}
 .upn li.arch{opacity:.7}
@@ -56912,22 +56915,29 @@ function UpPanel({ rec, isJob, phase, canEdit, canGc, by, src, onPatch, showStar
     onPatch(patch, `${name}: ${bits.join(" · ")}`);
   };
   const saveRequest = () => {
-    const r = UpModel.requestPatch(rec, { what, wantsOn: wants, ready, pushback: push, by, src });
-    if (r.error) { setErr(r.error); return; }
-    setErr(""); onPatch(r, `${name}: GC request saved`); setWhat(""); setWants(""); setReady(""); setPush("");
+    const r0 = UpModel.requestPatch(rec, { what, wantsOn: wants, ready, pushback: push, by, src });
+    if (r0.error) { setErr(r0.error); return; }
+    const r = isJob ? UpModel.withGcStatus(rec, r0, { by }) : r0;   // v732: the newest GC note is the job's status update
+    setErr(""); onPatch(r, `${name}: GC request saved${r.statusUpdate ? ", now the status update" : ""}`); setWhat(""); setWants(""); setReady(""); setPush("");
   };
   const addNote = (kind) => {
-    const r = UpModel.notePatch(rec, { kind, text: note, by, src });
-    if (r.error) { setErr(r.error); return; }
-    setErr(""); onPatch(r, `${name}: ${kind === "contact" ? "talked to GC" : "note"} added`); setNote("");
+    const r0 = UpModel.notePatch(rec, { kind, text: note, by, src });
+    if (r0.error) { setErr(r0.error); return; }
+    const r = isJob ? UpModel.withGcStatus(rec, r0, { by }) : r0;   // v732: the newest GC note is the job's status update
+    setErr(""); onPatch(r, `${name}: ${kind === "contact" ? "talked to GC" : "note"} added${r.statusUpdate ? ", now the status update" : ""}`); setNote("");
   };
   const gq = rec && rec.gcRequest, wantsOn = gq ? UpModel.toDate(gq.wantsOn) : null, asked = gq ? UpModel.toDate(String(gq.askedAt || "").slice(0, 10)) : null;
   const all = (Array.isArray(rec && rec.gcLog) ? rec.gcLog : []).slice().sort((a, b) => (String(b.at) > String(a.at) ? 1 : -1));
   const log = all.filter(e => e && !e.archived), archivedLog = all.filter(e => e && e.archived);
   const archiveIt = (e, on) => { const r = UpModel.archivePatch(rec, { id: e.id, archived: on, by }); if (r.error) { setErr(r.error); return; } setErr(""); onPatch(r, `${name}: ${on ? "archived" : "put back"} ${(UP_KIND_LABEL[e.kind] || "note").toLowerCase()}`); };
+  // v732: put any note in the log on the job card as its status update (Koy: "or at least the option to set as the job status").
+  const setStatus = (e) => { const r = UpModel.statusFromEntry(rec, e, { by }); if (r.error) { setErr(r.error); return; } setErr(""); onPatch(r, `${name}: status update set from the ${(UP_KIND_LABEL[e.kind] || "note").toLowerCase()}`); };
   const logRow = (e, arch) => { const d = UpModel.toDate(String(e.at || "").slice(0, 10)); return (
     <li key={e.id || e.at} className={arch ? "arch" : ""}><time>{d ? UpModel.short(d) : ""}</time><span><b>{UP_KIND_LABEL[e.kind] || "Note"}</b> · {e.text}<small>{e.by || ""}<span className="src">{e.src === "app" ? "App" : "Dashboard"}</span>{arch && e.archivedBy ? ` · archived by ${e.archivedBy}` : ""}</small></span>
-      {canGc && e.id ? <button type="button" className="arcb" onClick={() => archiveIt(e, !arch)}>{arch ? "Unarchive" : "Archive"}</button> : null}</li>); };
+      {(() => { const st = isJob && !arch && e.kind !== "change" && String(e.text || "").trim() ? (UpModel.isStatusOf(rec, e) ? <span className="stsb on">Status update</span>
+          : canGc ? <button type="button" className="stsb" onClick={() => setStatus(e)}>Set as status</button> : null) : null;
+        const ar = canGc && e.id ? <button type="button" className="arcb" onClick={() => archiveIt(e, !arch)}>{arch ? "Unarchive" : "Archive"}</button> : null;
+        return st || ar ? <span className="lbt">{st}{ar}</span> : null; })()}</li>); };
   return (
     <div className={"upn" + (wide ? " wide" : "")} style={style || undefined} onClick={e => e.stopPropagation()}>
       <style>{UP_PANEL_CSS}</style>
@@ -69101,8 +69111,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-06 · App SW version: v731
+**Last manifest update:** 2026-12-06 · App SW version: v732
 ---
+
+- **The job card's status update follows the newest GC note, Talked to GC or GC request; any entry can be set as the status** · 'in-flight 2026-12-06' · 'SW v732' · 'withGcStatus' · 'statusFromEntry' · 'isStatusOf' · 'UpPanel setStatus' · Koy, 2026-12-06: *"I feel like the most recent note or contact with GC should be the job status. What do you think? Or at least the option to set as the job status"* · *"im meaning the status update on the job cards"* · *"Build it"*. In the one GC request and notes panel (job card and dashboard, 'UpPanel' with 'isJob'), saving a GC request, Talked to GC or Add note also sets 'statusUpdate' to that entry with its local date ("12/6 · Talked to GC: …", "12/6 · GC request: …", a note as itself), 'statusUpdateBy' who saved it, 'statusUpdateAt' now, and appends to 'statusUpdateHistory' (last 50) the way the card's own status editor does ('src/upcomingModel.js' 'withGcStatus' / 'statusFromEntry'). Every live entry but change lines has **Set as status** (admins, foremen and jr. foremen on the card; admins outside Foreman view on the dashboard); the entry that is the status reads **Status update** ('isStatusOf', by text). A typed status stays until the next GC note. Checked with GC / Not needed right now, change lines and archived entries never set it. Upcoming board rows (not jobs) have no status update and are unchanged. Lead meeting prep reads 'statusUpdate' as before (plain text). The existing Status Update push to the foreman and coordinator fires on these as on any status change. Tests 'scripts/upcoming-model-test.js' (+9). Guides 'jobinfo.html', 'dashboard.html'. **Deploy:** hosting only. **Why it won't lose data:** the status update keeps its history (old text, who, when) on every change; no stage, rough / finish status, start or Simpro field is written; one patch through the app's own save.
 
 - **Dashboard Schedule: the Starts and Inspections tiles open dated lists you can edit (soonest first, folded under the tiles)** · 'in-flight 2026-12-06' · 'SW v731' · 'schedFold' · 'od-dl' · 'startDatePatch' · 'startConfirmPatch' · Koy, 2026-12-06: *"can we make it so when youclick the starts and isnpections tabs at the top they are clickable and editable, and maybe all the ones with a date are in a folded drop down underneath sorted by date so we can see and edit from ther eotoo"*. Jobs › Calendar (tab 'schedule'): the **Starts, next 2 weeks** and **Inspections, 7 days** tiles no longer open a read-only pop-up; each opens and scrolls to its fold under the tiles. **Starts · N with a date**: every 'start' item in 'd.sched' (rough / finish projected starts not yet started, scheduled quick jobs and temp peds, Upcoming starts), soonest first, past dates first marked late; rough and finish rows have the date box and **Confirm** / **Confirmed** for admins, saving through the job card's own patches, now shared helpers 'startDatePatch' (date; no status → Waiting on date) and 'startConfirmPatch' (Date confirmed; unconfirm puts Date confirmed back to Waiting on date), which the card's two rows call too ('insp-attempts-test' pins both). **Inspections · N with a date**: every 'insp' item (rough 4-way and final targets with no pass), date box on 'fourWayTargetDate' / 'finalInspectionTargetDate', called in / not ready noted; then **Not called in yet** (rough 85%+ with no target, 'odInspToCall') with a date box. Each write goes through writeJob (onUpdateJob, Undo). Admins only ('canWrite', never in Foreman view); foremen see the lists read-only. Guide 'dashboard.html'. **Deploy:** hosting only. **Why it won't lose data:** the same fields and the same patches the job card writes, one job at a time through the app's own save with Undo; no new field, rule or function.
 

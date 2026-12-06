@@ -221,6 +221,26 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
     const v4 = M.buildUpcoming({ upcoming: [], jobs: [], pull: null, closed: [ce], now });
     ok(v4.done.length === 1 && v4.done[0].job.id === "1482" && v4.done[0].quoteNo === "3183", "v727: the closed list keeps it to look back at");
   }
+  {
+    // v732: the job card's status update follows the newest GC note, contact or request; any note can be set by hand.
+    const now = new Date(2026, 11, 6, 19, 30), job = { id: "j1", statusUpdate: "Needs a lift", statusUpdateHistory: [{ text: "Needs a lift", by: "Koy", at: "2026-12-01T10:00:00.000Z" }] };
+    const c = M.withGcStatus(job, M.notePatch(job, { kind: "contact", text: "Drywall done Friday", by: "Koy", src: "app", now }), { by: "Koy", now });
+    ok(c.statusUpdate === "12/6 · Talked to GC: Drywall done Friday" && c.statusUpdateBy === "Koy" && c.statusUpdateAt === now.toISOString(), "v732: Talked to GC becomes the status update, dated");
+    ok(c.statusUpdateHistory.length === 2 && c.statusUpdateHistory[1].text === c.statusUpdate, "v732: the old status stays in the history");
+    const n = M.withGcStatus(job, M.notePatch(job, { kind: "note", text: "Cabinets in Monday", by: "Josh", src: "dashboard", now }), { by: "Josh", now });
+    ok(n.statusUpdate === "12/6 · Cabinets in Monday", "v732: a note becomes the status update");
+    const q = M.withGcStatus(job, M.requestPatch(job, { what: "Trim main floor", wantsOn: "2026-12-10", ready: "ready", by: "Koy", src: "app", now }), { by: "Koy", now });
+    ok(/^12\/6 · GC request: Trim main floor, wants us 12\/10 · Ready$/.test(q.statusUpdate), "v732: a GC request becomes the status update");
+    const k = M.withGcStatus(job, M.gcCheckPatch(job, { kind: "check", by: "Koy", src: "dashboard", now }), { by: "Koy", now });
+    ok(!("statusUpdate" in k), "v732: Checked with GC and Not needed right now leave the status alone");
+    const ch = M.withGcStatus(job, M.changeEntry(job, { text: "Rough start 12/9", by: "Koy", src: "app", now }), { by: "Koy", now });
+    ok(!("statusUpdate" in ch), "v732: a change entry leaves the status alone");
+    ok(!Object.keys(c).some(k2 => /Status$|Stage$|ProjectedStart$|StartConfirmed$/.test(k2)), "v732: no stage, rough / finish status or start touched");
+    const e = { id: "g1", at: "2026-12-02T23:30:00.000Z", kind: "note", text: "Paint Tuesday", by: "Josh" };
+    const set = M.statusFromEntry(job, e, { by: "Koy", now });
+    ok(set.statusUpdate.endsWith("Paint Tuesday") && set.statusUpdateBy === "Koy" && M.isStatusOf({ ...job, ...set }, e), "v732: Set as status puts an older note on the card, by who set it");
+    ok(M.statusFromEntry(job, { id: "x", kind: "note", text: "  " }).error, "v732: an empty entry can't be the status");
+  }
   if (fails) { console.error(`\n${fails} FAILED`); process.exit(1); }
   console.log("\nupcoming-model-test: all passed");
 })().catch(e => { console.error(e); process.exit(1); });
