@@ -255,6 +255,33 @@ function gcCheckPatch(rec, { kind, text = "", by, src, now = new Date() }) {
   const t = String(text || "").trim();
   return { gcLog: capLog([...(Array.isArray(rec && rec.gcLog) ? rec.gcLog : []), logEntry({ kind, text: t ? `${GC_CHECK_TEXT[kind]}: ${t}` : GC_CHECK_TEXT[kind], by, src, now })]) };
 }
+// v732 (Koy, Dec 6: "I feel like the most recent note or contact with GC should be the job status ... Or at least the
+// option to set as the job status" · "im meaning the status update on the job cards" · "Build it"): a job's status update
+// (statusUpdate / statusUpdateBy / statusUpdateAt, with the card's statusUpdateHistory) follows the newest GC note, GC
+// contact or GC request logged on it, and any note in the log can be set as the status by hand. A status typed on the
+// card stays until the next one of those. Nothing else changes: no stage, rough / finish status or Simpro field.
+const STATUS_KINDS = ["note", "contact", "request"];
+const STATUS_LEAD = { contact: "Talked to GC: ", request: "GC request: " };
+function statusText(e) {
+  const t = e && e.at ? new Date(e.at) : null, d = t && !isNaN(t.getTime()) ? t : null;   // local day, not the UTC one
+  return `${d ? short(d) + " · " : ""}${STATUS_LEAD[e && e.kind] || ""}${String((e && e.text) || "").trim()}`.slice(0, 600);
+}
+function statusFromEntry(rec, e, { by = "", now = new Date() } = {}) {
+  if (!e || !String(e.text || "").trim()) return { error: "That entry has no text." };
+  const text = statusText(e), at = now.toISOString(), who = String(by || e.by || "").trim();
+  const hist = Array.isArray(rec && rec.statusUpdateHistory) ? rec.statusUpdateHistory : [];
+  // statusUpdateAuto marks this text as filled from the log, so onJobUpdate sends no Status Update push for it (Koy, Dec 6:
+  // "Typed only"). A status typed later differs from it, so that one pushes as before.
+  return { statusUpdate: text, statusUpdateBy: who, statusUpdateAt: at, statusUpdateAuto: text, statusUpdateHistory: [...hist.slice(-49), { text, by: who, at }] };
+}
+// The log patch plus the status, when the entry it just added is a GC note, contact or request. Jobs only.
+function withGcStatus(rec, patch, { by = "", now = new Date() } = {}) {
+  const log = patch && Array.isArray(patch.gcLog) ? patch.gcLog : null, e = log && log[log.length - 1];
+  if (!e || !STATUS_KINDS.includes(e.kind)) return patch;
+  const s = statusFromEntry(rec, e, { by, now });
+  return s.error ? patch : { ...patch, ...s };
+}
+const isStatusOf = (rec, e) => !!(rec && e && rec.statusUpdate && String(rec.statusUpdate).trim() === statusText(e));
 // A change made from the panel (status, date, foreman) also lands in the log, dated, so both places show it.
 function changeEntry(rec, { text, by, src, now = new Date() }) {
   return { gcLog: capLog([...(Array.isArray(rec && rec.gcLog) ? rec.gcLog : []), logEntry({ kind: "change", text, by, src, now })]) };
@@ -492,6 +519,6 @@ function crewUpcoming(rows, people) {
 
 module.exports = {
   UP_STATUSES, statusLabel, sameName, rowNo, rowTitle, toDate, ymd, mdy, short, sizeBand, phaseOf, startOf,
-  statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, lastTouched, gcCheckPatch, gcTouched, GC_CHECK_TEXT, archivePatch, liveLog,
+  statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, STATUS_KINDS, statusText, statusFromEntry, withGcStatus, isStatusOf, lastTouched, gcCheckPatch, gcTouched, GC_CHECK_TEXT, archivePatch, liveLog,
   bookedText, buildUpcoming, FILTERS, LOST_REASON_IDS, isLossReason, quoteOutcome, linkedJobNos, linkPlan, closedEntry, hoursByForeman, crewUpcoming, LOG_CAP, STALE_DAYS, staleDays,
 };

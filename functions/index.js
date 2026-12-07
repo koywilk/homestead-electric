@@ -1152,7 +1152,10 @@ exports.onJobUpdate = functions.firestore
     // Fires on set, edit, and clear. The app shows this text on every card;
     // we also push it so foreman + admins know right away. Cleared = goes
     // back to normal, which we announce lightly so people stop chasing it.
-    if ((before.statusUpdate || "") !== (after.statusUpdate || "")) {
+    // v732 (Koy, Dec 6: "Typed only"): a status filled from a GC note or Set as status (statusUpdateAuto equals the
+    // new text) sends no push; a typed status, or clearing one, still does.
+    const autoStatus = !!after.statusUpdate && after.statusUpdateAuto === after.statusUpdate;
+    if ((before.statusUpdate || "") !== (after.statusUpdate || "") && !autoStatus) {
       const cleared = !after.statusUpdate;
       const title   = cleared ? "✅ Status Cleared" : "⚠️ Status Update";
       const body    = cleared
