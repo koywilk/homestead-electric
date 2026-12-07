@@ -240,6 +240,9 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
     const set = M.statusFromEntry(job, e, { by: "Koy", now });
     ok(set.statusUpdate.endsWith("Paint Tuesday") && set.statusUpdateBy === "Koy" && M.isStatusOf({ ...job, ...set }, e), "v732: Set as status puts an older note on the card, by who set it");
     ok(M.statusFromEntry(job, { id: "x", kind: "note", text: "  " }).error, "v732: an empty entry can't be the status");
+    ok(c.statusUpdateAuto === c.statusUpdate && set.statusUpdateAuto === set.statusUpdate, "v732: an auto-filled or Set as status text is marked, so it sends no push");
+    const idx = require("fs").readFileSync(require("path").join(__dirname, "../functions/index.js"), "utf8");
+    ok(/const autoStatus = !!after\.statusUpdate && after\.statusUpdateAuto === after\.statusUpdate;\s*if \(\(before\.statusUpdate \|\| ""\) !== \(after\.statusUpdate \|\| ""\) && !autoStatus\)/.test(idx), "v732: onJobUpdate skips the Status Update push for a marked text, pushes typed ones (Koy: \"Typed only\")");
   }
   if (fails) { console.error(`\n${fails} FAILED`); process.exit(1); }
   console.log("\nupcoming-model-test: all passed");

@@ -270,7 +270,9 @@ function statusFromEntry(rec, e, { by = "", now = new Date() } = {}) {
   if (!e || !String(e.text || "").trim()) return { error: "That entry has no text." };
   const text = statusText(e), at = now.toISOString(), who = String(by || e.by || "").trim();
   const hist = Array.isArray(rec && rec.statusUpdateHistory) ? rec.statusUpdateHistory : [];
-  return { statusUpdate: text, statusUpdateBy: who, statusUpdateAt: at, statusUpdateHistory: [...hist.slice(-49), { text, by: who, at }] };
+  // statusUpdateAuto marks this text as filled from the log, so onJobUpdate sends no Status Update push for it (Koy, Dec 6:
+  // "Typed only"). A status typed later differs from it, so that one pushes as before.
+  return { statusUpdate: text, statusUpdateBy: who, statusUpdateAt: at, statusUpdateAuto: text, statusUpdateHistory: [...hist.slice(-49), { text, by: who, at }] };
 }
 // The log patch plus the status, when the entry it just added is a GC note, contact or request. Jobs only.
 function withGcStatus(rec, patch, { by = "", now = new Date() } = {}) {
