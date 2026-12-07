@@ -79255,7 +79255,12 @@ function GCPortalPage({ token, deepJobId }) {
   useEffect(() => {
     try {
       const sp = new URLSearchParams(window.location.search);
-      if (sp.get("gcportal") && !_gcIsStandalone() && navigator.onLine !== false) {
+      // v737: never hop on a Vercel branch preview. /p/ is served by the live
+      // gcPortalHtml function with PRODUCTION's index.html, whose bundle files
+      // don't exist on a preview host (blank page on Koy's first preview test).
+      const _h = String(window.location.hostname || "");
+      const _isBranchPreview = /\.vercel\.app$/.test(_h) && _h !== "homestead-electric.vercel.app";
+      if (sp.get("gcportal") && !_gcIsStandalone() && navigator.onLine !== false && !_isBranchPreview) {
         const job = sp.get("job");
         window.location.replace("/p/" + encodeURIComponent(token) + (job ? "?job=" + encodeURIComponent(job) : ""));
         return;
