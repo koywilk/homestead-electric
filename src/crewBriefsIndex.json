@@ -1,5 +1,62 @@
 [
  {
+  "v": 737,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**GC requests on the job and in My Day.** When a contractor sends a date, an answer, a message or an item from their portal, it now shows at the top of the job's Open Items tab (\"From the GC\") and in "
+   },
+   {
+    "h": "CHANGED",
+    "first": "**Accepting a contractor's date only sets the date.** It no longer changes the job's status, and a return trip isn't marked scheduled. Book it like normal."
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "GC requests on the job and in My Day",
+    "d": "When a contractor sends a date, an answer, a message or an item from their portal, it now shows at the top of the job's Open Items tab (\"From the GC\") and in My Day (\"From GCs\"). Everyone can see them"
+   },
+   {
+    "h": "CHANGED",
+    "t": "Accepting a contractor's date only sets the date",
+    "d": "It no longer changes the job's status, and a return trip isn't marked scheduled. Book it like normal."
+   },
+   {
+    "h": "CHANGED",
+    "t": "Contractors tab",
+    "d": "the requests inbox is gone (requests live on the job now). Each contractor link now lists its Simpro customers, so every job for that customer shows on their portal on its own."
+   }
+  ]
+ },
+ {
+  "v": 736,
+  "heads": [],
+  "items": [
+   {
+    "h": "FIXES",
+    "t": "Junk rooms from FieldInk",
+    "d": "Rooms coming over from FieldInk by themselves are now only the rooms drawn in FieldInk's Rooms tool with a real name. Names like ROOM 10, a bare number, QTY 2 or a note like Clothes steamer are no lon"
+   }
+  ]
+ },
+ {
+  "v": 735,
+  "heads": [
+   {
+    "h": "NEW (OFFICE)",
+    "first": "**FieldInk rooms come over by themselves.** When a job's plan is linked in FieldInk, its rooms now land on the job's Rough and Finish punch lists on their own the next time the job is open. No more Se"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW (OFFICE)",
+    "t": "FieldInk rooms come over by themselves",
+    "d": "When a job's plan is linked in FieldInk, its rooms now land on the job's Rough and Finish punch lists on their own the next time the job is open. No more Send rooms or FieldInk rooms + Add. Rooms alre"
+   }
+  ]
+ },
+ {
   "v": 733,
   "heads": [
    {
@@ -493,69 +550,6 @@
     "h": "OFFICE (TOOLS)",
     "t": "Appliance Loads knows what's already in Home Runs",
     "d": "If a job's Home Runs has a run with the same name as the appliance (like after Import appliances to Home Runs), it shows IN CC right away. No more tapping Yes, same on every row or waiting for the wee"
-   }
-  ]
- },
- {
-  "v": 702,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (DASHBOARD)",
-    "t": "Upcoming jobs on the Jobs tab",
-    "d": "Under the active jobs there's now an Upcoming card with every job on the Upcoming board, by job number, with its projected start, notes and GC."
-   },
-   {
-    "h": "OFFICE (DASHBOARD)",
-    "t": "Pick the foreman right there",
-    "d": "The Foreman box on each row saves to the Upcoming board too, and the row shows that foreman's jr. foreman and lead."
-   }
-  ]
- },
- {
-  "v": 701,
-  "heads": [],
-  "items": [
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "Checked items stay on the meeting",
-    "d": "When you tick an item on a meeting, it now moves to Checked off at the bottom of its section, crossed out, with who checked it and when. It stays there for 14 days, so everyone can still see what it w"
-   },
-   {
-    "h": "FOREMEN, JR. FOREMEN AND LEADS",
-    "t": "Who runs each job",
-    "d": "Under each job in Hours and margin review and the Foreman Meeting's Jobs, a blue line now shows the foreman on the job and the lead, like \"Louis (jr. foreman) · Gage (lead)\". It comes from the job's p"
-   }
-  ]
- },
- {
-  "v": 700,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "New: Crew Lineup",
-    "d": "The crew calendar now opens on Lineup: every job going in the next two weeks, who runs it, who's on it each day, and where crews are short or stretched."
-   },
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "Suggested moves",
-    "d": "Lineup suggests a few moves to cover gaps. Keep puts the move on the calendar; nothing is booked in Simpro until you tap Book in Simpro and confirm."
-   },
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "Nothing disappears",
-    "d": "Jobs taken off, on hold or waiting are listed under Waiting / On hold, with why and their next start."
-   },
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "Removed: the auto-schedule's guessed blocks",
-    "d": "no longer show on Week and Month. A switch at the bottom of Lineup brings them back."
-   },
-   {
-    "h": "OFFICE (CREW CALENDAR)",
-    "t": "Fixed: booking messages name both Jameses in full",
-    "d": "(James Livingston, James Coleman Christen)."
    }
   ]
  }

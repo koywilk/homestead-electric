@@ -3,6 +3,7 @@
 "use strict";
 const {
   PROJECTION_VERSION, gcKeyOf, stripHtml, hashOf, makeToken, makeSlug, makeContactId, cleanLogoUrl, cleanSupersPatch, plansView, punchView, jobIdsViewFor, portalManifestFor, portalShortName, portalHtmlFor, projectJobForPortal, jobBelongsToLink,
+  publishHashOf, simproNoKey, customerIdFor, customerFromSimproJob, customerMapTodo, cleanCustomerIds, gcInboxDocFrom, trimRequestStatuses, canRespondToGcRequest, gcRequestCrewNames, changeOrderCounts, completedAtOf, ymdOf, isoOf,
 } = require("../functions/gcPortal.js");
 
 let failures = 0;
@@ -173,7 +174,7 @@ console.log("allowlist content present:");
 t("rough phase", v.rough.stage === "60%" && v.rough.inspection === "pass");
 t("punch open counts", v.rough.punchOpen === 3 && v.finish.punchOpen === 0, JSON.stringify([v.rough.punchOpen, v.finish.punchOpen]));
 t("qc items = fromQC only", v.qc.items.length === 2 && v.qc.items.every((q) => q.text && !q.text.includes("<")));
-t("qc fixer first-name only", v.qc.items[0].fixedBy === "Gage" && v.qc.items[1].fixedBy === "Trever");
+t("v5: qc items carry no crew name (no fixedBy)", v.qc.items.every((q) => !("fixedBy" in q)) && Object.keys(v.qc.items[0]).sort().join(",") === "done,text,where" && !json.includes("trever"), JSON.stringify(v.qc.items));
 t("matterport keeps https links only", v.matterport.links.length === 1 && v.matterport.links[0].url.startsWith("https://"), JSON.stringify(v.matterport.links));
 t("matterport label", v.matterport.links[0].label === "Rough as-built");
 t("plans: folder link first, then https files only", v.plans.length === 2 && v.plans[0].kind === "link" && v.plans[0].url.endsWith("PLANFOLDER") && v.plans[1].kind === "file", JSON.stringify(v.plans));
@@ -182,7 +183,7 @@ t("plans: only label/kind/url cross", Object.keys(v.plans[1]).sort().join(",") =
 t("plans: empty when the job has none", projectJobForPortal("x", { ...FIXTURE, planLink: "", planFiles: [] }).plans.length === 0);
 t("plans: http folder link dropped, missing fields safe", plansView({ planLink: "http://drive.google.com/x" }).length === 0 && plansView({}).length === 0);
 t("projection shape is stamped: PROJECTION_VERSION must be bumped when the top-level keys change",
-  PROJECTION_VERSION === 4 && Object.keys(v).sort().join(",") === "address,changeOrders,finish,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
+  PROJECTION_VERSION === 5 && Object.keys(v).sort().join(",") === "address,changeOrders,completedAt,finish,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
   "keys=" + Object.keys(v).sort().join(",") + " version=" + PROJECTION_VERSION);
 t("hiddenPlanShares: string ids only, capped", (() => { const r = projectJobForPortal("x", { ...FIXTURE, hiddenPlanShares: ["s1", 7, null, "s2"] }).hiddenPlanShares; return r.length === 2 && r[0] === "s1" && projectJobForPortal("x", FIXTURE).hiddenPlanShares.length === 0; })());
 console.log("punch lists (v407):");
@@ -263,7 +264,8 @@ t("share with unknown id doesn't crash/count", (() => {
   const s2 = v.questions.links.find((l) => l.name === "Team");
   return s2 && s2.sent === 2 && s2.answered === 0 && s2.waiting === 1;
 })());
-t("CO counts only, no contents", v.changeOrders.count === 2 && v.changeOrders.open === 1 && !json.includes("q-1"));
+t("CO counts only, no contents", v.changeOrders.count === 2 && v.changeOrders.open === 1 && v.changeOrders.done === 1 && v.changeOrders.awaiting === 1 && !json.includes("q-1"));
+t("CO counts: keys are exactly the v5 set", Object.keys(v.changeOrders).sort().join(",") === "approved,awaiting,count,done,open", JSON.stringify(v.changeOrders));
 
 console.log("logo url gate (co-brand header):");
 t("https url passes", cleanLogoUrl("https://cdn.example.com/robison.png") === "https://cdn.example.com/robison.png");
@@ -321,6 +323,159 @@ t("Robison excluding the job doesn't affect the unrelated GC's own membership",
 const viewForAnyLink = projectJobForPortal("job-1", SHARED_JOB);
 t("projected job view carries no link-identifying fields at all",
   !("gcKey" in viewForAnyLink) && !("supersByJob" in viewForAnyLink) && !("contacts" in viewForAnyLink) && !("jobIdsInclude" in viewForAnyLink));
+
+// ── v737 (projection v5 + customer matching + GC requests → crew) ───────────
+console.log("customer-id membership (v737):");
+{
+  const job = { gc: "Robison" };
+  const other = { gc: "Someone Else" };
+  const LC = { gcKey: "robison", jobIdsInclude: [], jobIdsExclude: [], simproCustomerIds: ["501", "502"] };
+  t("custId in the link's list → member (even with another GC's name)", jobBelongsToLink("j1", other, LC, "502") === true);
+  t("custId known but NOT in the list → not a member, even when the name matches", jobBelongsToLink("j1", job, LC, "999") === false);
+  t("custId as a number still matches", jobBelongsToLink("j1", other, LC, 501) === true);
+  t("exclude beats a customer match", jobBelongsToLink("j1", other, { ...LC, jobIdsExclude: ["j1"] }, "501") === false);
+  t("include beats a customer miss", jobBelongsToLink("j1", other, { ...LC, jobIdsInclude: ["j1"] }, "999") === true);
+  t("exclude beats include + customer", jobBelongsToLink("j1", job, { ...LC, jobIdsInclude: ["j1"], jobIdsExclude: ["j1"] }, "501") === false);
+  t("job with no custId (no Simpro #) → name match fallback (match)", jobBelongsToLink("j1", job, LC, "") === true && jobBelongsToLink("j1", job, LC, undefined) === true && jobBelongsToLink("j1", job, LC, null) === true);
+  t("job with no custId → name match fallback (no match)", jobBelongsToLink("j1", other, LC, "") === false);
+  t("link without customer ids → name match (custId ignored)", jobBelongsToLink("j1", job, { gcKey: "robison" }, "999") === true && jobBelongsToLink("j1", other, { gcKey: "robison", simproCustomerIds: [] }, "501") === false);
+  t("old 3-arg calls keep today's behavior", jobBelongsToLink("j1", job, { gcKey: "robison" }) === true && jobBelongsToLink("j1", other, { gcKey: "robison" }) === false);
+  t("blank gc never matches a blank-key link", jobBelongsToLink("j1", { gc: "" }, { gcKey: "" }, "") === false);
+}
+
+console.log("customer map helpers (v737):");
+{
+  const MAP = { "1107": { id: "501", name: "Robison Build Co", at: "2026-12-01T00:00:00.000Z" }, "1200": { id: "", name: "", at: "2026-12-01T00:00:00.000Z" } };
+  t("simproNoKey: digits only, # stripped", simproNoKey(" #1107 ") === "1107" && simproNoKey("ab12") === "" && simproNoKey("") === "" && simproNoKey(1107) === "1107" && simproNoKey("1107.5") === "");
+  t("customerIdFor: hit / blank entry / unknown / no number", customerIdFor({ simproNo: "1107" }, MAP) === "501" && customerIdFor({ simproNo: "1200" }, MAP) === "" && customerIdFor({ simproNo: "9" }, MAP) === "" && customerIdFor({}, MAP) === "" && customerIdFor({ simproNo: "1107" }, null) === "");
+  t("customerFromSimproJob: company name", JSON.stringify(customerFromSimproJob({ ID: 1107, Customer: { ID: 501, CompanyName: "Robison <b>Build</b> Co" } })) === JSON.stringify({ id: "501", name: "Robison Build Co" }));
+  t("customerFromSimproJob: person name when no company", customerFromSimproJob({ Customer: { ID: "77", GivenName: "Ann", FamilyName: "Lee" } }).name === "Ann Lee");
+  t("customerFromSimproJob: no customer → blank id; garbage → null", customerFromSimproJob({ ID: 1 }).id === "" && customerFromSimproJob(null) === null);
+  const now = Date.parse("2026-12-07T12:00:00.000Z");
+  const jobs = [
+    { simproNo: "1107" },                                  // fresh in map → skip
+    { simproNo: "1300" },                                  // missing → todo
+    { simproNo: "1300" },                                  // dup → once
+    { simproNo: "1400", archived: true },                  // archived → skip
+    { simproNo: "1401", type: "quote" },                   // quote → skip
+    { simproNo: "1402", deleted: true },                   // deleted → skip
+    { simproNo: "" },                                      // no number → skip
+    { simproNo: "1500" },                                  // old entry → todo
+  ];
+  const todo = customerMapTodo(jobs, { ...MAP, "1500": { id: "9", name: "x", at: "2026-10-01T00:00:00.000Z" } }, now, 30);
+  t("customerMapTodo: missing + older than 30 days, live jobs only, unique", todo.join(",") === "1300,1500", todo.join(","));
+  t("cleanCustomerIds: digits, deduped, numbers ok", JSON.stringify(cleanCustomerIds(["501", 501, " 502 "])) === JSON.stringify(["501", "502"]));
+  t("cleanCustomerIds: empty list ok (clears)", JSON.stringify(cleanCustomerIds([])) === "[]");
+  t("cleanCustomerIds: non-digits / >10 / non-array → null", cleanCustomerIds(["50a"]) === null && cleanCustomerIds([""]) === null && cleanCustomerIds(Array.from({ length: 11 }, (_, i) => String(i + 1))) === null && cleanCustomerIds("501") === null && cleanCustomerIds([null]) === null);
+  t("cleanCustomerIds: exactly 10 ok", cleanCustomerIds(Array.from({ length: 10 }, (_, i) => String(i + 1))).length === 10);
+}
+
+console.log("change order counts with real statuses (v737):");
+{
+  const cos = ["approved", "denied", "needs_sending", "pending", "scheduled", "completed", "converted", "simpro_task", "needs", "", "invoiced", "rejected", "pending"].map((s) => ({ coStatus: s }));
+  const c = changeOrderCounts(cos.concat([null, { }]));
+  t("done = completed|converted|invoiced", c.done === 3, JSON.stringify(c));
+  t("approved = approved|scheduled", c.approved === 2, JSON.stringify(c));
+  t("awaiting = pending; open = awaiting", c.awaiting === 2 && c.open === 2, JSON.stringify(c));
+  t("count = done+approved+awaiting+denied (needs_sending/needs/simpro_task/blank not counted)", c.count === 3 + 2 + 2 + 2, JSON.stringify(c));
+  t("internal-only COs → all zero", JSON.stringify(changeOrderCounts([{ coStatus: "needs_sending" }, { coStatus: "needs" }, { coStatus: "simpro_task" }, { coStatus: "" }])) === JSON.stringify({ count: 0, done: 0, approved: 0, awaiting: 0, open: 0 }));
+  t("garbage-safe", changeOrderCounts(null).count === 0 && changeOrderCounts("x").count === 0);
+  const pv = projectJobForPortal("x", { ...FIXTURE, changeOrders: [{ coStatus: "needs_sending", desc: "secret" }, { coStatus: "approved" }] });
+  t("projection: a not-yet-sent CO is invisible, contents never cross", pv.changeOrders.count === 1 && pv.changeOrders.approved === 1 && pv.changeOrders.open === 0 && !JSON.stringify(pv).includes("secret"));
+}
+
+console.log("updatedAt + publish hash (v737):");
+{
+  const a = projectJobForPortal("x", FIXTURE, { updatedAt: "2026-12-07T10:00:00.000Z" });
+  const b = projectJobForPortal("x", FIXTURE, { updatedAt: "2026-12-07T11:30:00.000Z" });
+  t("updatedAt = the envelope time passed in", a.updatedAt === "2026-12-07T10:00:00.000Z" && b.updatedAt === "2026-12-07T11:30:00.000Z");
+  t("publish hash ignores updatedAt (a no-change save writes nothing)", publishHashOf(a) === publishHashOf(b) && hashOf(a) !== hashOf(b));
+  const c = projectJobForPortal("x", { ...FIXTURE, roughStage: "70%" }, { updatedAt: "2026-12-07T11:30:00.000Z" });
+  t("publish hash changes when the GC's view changes", publishHashOf(c) !== publishHashOf(b));
+  t("publishHashOf does not mutate the view", "updatedAt" in a);
+  t("Firestore Timestamp envelope → ISO", projectJobForPortal("x", FIXTURE, { updatedAt: { toDate: () => new Date("2026-12-07T09:00:00.000Z") } }).updatedAt === "2026-12-07T09:00:00.000Z");
+  t("no opts → inner updated_at (old callers)", projectJobForPortal("x", FIXTURE).updatedAt === "2026-07-16T12:00:00.000Z");
+  t("isoOf: garbage → ''", isoOf(null) === "" && isoOf(7) === "" && isoOf({}) === "");
+}
+
+console.log("completedAt (v737):");
+{
+  const base = { ...FIXTURE };
+  t("not finished → ''", projectJobForPortal("x", base).completedAt === "" && completedAtOf({ finishStatus: "inprogress", simproSync: { complete: "2026-11-01T13:00:00.000Z" } }) === "");
+  t("finished, newest final-inspection PASS wins", completedAtOf({ finishStatus: "complete", finalInspectionAttempts: [{ date: "10/2/2026", result: "fail" }, { date: "10/9/2026", result: "pass" }, { date: "9/30/2026", result: "pass" }], simproSync: { complete: "2026-11-20T13:00:00.000Z" } }) === "2026-10-09");
+  t("finished, finalInspectionDate when result pass", completedAtOf({ finishStatus: "complete", finalInspectionResult: "pass", finalInspectionDate: "11/3/2026" }) === "2026-11-03");
+  t("finished, Simpro sync complete time", completedAtOf({ finishStatus: "complete", simproSync: { complete: "2026-11-20T13:00:00.000Z" } }) === "2026-11-20");
+  t("finished, invoiced-in-full time last", completedAtOf({ finishStatus: "complete", simproSync: { invoiceSent: "2026-11-21T13:00:00.000Z" } }) === "2026-11-21");
+  t("finishStage 100 with no status counts as finished", completedAtOf({ finishStage: "100%", simproSync: { complete: "2026-11-20T13:00:00.000Z" } }) === "2026-11-20");
+  t("finished, no real date → ''", completedAtOf({ finishStatus: "complete", finishStatusDate: "9/1/2026" }) === "");
+  t("quick job: end date, then start date; not done → ''", completedAtOf({ quickJob: true, quickJobStatus: "complete", quickJobEndDate: "2026-11-05", quickJobDate: "2026-11-04" }) === "2026-11-05" && completedAtOf({ quickJob: true, quickJobStatus: "invoice", quickJobDate: "11/4/2026" }) === "2026-11-04" && completedAtOf({ quickJob: true, quickJobStatus: "scheduled", quickJobDate: "11/4/2026" }) === "");
+  t("ymdOf: shapes", ymdOf("2026-11-03") === "2026-11-03" && ymdOf("11/3/26") === "2026-11-03" && ymdOf("13/3/2026") === "" && ymdOf("soon") === "" && ymdOf(null) === "");
+  t("projection carries completedAt", projectJobForPortal("x", { ...FIXTURE, finishStatus: "complete", simproSync: { complete: "2026-11-20T13:00:00.000Z" } }).completedAt === "2026-11-20");
+}
+
+console.log("gc_inbox copy (v737):");
+{
+  const REQ = {
+    token: "TOKENSECRET123", portalId: "PORTALSECRET456", gcKey: "robison", gcLabel: "Robison Build Co",
+    type: "date", jobId: "1773092930059", jobName: "Kwellerish Residence", simproNo: "1107", by: "Austin",
+    text: "Can we push finish a week?", date: "Dec 14", dateIso: "2026-12-14", timeNote: "AM", dateKind: "suggest",
+    itemId: "finish_start", fileName: "", fileUrl: "javascript:alert(1)", attachments: [{ name: "a.pdf", url: "https://firebasestorage.googleapis.com/x" }, { name: "bad", url: "http://x" }],
+    status: "new", createdAt: "2026-12-07T15:00:00.000Z", contactsProposed: [{ name: "x" }], revisions: 2,
+  };
+  const d = gcInboxDocFrom("req1", REQ);
+  const dj = JSON.stringify(d);
+  t("no token / portalId / gcKey anywhere", !dj.includes("TOKENSECRET") && !dj.includes("PORTALSECRET") && !("token" in d) && !("portalId" in d) && !("gcKey" in d));
+  t("keys are exactly the contract", Object.keys(d).sort().join(",") === "attachments,by,createdAt,date,dateIso,dateKind,fileName,fileUrl,gcLabel,handledAt,handledBy,id,itemId,jobId,jobName,reply,simproNo,status,text,timeNote,type,updatedAt", Object.keys(d).sort().join(","));
+  t("fields copied, defaults blank", d.id === "req1" && d.jobId === "1773092930059" && d.simproNo === "1107" && d.status === "new" && d.handledBy === "" && d.handledAt === "" && d.reply === "" && d.updatedAt === "2026-12-07T15:00:00.000Z");
+  t("non-https file url / attachment dropped", d.fileUrl === "" && d.attachments.length === 1 && d.attachments[0].name === "a.pdf");
+  t("handled copy keeps handled fields", (() => { const h = gcInboxDocFrom("r", { ...REQ, status: "applied", handledBy: "Keegan", handledAt: "2026-12-07T16:00:00.000Z", reply: "Works for us" }); return h.status === "applied" && h.handledBy === "Keegan" && h.reply === "Works for us"; })());
+  t("unknown status → new; garbage-safe", gcInboxDocFrom("r", { status: "weird" }).status === "new" && gcInboxDocFrom("r", null).id === "r");
+}
+
+console.log("requestStatuses trimming (v737):");
+{
+  const m = {};
+  for (let i = 0; i < 70; i++) m["h" + i] = { status: "applied", respondedAt: "2026-11-" + String(1 + (i % 28)).padStart(2, "0") + "T00:00:" + String(i % 60).padStart(2, "0") + ".000Z" };
+  m.oldNew = { status: "new", at: "2025-01-01T00:00:00.000Z" };
+  m.newestNew = { status: "new", at: "2026-12-07T00:00:00.000Z" };
+  const out = trimRequestStatuses(m, 60);
+  t("capped at 60", Object.keys(out).length === 60, String(Object.keys(out).length));
+  t("an old 'new' entry is never dropped", !!out.oldNew && !!out.newestNew);
+  t("newest handled entries kept, oldest dropped", (() => { const kept = Object.keys(out).filter((k) => k[0] === "h"); const minKept = kept.map((k) => out[k].respondedAt).sort()[0]; const dropped = Object.keys(m).filter((k) => k[0] === "h" && !out[k]).map((k) => m[k].respondedAt); return dropped.every((x) => x <= minKept); })());
+  const allNew = {}; for (let i = 0; i < 65; i++) allNew["n" + i] = { status: "new", at: "2026-12-0" + (1 + (i % 7)) };
+  t("more than 60 'new' entries → all kept (under the hard cap)", Object.keys(trimRequestStatuses(allNew, 60)).length === 65);
+  const flood = {}; for (let i = 0; i < 250; i++) flood["f" + String(i).padStart(3, "0")] = { status: "new", at: "2026-12-07T00:" + String(Math.floor(i / 60)).padStart(2, "0") + ":" + String(i % 60).padStart(2, "0") + ".000Z" };
+  flood.h = { status: "applied", respondedAt: "2026-12-07T23:00:00.000Z" };
+  const fo = trimRequestStatuses(flood, 60);
+  t("hard cap: never more than 200 entries, even all 'new'", Object.keys(fo).length === 200, String(Object.keys(fo).length));
+  t("hard cap drops the OLDEST 'new' entries", !fo.f000 && !fo.f049 && !!fo.f050 && !!fo.f249);
+  t("hard cap: no room left for handled entries", !fo.h);
+  t("a max above the hard cap is clamped", Object.keys(trimRequestStatuses(flood, 1000)).length === 200);
+  t("under the cap → unchanged copy", (() => { const s = { a: { status: "applied" } }; const r = trimRequestStatuses(s, 60); return r !== s && JSON.stringify(r) === JSON.stringify(s); })());
+  t("garbage-safe", JSON.stringify(trimRequestStatuses(null)) === "{}");
+}
+
+console.log("gcInboxRespond permission (v737):");
+{
+  const JOB = { foreman: "Keegan Wilkinson", lead: "Gage", juniorForeman: "Louis Hoffman" };
+  t("admin / manager always", canRespondToGcRequest({ name: "Someone" }, "admin", JOB) === true && canRespondToGcRequest({ name: "Someone" }, "manager", null) === true);
+  t("job's foreman (full name)", canRespondToGcRequest({ name: "Keegan Wilkinson" }, "standard", JOB) === true);
+  const ROSTER = ["Keegan Wilkinson", "Gage Lund", "Louis Hoffman", "Austin Smith", "Koy Wilkinson", "Koy Jensen"];
+  t("job's lead (first name on job, full on record, unique on roster)", canRespondToGcRequest({ name: "Gage Lund" }, "limited", JOB, ROSTER) === true);
+  t("first name on job without a roster → no (exact only)", canRespondToGcRequest({ name: "Gage Lund" }, "limited", JOB) === false);
+  t("first name on job but shared on roster → no", canRespondToGcRequest({ name: "Koy Wilkinson" }, "limited", { lead: "Koy" }, ROSTER) === false);
+  t("first name on job, user not on roster → no", canRespondToGcRequest({ name: "Gage Other" }, "limited", JOB, ROSTER) === false);
+  t("job's junior foreman", canRespondToGcRequest({ name: "Louis Hoffman" }, "limited", JOB, ROSTER) === true);
+  t("case / spacing ignored on exact match", canRespondToGcRequest({ name: "  keegan   WILKINSON " }, "standard", JOB, ROSTER) === true);
+  t("first name on record vs full name on job → no (no prefix match)", canRespondToGcRequest({ name: "keegan" }, "standard", JOB, ROSTER) === false);
+  t("same first name, different person → no", canRespondToGcRequest({ name: "Keegan Other" }, "standard", JOB, ROSTER.concat("Keegan Other")) === false);
+  t("another crew member → no", canRespondToGcRequest({ name: "Austin Smith" }, "limited", JOB, ROSTER) === false);
+  t("partial word never matches", canRespondToGcRequest({ name: "Kee" }, "standard", JOB, ROSTER) === false);
+  t("deactivated → no, even admin", canRespondToGcRequest({ name: "Keegan Wilkinson", active: false }, "admin", JOB) === false);
+  t("no job (deleted) → office only", canRespondToGcRequest({ name: "Keegan Wilkinson" }, "standard", null) === false);
+  t("Unassigned never matches", canRespondToGcRequest({ name: "Unassigned" }, "limited", { foreman: "Unassigned" }) === false);
+  t("crew names to notify: foreman, lead, jr, unique, no blanks/Unassigned", gcRequestCrewNames({ foreman: "Keegan", lead: "keegan", juniorForeman: "Louis", jrForeman: "" }).join("|") === "Keegan|Louis" && gcRequestCrewNames({ foreman: "Unassigned" }).length === 0 && gcRequestCrewNames(null).length === 0);
+}
 
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");
 process.exit(failures ? 1 : 0);

@@ -125,8 +125,11 @@ service cloud.firestore {
       // used to be able to write a one-person list over the whole company while
       // the real list was still loading). Everything else in /settings is open as
       // before. Per the version-lock rule, the lock lives here, not in a popup.
-      allow create, update: if docId != "users" || teamListNotShrunk();
-      allow delete: if docId != "users";
+      // v737: settings/gcMailHealth is written ONLY by gcPortalDailyDigest (the
+      // dashboard's "Contractor emails stopped" warning reads it) — no client
+      // write, so a phone can't paper over a stopped digest.
+      allow create, update: if docId != "gcMailHealth" && (docId != "users" || teamListNotShrunk());
+      allow delete: if docId != "users" && docId != "gcMailHealth";
     }
     function teamListNotShrunk() {
       return request.resource.data.list is list
@@ -240,6 +243,18 @@ service cloud.firestore {
     // client write), and the office reads via gcPortalListRequests (admin SDK).
     match /gc_requests/{reqId} {
       allow read, write: if false;
+    }
+
+    // gc_inbox/{requestId} (v737): the CREW-readable copy of a job-scoped GC
+    // request, shown on the job page ("From the GC") and My Day ("From GCs").
+    // Built server-side by gcPortal.gcInboxDocFrom — an allowlist with NO link
+    // token or portalId — so reading it exposes nothing the GC's secret guards.
+    // Written ONLY by Cloud Functions (gcPortalSubmit, gcInboxRespond,
+    // gcPortalHandleRequest, the backfill); the crew answers through the
+    // gcInboxRespond callable, never a direct write.
+    match /gc_inbox/{id} {
+      allow read: if true;
+      allow write: if false;
     }
 
     // gc_config/{docId}: server-only config for the notification engine — most

@@ -54,13 +54,14 @@
     <p>Question links are per-person, per-job. The <b>portal is per-GC</b>: one link that
     lists <b>every job that GC has with us</b> and what's waiting on their answer, all in
     one page. Made by the office, sent to the GC's office once — as new jobs start with
-    that GC, they appear on the portal by themselves. What the GC sends back lands in the
-    <b>requests inbox on the Contractors tab</b> — nothing touches a job until you Apply it.</p>
+    that GC, they appear on the portal by themselves. What the GC sends back shows on
+    <b>the job (Open Items → From the GC)</b> and on <b>My Day (From GCs)</b> — nothing
+    touches a job until the job's foreman or lead, or the office, Applies it.</p>
   </div>
 
   <div class="rules"><b>Link rules (same as every link):</b> one portal per GC company ·
   send once, jobs flow onto it automatically · revoke kills it instantly · everything the
-  GC submits waits in the requests inbox until the office Applies it.</div>
+  GC submits waits on the job until its foreman or lead, or the office, Applies it.</div>
 
   <h2 class="sec">Creating one</h2>
 
@@ -111,8 +112,17 @@
     <div class="num">·</div>
     <div class="body">
       <h3>Their jobs, front to back</h3>
-      <p>Each job shows rough/finish status and dates, return trips, Homestead's own
-      QC-walk receipts, CO counts, and the open questions tagged their way — co-branded.
+      <p>Each job shows rough/finish status and dates in plain words (In progress,
+      Waiting on a start date, On hold, inspection Passed), return trips, Homestead's own
+      QC-walk receipts, change orders as <b>done · approved · waiting on your OK</b>, and
+      the open questions — co-branded. Only questions for <b>their own people</b> (a
+      contact on the link, the super on a super link, or the company name) say
+      <b>For you</b>, get an Answer box and count in <b>Need your input</b>; questions
+      for anyone else (designer, homeowner) show as <b>Waiting on &lt;name&gt;</b> so
+      they can see who to chase. The <b>We're waiting on</b> tile counts our own punch
+      items on hold — never their to-do. Jobs finished more than 30 days ago fold into
+      <b>Past jobs</b> at the bottom, still openable. On a phone, Back closes an open
+      job instead of leaving the portal.
       Its Documents section carries the job's <b>live FieldInk plans</b> (the same
       shares the LIVE PLANS section on Plans &amp; Links shows — live, so a plan you
       share or turn off in FieldInk appears or disappears on their portal within
@@ -142,7 +152,11 @@
       they send. They can also assign or change their own supers per job — that drives
       the super filter and per-super email routing — but the office has the same control
       and wins (see "You set their super per job" under Managing it). Everything they
-      submit files into the requests inbox below.</p>
+      submit goes to the job (see "Where their requests go" below). Once sent, the item
+      reads <b>Sent, we'll confirm</b> on their side and stops counting as theirs; when
+      someone accepts it, it reads <b>Confirmed</b> (a return trip reads <b>Date
+      requested</b>), and any reply shows under it as <b>Homestead: …</b>. Messages and
+      added items list their replies under <b>Your messages</b>.</p>
     </div>
   </div>
 
@@ -151,44 +165,56 @@
     <p>A single super on a single job → a <b>named question link</b>. A GC's office
     juggling several of our jobs → the <b>portal</b>, so they stop bookmarking five
     links. One difference in the flow: a question-link answer applies itself to the
-    question; a portal answer waits in the requests inbox until you Apply it.</p>
+    question; a portal answer waits on the job until someone Applies it.</p>
   </div>
 
   <div class="call warn">
     <span class="lbl">Membership is what gates the view</span>
-    <p>A portal shows the jobs that belong to that GC — which is driven by the GC name
-    on each job. Keep Job Info's GC field clean and consistent, or a job can sit off
-    their portal (wrong name) when it should be on it. The hide and force-include
-    checkboxes on the link form override the name match when you need them to.</p>
+    <p>A portal shows the jobs that belong to that GC. Best: pick their <b>Simpro
+    customers</b> on the link card (below) — every job under those customers shows,
+    however the GC name is typed. With no customer picked, it falls back to the GC
+    name on each job, so keep Job Info's GC field clean. The hide and force-include
+    checkboxes on the link form override both when you need them to.</p>
   </div>
 
-  <h2 class="sec">The requests inbox</h2>
+  <h2 class="sec">Where their requests go</h2>
+
+  <div class="step">
+    <div class="num">·</div>
+    <div class="body">
+      <h3>On the job and on My Day — not the Contractors tab</h3>
+      <p>Everything a GC submits — answers, added items, date suggestions, messages —
+      shows on that job's <b>Open Items</b> tab under <b>From the GC</b> (open first,
+      handled ones folded), and on <b>My Day</b> under <b>From GCs</b> for the job's
+      foreman, lead and junior foreman (admins and managers see every open one). The
+      foreman, lead and junior foreman get a push when one comes in, and so do admins.
+      Everyone can read them; only that job's foreman, lead or junior foreman, or the
+      office, gets the buttons.</p>
+    </div>
+  </div>
 
   <div class="step">
     <div class="num">·</div>
     <div class="body">
       <h3>Nothing touches a job until you Apply it</h3>
-      <p>Everything a GC submits — answers, added items, date suggestions, messages,
-      contact changes — files into the requests inbox on the Contractors tab (admin
-      only). Each request shows a preview line of exactly what the button will do
-      before you click it. <b>Accept date</b> puts the date on the job the same way
-      you would by hand: finish start (confirmed), Matterport scan (scheduled), or
-      the return trip (scheduled, with the time of day they asked for shown as
-      "GC prefers"). <b>Apply to job</b> lands an answer on the exact question, or
-      adds their item where the job actually is — rough punch, finish punch, or a
-      new return trip once the job is past finish; attachments carry through.
-      <b>Mark seen</b> (messages) tells the GC you read it and changes nothing.
-      A red count on the Contractors tab means requests are waiting; the office
-      also gets a push when one comes in. Dismiss what doesn't belong. If the inbox refuses — the return trip was
-      already signed off, or it can't read the date — it says why; handle it on the
-      job, then Dismiss.</p>
+      <p>Each request shows a preview line of exactly what the button will do before you
+      click it. <b>Accept date</b> sets the <b>date only, never a status</b>: finish start
+      → the finish projected start; Matterport → its date; a return trip → "GC asked for"
+      on the trip, which stays unscheduled until you schedule it. <b>Apply to job</b> lands
+      an answer on the exact question, or adds their item where the job actually is —
+      rough punch, finish punch, or a new return trip once the job is past finish;
+      attachments carry through. <b>Mark seen</b> (messages) tells the GC you read it and
+      changes nothing. <b>Reply</b> adds a short note they see on their portal (it goes out
+      with Accept, Mark seen or Dismiss). Dismiss what doesn't belong. If a request can't be
+      applied — the return trip was already signed off, or the date can't be read — it says
+      why; handle it on the job, then Dismiss.</p>
     </div>
   </div>
 
   <div class="call warn">
-    <span class="lbl">Work the inbox or answers rot</span>
+    <span class="lbl">Answer them or they rot</span>
     <p>Portal answers do not apply themselves. A GC who answered on Monday looks
-    ignored by Friday if nobody hit Apply. Make the inbox a regular stop.</p>
+    ignored by Friday if nobody hit Apply. Clear From GCs on My Day like any other row.</p>
   </div>
 
   <h2 class="sec">Managing it</h2>
@@ -197,8 +223,20 @@
     <div class="num">·</div>
     <div class="body">
       <h3>Edit beats recreate</h3>
-      <p>Open an existing link and Edit it — contacts, branding, and hidden jobs all
-      change in place. Same URL, nothing new to send.</p>
+      <p>Open an existing link and Edit it — contacts, branding (blue accent colors), and
+      hidden jobs all change in place. Same URL, nothing new to send.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">·</div>
+    <div class="body">
+      <h3>Simpro customers — match by customer, not by spelling</h3>
+      <p>Each link card has <b>Simpro customers</b>. <b>+ Add</b> lists every Simpro
+      customer on our jobs (with a few of their job numbers); <b>Add suggested</b> adds the
+      customers of the jobs that already match this GC by name. ✕ takes one off. Hit
+      <b>Save customers</b> and the portal rebuilds with every job under those customers.
+      Leave it empty and the portal matches by the GC name like before.</p>
     </div>
   </div>
 
@@ -258,20 +296,27 @@
     </div>
     <div class="row">
       <p class="q">A job isn't showing on their portal.</p>
-      <p class="a">Check the GC name on that job's Job Info — portal membership follows
-      it. Or Edit the link and use "+ include a job filed under a different GC
-      spelling" to force it on without touching the job record. While you're there,
-      make sure the job isn't unchecked (hidden).</p>
+      <p class="a">Check the link's Simpro customers first — is that job's customer on
+      it? With no customers picked, check the GC name on the job's Job Info. Or Edit the
+      link and use "+ include a job filed under a different GC spelling" to force it on
+      without touching the job record. While you're there, make sure the job isn't
+      unchecked (hidden).</p>
     </div>
     <div class="row">
       <p class="q">Do crews touch this?</p>
-      <p class="a">No — the portal is created and managed office-side, and everything
-      GCs submit goes through the office's requests inbox. Crews see an answer on the
-      job only after the office Applies it.</p>
+      <p class="a">Yes, for what GCs send. The portal links are made and managed
+      office-side, but requests show on the job (Open Items → From the GC) and on My Day
+      for that job's foreman, lead and junior foreman, who can Apply, Reply or Dismiss.</p>
+    </div>
+    <div class="row">
+      <p class="q">The dashboard says "Contractor emails stopped".</p>
+      <p class="a">The nightly contractor email run hasn't finished in 30+ hours, or its
+      last run had failed sends. Test mode alone isn't a warning. Check the
+      gcPortalDailyDigest function logs.</p>
     </div>
   </div>
 
-  <p class="foot">Homestead Electric · The GC Portal — Office Guide · updated August 2026 · updated SW v540 (design pass)</p>
+  <p class="foot">Homestead Electric · The GC Portal — Office Guide · updated December 2026 (requests moved to the job and My Day)</p>
 
 </div>
 </body>

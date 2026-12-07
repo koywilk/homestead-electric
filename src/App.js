@@ -19363,6 +19363,8 @@ function ReturnTrips({trips,onChange,jobName,jobSimproNo,onEmail,jobId,users=[],
                             {t.gcTimeNote ? <div title="Time the contractor asked for via their portal" style={{fontSize:12,fontWeight:700,color:"#2E477D"}}>GC prefers: {t.gcTimeNote}</div> : null}
                           </div>
                         )}
+                        {/* v737: a contractor date accepted from "From the GC" lands here, not as the scheduled day */}
+                        {t.gcRequestedDate ? <div title="Day the contractor asked for on their portal. Not scheduled until you set it." style={{fontSize:12,fontWeight:700,color:"#2E477D"}}>GC asked for {t.gcRequestedDate}{t.gcTimeNote && !rtDef.hasDate ? " · "+t.gcTimeNote : ""}</div> : null}
                       </div>
                 
                       </>
@@ -37487,6 +37489,9 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
           {tab==="Open Items"&&(
 
             <div>
+
+              {/* v737: contractor requests for this job, live from gc_inbox */}
+              <GCInboxJobSection job={job} identity={identity} users={users} onUpdateJob={(next, patch)=>u(patch)}/>
 
               <Section label="Open Items" color="#2F5BD9" defaultOpen={true}>
                 <JobOpenItems
@@ -57875,6 +57880,24 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   // them"): a switch on this screen, kept per device. Every $ comes off the page (margin % stays, Koy's pick),
   // and the money-only tabs hide. The dashboard itself stays admin-only (canOpenDash).
   const odAdmin = getAccess(identity || {}) === "admin";
+  // v737: contractor email health (settings/gcMailHealth, written by the nightly
+  // digest). A Needs-attention row when the last run is 30+ hours old or had
+  // failed sends. Test mode (soak) on its own is not a warning.
+  const [gcMail, setGcMail] = useState(null);
+  useEffect(() => {
+    let unsub = () => {};
+    try { unsub = onSnapshot(doc(db, "settings", "gcMailHealth"), snap => setGcMail(snap.exists() ? (snap.data() || {}) : null), () => setGcMail(null)); } catch (e) {}
+    return () => { try { unsub(); } catch (e) {} };
+  }, []);
+  const gcMailWarn = (() => {
+    if (!gcMail || !can(identity, "users.manage")) return null;
+    const lr = gcMail.lastRunAt;
+    const last = lr && typeof lr.toMillis === "function" ? lr.toMillis() : _gcParseMs(lr);
+    const failed = Number(gcMail.failed) || 0;
+    const stale = !isNaN(last) ? (Date.now() - last) > 30 * 3600000 : !!gcMail.lastStartAt;
+    if (!stale && !failed) return null;
+    return { when: !isNaN(last) ? new Date(last).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "never finished", failed };
+  })();
   const [fviewPick, setFview] = useState(() => read("he_odash_fview", v => v === "1" || v === "0", "0") === "1");
   const fview = fviewPick || !odAdmin;   // v727: a foreman's dashboard is always Foreman view
   const odHidden = (k) => (fview && OD_TABS_MONEY.has(k)) || (!odAdmin && OD_TABS_ADMIN.has(k));
@@ -58616,6 +58639,14 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
               <Icon name="chevronRight" size={13}/>
             </button>
           )}
+          {gcMailWarn ? (
+            <div className="od-attn">
+              <div role="status" style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 2px", fontSize: 14, color: C.text }}>
+                <span className="ic" style={{ "--c": C.red }}><Icon name="alertTriangle" size={14}/></span>
+                <span className="lb">Contractor emails stopped — last run {gcMailWarn.when}{gcMailWarn.failed ? <small className="age"> · {gcMailWarn.failed} failed</small> : null}</span>
+              </div>
+            </div>
+          ) : null}
           {d.attn.length ? (
             <div className="od-attn">
               {d.attn.map(a => {
@@ -64770,10 +64801,14 @@ function _gcReqToMDY(req, now) {
   const dt=new Date(y,mo-1,d); if (dt.getMonth()!==mo-1 || dt.getDate()!==d) return "";
   return mo+"/"+d+"/"+y;
 }
-// Build the job patch for accepting a date request. Mirrors the office UI's own
-// setters byte-for-byte (finish DateInp + CONFIRM button; Matterport status
-// select; the RT status select which clears needsBy* when scheduling). Refuses
-// — with a reason the office can act on — instead of silently marking applied.
+// Build the job patch for accepting a date request. v737 (Koy's call, fix 4):
+// accepting sets the DATE only, never a status — the crew still decides when a
+// phase is confirmed or scheduled. Finish start → finishProjectedStart only (no
+// finishStatus / finishStartConfirmed). Matterport → matterportStatusDate only
+// (no matterportStatus). Return trip → the contractor's requested day on the
+// trip (gcRequestedDate + gcTimeNote); rtStatus / rtScheduled / needsSchedule /
+// scheduledDate stay untouched, so the GC sees "Date requested", not "on the
+// schedule". Refuses — with a reason — instead of silently marking applied.
 function _gcApplyDatePatch(job, req, who, now) {
   const j = job || {}; const r = req || {};
   const mdy = _gcReqToMDY(r, now);
@@ -64781,10 +64816,10 @@ function _gcApplyDatePatch(job, req, who, now) {
   const note = String(r.timeNote||"").trim();
   const id = String(r.itemId||"");
   if (id === "finish_start") {
-    return { ok:true, patch:{ finishProjectedStart: mdy, finishStartConfirmed: true, finishStatus: "date_confirmed" }, summary:"Finish start set to "+mdy+" (confirmed)"+(note?" · "+note:"") };
+    return { ok:true, patch:{ finishProjectedStart: mdy }, summary:"Finish projected start set to "+mdy+(note?" · "+note:"") };
   }
   if (id === "matterport") {
-    return { ok:true, patch:{ matterportStatus:"scheduled", matterportStatusDate: mdy }, summary:"Matterport scan scheduled for "+mdy+(note?" · "+note:"") };
+    return { ok:true, patch:{ matterportStatusDate: mdy }, summary:"Matterport date set to "+mdy+(note?" · "+note:"") };
   }
   const trips = Array.isArray(j.returnTrips) ? j.returnTrips : [];
   const idx = trips.findIndex(t => t && String(t.id) === id);
@@ -64792,11 +64827,8 @@ function _gcApplyDatePatch(job, req, who, now) {
   const t = trips[idx];
   if (t.signedOff || t.rtStatus === "complete") return { ok:false, reason:"That return trip was already completed"+(t.signedOffDate?" on "+t.signedOffDate:"")+" — Dismiss this." };
   const next = trips.slice();
-  // Both date fields: the RT editor binds rtStatusDate ("SCHEDULED FOR"); the
-  // portal projection + Starts/calendar read scheduledDate. Writing one alone
-  // leaves the other surface blank.
-  next[idx] = { ...t, rtStatus:"scheduled", rtScheduled:true, needsSchedule:false, scheduledDate: mdy, rtStatusDate: mdy, needsByStart:"", needsByEnd:"", needsHardDate:false, scheduledBy: who||"", ...(note ? { gcTimeNote: note } : {}) };
-  return { ok:true, patch:{ returnTrips: next }, summary:"Return trip scheduled for "+mdy+(note?" ("+note+")":"") };
+  next[idx] = { ...t, gcRequestedDate: mdy, gcRequestedAt: (now instanceof Date ? now : new Date()).toISOString(), gcRequestedBy: who||"", ...(note ? { gcTimeNote: note } : {}) };
+  return { ok:true, patch:{ returnTrips: next }, summary:"Requested date "+mdy+" added to the return trip (not scheduled yet)"+(note?" · "+note:"") };
 }
 // Where a contractor-added item belongs, by where the job actually is. Before
 // this everything went to ROUGH punch — Halo Crest (rough + finish complete)
@@ -64811,234 +64843,332 @@ function _gcPunchDestination(job) {
   return "rough";
 }
 
-// ── Office review inbox for two-way GC requests (Piece 4b) ───────────────────
-// Reads gc_requests via the admin callable, and APPLYING a request mutates the
-// real job through the app's merge-safe patch path (onUpdateJob) — tagged fromGC
-// so the crew sees provenance. answer → fills the question; punch → adds a crew
-// punch item; date/thread/file → informational (office acts, then marks handled).
-function GCPortalInbox({ jobs, identity, onUpdateJob, onSelectJob }) {
-  const [reqs, setReqs]   = useState(null);   // null=loading
-  const [err, setErr]     = useState("");
-  const [busy, setBusy]   = useState("");     // request id in flight
-  const [showDone, setShowDone] = useState(false);
+// ── Contractor (GC) requests for the crew (v737) ─────────────────────────────
+// Koy, 2026-12-07: the Contractors-tab inbox is retired ("I hate the GC portal
+// on the command center"). A request filed from a contractor's portal now also
+// lands in `gc_inbox/{requestId}` (server-written, no token, readable by the
+// app), and it shows in two places, live:
+//   · the job page — Open Items tab → "From the GC" (that job's requests, open
+//     first, handled ones folded);
+//   · My Day — "From GCs": open requests on jobs where I'm the foreman / lead /
+//     junior foreman; admins and managers see every open one.
+// Everyone can read them. Only that job's foreman / lead / junior foreman and
+// admins / managers get the buttons (Accept / Apply, Reply, Dismiss); the
+// server's gcInboxRespond checks the same rule with the member's live PIN.
+// Apply writes to the job through the app's normal merge-safe patch path FIRST,
+// then records the answer — the same order and rules the old inbox had.
+// Dates set the date only, never a status (_gcApplyDatePatch).
 
-  const refresh = () => gcAdminCallable("gcPortalListRequests", identity)({ includeHandled: showDone })
-    .then(r => setReqs(r.data.requests||[]))
-    .catch(e => { setErr(e.message||"Failed to load requests"); setReqs([]); });
-  useEffect(() => { refresh(); }, [showDone]);
-
-  const handle = (id, status) => gcAdminCallable("gcPortalHandleRequest", identity)({ id, status, by: identity?.name || "" });
-
-  // Apply the request's content to the real job (answer/punch), then mark it
-  // applied. Returns silently if the job is gone (still marks handled).
-  const apply = async (req) => {
-    setBusy(req.id); setErr("");
-    try {
-      // P0-6: "contact" requests carry no jobId at all — they're a proposed
-      // change to the link's contact roster, not a job mutation. The backend
-      // (gcPortalHandleRequest) applies contactsProposed onto gc_links itself
-      // when status flips to "applied", so the client just needs to send that
-      // status — it must NOT fall into the job-lookup/structural-mutation
-      // logic below, which assumes every request has a matching job.
-      if (req.type === "contact") {
-        await handle(req.id, "applied");
-        await refresh();
-        setBusy(""); return;
-      }
-      const job = (jobs||[]).find(j => j.id === req.jobId);
-      const who = req.by ? (req.by + " · " + (req.gcLabel||"GC")) : ("GC — " + (req.gcLabel||""));
-      // answer/punch actually MUTATE the job; date/thread/file/rsvp are
-      // informational (office acts, "Mark handled"). For the structural types we
-      // must NOT flip the request to "applied" unless the mutation truly landed
-      // (job present + question matched) — otherwise a stale itemId or an
-      // unloaded job would silently swallow the GC's input (review finding).
-      // v397: "date" is structural too — Apply now WRITES the accepted date to the
-      // job (finish start / Matterport / return trip) instead of just hiding the
-      // request. Requires the job loaded, like answer/punch.
-      const structural = req.type === "answer" || req.type === "punch" || req.type === "date";
-      let applied = "";
-      if (structural && !job) {
-        setErr("That job isn't in your current list (archived, or still loading). Open it directly, or Dismiss."); setBusy(""); return;
-      }
-      let mutated = false;
-      // v356: map contractor attachments into the app's standard photo shape so
-      // the crew UIs render them natively (punch-item photos / q.photos —
-      // review finding: photo-only sends dead-ended at Apply and even
-      // text+photo applies dropped the photo on the inbox floor). storagePath
-      // is derived from the download URL so photo-delete flows keep working.
-      const gcPhotos = (Array.isArray(req.attachments) ? req.attachments : []).map(a => {
-        const m = String(a.url||"").match(/\/o\/([^?]+)/);
-        const nm = String(a.name||"file");
-        // SECURITY (verified by hand 2026-07-24): the server pins the URL prefix,
-        // but the SUFFIX is still contractor-influenced — a crafted attachment
-        // url decodes to e.g. "gc_uploads/../../jobs/123/punch-photos/x.jpg",
-        // and storagePath feeds six deleteObject() call sites. Accept the
-        // derived path ONLY when it stays inside gc_uploads/ with no traversal
-        // segment; otherwise leave it blank (photo still displays via url, and
-        // the delete flows no-op instead of touching a crew object).
-        const raw = m ? decodeURIComponent(m[1]) : "";
-        const safePath = (/^gc_uploads\/[^/]/.test(raw) && raw.split("/").every(seg => seg !== ".." && seg !== ".")) ? raw : "";
-        return { id: uid(), name: nm, url: a.url, storagePath: safePath,
-          type: /\.jpe?g$/i.test(nm) ? "image/jpeg" : /\.png$/i.test(nm) ? "image/png" : /\.pdf$/i.test(nm) ? "application/pdf" : "" };
+// Contractor attachments → the app's photo shape (crew UIs render them natively).
+// SECURITY (verified 2026-07-24): the server pins the URL prefix, but the
+// suffix is still contractor-influenced — a crafted url can decode to
+// "gc_uploads/../../jobs/…". storagePath feeds deleteObject() call sites, so it
+// is kept ONLY when it stays inside gc_uploads/ with no traversal segment.
+function _gcPhotosOf(req) {
+  return (Array.isArray(req && req.attachments) ? req.attachments : []).map(a => {
+    const m = String((a && a.url) || "").match(/\/o\/([^?]+)/);
+    const nm = String((a && a.name) || "file");
+    let raw = "";
+    try { raw = m ? decodeURIComponent(m[1]) : ""; } catch (e) { raw = ""; }
+    const safePath = (/^gc_uploads\/[^/]/.test(raw) && raw.split("/").every(seg => seg !== ".." && seg !== ".")) ? raw : "";
+    return { id: uid(), name: nm, url: a.url, storagePath: safePath,
+      type: /\.jpe?g$/i.test(nm) ? "image/jpeg" : /\.png$/i.test(nm) ? "image/png" : /\.pdf$/i.test(nm) ? "application/pdf" : "" };
+  });
+}
+// Find the question an answer belongs to (rough / finish question trees).
+function _gcFindQuestion(job, itemId) {
+  const zones = ["upper", "main", "basement"];
+  for (const f of ["roughQuestions", "finishQuestions"]) {
+    const qs = job && job[f]; if (!qs) continue;
+    for (const z of zones) {
+      const hit = (Array.isArray(qs[z]) ? qs[z] : []).find(q => q && String(q.id) === String(itemId));
+      if (hit) return { field: f, q: hit };
+    }
+  }
+  return null;
+}
+// What Apply does to the job, as { ok, patch, summary } or { ok:false, reason }.
+// patch null = nothing changes on the job (messages, files: "Mark seen").
+function _gcPlanApply(job, req, who) {
+  const r = req || {};
+  const structural = r.type === "answer" || r.type === "punch" || r.type === "date";
+  if (!structural) return { ok: true, patch: null, summary: "Marked seen" };
+  if (!job) return { ok: false, reason: "This job isn't loaded here. Open the job to apply it, or Dismiss." };
+  if (r.type === "date") return _gcApplyDatePatch(job, r, who, new Date());
+  const photos = _gcPhotosOf(r);
+  if (r.type === "answer") {
+    if (!r.itemId) return { ok: false, reason: "No question is attached to this answer. Add it by hand, then Dismiss." };
+    const zones = ["upper", "main", "basement"];
+    for (const f of ["roughQuestions", "finishQuestions"]) {
+      const qs = job[f]; if (!qs) continue;
+      let found = false;
+      const upd = { ...qs };
+      zones.forEach(z => {
+        upd[z] = (Array.isArray(qs[z]) ? qs[z] : []).map(q => {
+          if (q && String(q.id) === String(r.itemId)) {
+            found = true;
+            return { ...q, answer: r.text || (photos.length ? "(answered with attached photo)" : ""), done: true, answeredVia: "gc", answeredBy: who, answeredAt: new Date().toISOString(),
+              ...(photos.length ? { photos: [...(Array.isArray(q.photos) ? q.photos : []), ...photos] } : {}) };
+          }
+          return q;
+        });
       });
-      if (job && req.type === "answer" && req.itemId) {
-        const zones = ["upper","main","basement"];
-        let field = null, next = null;
-        for (const f of ["roughQuestions","finishQuestions"]) {
-          const qs = job[f]; if (!qs) continue;
-          let found = false;
-          const upd = { ...qs };
-          zones.forEach(z => {
-            upd[z] = (Array.isArray(qs[z]) ? qs[z] : []).map(q => {
-              if (q && String(q.id) === String(req.itemId)) {
-                found = true;
-                return { ...q, answer: req.text || (gcPhotos.length ? "(answered with attached photo)" : ""), done: true, answeredVia: "gc", answeredBy: who, answeredAt: new Date().toISOString(),
-                  ...(gcPhotos.length ? { photos: [ ...(Array.isArray(q.photos) ? q.photos : []), ...gcPhotos ] } : {}) };
-              }
-              return q;
-            });
-          });
-          if (found) { field = f; next = upd; break; }
-        }
-        if (field) { const patch = { [field]: next }; onUpdateJob({ ...job, ...patch }, patch); mutated = true; }
-      } else if (job && req.type === "punch" && (req.text || gcPhotos.length)) {
-        // Route by where the job actually is (v397): rough punch while rough is
-        // open, finish punch once rough is done, and a NEW return trip once the
-        // job is past finish — the only bucket anyone is still working then.
-        const dest = _gcPunchDestination(job);
-        const item = { id: uid(), text: req.text || "(see attached photo)", done: false, fromGC: true, addedBy: who, ...punchStamp(),
-          ...(gcPhotos.length ? { photos: gcPhotos } : {}) };
-        if (dest === "rt") {
-          const newRT = { id: uid(), date: "", scope: String(req.text || ("Item from " + (req.gcLabel || "contractor"))).slice(0, 300), material: "",
-            punch: [item], photos: [], assignedTo: "", signedOff: false, signedOffBy: "", signedOffDate: "",
-            needsSchedule: true, needsScheduleDate: "", rtScheduled: false, scheduledDate: "", rtStatus: "needs",
-            fromGC: true, addedBy: who, ...punchStamp() };
-          const patch = { returnTrips: [ ...(job.returnTrips || []), newRT ] };
-          onUpdateJob({ ...job, ...patch }, patch); mutated = true; applied = "Return trip created (needs scheduling)";
-        } else {
-          const key = dest === "finish" ? "finishPunch" : "roughPunch";
-          const rp = job[key] ? { ...job[key] } : {};
-          const main = rp.main ? { ...rp.main } : { rooms: [], general: [], hotcheck: [] };
-          main.general = (Array.isArray(main.general) ? [...main.general] : []).concat(item);
-          rp.main = main;
-          const patch = { [key]: rp };
-          onUpdateJob({ ...job, ...patch }, patch); mutated = true; applied = "Added to the " + dest + " punch list";
-        }
-      } else if (job && req.type === "date") {
-        const res = _gcApplyDatePatch(job, req, who, new Date());
-        if (!res.ok) { setErr(res.reason); setBusy(""); return; }
-        onUpdateJob({ ...job, ...res.patch }, res.patch); mutated = true; applied = res.summary;
-      }
-      if (structural && !mutated) {
-        setErr(req.type === "answer"
-          ? "Couldn't match that question — it may have changed since they answered. Apply it manually in the job, then Dismiss."
-          : "Nothing to apply here. Dismiss, or handle it manually in the job.");
-        setBusy(""); return;
-      }
-      await handle(req.id, "applied");
-      if (applied) toast.success(applied + (req.jobName ? " — " + req.jobName : ""));
-      await refresh();
-    } catch (e) { setErr(e.message || "Apply failed"); }
-    setBusy("");
-  };
-  const dismiss = async (req) => {
-    setBusy(req.id); setErr("");
-    try { await handle(req.id, "dismissed"); await refresh(); }
-    catch (e) { setErr(e.message || "Dismiss failed"); }
-    setBusy("");
-  };
-
-  const TYPE = { answer:"Answered a question", punch:"Added an item", date:"Suggested a date", thread:"Sent a message", file:"Shared a file", rsvp:"Replied", contact:"Proposed a team roster change" };
-  // Human anchor for date/answer itemIds so finish_start vs matterport vs RT
-  // aren't indistinguishable in the office inbox (v343 audit High).
-  const anchorOf = (r) => {
-    const id = String((r && r.itemId) || "");
-    if (!id) return "";
-    if (id === "finish_start") return "Finish start";
-    if (id === "matterport") return "Matterport";
-    if (r.type === "date") return "Return trip";
-    if (r.type === "answer") return "Question";
-    return "";
-  };
-  const applyLabel = (t) => (t==="answer"||t==="punch") ? "Apply to job" : (t==="date") ? "Accept date" : (t==="contact") ? "Apply roster change" : "Mark seen";
-  // What Apply will actually DO, shown before the click (v397) — the old
-  // "Mark handled" hid a request while changing nothing, and nobody could tell.
-  const previewOf = (r) => {
-    const job = (jobs||[]).find(j => j.id === r.jobId);
-    if (r.type === "date") {
-      if (!job) return { warn: "Job isn't loaded here — open it directly, or Dismiss." };
-      const res = _gcApplyDatePatch(job, r, "", new Date());
-      return res.ok ? { text: "Accept → " + res.summary } : { warn: res.reason };
+      if (found) return { ok: true, patch: { [f]: upd }, summary: "Question marked answered" };
     }
-    if (r.type === "punch") {
-      if (!job) return { warn: "Job isn't loaded here — open it directly, or Dismiss." };
-      const d = _gcPunchDestination(job);
-      return { text: "Apply → " + (d === "rt" ? "creates a Return Trip (job is past finish)" : d === "finish" ? "adds to the Finish punch list" : "adds to the Rough punch list") };
-    }
-    if (r.type === "answer") return { text: "Apply → marks the question answered on the job" + ((r.attachments||[]).length ? " (with their photo)" : "") };
-    if (r.type === "contact") return { text: "Apply → replaces the link's contact roster with the proposed one" };
-    return { text: "Mark seen → tells the contractor you've read it; nothing changes on the job" };
+    return { ok: false, reason: "Couldn't match that question. It may have changed since they answered. Add it by hand, then Dismiss." };
+  }
+  // punch: rough punch while rough is open, finish punch once rough is done, a
+  // NEW return trip once the job is past finish (v397 routing).
+  if (!(r.text || photos.length)) return { ok: false, reason: "Nothing to add here. Dismiss it." };
+  const dest = _gcPunchDestination(job);
+  const item = { id: uid(), text: r.text || "(see attached photo)", done: false, fromGC: true, addedBy: who, ...punchStamp(), ...(photos.length ? { photos } : {}) };
+  if (dest === "rt") {
+    const newRT = { id: uid(), date: "", scope: String(r.text || ("Item from " + (r.gcLabel || "contractor"))).slice(0, 300), material: "",
+      punch: [item], photos: [], assignedTo: "", signedOff: false, signedOffBy: "", signedOffDate: "",
+      needsSchedule: true, needsScheduleDate: "", rtScheduled: false, scheduledDate: "", rtStatus: "needs",
+      fromGC: true, addedBy: who, ...punchStamp() };
+    return { ok: true, patch: { returnTrips: [...(job.returnTrips || []), newRT] }, summary: "Return trip created (needs scheduling)" };
+  }
+  const key = dest === "finish" ? "finishPunch" : "roughPunch";
+  const rp = job[key] ? { ...job[key] } : {};
+  const main = rp.main ? { ...rp.main } : { rooms: [], general: [], hotcheck: [] };
+  main.general = (Array.isArray(main.general) ? [...main.general] : []).concat(item);
+  rp.main = main;
+  return { ok: true, patch: { [key]: rp }, summary: "Added to the " + dest + " punch list" };
+}
+// What Apply WILL do, shown before the click.
+function _gcPreviewOf(job, req) {
+  const r = req || {};
+  if (r.type === "date") {
+    if (!job) return { warn: "Open the job to accept this date." };
+    const res = _gcApplyDatePatch(job, r, "", new Date());
+    return res.ok ? { text: "Accept → " + res.summary } : { warn: res.reason };
+  }
+  if (r.type === "punch") {
+    if (!job) return { warn: "Open the job to add this item." };
+    const d = _gcPunchDestination(job);
+    return { text: "Apply → " + (d === "rt" ? "creates a return trip (job is past finish)" : d === "finish" ? "adds to the finish punch list" : "adds to the rough punch list") };
+  }
+  if (r.type === "answer") {
+    if (!job) return { warn: "Open the job to apply this answer." };
+    return _gcFindQuestion(job, r.itemId) ? { text: "Apply → marks the question answered" + ((r.attachments || []).length ? " (with their photo)" : "") }
+      : { warn: "Couldn't find that question on the job. Add it by hand, then Dismiss." };
+  }
+  return { text: "Mark seen → tells them you read it. Nothing changes on the job." };
+}
+// Who may answer: admins / managers, or this job's foreman / lead / junior foreman.
+// Same rule as the server (gcPortal.canRespondToGcRequest): NO prefix matching —
+// the full name must equal the job field (case / spacing ignored). A one-word
+// job field ("Gage") counts only when it is my first name AND no one else on
+// the roster (`users`) shares that first name; with no roster, exact only.
+function gcCanRespond(identity, job, users) {
+  if (!identity) return false;
+  const acc = getAccess(identity);
+  if (acc === "contractor") return false;
+  if (acc === "admin" || acc === "manager") return true;
+  const lc = (v) => String(v == null ? "" : v).trim().toLowerCase().replace(/\s+/g, " ");
+  const me = lc(identity.name);
+  if (!me || !job) return false;
+  const first = me.split(" ")[0];
+  const roster = Array.isArray(users) && users.length ? users.map(u => lc(u && u.name)).filter(Boolean) : null;
+  const firstIsUnique = !!roster && me.indexOf(" ") !== -1 &&
+    roster.filter(n => n.split(" ")[0] === first).length === 1 && roster.indexOf(me) !== -1;
+  const same = (a) => {
+    const x = lc(a);
+    if (!x || x === "unassigned") return false;
+    if (x === me) return true;
+    return x.indexOf(" ") === -1 && x === first && firstIsUnique;
   };
-  const B = { btn:{border:"1px solid #2E477D",background:"#2E477D",color:"#fff",borderRadius:8,padding:"6px 12px",fontWeight:700,fontSize:13.5,cursor:"pointer",fontFamily:"inherit"},
-    gbtn:{border:"1px solid #CDD9EC",background:"transparent",color:"#2E477D",borderRadius:8,padding:"5px 11px",fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit"} };
-  const openReqs = (reqs||[]).filter(r => showDone || r.status === "new");
-
+  return [job.foreman, job.lead, job.jrForeman, job.juniorForeman].some(same);
+}
+const _gcTsMs = (v) => (v && typeof v.toMillis === "function") ? v.toMillis() : (Date.parse(v) || 0);
+const _gcIsNewReq = (r) => !r.status || r.status === "new";
+// Live read of gc_inbox with ONE equality filter (no composite index needed).
+function useGcInbox(field, value) {
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    if (!value) { setRows([]); return undefined; }
+    let live = true;
+    let unsub = () => {};
+    try {
+      unsub = onSnapshot(query(collection(db, "gc_inbox"), where(field, "==", value)),
+        snap => { if (live) setRows(snap.docs.map(d => ({ ...d.data(), id: d.id }))); },
+        () => { if (live) setRows([]); });
+    } catch (e) { setRows([]); }
+    return () => { live = false; try { unsub(); } catch (e) {} };
+  }, [field, value]);
+  return rows;
+}
+const GC_REQ_TYPE = { answer: "Answered a question", punch: "Added an item", date: "Asked for a date", thread: "Sent a message", file: "Shared a file", rsvp: "Replied" };
+function _gcAnchorOf(r, job) {
+  const id = String((r && r.itemId) || "");
+  if (!id) return "";
+  if (id === "finish_start") return "Finish start";
+  if (id === "matterport") return "Matterport";
+  if (r.type === "date") {
+    const t = (Array.isArray(job && job.returnTrips) ? job.returnTrips : []).find(x => x && String(x.id) === id);
+    return "Return trip" + (t && t.scope ? ": " + String(t.scope).slice(0, 60) : "");
+  }
+  return "";
+}
+function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, showJob = false }) {
+  const r = req || {};
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [replyOpen, setReplyOpen] = useState(false);
+  const [reply, setReply] = useState("");
+  const landedRef = useRef(false); // the answer is recorded on the server — never send it again from this card
+  const isNew = _gcIsNewReq(r);
+  const canAct = isNew && !landedRef.current && gcCanRespond(identity, job, users);
+  const structural = r.type === "answer" || r.type === "punch" || r.type === "date";
+  const who = r.by ? (r.by + " · " + (r.gcLabel || "GC")) : ("GC — " + (r.gcLabel || ""));
+  const prev = isNew ? _gcPreviewOf(job, r) : null;
+  const q = r.type === "answer" && job ? _gcFindQuestion(job, r.itemId) : null;
+  const jobLine = (r.simproNo || (job && job.simproNo) ? "#" + (r.simproNo || job.simproNo) + " " : "") + (r.jobName || (job && job.name) || "Job");
+  // Order (review fix): record the answer on the server FIRST — it refuses
+  // anything already handled, so two people (or a double tap) can never apply
+  // the same request twice. Only once it succeeds does the job get patched; if
+  // that patch then fails, say so plainly and never re-send the answer.
+  const act = async (status) => {
+    if (busy || landedRef.current) return;
+    setBusy(true); setErr("");
+    let plan = null;
+    if (status === "applied") {
+      plan = _gcPlanApply(job, r, who);
+      if (!plan.ok) { setErr(plan.reason); setBusy(false); return; }
+      if (plan.patch && (!job || !onUpdateJob)) { setErr("Open the job to apply this."); setBusy(false); return; }
+    }
+    try {
+      await memberCallable("gcInboxRespond", identity)({ id: r.id, status, reply: reply.trim().slice(0, 1000) });
+    } catch (e) {
+      const handled = e && (e.code === "functions/failed-precondition" || e.code === "failed-precondition") && /already handled/i.test(String(e.message || ""));
+      setErr(handled ? "Someone already handled this." : "Couldn't save. Try again.");
+      setBusy(false);
+      return;
+    }
+    landedRef.current = true;
+    const sentReply = reply.trim();
+    setReply(""); setReplyOpen(false);
+    if (plan && plan.patch) {
+      try {
+        await Promise.resolve(onUpdateJob({ ...job, ...plan.patch }, plan.patch));
+      } catch (e) {
+        setErr("Marked handled, but saving to the job failed. Add it by hand.");
+        setBusy(false);
+        return;
+      }
+    }
+    toast.success(status === "dismissed" ? "Dismissed" + (sentReply ? ", reply sent" : "") : ((plan && plan.summary) || "Done") + " — " + jobLine);
+    setBusy(false);
+  };
+  const btn = (primary) => ({ border: "1px solid " + (primary ? C.blue : C.border), background: primary ? C.blue : C.card, color: primary ? "#fff" : C.blue,
+    borderRadius: 8, padding: "6px 12px", minHeight: 36, fontWeight: 700, fontSize: 13.5, cursor: busy ? "wait" : "pointer", fontFamily: "inherit", opacity: busy ? 0.6 : 1 });
+  const primaryLabel = r.type === "date" ? "Accept date" : structural ? "Apply to job" : "Mark seen";
+  const handledWord = r.status === "applied" ? (r.type === "date" ? "Accepted" : structural ? "Applied" : "Seen") : "Dismissed";
   return (
-    <div style={{fontFamily:"system-ui"}}>
-      <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10,flexWrap:"wrap"}}>
-        <span style={{fontWeight:700,color:"#1B1F24"}}>{reqs===null ? "Loading…" : openReqs.length ? openReqs.length+" request"+(openReqs.length!==1?"s":"") : "No open requests"}</span>
-        <label style={{fontSize:13,color:"#5E6670",display:"flex",alignItems:"center",gap:5,marginLeft:"auto",cursor:"pointer"}}>
-          <input type="checkbox" checked={showDone} onChange={e=>setShowDone(e.target.checked)}/> show handled
-        </label>
-        <button onClick={refresh} style={B.gbtn}>Refresh</button>
+    <div style={{ background: C.card, border: "1px solid " + C.border, borderRadius: 10, padding: "10px 12px", marginBottom: 8, opacity: isNew ? 1 : 0.85 }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+        <b style={{ color: C.text, fontSize: 14 }}>{r.gcLabel || "Contractor"}</b>
+        <span style={{ fontSize: 13, color: C.text }}>{GC_REQ_TYPE[r.type] || "Sent a request"}{_gcAnchorOf(r, job) ? " · " + _gcAnchorOf(r, job) : ""}</span>
+        <span style={{ marginLeft: "auto", fontSize: 12.5, color: C.faint }}>{r.by ? r.by + " · " : ""}{_gcAgo(r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toISOString() : r.createdAt)}</span>
       </div>
-      {err ? <div style={{color:"#8A2A2A",fontSize:13.5,marginBottom:8}}>{err}</div> : null}
-      {reqs!==null && !openReqs.length ? <div style={{color:C.faint,fontSize:13.5}}>Requests from contractor portals show up here.</div> : null}
-      {openReqs.map(r => (
-        <div data-hekey={"gc_"+r.id} key={r.id} style={{background:"#fff",border:"1px solid #E1E4E9",borderRadius:10,padding:"10px 12px",marginBottom:8,opacity:r.status==="new"?1:0.6}}>
-          <div style={{display:"flex",alignItems:"baseline",gap:8,flexWrap:"wrap",marginBottom:4}}>
-            <b style={{color:"#2E477D",fontSize:14}}>{r.gcLabel||"Contractor"}</b>
-            <span style={{fontSize:13,color:"#1B1F24"}}>· {TYPE[r.type]||r.type}{anchorOf(r)?" · "+anchorOf(r):""}</span>
-            {r.type!=="contact" ? <span style={{fontSize:13,color:"#5E6670"}}>on {r.jobName||r.jobId}</span> : null}
-            {r.status!=="new" ? <span style={{fontSize:12.5,fontWeight:700,color:"#5E6670",background:"#F0F1F4",borderRadius:99,padding:"1px 8px"}}>{String(r.status).toUpperCase()}</span> : null}
-            <span style={{marginLeft:"auto",fontSize:12.5,color:C.faint}}>{r.by?r.by+" · ":""}{_gcAgo(r.createdAt)}</span>
-          </div>
-          {r.date ? <div style={{fontSize:14,color:"#1B1F24",marginBottom:4}}><b>Date:</b> {r.date}{r.dateKind?" ("+r.dateKind+")":""}</div> : null}
-          {r.text ? <div style={{fontSize:13.5,color:"#3A414C",background:"#F7F8FA",border:"1px solid #ECEEF1",borderRadius:8,padding:"7px 10px",marginBottom:6,whiteSpace:"pre-wrap"}}>{r.text}</div> : null}
-          {r.type==="contact" && Array.isArray(r.contactsProposed) ? (
-            <div style={{fontSize:13.5,color:"#3A414C",background:"#F7F8FA",border:"1px solid #ECEEF1",borderRadius:8,padding:"7px 10px",marginBottom:6}}>
-              <div style={{fontWeight:600,marginBottom:3,color:"#1B1F24"}}>Proposed roster ({r.contactsProposed.length}):</div>
-              {r.contactsProposed.map((c,i)=>(
-                <div key={c.id||i}>{c.name}{c.role?" · "+c.role:""}{c.emailAddr?" · "+c.emailAddr:""}{c.phone?" · "+c.phone:""}</div>
-              ))}
-              {!r.contactsProposed.length ? <div style={{color:C.faint}}>(empty roster — this would remove all contacts)</div> : null}
-            </div>
-          ) : null}
-          {r.fileUrl ? <div style={{marginBottom:6}}><a href={safeUrl(r.fileUrl)} target="_blank" rel="noopener noreferrer" style={{color:"#2E477D",fontWeight:700,fontSize:13.5}}>{r.fileName||"View file"} ↗</a></div> : null}
-          {Array.isArray(r.attachments) && r.attachments.length ? (
-            <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:6,alignItems:"flex-start"}}>
-              {r.attachments.map((a,i)=> /\.(jpe?g|png|webp|gif)$/i.test(a.name||"") ? (
-                <a key={i} href={safeUrl(a.url)} target="_blank" rel="noopener noreferrer" title={a.name}>
-                  <img src={a.url} alt={a.name} style={{width:72,height:72,objectFit:"cover",borderRadius:8,border:"1px solid #E1E4E9",display:"block"}}/>
-                </a>
-              ) : (
-                <a key={i} href={safeUrl(a.url)} target="_blank" rel="noopener noreferrer" style={{color:"#2E477D",fontWeight:700,fontSize:13.5,border:"1px solid #CDD9EC",borderRadius:8,padding:"5px 10px"}}>{a.name} ↗</a>
-              ))}
-            </div>
-          ) : null}
-          {r.status==="new" ? (() => { const p = previewOf(r); const job = (jobs||[]).find(j => j.id === r.jobId); return (
-            <Fragment>
-              {p.warn ? <div style={{fontSize:13,color:"#8A2A2A",marginBottom:6,display:"flex",alignItems:"center",gap:5}}><Icon name="alertTriangle" size={13} stroke={2.25}/>{p.warn}</div>
-                      : <div style={{fontSize:13,color:"#5E6670",marginBottom:6}}>{p.text}</div>}
-              <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
-                <button disabled={busy===r.id||!!p.warn} onClick={()=>apply(r)} style={{...B.btn,opacity:(busy===r.id||p.warn)?0.5:1}}>{busy===r.id?"…":applyLabel(r.type)}</button>
-                <button disabled={busy===r.id} onClick={()=>dismiss(r)} style={B.gbtn}>Dismiss</button>
-                {job && onSelectJob ? <button onClick={()=>onSelectJob(job)} style={B.gbtn}>Open job</button> : null}
-              </div>
-            </Fragment>
-          ); })() : null}
+      {showJob ? (
+        <button onClick={() => onOpenJob && onOpenJob(r.jobId)} disabled={!onOpenJob}
+          style={{ display: "block", border: "none", background: "none", padding: 0, margin: "0 0 4px", color: C.blue, fontWeight: 700, fontSize: 13.5, cursor: onOpenJob ? "pointer" : "default", fontFamily: "inherit", textAlign: "left" }}>{jobLine}</button>
+      ) : null}
+      {q && q.q && q.q.question ? <div style={{ fontSize: 13, color: C.dim, marginBottom: 4 }}>Question: {String(q.q.question)}</div> : null}
+      {r.date ? <div style={{ fontSize: 14, color: C.text, marginBottom: 4 }}><b>Date:</b> {r.date}{r.timeNote && !String(r.date).includes(r.timeNote) ? " · " + r.timeNote : ""}</div> : null}
+      {r.text ? <div style={{ fontSize: 13.5, color: C.text, background: C.surface, border: "1px solid " + C.border, borderRadius: 8, padding: "7px 10px", marginBottom: 6, whiteSpace: "pre-wrap" }}>{r.text}</div> : null}
+      {r.fileUrl ? <div style={{ marginBottom: 6 }}><a href={safeUrl(r.fileUrl)} target="_blank" rel="noopener noreferrer" style={{ color: C.blue, fontWeight: 700, fontSize: 13.5 }}>{r.fileName || "View file"} ↗</a></div> : null}
+      {Array.isArray(r.attachments) && r.attachments.length ? (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 6, alignItems: "flex-start" }}>
+          {r.attachments.map((a, i) => /\.(jpe?g|png|webp|gif)$/i.test((a && a.name) || "") ? (
+            <a key={i} href={safeUrl(a.url)} target="_blank" rel="noopener noreferrer" title={a.name}>
+              <img src={a.url} alt={a.name} style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 8, border: "1px solid " + C.border, display: "block" }} />
+            </a>
+          ) : (
+            <a key={i} href={safeUrl(a && a.url)} target="_blank" rel="noopener noreferrer" style={{ color: C.blue, fontWeight: 700, fontSize: 13.5, border: "1px solid " + C.border, borderRadius: 8, padding: "5px 10px" }}>{(a && a.name) || "File"} ↗</a>
+          ))}
         </div>
-      ))}
+      ) : null}
+      {!isNew ? (
+        <div style={{ fontSize: 13, color: C.dim }}>
+          <b style={{ color: r.status === "applied" ? C.green : C.dim }}>{handledWord}</b>{r.handledBy ? " by " + r.handledBy : ""}{r.handledAt ? " · " + _gcAgo(r.handledAt && r.handledAt.toDate ? r.handledAt.toDate().toISOString() : r.handledAt) : ""}
+          {r.reply ? <div style={{ marginTop: 3, color: C.text }}>Reply: {r.reply}</div> : null}
+        </div>
+      ) : null}
+      {isNew && prev ? (prev.warn
+        ? <div style={{ fontSize: 13, color: C.red, marginBottom: 6 }}>{prev.warn}</div>
+        : <div style={{ fontSize: 13, color: C.dim, marginBottom: 6 }}>{prev.text}</div>) : null}
+      {isNew && !canAct ? <div style={{ fontSize: 12.5, color: C.faint }}>The job's foreman or lead, or the office, answers this.</div> : null}
+      {canAct ? (
+        <Fragment>
+          {replyOpen ? (
+            <textarea value={reply} onChange={e => setReply(e.target.value.slice(0, 1000))} rows={2} placeholder="Reply to the contractor (they see this on their portal)"
+              style={{ width: "100%", boxSizing: "border-box", border: "1px solid " + C.border, borderRadius: 8, padding: "8px 10px", fontSize: 14, fontFamily: "inherit", marginBottom: 6, resize: "vertical" }} />
+          ) : null}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <button disabled={busy || !!(prev && prev.warn && structural)} onClick={() => act("applied")} style={{ ...btn(true), opacity: (busy || (prev && prev.warn && structural)) ? 0.5 : 1 }}>
+              {busy ? "Saving…" : (replyOpen && reply.trim() ? (structural ? primaryLabel + " + reply" : "Send reply") : primaryLabel)}</button>
+            {!replyOpen ? <button disabled={busy} onClick={() => setReplyOpen(true)} style={btn(false)}>Reply</button> : null}
+            <button disabled={busy} onClick={() => act("dismissed")} style={btn(false)}>{replyOpen && reply.trim() ? "Dismiss + reply" : "Dismiss"}</button>
+            {replyOpen ? <button disabled={busy} onClick={() => { setReplyOpen(false); setReply(""); }} style={{ ...btn(false), border: "none" }}>Cancel</button> : null}
+            {!showJob && onOpenJob && !job ? <button onClick={() => onOpenJob(r.jobId)} style={btn(false)}>Open job</button> : null}
+          </div>
+        </Fragment>
+      ) : null}
+      {err ? <div style={{ fontSize: 13, color: C.red, marginTop: 6 }}>{err}</div> : null}
+    </div>
+  );
+}
+// Job page → Open Items: "From the GC" — this job's requests, open first.
+function GCInboxJobSection({ job, identity, users, onUpdateJob }) {
+  const rows = useGcInbox("jobId", job && job.id ? String(job.id) : "");
+  const [showDone, setShowDone] = useState(false);
+  if (!rows || !rows.length) return null;
+  const open = rows.filter(_gcIsNewReq).sort((a, b) => _gcTsMs(b.createdAt) - _gcTsMs(a.createdAt));
+  const done = rows.filter(r => !_gcIsNewReq(r)).sort((a, b) => _gcTsMs(b.handledAt || b.updatedAt) - _gcTsMs(a.handledAt || a.updatedAt));
+  return (
+    <Section label={"From the GC" + (open.length ? " · " + open.length + " open" : "")} color={C.blue} defaultOpen={open.length > 0}>
+      {open.length ? open.map(r => <GCRequestCard key={r.id} req={r} job={job} identity={identity} users={users} onUpdateJob={onUpdateJob} />)
+        : <div style={{ fontSize: 13.5, color: C.faint, marginBottom: 6 }}>Nothing open from the contractor.</div>}
+      {done.length ? (
+        <Fragment>
+          <button onClick={() => setShowDone(x => !x)} style={{ border: "none", background: "none", padding: "4px 0", color: C.blue, fontWeight: 700, fontSize: 13.5, cursor: "pointer", fontFamily: "inherit" }}>
+            {showDone ? "Hide handled" : "Handled (" + done.length + ")"}</button>
+          {showDone ? done.map(r => <GCRequestCard key={r.id} req={r} job={job} identity={identity} users={users} onUpdateJob={onUpdateJob} />) : null}
+        </Fragment>
+      ) : null}
+    </Section>
+  );
+}
+// My Day → "From GCs": open requests on my jobs (foreman / lead / junior
+// foreman); admins and managers see every open one. Hidden when there are none.
+function GCInboxMyDay({ identity, users, jobs, onUpdateJob, onOpenJob }) {
+  const rows = useGcInbox("status", "new");
+  const [open, setOpen] = useState(true);
+  if (!rows || !identity) return null;
+  const acc = getAccess(identity);
+  const office = acc === "admin" || acc === "manager";
+  const byId = new Map((jobs || []).map(j => [String(j.id), j]));
+  const mine = rows.filter(r => {
+    if (!_gcIsNewReq(r)) return false;
+    if (office) return true;
+    const j = byId.get(String(r.jobId));
+    return !!j && gcCanRespond(identity, j, users);
+  }).sort((a, b) => _gcTsMs(b.createdAt) - _gcTsMs(a.createdAt));
+  if (!mine.length) return null;
+  return (
+    <div style={{ marginTop: 14 }}>
+      <div role="button" tabIndex={0} aria-expanded={open} onClick={() => setOpen(o => !o)}
+        onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(o => !o); } }}
+        style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 40, padding: "4px 2px", cursor: "pointer", userSelect: "none" }}>
+        <span style={{ display: "inline-flex", transition: "transform .15s", transform: open ? "rotate(90deg)" : "none", color: C.faint }}><Icon name="chevronRight" size={14} stroke={2.6} /></span>
+        <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: C.blue }}>From GCs</span>
+        <span style={{ fontSize: 13, fontWeight: 600, color: C.faint }}>{mine.length}</span>
+        <span style={{ flex: 1, height: 1, background: C.border }} />
+      </div>
+      {open ? mine.map(r => <GCRequestCard key={r.id} req={r} job={byId.get(String(r.jobId)) || null} identity={identity} users={users} onUpdateJob={onUpdateJob} onOpenJob={onOpenJob} showJob />) : null}
     </div>
   );
 }
@@ -65236,6 +65366,64 @@ function GCOfficeSuperAssign({ link, jobs, allJobs, busy, onSave }) {
   );
 }
 
+// v737: "Simpro customers" on a portal link card. A job whose Simpro customer is
+// on this list shows on the portal (the server's jobBelongsToLink); with none
+// picked, the portal matches by the GC name as before. Chips with ✕, "+ Add"
+// from every customer on our jobs, "Add suggested" for the customers of the
+// jobs that already match by name. Nothing saves until Save (full replace).
+function GCCustomerEditor({ link, customers, busy, onSave }) {
+  const saved = (Array.isArray(link.simproCustomerIds) ? link.simproCustomerIds : []).map(String);
+  const [draft, setDraft] = useState(null); // null = not editing (showing saved)
+  const [err, setErr] = useState("");
+  const cur = draft || saved;
+  const list = Array.isArray(customers) ? customers : [];
+  const byId = new Map(list.map(c => [String(c.id), c]));
+  const nameOf = (id) => { const c = byId.get(String(id)); return c && c.name ? c.name : "Customer " + id; };
+  const jobsOf = (id) => { const c = byId.get(String(id)); return c && Array.isArray(c.jobs) ? c.jobs : []; };
+  const suggested = (Array.isArray(link.suggestedCustomerIds) ? link.suggestedCustomerIds : []).map(String).filter(id => !cur.includes(id));
+  const dirty = !!draft && (draft.length !== saved.length || draft.some(id => !saved.includes(id)));
+  const set = (ids) => { setErr(""); setDraft(ids.slice(0, 10)); };
+  const chipSt = { display:"inline-flex", alignItems:"center", gap:6, background:C.steelBg, border:"1px solid "+C.steelLine, borderRadius:99, padding:"2px 4px 2px 10px", margin:"0 6px 6px 0", fontSize:13, color:"#2E477D", fontWeight:600 };
+  if (!list.length && !saved.length) return null; // older server or no Simpro-linked jobs yet
+  const save = async () => { setErr(""); try { await onSave(draft || saved); setDraft(null); } catch (e) { setErr(e.message || "Couldn't save"); } };
+  return (
+    <div style={{marginTop:8,paddingTop:8,borderTop:"1px solid "+C.surface,fontSize:13}}>
+      <div style={{fontWeight:600,color:C.text,marginBottom:3}}>Simpro customers <span style={{fontWeight:400,color:C.faint}}>— their jobs show on this portal{cur.length ? "" : ". None picked: matching by the GC name"}</span></div>
+      <div>
+        {cur.map(id => (
+          <span key={id} style={chipSt} title={jobsOf(id).map(j => (j.simproNo ? "#"+j.simproNo+" " : "") + (j.name||"")).join(", ")}>
+            {nameOf(id)}<span style={{color:C.faint,fontWeight:400}}>{jobsOf(id).length ? " · "+jobsOf(id).length+" job"+(jobsOf(id).length===1?"":"s") : ""}</span>
+            <button aria-label={"Remove "+nameOf(id)} disabled={busy} onClick={()=>set(cur.filter(x => x !== id))} style={{minWidth:"var(--he-tap, 32px)",border:"none",background:"none",color:C.red,cursor:"pointer",fontWeight:700,padding:0,fontSize:14}}>✕</button>
+          </span>
+        ))}
+        {list.length > 0 && cur.length < 10 ? (
+          <select value="" disabled={busy} onChange={e=>{ const v=e.target.value; if (v && !cur.includes(v)) set([...cur, v]); }}
+            style={{border:"1px solid "+C.steelLine,borderRadius:8,padding:"5px 9px",fontSize:13,color:"#2E477D",background:C.card,fontFamily:"inherit",maxWidth:"100%",margin:"0 6px 6px 0"}}>
+            <option value="">+ Add</option>
+            {list.filter(c => c && c.id != null && !cur.includes(String(c.id))).slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""))).map(c => (
+              <option key={c.id} value={String(c.id)}>{(c.name || "Customer "+c.id) + (Array.isArray(c.jobs) && c.jobs.length ? " ("+c.jobs.slice(0,3).map(j => (j.simproNo ? "#"+j.simproNo+" " : "") + (j.name||"")).join(", ")+(c.jobs.length>3?" +"+(c.jobs.length-3):"")+")" : "")}</option>
+            ))}
+          </select>
+        ) : null}
+        {suggested.length > 0 && cur.length < 10 ? (
+          <button disabled={busy} onClick={()=>set([...cur, ...suggested])} title={suggested.map(nameOf).join(", ")}
+            style={{border:"1px solid "+C.steelLine,background:"transparent",color:"#2E477D",borderRadius:8,padding:"4px 10px",fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit",margin:"0 6px 6px 0"}}>Add suggested ({suggested.length})</button>
+        ) : null}
+      </div>
+      {dirty ? (
+        <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
+          <button disabled={busy} onClick={save} style={{border:"1px solid #2E477D",background:"#2E477D",color:C.card,borderRadius:8,padding:"4px 11px",fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>{busy ? "Saving…" : "Save customers"}</button>
+          <button disabled={busy} onClick={()=>{ setDraft(null); setErr(""); }} style={{border:"1px solid "+C.steelLine,background:"transparent",color:"#2E477D",borderRadius:8,padding:"4px 10px",fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>Cancel</button>
+        </div>
+      ) : null}
+      {err ? <div style={{color:C.red,marginTop:4}}>{err}</div> : null}
+    </div>
+  );
+}
+// v737: portal accent presets — blue family only (house rule: no olive,
+// maroon, yellow or brown). Default is the app blue. A link saved earlier with
+// another colour keeps it until someone picks a new one.
+const GC_ACCENTS = [C.accent, "#1E3A8A", "#2E477D", "#0B6FA4", "#4A6FA5"];
 function GCPortalManager({ jobs, identity, onCount }) {
   const [links, setLinks] = useState(null);   // null=loading
   const [err, setErr] = useState("");
@@ -65254,11 +65442,12 @@ function GCPortalManager({ jobs, identity, onCount }) {
   const pullSeqRef = useRef(0); // monotonically increasing pull id — guards against a slow pull landing under a newer click's GC
   const [includedIds, setIncludedIds] = useState(() => new Set()); // create form: jobs force-added from other GC spellings (jobIdsInclude)
   const [digestInfo, setDigestInfo] = useState({ byPortal: {}, health: null }); // per-portal lastDigestAt + last digest-run health (from gcPortalListLinks)
+  const [custList, setCustList] = useState(null); // v737: Simpro customers on our jobs ({id,name,jobs[]}) from gcPortalListLinks; null = older server
 
   const gc = (name, payload) => gcAdminCallable(name, identity)(payload);
 
   const refresh = () => gc("gcPortalListLinks",{})
-    .then(r => { setLinks(r.data.links||[]); if (onCount) onCount((r.data.links||[]).filter(l => l && !l.revoked).length); setDigestInfo({ byPortal: r.data.lastDigestByPortal||{}, health: r.data.mailHealth||null, soakLive: r.data.soakLive||null }); })
+    .then(r => { setLinks(r.data.links||[]); setCustList(Array.isArray(r.data.customers) ? r.data.customers : null); if (onCount) onCount((r.data.links||[]).filter(l => l && !l.revoked).length); setDigestInfo({ byPortal: r.data.lastDigestByPortal||{}, health: r.data.mailHealth||null, soakLive: r.data.soakLive||null }); })
     .catch(e => { setErr(e.message||"Failed to load links"); setLinks([]); });
   // v405.1: mirror auto-heal runs AFTER the list loads, in its own long-timeout
   // callable (running it inside gcPortalListLinks timed that call out at 60s on
@@ -65315,6 +65504,12 @@ function GCPortalManager({ jobs, identity, onCount }) {
   // v405 office-side super assignment: ONE job's field-path patch per save,
   // then reload links so the card shows exactly what the server holds. The
   // child shows the error inline; busy is cleared either way.
+  // v737: which Simpro customers this portal follows (full replace, ≤10).
+  const saveCustomers = async (l, ids) => {
+    setBusy(l.token+"_cust");
+    try { await gc("gcPortalUpdateLink", { token: l.token, simproCustomerIds: ids }); await refresh(); toast.success("Saved. The portal rebuilds with those customers' jobs."); }
+    finally { setBusy(""); }
+  };
   const saveSupers = async (l, jobId, ids) => {
     setBusy(l.token+"_super");
     try { await gc("gcPortalUpdateLink", { token: l.token, supersByJobPatch: { [jobId]: ids } }); await refresh(); }
@@ -65599,7 +65794,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
         {/* accent */}
         <div style={{display:"flex",alignItems:"center",gap:8,margin:"12px 0"}}>
           <span style={{fontSize:13.5,color:"#1B1F24",fontWeight:600}}>Accent:</span>
-          {["#2F5BD9","#4A5D3A","#2E3440",C.slateInk,"#6A2C2C"].map(c=>(
+          {GC_ACCENTS.map(c=>(
             <button key={c} onClick={()=>setAccent(c)} title={c} style={{width:22,height:22,borderRadius:"50%",background:c,border:accent===c?"3px solid #1B1F24":"2px solid #CDD9EC",cursor:"pointer"}}/>
           ))}
         </div>
@@ -65666,6 +65861,8 @@ function GCPortalManager({ jobs, identity, onCount }) {
 
             {!isEditing ? (
               <Fragment>
+                {/* v737: match this portal by Simpro customer, not just the GC name */}
+                {!l.revoked ? <GCCustomerEditor link={l} customers={custList} busy={busy===l.token+"_cust"} onSave={(ids)=>saveCustomers(l, ids)}/> : null}
                 {/* P0-7: contacts + per-job super assignments, previously invisible */}
                 <div style={{marginTop:8,paddingTop:8,borderTop:"1px solid #F0F2F5",fontSize:13}}>
                   <div style={{fontWeight:600,color:"#1B1F24",marginBottom:3}}>Contacts {l.contacts&&l.contacts.length?"("+l.contacts.length+")":""}</div>
@@ -65767,7 +65964,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
 
                 <div style={{display:"flex",alignItems:"center",gap:8,margin:"0 0 12px"}}>
                   <span style={{fontSize:13.5,color:"#1B1F24",fontWeight:600}}>Accent:</span>
-                  {["#2F5BD9","#4A5D3A","#2E3440",C.slateInk,"#6A2C2C"].map(c=>(
+                  {GC_ACCENTS.map(c=>(
                     <button key={c} onClick={()=>setEditDraft({...editDraft,accentColor:c})} title={c} style={{width:22,height:22,borderRadius:"50%",background:c,border:editDraft.accentColor===c?"3px solid #1B1F24":"2px solid #CDD9EC",cursor:"pointer"}}/>
                   ))}
                 </div>
@@ -69193,8 +69390,16 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-07 · App SW version: v733
+**Last manifest update:** 2026-12-07 · App SW version: v737
 ---
+
+- **GC portal ready for contractors: jobs matched by Simpro customer, plain words, GC requests on the job page and My Day** · 'in-flight 2026-12-07' · 'SW v737' · 'gcInboxRespond' · 'gc_inbox' · 'gcPortalRefreshCustomers' · 'simproCustomerIds' · '_gcNeedsOf' · 'GCRequestCard' · Koy, 2026-12-07 (voice, app-building), after a full review (https://claude.ai/artifact/NH1JS7dwSnBtmV7Y8auHc6): *"I just want it to be like actually usable and functioning correctly so that I can start using it with contractors."* Decided item by item. **Matching:** a link lists Simpro customers ('simproCustomerIds'); a job joins when its Simpro job's customer is on the list (function-only map 'gc_config/customerMap', built weekdays 6:40 by 'gcPortalCustomerMapDaily' from Simpro '/jobs/{no}', never writes jobs); jobs with no Simpro number or links with no customers still match by name; include/exclude unchanged. Office picks customers on each link card (Simpro customers editor, suggested from today's name matches). **Portal (projection v5):** real last-change date (envelope 'updated_at', hash ignores it), change orders as done / approved / waiting on your OK (unsent and internal ones hidden), no crew names on the QC walk, 'completedAt' folds jobs into Past jobs 30 days after finishing, plain words for every status code, "We're waiting on" replaces "Waiting on you", one needs count (no double return trips), other parties' questions stay visible as "Waiting on <who>" but aren't counted as the GC's (Koy: GCs see them to chase answers), "Sent, we'll confirm" / "Confirmed" / "Homestead: <reply>" from 'link.requestStatuses', Back and Escape close a job, 320px phones fit, YYYY-MM-DD dates read local, blue accent presets only, one "Built by Homestead Electric." line. **Requests:** the Contractors tab inbox is retired. Each request lands in 'gc_inbox' (crew-readable copy, no token) and shows on the job's Open Items tab ("From the GC") and My Day ("From GCs"). Everyone can read; only that job's foreman / lead and admins / managers get Accept, Reply, Dismiss ('gcInboxRespond', live PIN). Accepting a date sets the date only, never a status: finish projected start, Matterport date, or a return trip's 'gcRequestedDate' (trip not marked scheduled; GC sees "Date requested"). Push goes to the job's foreman, lead and admins. **Email:** 'settings/gcMailHealth' written by the 8 PM digest; the dashboard warns when it hasn't run in 30 hours or a send failed. Test mode (soak) untouched: nothing goes to contractors. Guides: gcportal, openitems, myday. Gates: gcportal-test, gcnotify-test. **Why it won't lose data:** no job field is renamed or removed; job writes are only the same per-field patches the old inbox made, minus every status write; new server writes go to new docs ('gc_config/customerMap', 'gc_inbox', 'settings/gcMailHealth') and link fields; the mirror is derived and rebuilds itself on the version bump.
+
+- **FieldInk rooms: only real rooms land by themselves** · 'in-flight 2026-12-07' · 'SW v736' · 'ccRoomGeneric' · 'zoned' · Koy, 2026-12-07 (1484 Perkes Residence - Springville, right after v735): *"why are things like ice maker and clothes steamer getting pulled into the room names? Those aren't on the room list at all"* and *"all the rooms (001007, etc.) got pulled into the Command Center rooms"*. v735 auto-added every ticked offer, which included generic names (ROOM 10, "1", QTY 2) and old FieldInk room codes named after a note beside their loads (Clothes steamer, Ice maker in garage). Now ccRoomsAutoPatch adds only offers whose ccrooms record says 'zoned: true' (a room drawn in FieldInk's Rooms tool carries the name; FieldInk v832 sends it) and whose name is not generic (CC_ROOM_GENERIC_RE: room n, a bare number, QTY n). Generic names also start unticked on the FieldInk rooms sheet. A doc from an older FieldInk build (no zoned) adds nothing by itself. Why it can't lose data: it only narrows what the v735 auto-add appends; nothing is removed or renamed.
+
+- **FieldInk rooms land on the punch list by themselves** · 'in-flight 2026-12-07' · 'SW v735' · 'ccRoomsAutoPatch' · 'ccRoomsAuto' · Koy, 2026-12-07 (fieldink-helpers): *"We really need to make pushing the rooms to Command Center easier because I can never remember where it is"*. When a job's ccrooms doc (sent by FieldInk v831 on its own after rooms change) has rooms the punch list lacks, opening the job adds them as empty rooms on Rough and Finish for each floor, through the same ccRoomOffers / ccRoomPendingNames / ccRoomsAdoptPatch the FieldInk rooms button uses (ticked offers only, append-only, skips names already there, skips levels removed with Remove level, skips archived and commercial jobs). 'job.ccRoomsAuto[floor]' remembers every name key it has handled so a room Koy deletes is never added back. A toast says how many were added. The FieldInk rooms (N) button stays for leftovers (unticked offers). SOP rough.html / finish.html updated. Why it can't lose data: it only appends empty rooms through the existing adopt patch and one new memory field; nothing is renamed, moved or removed.
+
+- **Plan intake watches Simpro: new files on every active residential job and open quote are copied into its Drive folder, and new plan PDFs are sorted into MOST UPDATED with the older version moved to ARCHIVE (preview first)** · 'in-flight 2026-12-07' · 'functions only, no app change' · 'processWatch' · 'watchJob' · 'watchQuote' · 'queueSimproPdfs' · 'simpro_pdf' · 'currentListing' · 'archiveOld' · 'planIntakeState/simproWatch' · 'planIntakeState/config.simproWatch' · 'scripts/planintake-sim.js' scenario 17 · Koy, 2026-12-06: *"does plan intake check simpro for new plans as well?"* then *"Add Simpro to it"*; 2026-12-07: *"they could go to both as long as if it goes to most updated it archives the old version if its the same plan"* and *"deploy both when youre finished"*. **Before:** the watcher copied new Simpro attachments only for quotes it tracked from a calendar walk or an emailed plan (and the job each became), and stopped 180 days after the folder was made; jobs imported straight into Command Center got their Simpro files once, at Create Drive folder. **Now (planIntakeWatcher, every 30 min, each item every 2 h):** every app job that is residential, not archived or deleted, has a Simpro # and a Drive folder, and every open residential Simpro quote (any age: the file sits on the quote, so the number is exact and the 180-day email cutoff doesn't apply) is watched. One Simpro list call per item (columns give name, folder, size, DateAdded). **Where copies land:** the folder's own Simpro mirror: SIMPRO/ in plan-intake folders, or the folder root when the v413 import already mirrored Simpro's folders there, so each job has one Simpro copy; name dedupe looks in both layouts, md5 across the whole tree backs it up, and Simpro file ids are kept in a ledger. **Quotes:** the first look records the quote's files (no folder made); the first new file makes the usual _Quotes/Quote #N folder (or adopts the app quote's) and hands it to normal quote tracking, which copies everything and queues only the new files. Walk-tracked quotes no longer stop at 180 days: they stop when the quote closes or merges, or when the converted job is archived in the app; ones that aged out are watched again. **MOST UPDATED:** each new plan PDF (not take-offs; a job's first look only files added in the last 14 days) is queued as 'simpro_pdf' for the Plan Intake Routine, which reads it, picks the category, rev and date, and decides 'file' into the job or quote it sits on in Simpro (any other number is refused). The Simpro mirror keeps its copy; MOST UPDATED gets its own. A file whose exact bytes are already in MOST UPDATED is skipped. **Archive the old version (every filing, emailed or Simpro):** the Routine sees what MOST UPDATED holds ('current' on the item, 'api.mjs current job N', 'currentfile' to open one) and adds 'replaces' only when the new file is the same document for the same house (same category, same set and sheet numbers), a later rev or date, and covers everything the old one did (a partial reissue archives nothing). The function checks every 'replaces' id is in that MOST UPDATED before anything moves, then moves each old file into the job's ARCHIVE (never deleted) and logs it. **Pull from Simpro** now also counts what is under SIMPRO/, so it can't drop a second copy at the top of a plan-intake folder. **Rollout:** 'planIntakeState/config.simproWatch' = missing or 'dry' (preview: one Claude-tab finding per job, "Preview, not done yet: Simpro watch would copy N files … N PDFs would be sorted into MOST UPDATED", nothing copied or queued) → 'live' → 'off'. Runbook 'scripts/plan-routine/RUNBOOK.md' (simpro_pdf, archive rule) and 'api.mjs' ('current', 'currentfile'). Deploy-functions: planIntakeWatcher,planRoutineApi,pullJobDocsToDrive. **Why it won't lose data:** Simpro stays read-only; Drive is create, upload, copy and move only (no delete, trash or overwrite: the sim's Drive has no working delete); the archive is a move of a file the API confirmed is in that job's MOST UPDATED, checked before any move; no job write beyond plan intake's existing folder link; preview mode writes only findings and plan-intake state.
 
 - **Dashboard quote to job links the quote's Drive folder by itself** · 'in-flight 2026-12-07' · 'SW v733' · 'linkQuoteFolderWhenSaved' · 'linkUpcomingQuote' · Koy, 2026-12-06 (1484 Perkes Residence - Springville, converted on the dashboard, no Drive folder): *"what changes the job folder from the quote to the job in google drive?"*, then *"Yes, build it"* to the dashboard's convert linking the folder. **Make it job #N** and **Merge into job #N** (From Simpro: quotes to close out) now, once the job is on the server with its Simpro # (saveJob is debounced, so it waits), call the existing 'linkQuoteFolder' callable, the same one the Drive section's button calls first: Simpro's ConvertedFrom gives the quote, its plan-intake folder is renamed "#<job> - <name>" and moved out of _Quotes (same folder id) and stamped on the job only if the job has no folder. Merge skips a job that already has a folder. Link only: no new folder is made when there's no quote folder (residential stopped auto-creating them); a toast says so and points to Create Drive folder. Guide 'dashboard.html'. **Deploy:** hosting only. **Why it won't lose data:** the same server call the job card's button already makes; its transaction never replaces a folder already on a job; nothing is deleted or duplicated.
 
@@ -78545,6 +78750,8 @@ function MyDay({ claudeSlot = null, claudeFlagged = null, roleSlot = null, phone
       {pinsSlot}
       {meetingsSlot}
       {myJobsSlot}
+      {/* v737: open contractor requests on my jobs (office: all of them) */}
+      <GCInboxMyDay identity={identity} users={users} jobs={jobs} onUpdateJob={onUpdateJob} onOpenJob={onOpenJob} />
       <div role="tablist" style={{ background: C.bg, display: "flex", gap: 6, padding: "6px 0 4px", overflowX: "auto", scrollbarWidth: "none" }}>
         {TABS.map(([k, l, n, hot]) => (
           <button key={k} role="tab" aria-selected={curTab === k} onClick={() => { setTab(k); setExpKey(null); setGmenu(false); if (selectMode && k !== "todo") toggleSelectMode(); }}
@@ -78926,6 +79133,40 @@ function GCPortalPage({ token, deepJobId }) {
     deepDoneRef.current = true;
     if (jobs.some(j => j && String(j.id) === String(deepJobId))) setOpenId(String(deepJobId));
   }, [deepJobId, jobs]);
+  // v737: the phone's Back button (and Escape) closes an open job instead of
+  // leaving the portal. Opening a job pushes one history entry; Back pops it and
+  // closes the job. Closing with ✕ / the backdrop takes that entry back out so
+  // the next Back still leaves the page as expected. Switching straight from one
+  // job to another keeps that ONE entry (replaceState) — history.back() runs
+  // only when the open job is actually being closed (becomes null).
+  const gcHistPushedRef = useRef(false);  // we own one history entry right now
+  const gcHistPoppedRef = useRef(false);  // the browser's Back already removed it
+  useEffect(() => {
+    if (openId) {
+      try {
+        if (!gcHistPushedRef.current) { window.history.pushState({ gcJob: String(openId) }, ""); gcHistPushedRef.current = true; }
+        else window.history.replaceState({ gcJob: String(openId) }, "");
+      } catch (e) {}
+      return;
+    }
+    if (!gcHistPushedRef.current) return;
+    gcHistPushedRef.current = false;
+    if (!gcHistPoppedRef.current) { try { if (window.history.state && window.history.state.gcJob) window.history.back(); } catch (e) {} }
+    gcHistPoppedRef.current = false;
+  }, [openId]);
+  const gcJobIsOpen = !!openId;
+  useEffect(() => {
+    if (!gcJobIsOpen) return undefined;
+    const onPop = () => { gcHistPoppedRef.current = true; setOpenId(null); setOpenSec(null); };
+    const onKey = (e) => { if (e.key === "Escape") { setOpenId(null); setOpenSec(null); } };
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [gcJobIsOpen]);
+  const [pastOpen, setPastOpen] = useState(false); // v737: "Past jobs (N)" fold
   const [superFilter, setSuperFilter] = useState(null);
   // Live FieldInk plans per job (v406 — Koy: "I would like the live link plans
   // built into these as well"). Same source as the office's LIVE PLANS —
@@ -79088,30 +79329,10 @@ function GCPortalPage({ token, deepJobId }) {
     if(j.quickJob) return j.quickJobStatus==="complete" || j.quickJobStatus==="invoice";
     return rc && fc;
   };
-  // amber action tags + neutral date tags, computed from the mirror
-  const tagsOf = (j) => {
-    const t = [];
-    const openQ = (j.questions && j.questions.byFor || []).reduce((s,g)=>s+g.openCount,0);
-    if(openQ) t.push({k:"act", text:openQ+" question"+(openQ>1?"s":"")+" waiting"});
-    (j.returnTrips||[]).forEach(rt => {
-      if(rt.needsSchedule && !rt.signedOff) t.push({k:"act", text:"Return trip: needs scheduling"+(rt.targetDate?" (by "+_gcShortDate(rt.targetDate)+")":"")});
-      else if(rt.scheduled && rt.scheduledDate && !rt.signedOff) t.push({k:"date", text:"Return trip "+rt.scheduledDate});
-    });
-    // finish is plannable when it hasn't started: no status yet, OR the app's
-    // explicit "waiting_date" state (finish waiting on a start date — Rose).
-    if(j.rough && j.rough.status==="complete" && j.finish && (!j.finish.status || j.finish.status==="waiting_date") && !j.quickJob)
-      t.push({k:"act", text: j.finish.projectedStart ? "Confirm finish date — proj "+_gcMonthDay(j.finish.projectedStart) : "Plan your finish start"});
-    // Matterport needs GC input when status is set, not complete, and no walkthrough
-    // links yet — exclude terminal "complete" (v343 audit). Use k:"act" so it
-    // counts toward "Need your input" (finish-start already does).
-    if(_gcMpNeedsDate(j)) {
-      const st = j.matterport.status;
-      const when = j.matterport.statusDate ? " — "+_gcShortDate(j.matterport.statusDate) : "";
-      t.push({k:"act", text: st==="scheduled" ? "Confirm Matterport date"+when : "Schedule Matterport"+when});
-    }
-    return t;
-  };
-  const actionCount = (j) => tagsOf(j).filter(t=>t.k==="act").length;
+  // v737: what each job needs from the GC — one shared count (_gcNeedsOf): finish
+  // start to plan, Matterport date, return trips to schedule, and questions that
+  // are really theirs. Sent-and-waiting or confirmed items don't count.
+  const actionCount = (j) => _gcNeedsOf(j, link).count;
 
   // v407 per-super link: the link IS the filter. Filter, not wall (Koy):
   // the company mirror is what the page subscribes to; a super link narrows it
@@ -79122,12 +79343,16 @@ function GCPortalPage({ token, deepJobId }) {
   const filtered = (superFilter && !isSuper) ? jobsV.filter(j=>supersOf(j.id).includes(superFilter)) : jobsV;
   const actives = filtered.filter(j=>!isDone(j)).sort((a,b)=>actionCount(b)-actionCount(a));
   const dones = filtered.filter(isDone);
-  // tiles scope to the active filter so counts always match the cards shown
+  // v737: finished more than 30 days ago → "Past jobs", folded at the bottom
+  const donesRecent = dones.filter(j => !_gcIsPast(j));
+  const donesPast = dones.filter(_gcIsPast);
+  // tiles scope to the active filter so counts always match the cards shown.
+  // v737: return trips are already inside actionCount — the tile used to add
+  // them a second time.
   const needTotal = filtered.reduce((s,j)=> s + actionCount(j), 0);
-  const rtNeeds = filtered.reduce((s,j)=> s + (j.returnTrips||[]).filter(rt=>rt.needsSchedule && !rt.signedOff).length, 0);
-  const punchWaiting = filtered.reduce((s,j)=> s + _gcPunchWaiting(j), 0); // v407
+  const punchWaiting = filtered.reduce((s,j)=> s + _gcPunchWaiting(j), 0); // v407 — OUR items on hold, never the GC's to-do
   // header freshness from the newest mirror doc (honest LIVE indicator)
-  const newestMs = jobs.reduce((m,j)=> Math.max(m, Date.parse(j.updatedAt)||0), 0);
+  const newestMs = jobs.reduce((m,j)=> Math.max(m, _gcParseMs(j.updatedAt)||0), 0);
   const stale = newestMs && (Date.now()-newestMs > 86400000);
   const freshLabel = newestMs ? _gcShortDate(new Date(newestMs).toISOString()) : "";
 
@@ -79219,7 +79444,6 @@ function GCPortalPage({ token, deepJobId }) {
               onError={()=>setGcLogoBroken(prev=>{ const n=new Set(prev); n.add(gcLogo); return n; })}/>
           : <div style={{font:"700 21px Georgia,'Times New Roman',serif",letterSpacing:".04em",color:"#EDEADF",whiteSpace:"nowrap"}}>{link.label}</div>}
         <div style={{marginLeft:"auto",textAlign:"right"}}>
-          <div style={{font:"600 11px system-ui",letterSpacing:".14em",textTransform:"uppercase",color:"#9AA3B2"}}>Job portal · our own app</div>
           <div style={{fontSize:12.5,color:"#9AA3B2"}}>
             <span style={{display:"inline-flex",alignItems:"center",gap:5,color:stale?"#9AA3B2":"#5FE39C",fontWeight:700}}>
               <span style={{width:7,height:7,borderRadius:"50%",background:stale?"#5E6670":P.live,display:"inline-block"}}/>{stale?"SYNCED":"LIVE"}</span>{freshLabel?" · updated "+freshLabel:""}</div>
@@ -79240,8 +79464,8 @@ function GCPortalPage({ token, deepJobId }) {
       {/* summary tiles — v410: four; return trips fold into "Need your input" */}
       <div style={{display:"flex",gap:10,flexWrap:"wrap",margin:"16px 0"}}>
         {[[isSuper?"Jobs with you":"Jobs with us", filtered.length, false, false],
-          ["Need your input", needTotal + rtNeeds, (needTotal + rtNeeds)>0, false],
-          ["Waiting on you", punchWaiting, false, punchWaiting>0],
+          ["Need your input", needTotal, needTotal>0, false],
+          ["We're waiting on", punchWaiting, false, punchWaiting>0],
           ["Completed & closed", dones.length, false, false]].map(([lbl,n,hot,warm],i)=>(
           <div key={i} style={{background:warm?C.slateBg:(hot?accent+"0F":P.card),border:"1px solid "+(warm?C.slateLine:(hot?accent+"55":P.line)),borderRadius:10,padding:"10px 16px",minWidth:118}}>
             <b style={{display:"block",fontSize:22,fontVariantNumeric:"tabular-nums",color: warm?C.slateInk:(hot?accent:P.ink)}}>{n}</b>
@@ -79265,11 +79489,27 @@ function GCPortalPage({ token, deepJobId }) {
       {actives.length===0 && dones.length===0 ? (
         <div style={{padding:"60px 0",textAlign:"center",color:P.muted}}>{isSuper ? "No jobs assigned to you yet — ask your office to put you on a job, and it shows up here on its own." : "No jobs on your board yet — they'll appear here as we start them."}</div>
       ) : null}
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(310px,1fr))",gap:14}}>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(310px,100%),1fr))",gap:14}}>
         {actives.map(card)}
-        {dones.length ? <div style={{gridColumn:"1/-1",font:"700 11px system-ui",letterSpacing:".12em",textTransform:"uppercase",color:P.muted,marginTop:4}}>Completed &amp; closed</div> : null}
-        {dones.map(card)}
+        {donesRecent.length ? <div style={{gridColumn:"1/-1",font:"700 11px system-ui",letterSpacing:".12em",textTransform:"uppercase",color:P.muted,marginTop:4}}>Completed &amp; closed</div> : null}
+        {donesRecent.map(card)}
       </div>
+      {/* v737: jobs finished 30+ days ago fold out of the way — still openable */}
+      {donesPast.length ? (
+        <div style={{marginTop:14}}>
+          <button onClick={()=>setPastOpen(o=>!o)} aria-expanded={pastOpen}
+            style={{width:"100%",display:"flex",alignItems:"center",gap:8,background:P.card,border:"1px solid "+P.line,borderRadius:10,padding:"10px 14px",cursor:"pointer",fontFamily:"inherit",textAlign:"left"}}>
+            <span style={{fontSize:12.5,letterSpacing:".1em",textTransform:"uppercase",color:pastOpen?P.ink:P.muted,fontWeight:700}}>Past jobs ({donesPast.length})</span>
+            <span style={{fontSize:13,color:P.muted}}>finished more than 30 days ago</span>
+            <span aria-hidden="true" style={{marginLeft:"auto",color:P.muted,fontSize:13,display:"inline-block",transform:pastOpen?"rotate(180deg)":"none",transition:"transform .15s"}}>▾</span>
+          </button>
+          {pastOpen ? (
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(310px,100%),1fr))",gap:14,marginTop:12}}>
+              {donesPast.map(card)}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* team contacts card — display; per-job assignment lives in the job
           detail modal (GCSuperAssign → gcPortalSubmit type:"assign"). Adding/
@@ -79289,8 +79529,8 @@ function GCPortalPage({ token, deepJobId }) {
 
       {/* provenance */}
       <div style={{marginTop:18,padding:"14px 4px",borderTop:"1px solid "+P.line,fontSize:13,color:P.muted}}>
-        <b style={{color:P.ink}}>Built in-house at Homestead Electric.</b> This portal runs on our own custom app — not off-the-shelf software. Live from the field, updated as our crews work.
-        <div style={{marginTop:8}}>{_gcContactLine(P)}</div>
+        <b style={{color:P.ink}}>Built by Homestead Electric.</b>
+        <div style={{marginTop:6}}>{_gcContactLine(P)}</div>
       </div>
 
       {detail ? <GCPortalDetail key={detail.id+"|"+(openSec||"")} job={detail} link={link} P={P} livePlans={livePlans[detail.id] || []} initialSection={openSec} onClose={()=>{ setOpenId(null); setOpenSec(null); }}/> : null}
@@ -79330,16 +79570,105 @@ async function _gcPrepUpload(file){
 // Absolute short dates for the portal (mockup decision: "updated 7/15", never
 // "115d ago" — relative ages read as a dead portal on older jobs). Accepts ISO
 // or M/D/YYYY; unparseable strings pass through untouched.
+// v737: a bare "YYYY-MM-DD" is a calendar day, not an instant — Date.parse
+// reads it as UTC midnight, which is the evening before in Utah, so the portal
+// showed every such date a day early. That one form is parsed as local.
+function _gcParseMs(any){
+  if (any instanceof Date) return any.getTime();
+  const s = String(any==null?"":any).trim();
+  if (!s) return NaN;
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  if (m) return new Date(+m[1], +m[2]-1, +m[3]).getTime();
+  return Date.parse(s);
+}
 function _gcShortDate(any){
-  const t = Date.parse(any); if(isNaN(t)) return String(any||"");
+  const t = _gcParseMs(any); if(isNaN(t)) return String(any||"");
   const d = new Date(t);
   const s = (d.getMonth()+1)+"/"+d.getDate();
   return d.getFullYear()===new Date().getFullYear() ? s : s+"/"+String(d.getFullYear()).slice(-2);
 }
 function _gcMonthDay(any){
-  const t = Date.parse(any); if(isNaN(t)) return String(any||"");
+  const t = _gcParseMs(any); if(isNaN(t)) return String(any||"");
   return new Date(t).toLocaleDateString("en-US",{month:"short",day:"numeric"});
 }
+// v737: plain words for the app's status codes — the portal never shows a raw
+// code ("waiting_date", "inprogress", "pass") to a contractor. Unknown codes
+// fall back to their words with the underscores taken out.
+const _GC_STATUS_WORDS = { complete:"Complete", inprogress:"In progress", waiting_date:"Waiting on a start date", date_confirmed:"Date confirmed", scheduled:"Scheduled", waiting:"On hold", needs:"Needs scheduling" };
+function _gcPlain(code){ const s = String(code||"").trim().replace(/[_-]+/g," ").toLowerCase(); return s ? s.charAt(0).toUpperCase()+s.slice(1) : ""; }
+function _gcStatusWord(code){ const s = String(code||"").trim(); return _GC_STATUS_WORDS[s] || _gcPlain(s) || "Not started"; }
+function _gcInspWord(code){ const s = String(code||"").trim().toLowerCase(); return s==="pass" ? "Passed" : s==="fail" ? "Failed" : _gcPlain(s); }
+function _gcMpWord(code){ const s = String(code||"").trim().toLowerCase(); return ({ needs:"Needed", needed:"Needed", scheduled:"Scheduled", complete:"Done", completed:"Done", done:"Done" })[s] || _gcPlain(s); }
+// v737: what happened to something the contractor sent. The server keeps
+// link.requestStatuses[requestId] = { status:"new"|"applied"|"dismissed", type,
+// jobId, itemId, at, respondedAt, reply }. Newest entry for this job + item
+// (+ type) wins. Older entries (pre-v737) carry no jobId/itemId and never match
+// here — the per-device memo in GCSendBox still reads those by id.
+function _gcReqState(link, jobId, itemId, type){
+  const rs = (link && link.requestStatuses && typeof link.requestStatuses === "object") ? link.requestStatuses : null;
+  if (!rs || !itemId) return null;
+  let best = null, bestT = "";
+  Object.keys(rs).forEach(id => {
+    const e = rs[id];
+    if (!e || typeof e !== "object") return;
+    if (String(e.jobId||"") !== String(jobId) || String(e.itemId||"") !== String(itemId)) return;
+    if (type && e.type && e.type !== type) return;
+    const t = String(e.respondedAt || e.at || "");
+    if (!best || t > bestT) { best = { id, ...e }; bestT = t; }
+  });
+  return best;
+}
+// Sent and waiting on us, or already confirmed: either way it isn't the GC's to-do.
+const _gcReqOpen = (st) => !!st && (st.status === "new" || st.status === "applied");
+// Every entry for one job of the given types, newest first (messages, items).
+function _gcReqList(link, jobId, types){
+  const rs = (link && link.requestStatuses && typeof link.requestStatuses === "object") ? link.requestStatuses : {};
+  return Object.keys(rs).map(id => ({ id, ...(rs[id] && typeof rs[id] === "object" ? rs[id] : {}) }))
+    .filter(e => String(e.jobId||"") === String(jobId) && types.includes(e.type))
+    .sort((a, b) => String(b.respondedAt||b.at||"").localeCompare(String(a.respondedAt||a.at||"")));
+}
+// v737: a question group counts as the GC's ("for you", Answer, Needs you) only
+// when its `who` is one of them: a contact on the link (full or first name), the
+// super link's person, or the company label. Questions for the designer or the
+// homeowner stay visible as "Waiting on <who>" but are never the GC's to answer.
+function _gcQuestionIsMine(who, link){
+  const n = (s) => String(s||"").trim().toLowerCase().replace(/\s+/g," ");
+  const first = (s) => n(s).split(" ")[0];
+  const w = n(who);
+  if (!w || !link) return false;
+  const names = [];
+  (Array.isArray(link.contacts) ? link.contacts : []).forEach(c => { if (c && c.name) names.push(c.name); });
+  [link.viewName, link.label, link.gc].forEach(x => { if (x) names.push(x); });
+  return names.some(nm => { const full = n(nm); return !!full && (w === full || w === first(full) || first(w) === full); });
+}
+// v737: ONE answer to "what does this job need from the GC" — the board's
+// "Need your input" tile, the card's "Needs you" chip and the job's "Needs your
+// input" section all read it, so they can't disagree (the tile used to add
+// return trips a second time). Anything already sent (waiting on us) or
+// confirmed is shown but not counted.
+function _gcNeedsOf(j, link){
+  const R = (j && j.rough) || {}, Fn = (j && j.finish) || {};
+  const finishAsk = !j.quickJob && R.status === "complete" && (!Fn.status || Fn.status === "waiting_date");
+  const finishSt = finishAsk ? _gcReqState(link, j.id, "finish_start", "date") : null;
+  const mpAsk = _gcMpNeedsDate(j);
+  const mpSt = mpAsk ? _gcReqState(link, j.id, "matterport", "date") : null;
+  const rtRows = (Array.isArray(j.returnTrips) ? j.returnTrips : []).filter(rt => rt && rt.needsSchedule && !rt.signedOff)
+    .map(rt => ({ rt, st: _gcReqState(link, j.id, rt.id, "date") }));
+  const groups = (j.questions && Array.isArray(j.questions.byFor)) ? j.questions.byFor : [];
+  const qMine = groups.filter(g => g && _gcQuestionIsMine(g.who, link));
+  const qOpen = qMine.reduce((s, g) => {
+    const items = Array.isArray(g.items) ? g.items : [];
+    const sent = items.filter(q => q && _gcReqOpen(_gcReqState(link, j.id, q.id, "answer"))).length;
+    return s + Math.max(0, (Number(g.openCount) || items.length) - sent);
+  }, 0);
+  const finish = finishAsk && !_gcReqOpen(finishSt);
+  const mp = mpAsk && !_gcReqOpen(mpSt);
+  const rtNeed = rtRows.filter(x => !_gcReqOpen(x.st));
+  return { finishAsk, finishSt, finish, mpAsk, mpSt, mp, rtRows, rtNeed, qMine, qOpen,
+    count: (finish ? 1 : 0) + (mp ? 1 : 0) + rtNeed.length + (qOpen ? 1 : 0) };
+}
+// Jobs finished more than 30 days ago fold into "Past jobs" (mirror completedAt, v737).
+const _gcIsPast = (j) => { const t = _gcParseMs(j && j.completedAt); return !isNaN(t) && (Date.now() - t) > 30*86400000; };
 // Status pill row for cards + detail modal (mockup: "✓ Rough: Complete" …).
 // Map finish (and rough) from Fn.status / R.status — never from projectedStart
 // alone (v343 audit: projectedStart incorrectly forced "Awaiting Start Date",
@@ -79347,25 +79676,11 @@ function _gcMonthDay(any){
 function _gcStatusPills(j){
   const R=(j&&j.rough)||{}, Fn=(j&&j.finish)||{};
   const p=[];
-  const roughLabel = ({
-    waiting_date:"Rough: Awaiting Start Date",
-    date_confirmed:"Rough: Start Date Set",
-    scheduled:"Rough: Scheduled",
-    inprogress:"Rough: In Progress",
-    waiting:"Rough: On Hold",
-    complete:"✓ Rough: Complete",
-  })[R.status];
+  const roughLabel = R.status ? (R.status==="complete" ? "✓ " : "") + "Rough: " + _gcStatusWord(R.status) : "";
   if(roughLabel) p.push(roughLabel);
-  if(R.inspection==="pass") p.push("✓ Rough inspection: passed");
+  if(R.inspection==="pass") p.push("✓ Rough inspection passed");
   if(!(j&&j.quickJob)){
-    const finishLabel = ({
-      waiting_date:"Finish: Awaiting Start Date",
-      date_confirmed:"Finish: Start Date Set",
-      scheduled:"Finish: Scheduled",
-      inprogress:"Finish: In Progress",
-      waiting:"Finish: On Hold",
-      complete:"✓ Finish: Complete",
-    })[Fn.status];
+    const finishLabel = Fn.status ? (Fn.status==="complete" ? "✓ " : "") + "Finish: " + _gcStatusWord(Fn.status) : "";
     if(finishLabel) p.push(finishLabel);
     else if(R.status==="complete") p.push("Finish: not started");
     if(Fn.inspection==="pass") p.push("✓ Final inspection passed");
@@ -79579,7 +79894,7 @@ const _gcPrimaryBtn = (P) => ({ border:"none", background:P.accent, color:"#fff"
 // free-text box — "Thursday" was ambiguous (which Thursday?) and gave the office
 // nothing schedulable. Composes a clean human string ("Thu 7/30 — any time that
 // day") which is what the server already stores in req.date, so no backend change.
-function GCSendBox({ P, label, placeholder, cta, multiline = true, onSend, doneText, link, allowFiles = false, dateMode = false, memoKey = "" }) {
+function GCSendBox({ P, label, placeholder, cta, multiline = true, onSend, doneText, link, allowFiles = false, dateMode = false, memoKey = "", appliedText = "" }) {
   const [dateVal, setDateVal] = useState("");
   const [timeMode, setTimeMode] = useState("any"); // any | am | pm | at
   const [timeVal, setTimeVal] = useState("");
@@ -79654,18 +79969,25 @@ function GCSendBox({ P, label, placeholder, cta, multiline = true, onSend, doneT
       localStorage.setItem(_sentStoreKey, JSON.stringify(all));
     } catch(e) {}
   };
-  const _priorSent = memoKey ? (_readSent()[memoKey] || null) : null;
+  const _priorRaw = memoKey ? (_readSent()[memoKey] || null) : null;
+  const _priorSt = (_priorRaw && _priorRaw.id && link && link.requestStatuses && link.requestStatuses[_priorRaw.id]) || null;
+  // v737: a memo with no status on the link after 14 days is stale (the request
+  // was trimmed off the link, or never got an id) — it used to sit on
+  // "awaiting review" forever. Let it go and show the normal ask.
+  const _priorSent = (_priorRaw && (_priorSt || (Date.now() - (Date.parse(_priorRaw.at) || 0)) < 14*86400000)) ? _priorRaw : null;
   const [reqId, setReqId] = useState(_priorSent ? (_priorSent.id || null) : null);
+  const _appliedWords = appliedText || (dateMode ? "✓ Homestead confirmed this date." : "✓ Homestead has acted on this.");
   if (state === null && _priorSent) {
     // Restored from a previous visit — same confirmation + live status readback.
-    const st = (_priorSent.id && link && link.requestStatuses && link.requestStatuses[_priorSent.id]) || null;
+    const st = _priorSt;
     return (
       <div style={{ fontSize:13, color:"#2C5C40", fontWeight:700, marginTop:6 }}>
         {doneText || "✓ Sent to Homestead — we’ll follow up."}
         <span style={{display:"block",fontWeight:600,color:(P&&P.dim)||"#5E6670",marginTop:2}}>
-          {st && st.status==="applied" ? (dateMode ? "✓ Homestead accepted this date — it's on the schedule." : "✓ Homestead has acted on this.")
-            : st && st.status==="dismissed" ? "Homestead reviewed this — no further action needed."
-            : "Sent " + (_gcAgo(_priorSent.at) || "recently") + " — awaiting review."}
+          {st && st.status==="applied" ? _appliedWords
+            : st && st.status==="dismissed" ? "Homestead reviewed this."
+            : "Sent " + (_gcAgo(_priorSent.at) || "recently") + ", we'll confirm."}
+          {st && st.reply ? <span style={{display:"block",color:(P&&P.ink)||"#1B1F24",marginTop:2}}>Homestead: {_gcTxt(st.reply)}</span> : null}
         </span>
         <button onClick={()=>{ try { const all=_readSent(); delete all[memoKey]; localStorage.setItem(_sentStoreKey, JSON.stringify(all)); } catch(e){} setOpen(true); setState(null); setReqId(null); }}
           style={{ ..._gcMiniBtn(P), marginTop:6, fontWeight:600 }}>Send another</button>
@@ -79679,7 +80001,8 @@ function GCSendBox({ P, label, placeholder, cta, multiline = true, onSend, doneT
         {doneText || "✓ Sent to Homestead — we’ll follow up."}
         {st ? (
           <span style={{display:"block",fontWeight:600,color:(P&&P.dim)||"#5E6670",marginTop:2}}>
-            {st.status==="applied" ? (dateMode ? "✓ Homestead accepted this date — it's on the schedule." : "✓ Homestead has acted on this.") : st.status==="dismissed" ? "Homestead reviewed this — no further action needed." : ""}
+            {st.status==="applied" ? _appliedWords : st.status==="dismissed" ? "Homestead reviewed this." : "Sent, we'll confirm."}
+            {st.reply ? <span style={{display:"block",color:(P&&P.ink)||"#1B1F24",marginTop:2}}>Homestead: {_gcTxt(st.reply)}</span> : null}
           </span>
         ) : null}
       </div>
@@ -79877,14 +80200,24 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
       open={isOpen(key, !!opts.open)} onToggle={()=>toggleSec(key, !!opts.open)}>{kids}</GCSection>
   ); };
   const line = (kids,key) => <div key={key} style={{fontSize:13.5,color:P.dim,marginBottom:4}}>{kids}</div>;
-  const qcFixed = j.qc ? j.qc.items.filter(q=>q.done).length : 0;
+  const qcItems = (j.qc && Array.isArray(j.qc.items)) ? j.qc.items : [];
+  const qcFixed = qcItems.filter(q=>q&&q.done).length;
+  const nd = _gcNeedsOf(j, link); // v737: the one shared "what we need from you"
+  // What happened to something they sent (v737): "Sent, we'll confirm" while it
+  // waits on us, the confirm words once we act, and our reply when there is one.
+  const reqLine = (st, okWord) => (
+    <div style={{fontSize:13,fontWeight:700,color:st.status==="applied"?"#2C5C40":P.dim,margin:"4px 0"}}>
+      {st.status==="new" ? "Sent, we'll confirm." : st.status==="applied" ? (okWord||"Confirmed.") : "We looked at this."}
+      {st.reply ? <span style={{display:"block",fontWeight:600,color:P.ink,marginTop:2}}>Homestead: {_gcTxt(st.reply)}</span> : null}
+    </div>
+  );
   const dates = [];
   if(j.rough && j.rough.projectedStart) dates.push(["Rough projected", j.rough.projectedStart]);
   if(j.rough && j.rough.scheduledEnd) dates.push(["Rough scheduled through", j.rough.scheduledEnd]);
   if(j.finish && j.finish.projectedStart) dates.push(["Finish projected", j.finish.projectedStart]);
   if(j.matterport && j.matterport.status) {
-    const mpWhen = j.matterport.statusDate ? " · "+j.matterport.statusDate : "";
-    dates.push(["Matterport scan", j.matterport.status + mpWhen]);
+    const mpWhen = j.matterport.statusDate ? " · "+_gcShortDate(j.matterport.statusDate) : "";
+    dates.push(["Matterport scan", _gcMpWord(j.matterport.status) + mpWhen]);
   }
 
   return (
@@ -79915,8 +80248,8 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
         {/* status (parent objects guarded — always present today, but never crash if a mirror doc ever drifts) */}
         {(() => { const R = j.rough||{}, Fn = j.finish||{}; return sec("status", "Where it stands", (
           <Fragment>
-            {line(<span><b style={{color:P.ink}}>Rough</b> — {R.stage||"—"} · {_gcTxt(R.status)||"not started"}{R.inspection?" · inspection "+R.inspection:""}{R.punchOpen?" · "+R.punchOpen+" punch open":""}</span>,"r")}
-            {!j.quickJob ? line(<span><b style={{color:P.ink}}>Finish</b> — {Fn.stage||"—"} · {_gcTxt(Fn.status)||"not started"}{Fn.inspection?" · inspection "+Fn.inspection:""}{Fn.punchOpen?" · "+Fn.punchOpen+" punch open":""}</span>,"f") : null}
+            {line(<span><b style={{color:P.ink}}>Rough</b> — {R.stage||"—"} · {_gcStatusWord(R.status)}{R.inspection?" · inspection "+_gcInspWord(R.inspection).toLowerCase():""}{R.punchOpen?" · "+R.punchOpen+" punch open":""}</span>,"r")}
+            {!j.quickJob ? line(<span><b style={{color:P.ink}}>Finish</b> — {Fn.stage||"—"} · {_gcStatusWord(Fn.status)}{Fn.inspection?" · inspection "+_gcInspWord(Fn.inspection).toLowerCase():""}{Fn.punchOpen?" · "+Fn.punchOpen+" punch open":""}</span>,"f") : null}
             {dates.map((d,i)=>line(<span>{d[0]}: <b style={{color:P.ink}}>{d[1]}</b></span>,"d"+i))}
           </Fragment>
         ), { open: true }); })()}
@@ -79926,55 +80259,61 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
             funnel as return trips; itemId is a plain anchor string the office
             sees on the request ("finish_start" / "matterport"). */}
         {(() => {
-          const R = j.rough||{}, Fn = j.finish||{};
-          const finishPlanning = !j.quickJob && R.status==="complete" && (!Fn.status || Fn.status==="waiting_date");
-          const mpSuggest = _gcMpNeedsDate(j);
+          const Fn = j.finish||{};
           // v410: one place that answers "what do you need from me" — the date
           // boxes live here; return trips and questions that need them are
           // pointers that open those sections (their send boxes stay there).
-          const rtNeed = (j.returnTrips||[]).filter(rt=>rt.needsSchedule && !rt.signedOff);
-          const openQ = (j.questions && j.questions.byFor || []).reduce((s,g)=>s+(g.openCount||0),0);
-          const needCount = (finishPlanning?1:0) + (mpSuggest?1:0) + rtNeed.length + (openQ?1:0);
-          if(!needCount) return null;
+          // v737: counts come from _gcNeedsOf; anything already sent shows
+          // "Sent, we'll confirm" instead of its ask and isn't counted.
+          if(!(nd.finishAsk || nd.mpAsk || nd.rtRows.length || nd.qOpen)) return null;
           const jump = (k, label) => <button onClick={()=>{ setOpenSecs(prev=>{ const nx={...prev,[k]:true}; try{ localStorage.setItem(_secKey, JSON.stringify(nx)); }catch(e){} return nx; }); setTimeout(()=>{ try{ const el=document.getElementById("gcsec-"+k); if(el) el.scrollIntoView({block:"center",behavior:"smooth"}); }catch(e){} },40); }} style={_gcPrimaryBtn(P)}>{label}</button>;
+          const dateBox = (itemId, st, opts) => {
+            // Waiting on us: no ask. Confirmed: the confirm words + a way to send
+            // a different date. Looked at (dismissed): our reply, then the ask again.
+            if (st && st.status==="new") return reqLine(st);
+            return (
+              <Fragment>
+                {st ? reqLine(st, opts.okWord) : null}
+                <GCSendBox P={P} link={link} multiline={false} dateMode memoKey={st ? "" : link.token+"|"+j.id+"|"+itemId}
+                  label={st && st.status==="applied" ? "Send a different date" : opts.label}
+                  cta="Send date" appliedText={opts.appliedText}
+                  doneText={opts.doneText}
+                  onSend={(text,_a,meta)=>gcSubmit({ type:"date", ...(meta||{}), itemId, date:text, dateKind: opts.kind })}/>
+              </Fragment>
+            );
+          };
           return sec("needs", "Needs your input", (
             <Fragment>
-              {rtNeed.map((rt,i)=>(
+              {nd.rtRows.map(({rt, st},i)=>(
                 <div key={"need-rt"+i} style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",padding:"6px 0",borderBottom:"1px solid "+P.line}}>
-                  <span style={{flex:1,minWidth:160,fontSize:13.5,color:P.dim}}><b style={{color:P.ink}}>Return trip</b>{rt.scope?" — "+_gcTxt(rt.scope).slice(0,80):""}. Pick a day that works.</span>
-                  {jump("rt","Suggest a date")}
+                  <span style={{flex:1,minWidth:160,fontSize:13.5,color:P.dim}}><b style={{color:P.ink}}>Return trip</b>{rt.scope?" — "+_gcTxt(rt.scope).slice(0,80):""}.{_gcReqOpen(st) ? "" : " Pick a day that works."}</span>
+                  {_gcReqOpen(st) ? <span style={{fontSize:13,fontWeight:700,color:P.dim}}>{st.status==="new" ? "Date sent, we'll confirm" : "Date requested"}</span> : jump("rt","Suggest a date")}
                 </div>
               ))}
-              {openQ ? (
+              {nd.qOpen ? (
                 <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",padding:"6px 0",borderBottom:"1px solid "+P.line}}>
-                  <span style={{flex:1,minWidth:160,fontSize:13.5,color:P.dim}}><b style={{color:P.ink}}>{openQ} question{openQ>1?"s":""}</b> waiting on your answer.</span>
+                  <span style={{flex:1,minWidth:160,fontSize:13.5,color:P.dim}}><b style={{color:P.ink}}>{nd.qOpen} question{nd.qOpen>1?"s":""}</b> waiting on your answer.</span>
                   {jump("questions","Answer")}
                 </div>
               ) : null}
-              {finishPlanning ? (
-                <div style={{marginBottom:mpSuggest?12:0}}>
+              {nd.finishAsk ? (
+                <div style={{marginBottom:nd.mpAsk?12:0,paddingTop:6}}>
                   {line(Fn.projectedStart
                     ? <span>Confirm your finish start — projected <b style={{color:P.ink}}>{_gcMonthDay(Fn.projectedStart)}</b>; confirm and we hold crew.</span>
-                    : <span><b style={{color:P.ink}}>Ready to plan your finish start</b> — rough is done{j.qc&&j.qc.items.length?", QC walked":""}.</span>,"fp")}
-                  <GCSendBox P={P} link={link} multiline={false} dateMode memoKey={link.token+"|"+j.id+"|finish_start"}
-                    label={Fn.projectedStart ? "Confirm date or suggest a different one" : "Plan finish — suggest a start"}
-                    cta="Send date"
-                    doneText="✓ Date sent to Homestead — we’ll confirm and hold crew"
-                    onSend={(text,_a,meta)=>gcSubmit({ type:"date", ...(meta||{}), itemId:"finish_start", date:text, dateKind: Fn.projectedStart?"confirm":"suggest" })}/>
+                    : <span><b style={{color:P.ink}}>Ready to plan your finish start</b> — rough is done{qcItems.length?", QC walked":""}.</span>,"fp")}
+                  {dateBox("finish_start", nd.finishSt, { label: Fn.projectedStart ? "Confirm date or suggest a different one" : "Plan finish — suggest a start",
+                    doneText:"✓ Date sent to Homestead — we’ll confirm and hold crew", kind: Fn.projectedStart?"confirm":"suggest", okWord:"Confirmed." })}
                 </div>
               ) : null}
-              {mpSuggest ? (
-                <div>
-                  {line(<span>Matterport scan: <b style={{color:P.ink}}>{_gcTxt(j.matterport.status)}</b>{j.matterport.statusDate?" · "+_gcTxt(j.matterport.statusDate):""} — a 3D as-built of your walls before drywall closes.</span>,"mp")}
-                  <GCSendBox P={P} link={link} multiline={false} dateMode memoKey={link.token+"|"+j.id+"|matterport"}
-                    label={j.matterport.status==="scheduled" ? "Confirm date or suggest a different one" : "Suggest a scan date"}
-                    cta="Send date"
-                    doneText="✓ Date sent to Homestead — we’ll confirm"
-                    onSend={(text,_a,meta)=>gcSubmit({ type:"date", ...(meta||{}), itemId:"matterport", date:text, dateKind: j.matterport.status==="scheduled"?"confirm":"suggest" })}/>
+              {nd.mpAsk ? (
+                <div style={{paddingTop:6}}>
+                  {line(<span>Matterport scan: <b style={{color:P.ink}}>{_gcMpWord(j.matterport.status)}</b>{j.matterport.statusDate?" · "+_gcShortDate(j.matterport.statusDate):""} — a 3D as-built of your walls before drywall closes.</span>,"mp")}
+                  {dateBox("matterport", nd.mpSt, { label: j.matterport.status==="scheduled" ? "Confirm date or suggest a different one" : "Suggest a scan date",
+                    doneText:"✓ Date sent to Homestead — we’ll confirm", kind: j.matterport.status==="scheduled"?"confirm":"suggest", okWord:"Confirmed." })}
                 </div>
               ) : null}
             </Fragment>
-          ), { open: true, hot: String(needCount), tone: "act" });
+          ), { open: true, hot: nd.count ? String(nd.count) : "", tone: "act" });
         })()}
 
         {/* v407: live punch lists — active phase first */}
@@ -80001,60 +80340,102 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
           <GCSuperAssign P={P} link={link} jobId={j.id} onAssign={(supers)=>gcSubmit({ type:"assign", supers })}/>
         ), { count: link.kind==="super" ? _gcTxt(link.viewName||"") : ((link.supersByJob && Array.isArray(link.supersByJob[j.id])) ? link.supersByJob[j.id].map(id => { const c = (link.contacts||[]).find(x=>x&&x.id===id); return c ? c.name : id; }).join(", ") : "no super yet") })}
 
-        {/* questions */}
-        {j.questions && (j.questions.byFor.length || j.questions.links.length) ? sec("questions", "Questions", (
-          <Fragment>
-            {j.questions.byFor.map((g,i)=>(
-              <div key={"g"+i} style={{border:"1px solid "+P.line,borderRadius:9,padding:"10px 12px",margin:"8px 0"}}>
-                <div style={{display:"flex",alignItems:"center",gap:8}}>
-                  <b style={{fontSize:14,color:P.ink}}>Waiting on {g.who}</b>
-                  <span style={{marginLeft:"auto",fontSize:12.5,fontWeight:700,borderRadius:99,padding:"2px 9px",border:"1px solid "+P.line,color:P.ink}}>{g.openCount} waiting</span>
-                </div>
-                {g.items.map((q,k)=>(
-                  <div key={"q"+k} style={{paddingTop:6,borderTop:"1px solid "+P.line,marginTop:6}}>
-                    <div style={{fontSize:13.5,color:P.dim}}>{q.text}</div>
-                    <GCSendBox P={P} link={link} memoKey={link.token+"|"+j.id+"|q:"+q.id} label="Answer this" cta="Send answer" placeholder="Type your answer…"
-                      doneText="✓ Answer sent to Homestead" allowFiles
-                      onSend={(text, attachments)=>gcSubmit({ type:"answer", itemId:q.id, text, attachments })}/>
+        {/* questions — v737: only groups for the GC's own people get "For you" +
+            Answer and count as theirs; other groups (designer, homeowner…) stay
+            visible as "Waiting on <who>" so the GC can see who to chase. */}
+        {(()=>{
+          const Q = j.questions || {};
+          const groups = Array.isArray(Q.byFor) ? Q.byFor : [];
+          const qlinks = Array.isArray(Q.links) ? Q.links : [];
+          if (!groups.length && !qlinks.length) return null;
+          const mine = groups.filter(g => g && _gcQuestionIsMine(g.who, link));
+          const others = groups.filter(g => g && !_gcQuestionIsMine(g.who, link));
+          return sec("questions", "Questions", (
+            <Fragment>
+              {mine.map((g,i)=>(
+                <div key={"g"+i} style={{border:"1px solid "+P.accent+"55",borderRadius:9,padding:"10px 12px",margin:"8px 0"}}>
+                  <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                    <b style={{fontSize:14,color:P.ink}}>For you</b>
+                    <span style={{fontSize:13,color:P.muted}}>{_gcTxt(g.who)}</span>
+                    <span style={{marginLeft:"auto",fontSize:12.5,fontWeight:700,borderRadius:99,padding:"2px 9px",border:"1px solid "+P.line,color:P.ink}}>{Number(g.openCount)||0} open</span>
                   </div>
-                ))}
-              </div>
-            ))}
-            {j.questions.links.map((L,i)=>(
-              <div key={"L"+i} style={{fontSize:13,color:P.muted,marginTop:4}}>Link “{L.name}”: {L.sent} sent · {L.answered} answered · {L.waiting} waiting</div>
-            ))}
-          </Fragment>
-        ), { count: j.questions.asked+" · "+j.questions.answered+" answered", hot: j.questions.open ? "· "+j.questions.open+" for you" : "", tone: "act" }) : null}
+                  {(Array.isArray(g.items)?g.items:[]).map((q,k)=>{ const st = _gcReqState(link, j.id, q.id, "answer"); return (
+                    <div key={"q"+k} style={{paddingTop:6,borderTop:"1px solid "+P.line,marginTop:6}}>
+                      <div style={{fontSize:13.5,color:P.dim}}>{_gcTxt(q.text)}</div>
+                      {_gcReqOpen(st) ? reqLine(st, "Answer received.") : (
+                        <Fragment>
+                          {st ? reqLine(st) : null}
+                          <GCSendBox P={P} link={link} memoKey={st ? "" : link.token+"|"+j.id+"|q:"+q.id} label="Answer this" cta="Send answer" placeholder="Type your answer…"
+                            doneText="✓ Answer sent to Homestead" allowFiles
+                            onSend={(text, attachments)=>gcSubmit({ type:"answer", itemId:q.id, text, attachments })}/>
+                        </Fragment>
+                      )}
+                    </div>
+                  ); })}
+                </div>
+              ))}
+              {others.map((g,i)=>(
+                <div key={"o"+i} style={{border:"1px solid "+P.line,borderRadius:9,padding:"10px 12px",margin:"8px 0"}}>
+                  <div style={{display:"flex",alignItems:"center",gap:8}}>
+                    <b style={{fontSize:14,color:P.ink}}>Waiting on {_gcTxt(g.who)}</b>
+                    <span style={{marginLeft:"auto",fontSize:12.5,fontWeight:700,borderRadius:99,padding:"2px 9px",border:"1px solid "+P.line,color:P.dim}}>{Number(g.openCount)||0} open</span>
+                  </div>
+                  {(Array.isArray(g.items)?g.items:[]).map((q,k)=>(
+                    <div key={"oq"+k} style={{paddingTop:6,borderTop:"1px solid "+P.line,marginTop:6,fontSize:13.5,color:P.dim}}>{_gcTxt(q.text)}</div>
+                  ))}
+                </div>
+              ))}
+              {qlinks.map((L,i)=>(
+                <div key={"L"+i} style={{fontSize:13,color:P.muted,marginTop:4}}>Link “{_gcTxt(L.name)}”: {Number(L.sent)||0} sent · {Number(L.answered)||0} answered · {Number(L.waiting)||0} waiting</div>
+              ))}
+            </Fragment>
+          ), { count: (Number(Q.asked)||0)+" · "+(Number(Q.answered)||0)+" answered", hot: nd.qOpen ? "· "+nd.qOpen+" for you" : "", tone: "act" });
+        })()}
 
         {/* return trips */}
         {(j.returnTrips||[]).length ? sec("rt", "Return trips", (
-          j.returnTrips.map((rt,i)=>(
+          j.returnTrips.map((rt,i)=>{ const st = rt.signedOff ? null : _gcReqState(link, j.id, rt.id, "date"); const req = rt.requestedDate || ""; return (
             <div key={"rt"+i} style={{marginBottom:i<j.returnTrips.length-1?10:0}}>
-              {line(<span><b style={{color:P.ink}}>{rt.signedOff?"Completed":rt.scheduled?"Scheduled"+(rt.scheduledDate?" "+rt.scheduledDate:""):rt.needsSchedule?"Needs scheduling":"Open"}</b>{rt.targetDate&&!rt.signedOff?" · target "+rt.targetDate:""}{rt.signedOff&&rt.signedOffDate?" "+rt.signedOffDate:""}</span>,"rts"+i)}
+              {line(<span><b style={{color:P.ink}}>{rt.signedOff?"Completed":rt.scheduled?"Scheduled"+(rt.scheduledDate?" "+_gcShortDate(rt.scheduledDate):""):rt.needsSchedule?"Needs scheduling":"Open"}</b>{rt.targetDate&&!rt.signedOff?" · target "+_gcShortDate(rt.targetDate):""}{req&&!rt.signedOff&&!rt.scheduled?" · date requested "+_gcShortDate(req):""}{rt.signedOff&&rt.signedOffDate?" "+_gcShortDate(rt.signedOffDate):""}</span>,"rts"+i)}
               {rt.scope ? <div style={{fontSize:13,color:P.dim,background:"#8A93A30D",borderLeft:"3px solid "+P.line,borderRadius:"0 6px 6px 0",padding:"7px 10px"}}>{rt.scope}</div> : null}
-              {!rt.signedOff ? (
-                <GCSendBox P={P} link={link} multiline={false} dateMode memoKey={link.token+"|"+j.id+"|rt:"+rt.id}
-                  label={rt.scheduled ? "Confirm or request a different date" : "Suggest a date that works"}
-                  cta="Send date"
-                  doneText="✓ Date sent to Homestead — we’ll confirm"
-                  onSend={(text,_a,meta)=>gcSubmit({ type:"date", ...(meta||{}), itemId:rt.id, date:text, dateKind: rt.scheduled?"confirm":"suggest" })}/>
-              ) : null}
+              {!rt.signedOff ? (st && st.status==="new" ? reqLine(st) : (
+                <Fragment>
+                  {st ? reqLine(st, "Date requested — we'll set the day and let you know.") : null}
+                  <GCSendBox P={P} link={link} multiline={false} dateMode memoKey={st ? "" : link.token+"|"+j.id+"|rt:"+rt.id}
+                    label={st && st.status==="applied" ? "Request a different date" : rt.scheduled ? "Confirm or request a different date" : "Suggest a date that works"}
+                    cta="Send date" appliedText="✓ Date requested — we'll set the day and let you know."
+                    doneText="✓ Date sent to Homestead — we’ll confirm"
+                    onSend={(text,_a,meta)=>gcSubmit({ type:"date", ...(meta||{}), itemId:rt.id, date:text, dateKind: rt.scheduled?"confirm":"suggest" })}/>
+                </Fragment>
+              )) : null}
             </div>
-          ))
-        ), (()=>{ const rts=j.returnTrips; const done=rts.filter(r=>r.signedOff).length; const need=rts.filter(r=>r.needsSchedule&&!r.signedOff).length; const sched=rts.filter(r=>r.scheduled&&!r.signedOff&&!r.needsSchedule).length; return { count: done+" done"+(sched?" · "+sched+" scheduled":""), hot: need ? "· "+need+" to schedule" : "", tone: "act" }; })()) : null}
+          ); })
+        ), (()=>{ const rts=j.returnTrips; const done=rts.filter(r=>r.signedOff).length; const sched=rts.filter(r=>r.scheduled&&!r.signedOff&&!r.needsSchedule).length; const need=nd.rtNeed.length; return { count: done+" done"+(sched?" · "+sched+" scheduled":""), hot: need ? "· "+need+" to schedule" : "", tone: "act" }; })()) : null}
 
         {/* QC receipts */}
-        {j.qc && j.qc.items.length ? sec("qc", "Homestead QC walk", (
+        {qcItems.length ? sec("qc", "Homestead QC walk", (
           <Fragment>
             <div style={{fontSize:13,color:P.muted,marginBottom:6}}>Items our own QC walker called on our work (we self-QC every job after rough &amp; finish):</div>
-            {j.qc.items.map((q,i)=><div key={"qc"+i} style={{fontSize:13,color:P.dim,marginBottom:4}}><b style={{color:P.ink}}>{q.done?"✓ ":"○ "}</b>{q.text}{q.fixedBy?" — fixed by "+q.fixedBy:""}</div>)}
+            {qcItems.map((q,i)=><div key={"qc"+i} style={{fontSize:13,color:P.dim,marginBottom:4}}><b style={{color:P.ink}}>{q&&q.done?"✓ ":"○ "}</b>{_gcTxt(q&&q.text)}</div>)}
           </Fragment>
-        ), { count: qcFixed+"/"+j.qc.items.length+" fixed" }) : null}
+        ), { count: qcFixed+"/"+qcItems.length+" fixed" }) : null}
 
         {/* change orders (count only) */}
-        {j.changeOrders && j.changeOrders.count ? sec("co", "Change orders", line(
-          j.changeOrders.open ? j.changeOrders.open+" open change order"+(j.changeOrders.open>1?"s":"")+" — we send these by email; reply there to approve." : "All change orders resolved."
-        ), { count: (j.changeOrders.count - (j.changeOrders.open||0))+" done", hot: j.changeOrders.open ? "· "+j.changeOrders.open+" open" : "", tone: "act" }) : null}
+        {/* change orders (counts only) — v737: done / approved / waiting on your
+            OK from the v5 mirror; an older mirror only has count + open. */}
+        {(()=>{
+          const co = j.changeOrders || {};
+          const N = (v) => Number(v) || 0;
+          if (!N(co.count)) return null;
+          const v5 = ["done","approved","awaiting"].some(k => typeof co[k] === "number");
+          const awaiting = v5 ? N(co.awaiting) : N(co.open);
+          const approved = v5 ? N(co.approved) : 0;
+          const done = v5 ? N(co.done) : Math.max(0, N(co.count) - N(co.open));
+          const parts = [done+" done"].concat(approved ? [approved+" approved"] : []).concat(awaiting ? [awaiting+" waiting on your OK"] : []);
+          return sec("co", "Change orders", line(
+            <span>{parts.join(" · ")}{awaiting ? " — we send these by email; reply there to approve." : ""}</span>
+          ), { count: done+" done"+(approved?" · "+approved+" approved":""), hot: awaiting ? "· "+awaiting+" waiting on your OK" : "", tone: "act" });
+        })()}
 
         {/* documents: plans (folder link + uploaded plan PDFs — v405, projected
             from the job's Plans & Links tab) + matterport links (real hrefs).
@@ -80095,6 +80476,24 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
           </Fragment>
         ), { count: String(lp.length + plans.length + mp.length) }); })()}
 
+        {/* v737: what came of their messages and added items — "Sent, we'll
+            confirm" until the crew or office answers, then their reply. */}
+        {(()=>{
+          const sent = _gcReqList(link, j.id, ["thread","punch"]).slice(0, 12);
+          if (!sent.length) return null;
+          const replied = sent.filter(e => e.reply).length;
+          return sec("msgs", "Your messages", (
+            <Fragment>
+              {sent.map(e => (
+                <div key={e.id} style={{padding:"6px 0",borderBottom:"1px solid "+P.line}}>
+                  <div style={{fontSize:13,color:P.muted}}>{e.type==="punch" ? "Item you added" : "Message"}{e.at ? " · " + _gcShortDate(e.at) : ""}</div>
+                  {reqLine(e, e.type==="punch" ? "Added to our list." : "Read by our crew.")}
+                </div>
+              ))}
+            </Fragment>
+          ), { count: String(sent.length), hot: replied ? "· "+replied+" with a reply" : "", tone: "act" });
+        })()}
+
         {/* two-way: message the crew / add an item (Piece 4a) — v410: one sticky
             bar at the bottom of the modal; the box opens above it on demand. */}
         <div style={{position:"sticky",bottom:0,background:P.board,paddingTop:6,marginTop:2}}>
@@ -80121,7 +80520,7 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
             <button onClick={()=>setComposer(c=>c==="thread"?null:"thread")} style={composer==="thread"?_gcPrimaryBtn(P):_gcMiniBtn(P)}>Message the crew</button>
             <button onClick={()=>setComposer(c=>c==="punch"?null:"punch")} style={composer==="punch"?_gcPrimaryBtn(P):_gcMiniBtn(P)}>+ Add an item</button>
             {composer ? <button onClick={()=>setComposer(null)} style={{marginLeft:"auto",background:"none",border:"none",color:P.muted,fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>close</button>
-              : <span style={{marginLeft:"auto",fontSize:12.5,color:P.muted}}>Built in-house by Homestead Electric.</span>}
+              : <span style={{marginLeft:"auto",fontSize:12.5,color:P.muted}}>Built by Homestead Electric.</span>}
           </div>
         </div>
       </div>
@@ -83516,12 +83915,9 @@ function App() {
     return () => clearTimeout(t);
   }, [view, signedInName]);
 
-  // v397: open contractor-request count for the Contractors tab badge. The
-  // server mirrors it into settings/gcInbox on every file/handle (gc_requests
-  // itself is function-only). Display only — the inbox recounts from source.
-  const [gcInboxOpen, setGcInboxOpen] = useState(0);
+  // v737: the Contractors tab no longer carries a request badge — requests live
+  // on the job (Open Items → From the GC) and on My Day (From GCs).
   const [gcLinkCount, setGcLinkCount] = useState(null); // Contractors tab header; known once the links list has loaded
-  useEffect(() => onSnapshot(doc(db,"settings","gcInbox"), s => setGcInboxOpen((s.exists() && Number(s.data().open)) || 0), () => {}), []);
   // v446: My Day tab badge — my open task docs that are overdue, due today or urgent.
   // Commercial mode (Koy 2026-09-25: "strictly commercial only … no residential"): a need
   // follows its job's division. A need with no job, or whose job no longer exists, shows in both.
@@ -85107,8 +85503,8 @@ function App() {
         {(isContractor
           ? [{key:"subcontractors", label:"My Jobs"}]
           : NAV_MAIN_TABS.filter(t=>navTabVisible(t,myLiveRec,mode))
-              .map(t=>t.key==="contractors"?{...t,badge:gcInboxOpen,badgeTitle:gcInboxOpen+" contractor request"+(gcInboxOpen===1?"":"s")+" waiting"}  // v433: list lives in NAV_MAIN_TABS (usage report reads it too)
-                    :t.key==="myday"?{...t,badge:mydayBadge,badgeTitle:(mdc&&mdc.count?`${mydayBadgeTasks} task${mydayBadgeTasks===1?"":"s"} overdue, due today or urgent · ${mdc.count} job${mdc.count===1?"":"s"} from Claude`:mydayBadge+" task"+(mydayBadge===1?"":"s")+" overdue, due today or urgent")}   // v446
+              .map(t=>t.key==="myday"  // v433: list lives in NAV_MAIN_TABS (usage report reads it too); v737: no Contractors badge
+                    ?{...t,badge:mydayBadge,badgeTitle:(mdc&&mdc.count?`${mydayBadgeTasks} task${mydayBadgeTasks===1?"":"s"} overdue, due today or urgent · ${mdc.count} job${mdc.count===1?"":"s"} from Claude`:mydayBadge+" task"+(mydayBadge===1?"":"s")+" overdue, due today or urgent")}   // v446
                     :t)
         ).map(({key,label,icon,badge,badgeTitle})=>{
           const active = view===key;
@@ -86462,12 +86858,10 @@ function App() {
 
       {view==="contractors"&&can(identity,"users.manage")&&(
         <div style={{maxWidth:1120,margin:"0 auto",padding:"16px 18px 60px"}}>
+          {/* v737: the requests inbox moved to the crew — each job's Open Items
+              tab ("From the GC") and My Day ("From GCs"). This tab keeps the links. */}
           <PageHeader title="Contractors" help="gcportal"
-            subtitle="Requests that came in from contractor portals, and the portal links you have shared."/>
-          <SettingsSection title="CONTRACTOR PORTAL — REQUESTS" accent={{bg:"#EAEEF6", border:"#CDD9EC", text:"#2E477D"}}
-            count={gcInboxOpen} countLabel="waiting">
-            <GCPortalInbox jobs={jobs} identity={identity} onUpdateJob={updateJob} onSelectJob={setSelected}/>
-          </SettingsSection>
+            subtitle="The portal links you have shared. Contractor requests now show on the job (Open Items) and on My Day."/>
           <SettingsSection title="CONTRACTOR PORTAL LINKS" accent={{bg:"#EAEEF6", border:"#CDD9EC", text:"#2E477D"}}
             count={gcLinkCount} countLabel={gcLinkCount==null?"":gcLinkCount===1?"link":"links"}>
             <GCPortalManager jobs={jobs} identity={identity} onCount={setGcLinkCount}/>

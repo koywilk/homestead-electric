@@ -36,6 +36,17 @@ t("summary line", /1 active job/.test(d.summary) && /3 items waiting/.test(d.sum
 const empty = N.digestSections([{ id: "x", name: "C", rough: { stage: "100%", status: "complete" }, finish: { stage: "100%", status: "complete" } }]);
 t("all-complete → no content (no-email night)", empty.hasContent === false);
 
+console.log("digest with v5 change-order counts (v737):");
+{
+  const P = require("../functions/gcPortal.js");
+  const co = P.changeOrderCounts([{ coStatus: "pending" }, { coStatus: "approved" }, { coStatus: "scheduled" }, { coStatus: "needs_sending" }, { coStatus: "completed" }]);
+  const j5 = [{ ...JOBS[0], questions: { byFor: [] }, returnTrips: [], changeOrders: co }];
+  const d5 = N.digestSections(j5);
+  t("only the one waiting on the GC (pending) is 'awaiting your OK'", d5.waitingCount === 1 && /1 change order awaiting your OK/.test(d5.sectionsHtml), d5.sectionsHtml);
+  const none = N.digestSections([{ ...j5[0], changeOrders: P.changeOrderCounts([{ coStatus: "approved" }, { coStatus: "needs_sending" }]) }]);
+  t("approved / not-sent COs never ask the GC for an OK", none.waitingCount === 0 && !/awaiting your OK/.test(none.sectionsHtml));
+}
+
 console.log("isComplete:");
 t("quick job complete on invoice", N.isComplete({ quickJob: true, quickJobStatus: "invoice", rough: {}, finish: {} }) === true);
 t("full job needs both phases", N.isComplete({ rough: { stage: "100%" }, finish: { stage: "0%" } }) === false);

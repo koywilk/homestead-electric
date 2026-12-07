@@ -50,8 +50,10 @@ function stripHtml(s) {
 // the Contractors tab or the nightly digest runs (gcPortalHealStaleMirrors in
 // index.js) — Koy 2026-09-15: "make it so they all auto rebuild". v1 = the
 // pre-stamp era (no plans key); v2 = plans added (SW v405); v3 =
-// hiddenPlanShares added (SW v406); v4 = punch lists added (SW v407).
-const PROJECTION_VERSION = 4;
+// hiddenPlanShares added (SW v406); v4 = punch lists added (SW v407);
+// v5 = completedAt added, changeOrders {count,done,approved,awaiting,open},
+// qc items lose fixedBy, updatedAt = the job envelope's real last save (v737).
+const PROJECTION_VERSION = 5;
 
 const cap = (arr, n) => (Array.isArray(arr) ? arr.slice(0, n) : []);
 const str = (v, max) => stripHtml(v).slice(0, max || 300);
@@ -134,8 +136,8 @@ function punchOpenCount(punch) {
   return n;
 }
 
-// QC receipts: fromQC items with done state + fixer first name (display was
-// approved in the mockup round; no other crew attribution leaves).
+// QC receipts: fromQC items with done state. v737 (projection v5): the fixer's
+// first name (`fixedBy`) is gone — no crew names cross the wall at all.
 function qcItemsOf(punch, max) {
   const out = [];
   eachPunchItem(punch, (it, where) => {
@@ -144,7 +146,6 @@ function qcItemsOf(punch, max) {
       text: str(it.text, 200),
       where: str(where, 40),
       done: bool(it.done),
-      fixedBy: str((it.checkedBy || "").split(/\s+/)[0], 20),
     });
   });
   return cap(out, max || 30);
@@ -221,6 +222,9 @@ function returnTripsView(trips) {
     targetDate: str(t && (t.needsByEnd || t.needsByStart || t.rtStatusDate), 30),
     signedOff: bool(t && t.signedOff),
     signedOffDate: str(t && t.signedOffDate, 30),
+    // v737: the day a GC asked for, once the office accepted it (date only —
+    // the trip is NOT marked scheduled; the portal shows "Date requested").
+    requestedDate: str(t && t.gcRequestedDate, 30),
     itemCount: Array.isArray(t && t.punch) ? t.punch.length : 0,
     openItems: cap((Array.isArray(t && t.punch) ? t.punch : []).filter((p) => p && !p.done), 10)
       .map((p) => str(p.text, 160)),
@@ -254,12 +258,172 @@ function matterportView(job) {
 // privacy control), jobIdsInclude force-adds a job that doesn't match by name
 // (typo'd/shared-custody). Exclude wins. Shared by publisher + rebuild so the
 // live mirror and a full rebuild can never disagree.
-function jobBelongsToLink(jobId, job, link) {
+// v737: match by Simpro customer number. When the link (GC-level union) lists
+// `simproCustomerIds` AND the job's Simpro customer id is known (custId, from
+// gc_config/customerMap), the customer id decides — the free-text `gc` name no
+// longer matters. A job with no known customer id (no Simpro number, not yet
+// looked up) and a link with no customer ids both fall back to the name match.
+// Order: exclude wins → include → customer id → name.
+function jobBelongsToLink(jobId, job, link, custId) {
   if (!job || !link) return false;
   const exc = Array.isArray(link.jobIdsExclude) ? link.jobIdsExclude : [];
   if (exc.indexOf(jobId) !== -1) return false;
   const inc = Array.isArray(link.jobIdsInclude) ? link.jobIdsInclude : [];
-  return gcKeyOf(job.gc) === link.gcKey || inc.indexOf(jobId) !== -1;
+  if (inc.indexOf(jobId) !== -1) return true;
+  const ids = Array.isArray(link.simproCustomerIds) ? link.simproCustomerIds.map(String).filter(Boolean) : [];
+  const cid = custId == null ? "" : String(custId).trim();
+  if (ids.length && cid) return ids.indexOf(cid) !== -1;
+  return !!link.gcKey && gcKeyOf(job.gc) === link.gcKey;
+}
+
+// ── Simpro customer map (v737) ───────────────────────────────────────────────
+// gc_config/customerMap = { at, bySimproNo: { "<simproNo>": { id, name, at } } }.
+// Built by the server from Simpro /jobs/{no} (read-only). Keys are digits only.
+function simproNoKey(v) {
+  const s = String(v == null ? "" : v).trim().replace(/^#/, "").trim();
+  return /^\d{1,12}$/.test(s) ? s : "";
+}
+// The job's Simpro customer id from the map, or "" when unknown.
+function customerIdFor(job, bySimproNo) {
+  const k = simproNoKey(job && job.simproNo);
+  if (!k || !bySimproNo || typeof bySimproNo !== "object") return "";
+  const e = bySimproNo[k];
+  return e && e.id ? String(e.id) : "";
+}
+// One Simpro /jobs/{no} record → { id, name } ("" id when it carries no customer).
+function customerFromSimproJob(rec) {
+  if (!rec || typeof rec !== "object") return null;
+  const c = rec.Customer && typeof rec.Customer === "object" ? rec.Customer : {};
+  const id = c.ID == null ? "" : String(c.ID).trim();
+  const name = String(c.CompanyName || "").trim() ||
+    [c.GivenName, c.FamilyName].map((x) => String(x || "").trim()).filter(Boolean).join(" ");
+  return { id: /^\d{1,12}$/.test(id) ? id : "", name: stripHtml(name).slice(0, 80) };
+}
+// Which Simpro numbers need a (re)lookup: live (non-archived, non-deleted,
+// non-quote) jobs with a Simpro number that is missing from the map or whose
+// entry is older than maxAgeDays. Unique, in job order.
+function customerMapTodo(jobs, bySimproNo, nowMs, maxAgeDays) {
+  const map = bySimproNo && typeof bySimproNo === "object" ? bySimproNo : {};
+  const maxAge = (Number(maxAgeDays) || 30) * 86400000;
+  const now = Number(nowMs) || Date.now();
+  const out = [], seen = new Set();
+  (Array.isArray(jobs) ? jobs : []).forEach((j) => {
+    if (!j || j.archived === true || j.deleted === true || j.archivedAt || j.type === "quote") return;
+    const k = simproNoKey(j.simproNo);
+    if (!k || seen.has(k)) return;
+    seen.add(k);
+    const e = map[k];
+    const at = e && e.at ? Date.parse(e.at) : NaN;
+    if (!e || !isFinite(at) || now - at > maxAge) out.push(k);
+  });
+  return out;
+}
+// Office-supplied customer ids for a link: digits only, ≤10, deduped, strings.
+// Returns null when the input is not a valid list (the callable refuses it).
+function cleanCustomerIds(arr) {
+  if (!Array.isArray(arr)) return null;
+  const out = [];
+  for (const v of arr) {
+    const s = String(v == null ? "" : v).trim();
+    if (!/^\d{1,12}$/.test(s)) return null;
+    if (out.indexOf(s) === -1) out.push(s);
+  }
+  return out.length > 10 ? null : out;
+}
+
+// ── GC requests → crew (v737) ────────────────────────────────────────────────
+// The crew-readable copy of a gc_requests doc (gc_inbox/{id}, client-readable).
+// EXPLICIT allowlist: never the link token or portalId (the token is the GC's
+// secret; gc_inbox is readable by anyone with the app).
+function gcInboxDocFrom(id, req) {
+  const r = req && typeof req === "object" ? req : {};
+  const s = (v, n) => String(v == null ? "" : v).slice(0, n);
+  const att = (Array.isArray(r.attachments) ? r.attachments : []).slice(0, 6)
+    .filter((a) => a && typeof a.url === "string" && /^https:\/\//.test(a.url))
+    .map((a) => ({ name: s(a.name, 120) || "file", url: s(a.url, 700) }));
+  const now = new Date().toISOString();
+  const status = ["new", "applied", "dismissed"].indexOf(r.status) !== -1 ? r.status : "new";
+  return {
+    id: s(id, 64),
+    jobId: s(r.jobId, 64),
+    jobName: s(r.jobName, 80),
+    simproNo: s(r.simproNo, 20),
+    gcLabel: s(r.gcLabel, 80),
+    type: s(r.type, 20),
+    by: s(r.by, 60),
+    text: s(r.text, 4000),
+    date: s(r.date, 40),
+    dateIso: /^\d{4}-\d{2}-\d{2}$/.test(String(r.dateIso || "")) ? String(r.dateIso) : "",
+    timeNote: s(r.timeNote, 40),
+    dateKind: s(r.dateKind, 20),
+    itemId: s(r.itemId, 60),
+    fileName: s(r.fileName, 200),
+    fileUrl: /^https:\/\//.test(String(r.fileUrl || "")) ? s(r.fileUrl, 500) : "",
+    attachments: att,
+    status,
+    createdAt: s(r.createdAt || now, 40),
+    updatedAt: s(r.updatedAt || r.createdAt || now, 40),
+    handledBy: s(r.handledBy, 60),
+    handledAt: s(r.handledAt, 40),
+    reply: s(r.reply, 1000),
+  };
+}
+// link.requestStatuses: keep the newest `max` entries by at/respondedAt, but
+// never drop an entry still "new" (the portal shows "Sent, we'll confirm" from
+// it) — up to a HARD cap of 200 entries in total: past that, the oldest "new"
+// entries go too, so a flood of submits can never grow the link doc unbounded.
+const REQUEST_STATUSES_HARD_CAP = 200;
+function trimRequestStatuses(map, max) {
+  const lim = Math.min(Number(max) || 60, REQUEST_STATUSES_HARD_CAP);
+  const src = map && typeof map === "object" && !Array.isArray(map) ? map : {};
+  const keys = Object.keys(src);
+  if (keys.length <= lim) return { ...src };
+  const when = (e) => String((e && (e.respondedAt || e.at)) || "");
+  const newestFirst = (a, b) => when(src[b]).localeCompare(when(src[a]));
+  const isNew = (k) => (src[k] || {}).status === "new";
+  const keepNew = keys.filter(isNew).sort(newestFirst).slice(0, REQUEST_STATUSES_HARD_CAP);
+  const rest = keys.filter((k) => !isNew(k)).sort(newestFirst);
+  const room = Math.max(0, lim - keepNew.length);
+  const out = {};
+  keepNew.concat(rest.slice(0, room)).forEach((k) => { out[k] = src[k]; });
+  return out;
+}
+// Who may answer a GC request (gcInboxRespond): admins/managers, or the job's
+// own foreman / lead / junior foreman. NO prefix matching: the user's full
+// roster name must equal the job field (case-insensitive, trimmed). One
+// allowance: a single-word job field ("Gage") matches when it equals the
+// user's FIRST name AND the user is the only roster name with that first name —
+// which needs `rosterNames` (the server's user list); without it, exact only.
+// `access` = the server's tier.
+function canRespondToGcRequest(user, access, job, rosterNames) {
+  if (!user || user.active === false) return false;
+  if (access === "admin" || access === "manager") return true;
+  const lc = (v) => String(v == null ? "" : v).trim().toLowerCase().replace(/\s+/g, " ");
+  const me = lc(user.name);
+  if (!me || !job || typeof job !== "object") return false;
+  const first = me.split(" ")[0];
+  const roster = Array.isArray(rosterNames) ? rosterNames.map(lc).filter(Boolean) : null;
+  const firstIsUnique = !!roster && me.indexOf(" ") !== -1 &&
+    roster.filter((n) => n.split(" ")[0] === first).length === 1 && roster.indexOf(me) !== -1;
+  const same = (a) => {
+    const x = lc(a);
+    if (!x || x === "unassigned") return false;
+    if (x === me) return true;
+    return x.indexOf(" ") === -1 && x === first && firstIsUnique;
+  };
+  return [job.foreman, job.lead, job.juniorForeman, job.jrForeman].some(same);
+}
+// The people on a job who hear about a GC request: foreman, lead, junior
+// foreman (when a job carries one). Unique, no blanks / "Unassigned".
+function gcRequestCrewNames(job) {
+  const out = [], seen = new Set();
+  [job && job.foreman, job && job.lead, job && job.juniorForeman, job && job.jrForeman].forEach((n) => {
+    const s = String(n == null ? "" : n).trim();
+    const k = s.toLowerCase();
+    if (!s || k === "unassigned" || seen.has(k)) return;
+    seen.add(k); out.push(s);
+  });
+  return out;
 }
 
 // ── THE projection: one job → its portal view (or null to exclude) ──────────
@@ -438,16 +602,113 @@ function portalHtmlFor(html, link) {
   return out;
 }
 
-function projectJobForPortal(jobId, job) {
+// Change-order counts for the GC (v737, projection v5). Counts only — never a
+// CO's contents. coStatus → bucket:
+//   done      completed | converted | invoiced
+//   approved  approved | scheduled
+//   awaiting  pending              (sent, waiting on the GC's OK)
+//   denied    denied | rejected    (only in `count`)
+//   not shown needs_sending | needs | simpro_task | "" | anything else
+//             (internal / not sent yet — the GC never saw them)
+// count = done + approved + awaiting + denied. open = awaiting (the digest's
+// "awaiting your OK" line reads `open`).
+const CO_BUCKET = {
+  completed: "done", converted: "done", invoiced: "done",
+  approved: "approved", scheduled: "approved",
+  pending: "awaiting",
+  denied: "denied", rejected: "denied",
+};
+function changeOrderCounts(cos) {
+  const n = { done: 0, approved: 0, awaiting: 0, denied: 0 };
+  (Array.isArray(cos) ? cos : []).forEach((c) => {
+    const b = c && CO_BUCKET[String(c.coStatus || "").trim().toLowerCase()];
+    if (b) n[b]++;
+  });
+  return { count: n.done + n.approved + n.awaiting + n.denied, done: n.done, approved: n.approved, awaiting: n.awaiting, open: n.awaiting };
+}
+
+// Any date the app stores ("2026-11-03", "11/3/2026", an ISO time) → "YYYY-MM-DD", else "".
+function ymdOf(v) {
+  const s = String(v == null ? "" : v).trim();
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return m[1] + "-" + m[2] + "-" + m[3];
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
+  if (m) {
+    const y = m[3].length === 2 ? "20" + m[3] : m[3];
+    const mo = +m[1], d = +m[2];
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return "";
+    return y + "-" + String(mo).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+  }
+  return "";
+}
+// Is the job finished? Same rule as the Simpro sync's isDoneInApp.
+function jobIsFinished(j) {
+  if (!j || typeof j !== "object") return false;
+  if (j.quickJob || j.quickJobStatus) return ["complete", "invoice"].indexOf(String(j.quickJobStatus || "")) !== -1;
+  if (j.tempPed) return j.tempPedStatus === "completed";
+  if (j.division === "commercial") return String(((j.commercial || {}).stage) || "") === "complete";
+  if (j.finishStatus) return j.finishStatus === "complete";
+  return (parseInt(j.finishStage, 10) || 0) === 100;
+}
+// When the job finished (v737, projection v5) — "YYYY-MM-DD", "" when it is
+// not finished or no real date exists. The app keeps no "finish completed on"
+// field (the Complete status carries no date), so the best real field wins:
+//   1. final inspection PASS — the newest pass in finalInspectionAttempts
+//      (each tap logs {date, result}), else finalInspectionDate when the
+//      result is "pass"
+//   2. quick job: quickJobEndDate, else quickJobDate
+//   3. simproSync.complete — when the Simpro sync closed it out (ISO)
+//   4. simproSync.invoiceSent — when Simpro showed it invoiced in full (ISO)
+// finishStatusDate is deliberately NOT used: it is the date of the status
+// BEFORE Complete (scheduled / in progress), not the finish.
+function completedAtOf(j) {
+  if (!jobIsFinished(j)) return "";
+  const passes = (Array.isArray(j.finalInspectionAttempts) ? j.finalInspectionAttempts : [])
+    .filter((a) => a && String(a.result || "") === "pass").map((a) => ymdOf(a.date)).filter(Boolean).sort();
+  if (passes.length) return passes[passes.length - 1];
+  if (String(j.finalInspectionResult || "") === "pass" && ymdOf(j.finalInspectionDate)) return ymdOf(j.finalInspectionDate);
+  if (j.quickJob || j.quickJobStatus) {
+    const q = ymdOf(j.quickJobEndDate) || ymdOf(j.quickJobDate);
+    if (q) return q;
+  }
+  const sync = j.simproSync && typeof j.simproSync === "object" ? j.simproSync : {};
+  return ymdOf(sync.complete) || ymdOf(sync.invoiceSent) || "";
+}
+
+// The job envelope's top-level updated_at (string, or a Firestore Timestamp on
+// some old docs) → ISO string.
+function isoOf(v) {
+  if (!v) return "";
+  if (typeof v === "string") return v;
+  try { if (typeof v.toDate === "function") return v.toDate().toISOString(); } catch (e) { return ""; }
+  if (v instanceof Date && !isNaN(v)) return v.toISOString();
+  return "";
+}
+
+// Publish-gating hash (v737): the view WITHOUT updatedAt, so a save that changes
+// nothing the GC sees hashes the same (and writes nothing to the mirror).
+function publishHashOf(view) {
+  if (!view || typeof view !== "object") return hashOf(view || {});
+  const rest = { ...view };
+  delete rest.updatedAt;
+  return hashOf(rest);
+}
+
+// opts.updatedAt: the job ENVELOPE's top-level `updated_at` (the real last
+// save). Callers pass it: onJobUpdate from change.before/after.data(), the
+// rebuild from d.data(). Without it, the inner data's updated_at (rarely set).
+function projectJobForPortal(jobId, job, opts) {
   job = applyPunchTicks(job);   // v559: slots over the trees + linked RT entries before any `done` is read
   if (!job || typeof job !== "object") return null;
   if (job.archived === true || job.deleted === true) return null;
+  const updatedAt = opts && opts.updatedAt != null ? isoOf(opts.updatedAt) : isoOf(job.updated_at);
   return {
     id: String(jobId),
     name: str(job.name, 80),
     address: str(job.address, 120),
     simproNo: str(job.simproNo, 20),
-    updatedAt: str(job.updated_at, 40),
+    updatedAt: str(updatedAt, 40),
+    completedAt: completedAtOf(job),
     quickJob: !!job.quickJobStatus,
     quickJobStatus: str(job.quickJobStatus, 20),
     tempPed: bool(job.tempPed),
@@ -485,11 +746,7 @@ function projectJobForPortal(jobId, job) {
     hiddenPlanShares: cap((Array.isArray(job.hiddenPlanShares) ? job.hiddenPlanShares : []).filter((x) => typeof x === "string").map((x) => x.slice(0, 64)), 50),
     returnTrips: returnTripsView(job.returnTrips),
     questions: questionsView(job),
-    changeOrders: {
-      count: Array.isArray(job.changeOrders) ? job.changeOrders.length : 0,
-      open: (Array.isArray(job.changeOrders) ? job.changeOrders : [])
-        .filter((c) => c && !["completed", "converted", "invoiced", "rejected"].includes(String(c.coStatus || ""))).length,
-    },
+    changeOrders: changeOrderCounts(job.changeOrders),
   };
 }
 
@@ -506,6 +763,22 @@ module.exports = {
   jobIdsViewFor,
   jobBelongsToLink,
   projectJobForPortal,
+  publishHashOf,
+  // v737: customer map, GC requests → crew
+  simproNoKey,
+  customerIdFor,
+  customerFromSimproJob,
+  customerMapTodo,
+  cleanCustomerIds,
+  gcInboxDocFrom,
+  trimRequestStatuses,
+  canRespondToGcRequest,
+  gcRequestCrewNames,
+  changeOrderCounts,
+  completedAtOf,
+  jobIsFinished,
+  ymdOf,
+  isoOf,
   // exported for tests
   punchOpenCount,
   qcItemsOf,

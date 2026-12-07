@@ -1653,12 +1653,30 @@ exports.onJobUpdate = functions.firestore
     try {
       const gcBeforeKey = gcPortal.gcKeyOf(before.gc);
       const gcAfterKey  = gcPortal.gcKeyOf(after.gc);
-      const gcViewAfter  = gcPortal.projectJobForPortal(jobId, after);
-      const gcViewBefore = gcPortal.projectJobForPortal(jobId, before);
+      // v737: updatedAt = the envelope's real last save; the publish gate hashes
+      // the view WITHOUT it, so a save that changes nothing the GC sees writes
+      // nothing. A Simpro-number change can move the job between customer-
+      // matched portals, so it also counts as a change.
+      const gcViewAfter  = gcPortal.projectJobForPortal(jobId, after, { updatedAt: _rawA.updated_at });
+      const gcViewBefore = gcPortal.projectJobForPortal(jobId, before, { updatedAt: _rawB.updated_at });
       const gcChanged = gcBeforeKey !== gcAfterKey ||
-        gcPortal.hashOf(gcViewAfter || {}) !== gcPortal.hashOf(gcViewBefore || {});
+        gcPortal.simproNoKey(before.simproNo) !== gcPortal.simproNoKey(after.simproNo) ||
+        gcPortal.publishHashOf(gcViewAfter || {}) !== gcPortal.publishHashOf(gcViewBefore || {});
       if (gcChanged) {
         tasks.push((async () => {
+          // v737: the job's Simpro customer id (cached map) — customer-matched
+          // links decide membership by it.
+          const custMap = await gcLoadCustomerMap();
+          if (!custMap) {
+            // Map unreadable and no last-good copy: membership is unknown. Skip
+            // rather than fall back to name matching (that could expose a job
+            // on the wrong portal or drop it from the right one). The next save
+            // or the nightly heal brings the mirror current.
+            functions.logger.warn("[gcPortal] customer map unavailable — mirror update skipped", { jobId });
+            return;
+          }
+          const custId = gcPortal.customerIdFor(after, custMap);
+          const custIdBefore = gcPortal.customerIdFor(before, custMap);
           // Refresh one job on one portal mirror, honoring GC-level membership
           // (exclude hides a matched job; archived/deleted drops it).
           const seen = new Set();
@@ -1666,7 +1684,7 @@ exports.onJobUpdate = functions.firestore
             if (!m || !m.portalId || seen.has(m.portalId)) return;
             seen.add(m.portalId);
             const pref = db.collection("gc_portal").doc(m.portalId);
-            if (gcViewAfter && gcPortal.jobBelongsToLink(jobId, after, m)) {
+            if (gcViewAfter && gcPortal.jobBelongsToLink(jobId, after, m, custId)) {
               await pref.collection("jobs").doc(jobId).set(gcViewAfter);
             } else {
               await pref.collection("jobs").doc(jobId).delete().catch(() => {});
@@ -1684,7 +1702,7 @@ exports.onJobUpdate = functions.firestore
             // ONLY if it no longer belongs there — a force-include on the old
             // GC's link (jobIdsInclude) keeps it entitled, so in that case
             // refresh it in place instead of dropping it (review finding).
-            if (gcViewAfter && gcPortal.jobBelongsToLink(jobId, after, linkBefore)) {
+            if (gcViewAfter && gcPortal.jobBelongsToLink(jobId, after, linkBefore, custId)) {
               await refreshPortal(linkBefore);   // still a member (force-included) → keep + refresh
             } else {
               await db.collection("gc_portal").doc(pidBefore)
@@ -1704,6 +1722,18 @@ exports.onJobUpdate = functions.firestore
             .where("jobIdsInclude", "array-contains", jobId).get();
           const incKeys = new Set();
           incLinks.docs.forEach((d) => { const l = d.data(); if (l.revoked !== true && l.gcKey) incKeys.add(l.gcKey); });
+          // (c) v737 customer path — any link that lists this job's Simpro
+          // customer id (job may carry another GC's name, or none). Single-field
+          // array-contains, revoked filtered in code (no composite index).
+          // refreshPortal evaluates GC-level membership, so a link whose
+          // customer list does NOT hold the id drops the job (paths a/b).
+          // The BEFORE customer too, so a job whose Simpro number moved to
+          // another customer leaves the old customer's portal.
+          for (const cid of [...new Set([custId, custIdBefore].filter(Boolean))]) {
+            const custLinks = await db.collection("gc_links") // eslint-disable-line no-await-in-loop
+              .where("simproCustomerIds", "array-contains", cid).get();
+            custLinks.docs.forEach((d) => { const l = d.data(); if (l.revoked !== true && l.gcKey) incKeys.add(l.gcKey); });
+          }
           for (const k of incKeys) {
             await refreshPortal(await gcPortalGcMembership(k)); // eslint-disable-line no-await-in-loop
           }
@@ -1721,11 +1751,22 @@ exports.onJobUpdate = functions.firestore
       const gcQuiet = gcNotify.quietSchedule(_rawB, _rawA);   // an estimated start saved quietly: no schedule email for this one write
       const triggers = gcNotify.detectTriggers(before, after).filter(t => !(bySimproSync && t.type === "milestone") && !(gcQuiet && t.type === "schedule"));
       if (triggers.length) {
-        const gcKeyNow = gcPortal.gcKeyOf(after.gc);
-        if (gcKeyNow) {
-          tasks.push(gcEnqueueInstants(gcKeyNow, jobId, triggers)
-            .catch(e => functions.logger.warn("[gcNotify] instant enqueue error (non-fatal)", e.message)));
-        }
+        // Review fix: recipients follow the SAME membership rule as the mirror
+        // (name-matched GC, customer-id matched links, force-includes, minus
+        // excludes) — not the job's free-text gc name. Enqueue-only; sending
+        // is still governed by soakTo.
+        tasks.push((async () => {
+          const custMap = await gcLoadCustomerMap();
+          if (!custMap) {
+            functions.logger.warn("[gcNotify] customer map unavailable — instant emails skipped", { jobId });
+            return;
+          }
+          const keys = await gcPortalGcKeysForJob(jobId, after, gcPortal.customerIdFor(after, custMap));
+          for (const k of keys) {
+            await gcEnqueueInstants(k, jobId, triggers) // eslint-disable-line no-await-in-loop
+              .catch(e => functions.logger.warn("[gcNotify] instant enqueue error (non-fatal)", { gcKey: k, message: e.message }));
+          }
+        })().catch(e => functions.logger.warn("[gcNotify] instant enqueue error (non-fatal)", e.message)));
       }
     } catch (e) { functions.logger.warn("[gcNotify] instant setup error (non-fatal)", e.message); }
 
@@ -6648,7 +6689,7 @@ async function gcPortalGcMembership(gcKey) {
   // ALL links for this GC (revoked included) — excludes are sticky (below).
   const ls = await db.collection("gc_links").where("gcKey", "==", gcKey).get();
   if (ls.empty) return null;
-  const inc = new Set(), exc = new Set();
+  const inc = new Set(), exc = new Set(), cust = new Set();
   let portalId = null;
   ls.docs.forEach((d) => {
     const l = d.data();
@@ -6663,10 +6704,152 @@ async function gcPortalGcMembership(gcKey) {
     // portalId + force-includes come from ACTIVE links only.
     if (!portalId) portalId = l.portalId;
     (Array.isArray(l.jobIdsInclude) ? l.jobIdsInclude : []).forEach((x) => inc.add(x));
+    // v737: Simpro customer ids union across the GC's ACTIVE links (like includes).
+    (Array.isArray(l.simproCustomerIds) ? l.simproCustomerIds : []).forEach((x) => { if (x) cust.add(String(x)); });
   });
   if (!portalId) return null; // no active link → no mirror (matches teardown)
-  return { gcKey, portalId, jobIdsInclude: [...inc], jobIdsExclude: [...exc] };
+  return { gcKey, portalId, jobIdsInclude: [...inc], jobIdsExclude: [...exc], simproCustomerIds: [...cust] };
 }
+
+// Which GCs' active portals a job belongs to — the mirror's own membership rule
+// (gcPortal.jobBelongsToLink over GC-level union membership): candidates are
+// the name-matched GC, links force-including the job, and links listing the
+// job's Simpro customer id; each is kept only if its membership really holds
+// the job (exclude wins, customer id decides when known). Returns gcKeys.
+async function gcPortalGcKeysForJob(jobId, job, custId) {
+  if (!job) return [];
+  const cand = new Set();
+  const byName = gcPortal.gcKeyOf(job.gc);
+  if (byName) cand.add(byName);
+  const qs = [db.collection("gc_links").where("jobIdsInclude", "array-contains", jobId).get()];
+  if (custId) qs.push(db.collection("gc_links").where("simproCustomerIds", "array-contains", String(custId)).get());
+  (await Promise.all(qs)).forEach((s) => s.docs.forEach((d) => {
+    const l = d.data();
+    if (l.revoked !== true && l.kind !== "super" && l.gcKey) cand.add(l.gcKey);
+  }));
+  const out = [];
+  for (const k of cand) {
+    const m = await gcPortalGcMembership(k); // eslint-disable-line no-await-in-loop
+    if (m && gcPortal.jobBelongsToLink(jobId, job, m, custId)) out.push(k);
+  }
+  return out;
+}
+
+// ─── v737: Simpro customer map (gc_config/customerMap, function-only) ────────
+// { at, bySimproNo: { "<simproNo>": { id, name, at } } } — which Simpro customer
+// each job number belongs to, so a portal can match jobs by customer instead of
+// the free-text `gc` name. Read-only on Simpro and on jobs; NEVER writes jobs.
+// Cached in module scope ~10 min (onJobUpdate reads it on every GC-visible save).
+// On a READ FAILURE it never caches an empty map (that would silently switch
+// every customer-matched portal to name matching for 10 minutes): it returns
+// the last good map if this instance has one, otherwise null — callers treat
+// null as "membership unknown" and skip, never fall back to name matching.
+let _gcCustMap = null, _gcCustMapAt = 0;
+async function gcLoadCustomerMap(force) {
+  if (!force && _gcCustMap && (Date.now() - _gcCustMapAt) < 600000) return _gcCustMap;
+  let by;
+  try {
+    const d = await db.collection("gc_config").doc("customerMap").get();
+    const v = d.exists ? (d.data() || {}) : {};
+    by = (v.bySimproNo && typeof v.bySimproNo === "object") ? v.bySimproNo : {};
+  } catch (e) {
+    functions.logger.warn("[gcCustomers] map read failed", { message: e.message, usingLastGood: !!_gcCustMap });
+    return _gcCustMap || null;   // last good cache (not re-stamped), or null = unknown
+  }
+  _gcCustMap = by; _gcCustMapAt = Date.now();
+  return _gcCustMap;
+}
+
+// Look up the Simpro customer for every live job number that is missing from
+// the map or older than 30 days. 5 at a time with a short pause between groups
+// (_simproGetJson already waits + retries on a 429), inside a time budget; a
+// failed read is skipped and retried next run. Merges into the map doc (never
+// a whole-doc replace). Then rebuilds any customer-matched portal whose
+// customer just appeared, so a new job lands on it without waiting for a save.
+async function gcRefreshCustomerMap(opts) {
+  const budgetMs = Math.max(10000, Number(opts && opts.budgetMs) || 240000);
+  const t0 = Date.now();
+  const jobsSnap = await db.collection("jobs")
+    .select("data.simproNo", "data.archived", "data.deleted", "data.archivedAt", "data.type").get();
+  const jobs = jobsSnap.docs.map((d) => (d.data() || {}).data || {});
+  const by = await gcLoadCustomerMap(true);
+  if (!by) throw new Error("customer map unreadable — refresh skipped");
+  const todo = gcPortal.customerMapTodo(jobs, by, Date.now(), 30);
+  const found = {};
+  let fetched = 0, failed = 0, i = 0;
+  for (; i < todo.length; i += 5) {
+    if (Date.now() - t0 > budgetMs) break;
+    const group = todo.slice(i, i + 5);
+    const rows = await Promise.all(group.map(async (sn) => { // eslint-disable-line no-await-in-loop
+      try { return [sn, await _simproGetJson(`/jobs/${encodeURIComponent(sn)}?columns=ID,Customer`)]; }
+      catch (e) { return [sn, null]; }
+    }));
+    const at = new Date().toISOString();
+    rows.forEach(([sn, rec]) => {
+      const c = rec ? gcPortal.customerFromSimproJob(rec) : null;
+      if (!c) { failed++; return; }
+      found[sn] = { id: c.id, name: c.name, at };
+      fetched++;
+    });
+    await new Promise((r) => setTimeout(r, 250)); // eslint-disable-line no-await-in-loop
+  }
+  const remaining = Math.max(0, todo.length - Math.min(i, todo.length));
+  if (Object.keys(found).length) {
+    await db.collection("gc_config").doc("customerMap").set({ at: new Date().toISOString(), bySimproNo: found }, { merge: true });
+    _gcCustMap = null; // next read picks up the new entries
+  }
+  // Customers that are NEW to the map (or changed) → rebuild their portals.
+  // When a job's customer CHANGED, the OLD customer's portals rebuild too, so
+  // the job leaves them (review fix).
+  const newIds = new Set();
+  Object.keys(found).forEach((sn) => {
+    const prevId = by[sn] && by[sn].id ? String(by[sn].id) : "";
+    const nextId = found[sn].id ? String(found[sn].id) : "";
+    if (prevId === nextId) return;
+    if (nextId) newIds.add(nextId);
+    if (prevId) newIds.add(prevId);
+  });
+  let rebuilt = 0;
+  if (newIds.size && Date.now() - t0 < budgetMs) {
+    try {
+      const ls = await db.collection("gc_links").where("revoked", "==", false).get();
+      const keys = new Set();
+      ls.docs.forEach((d) => {
+        const l = d.data();
+        if (l.kind === "super" || !l.gcKey) return;
+        if ((Array.isArray(l.simproCustomerIds) ? l.simproCustomerIds : []).some((x) => newIds.has(String(x)))) keys.add(l.gcKey);
+      });
+      if (keys.size) {
+        const allJobs = await db.collection("jobs").get();
+        for (const k of keys) {
+          if (Date.now() - t0 > budgetMs) break;
+          const m = await gcPortalGcMembership(k); // eslint-disable-line no-await-in-loop
+          if (m) { await gcPortalRebuildMirror(m, allJobs); rebuilt++; } // eslint-disable-line no-await-in-loop
+        }
+      }
+    } catch (e) { functions.logger.warn("[gcCustomers] portal rebuild after refresh failed (non-fatal)", e.message); }
+  }
+  const out = { checked: todo.length, fetched, failed, remaining, rebuilt, ms: Date.now() - t0 };
+  functions.logger.info("[gcCustomers] refresh", out);
+  return out;
+}
+
+// Weekdays 6:40 AM Denver (after dailySimproTotals at 6:15).
+exports.gcPortalCustomerMapDaily = functions
+  .runWith({ timeoutSeconds: 300, memory: "512MB" })
+  .pubsub.schedule("40 6 * * 1-5")
+  .timeZone(TZ)
+  .onRun(async () => {
+    try { await gcRefreshCustomerMap({ budgetMs: 240000 }); }
+    catch (e) { functions.logger.error("[gcCustomers] daily refresh failed", e.message); }
+    return null;
+  });
+
+// Office: refresh the customer map now (Contractors tab). requireAdmin.
+exports.gcPortalRefreshCustomers = functions.runWith({ timeoutSeconds: 300, memory: "512MB" }).https.onCall(async (data) => {
+  await requireAdmin(data);
+  return gcRefreshCustomerMap({ budgetMs: 240000 });
+});
 
 // v407: keep every per-super child link's `jobIdsView` in step with the GC's
 // assignments. Called after ANY supersByJob change (office picker, GC's own
@@ -6703,11 +6886,19 @@ async function gcPortalRebuildMirror(link, jobsSnap) {
   // the full-collection read was the slow part (~18s per portal ×7 blew the
   // 60s callable timeout on the first Contractors-tab open after v405).
   const all = jobsSnap || await db.collection("jobs").get();
+  // v737: customer-id membership. Map unreadable (null) + a customer-matched
+  // link → refuse: a name-only rebuild would delete its customer-matched jobs.
+  const custMap = await gcLoadCustomerMap();
+  if (!custMap && Array.isArray(m.simproCustomerIds) && m.simproCustomerIds.length) {
+    throw new Error("customer map unavailable — rebuild skipped for " + portalId);
+  }
   const wanted = {};
   all.docs.forEach((d) => {
-    const job = (d.data() || {}).data;
-    if (!job || !gcPortal.jobBelongsToLink(d.id, job, m)) return;
-    const view = gcPortal.projectJobForPortal(d.id, job);
+    const raw = d.data() || {};
+    const job = raw.data;
+    if (!job || !gcPortal.jobBelongsToLink(d.id, job, m, gcPortal.customerIdFor(job, custMap))) return;
+    // v737: updatedAt = the envelope's real last save (top-level updated_at)
+    const view = gcPortal.projectJobForPortal(d.id, job, { updatedAt: raw.updated_at });
     if (view) wanted[d.id] = view;
   });
   const pref = db.collection("gc_portal").doc(portalId);
@@ -6766,7 +6957,10 @@ async function gcPortalHealStaleMirrors(activeLinks, opts) {
 exports.gcPortalHealMirrors = functions.runWith({ timeoutSeconds: 540, memory: "512MB" }).https.onCall(async (data) => {
   await requireAdmin(data);
   const snap = await db.collection("gc_links").where("revoked", "==", false).limit(300).get();
-  return gcPortalHealStaleMirrors(snap.docs.map((d) => d.data()), { budgetMs: 480000 });
+  const out = await gcPortalHealStaleMirrors(snap.docs.map((d) => d.data()), { budgetMs: 480000 });
+  // v737: open requests filed before gc_inbox existed get their crew copy.
+  out.inboxBackfilled = await gcBackfillInbox();
+  return out;
 });
 
 // Shared contact normalizer (office create + GC self-service via the portal).
@@ -6804,6 +6998,8 @@ exports.gcPortalCreateLink = functions.https.onCall(async (data) => {
   if (!label || !gcKey) {
     throw new functions.https.HttpsError("invalid-argument", "label and gc are required");
   }
+  const custIds = data.simproCustomerIds == null ? [] : gcPortal.cleanCustomerIds(data.simproCustomerIds);
+  if (!custIds) throw new functions.https.HttpsError("invalid-argument", "simproCustomerIds: up to 10 Simpro customer numbers (digits only)");
   // one mirror per GC: reuse the portalId of any existing active link
   const prior = await db.collection("gc_links")
     .where("gcKey", "==", gcKey).where("revoked", "==", false).limit(1).get();
@@ -6818,6 +7014,7 @@ exports.gcPortalCreateLink = functions.https.onCall(async (data) => {
     logoUrl: gcPortal.cleanLogoUrl(data.logoUrl),
     supersByJob: {},
     jobIdsInclude: cleanIds(data.jobIdsInclude), jobIdsExclude: cleanIds(data.jobIdsExclude),
+    simproCustomerIds: custIds,   // v737: match jobs by Simpro customer (≤10, digits)
     revoked: false,
     createdAt: new Date().toISOString(),
     createdBy: String(data.by || ""),
@@ -7008,14 +7205,20 @@ exports.gcPortalOnJobDelete = functions.firestore
   .onDelete(async (snap, ctx) => {
     try {
       const job = (snap.data() || {}).data;
+      const pids = new Set();
       const gcKey = gcPortal.gcKeyOf(job && job.gc);
-      if (!gcKey) return null;
-      const ls = await db.collection("gc_links")
-        .where("gcKey", "==", gcKey).where("revoked", "==", false).limit(1).get();
-      if (ls.empty) return null;
-      const pid = ls.docs[0].data().portalId;
-      if (pid) {
-        await db.collection("gc_portal").doc(pid).collection("jobs").doc(ctx.params.jobId).delete().catch(() => {});
+      if (gcKey) {
+        const ls = await db.collection("gc_links")
+          .where("gcKey", "==", gcKey).where("revoked", "==", false).limit(1).get();
+        if (!ls.empty && ls.docs[0].data().portalId) pids.add(ls.docs[0].data().portalId);
+      }
+      // v737: portals that held it by Simpro customer or force-include too
+      const custId = job ? gcPortal.customerIdFor(job, await gcLoadCustomerMap()) : "";
+      const qs = [db.collection("gc_links").where("jobIdsInclude", "array-contains", ctx.params.jobId).get()];
+      if (custId) qs.push(db.collection("gc_links").where("simproCustomerIds", "array-contains", custId).get());
+      (await Promise.all(qs)).forEach((s) => s.docs.forEach((d) => { const l = d.data(); if (l.revoked !== true && l.portalId) pids.add(l.portalId); }));
+      for (const pid of pids) {
+        await db.collection("gc_portal").doc(pid).collection("jobs").doc(ctx.params.jobId).delete().catch(() => {}); // eslint-disable-line no-await-in-loop
       }
     } catch (e) {
       functions.logger.warn("[gcPortal] job-delete cleanup error (non-fatal)", e.message);
@@ -7056,6 +7259,14 @@ exports.gcPortalUpdateLink = functions.https.onCall(async (data) => {
   let membershipChanged = false;
   if (Array.isArray(data.jobIdsInclude)) { patch.jobIdsInclude = cleanIds(data.jobIdsInclude); membershipChanged = true; }
   if (Array.isArray(data.jobIdsExclude)) { patch.jobIdsExclude = cleanIds(data.jobIdsExclude); membershipChanged = true; }
+  // v737: Simpro customer ids — full replace, validated (≤10, digits only).
+  if (data.simproCustomerIds !== undefined && data.simproCustomerIds !== null) {
+    const ids = gcPortal.cleanCustomerIds(data.simproCustomerIds);
+    if (!ids) throw new functions.https.HttpsError("invalid-argument", "simproCustomerIds: up to 10 Simpro customer numbers (digits only)");
+    if (snap.data().kind === "super") throw new functions.https.HttpsError("failed-precondition", "per-super links follow their company link's customers");
+    patch.simproCustomerIds = ids;
+    membershipChanged = true;
+  }
   if (!Object.keys(patch).length) return { ok: true, noop: true };
   patch.updatedAt = new Date().toISOString();
   await ref.update(patch);
@@ -7162,7 +7373,9 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
     try {
       // v397: whole office, not one person — a request sat unseen whenever Koy
       // wasn't the one working the inbox. Honors each user's gc_request pref.
-      await sendToRoles(["admin", "manager"], {
+      // v737: admins only (not every manager) — a roster change stays office-only
+      // (no gc_inbox copy) and is applied by an admin via gcPortalHandleRequest.
+      await sendToRoles(["admin"], {
         title: "📥 " + (req.gcLabel || "Contractor") + " — portal request",
         body: "proposed a team roster change" + (req.by ? " (" + req.by + ")" : ""),
       }, [], "gc_request");
@@ -7196,6 +7409,7 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
   const req = {
     token, portalId: link.portalId, gcKey: link.gcKey, gcLabel: clip(link.label, 80),
     type, jobId, jobName: clip(mirror.name, 80),
+    simproNo: clip(mirror.simproNo, 20),   // v737: crew copy shows the job by number AND name
     by: clip(data.by, 60),
     text: clip(data.text, 4000),
     date: clip(data.date, 40),
@@ -7251,30 +7465,157 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
       // portal said "✓ Sent". Now the open request is updated in place — same
       // id (so their receipt/readback still matches), newest date wins, and
       // the office sees one request with the latest ask.
-      await dup.ref.update({
+      const dupPatch = {
         date: req.date, dateIso: req.dateIso, timeNote: req.timeNote, dateKind: req.dateKind || (dup.data() || {}).dateKind || "",
         by: req.by || (dup.data() || {}).by || "", text: req.text || "",
         attachments: req.attachments, updatedAt: new Date().toISOString(),
         revisions: ((dup.data() || {}).revisions || 0) + 1,
-      });
+      };
+      await dup.ref.update(dupPatch);
+      // v737: the crew copy + the portal's "Sent, we'll confirm" marker follow.
+      await gcWriteInboxCopy(dup.id, { ...(dup.data() || {}), ...dupPatch, simproNo: (dup.data() || {}).simproNo || req.simproNo });
+      await gcSetRequestStatus(token, dup.id, { status: "new", type, jobId, itemId, at: dupPatch.updatedAt });
       functions.logger.info("[gcPortal] date request superseded", { type, jobId, itemId, requestId: dup.id });
       return { ok: true, requestId: dup.id, filed: type, superseded: true };
     }
   }
   const ref = await db.collection("gc_requests").add(req);
   functions.logger.info("[gcPortal] request filed", { type, jobId, gcKey: link.gcKey });
+  // v737: the crew-readable copy (gc_inbox, no token/portalId) + the pending
+  // marker on the link the portal reads ("Sent, we'll confirm").
+  await gcWriteInboxCopy(ref.id, req);
+  await gcSetRequestStatus(token, ref.id, { status: "new", type, jobId, itemId: req.itemId, at: req.createdAt });
   await gcRecountInbox();
-  // Alert the office so a contractor request never sits unseen (push — Koy has
-  // the app; the review inbox lives in Settings). Fire-and-forget, non-fatal.
+  // Alert so a contractor request never sits unseen. v737: the JOB's foreman,
+  // lead (and junior foreman when the job has one) + admins — not every
+  // manager any more. Each honors their gc_request toggle; someone who is both
+  // on the job and an admin gets one push. Fire-and-forget, non-fatal.
   try {
     const verb = { date: "suggested a date", thread: "sent a message", punch: "added an item",
       answer: "answered a question", file: "shared a file", rsvp: "replied" }[type] || "sent a request";
-    await sendToRoles(["admin", "manager"], {
-      title: "📥 " + (req.gcLabel || "Contractor") + " — portal request",
-      body: verb + " on " + (req.jobName || "a job") + (req.by ? " (" + req.by + ")" : ""),
-    }, [], "gc_request");
-  } catch (e) { functions.logger.warn("[gcPortal] office alert failed (non-fatal)", e.message); }
+    const notif = {
+      title: "📥 " + (req.gcLabel || "Contractor") + " — " + (req.simproNo ? "#" + req.simproNo + " " : "") + (req.jobName || "a job"),
+      body: (req.by || "The contractor") + " " + verb + (req.text ? ": " + String(req.text).slice(0, 120) : ""),
+    };
+    await gcNotifyRequest(jobId, notif);
+  } catch (e) { functions.logger.warn("[gcPortal] request alert failed (non-fatal)", e.message); }
   return { ok: true, requestId: ref.id, filed: type };
+});
+
+// ─── v737: GC requests reach the crew ────────────────────────────────────────
+// gc_inbox/{requestId}: crew-readable copy of a job-scoped gc_requests doc
+// (rules: read open, write functions only). Built by gcPortal.gcInboxDocFrom —
+// an explicit allowlist with NO token / portalId. Non-fatal.
+async function gcWriteInboxCopy(id, req) {
+  if (!id || !req || req.type === "contact") return;
+  try { await db.collection("gc_inbox").doc(id).set(gcPortal.gcInboxDocFrom(id, req)); }
+  catch (e) { functions.logger.warn("[gcPortal] gc_inbox write failed (non-fatal)", e.message); }
+}
+// link.requestStatuses[id] — merged into any existing entry, trimmed to the
+// newest 60 without ever dropping a "new" one. Transaction so two quick submits
+// on one link can't lose each other's marker. Non-fatal.
+async function gcSetRequestStatus(token, id, entry) {
+  if (!token || !id) return;
+  try {
+    const linkRef = db.collection("gc_links").doc(token);
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(linkRef);
+      if (!s.exists) return;
+      const cur = ((s.data() || {}).requestStatuses && typeof s.data().requestStatuses === "object") ? s.data().requestStatuses : {};
+      const clean = {};
+      Object.keys(entry || {}).forEach((k) => { if (entry[k] !== undefined) clean[k] = entry[k]; });
+      const next = gcPortal.trimRequestStatuses({ ...cur, [id]: { ...(cur[id] || {}), ...clean } }, 60);
+      tx.update(linkRef, { requestStatuses: next });
+    });
+  } catch (e) { functions.logger.warn("[gcPortal] requestStatuses write failed (non-fatal)", e.message); }
+}
+// Push a GC request to the job's foreman / lead / junior foreman + admins.
+async function gcNotifyRequest(jobId, notif) {
+  let job = {};
+  try { const js = await db.collection("jobs").doc(String(jobId)).get(); job = js.exists ? ((js.data() || {}).data || {}) : {}; } catch (e) {}
+  const names = gcPortal.gcRequestCrewNames(job);
+  const users = await getUsers();
+  const skip = [];
+  for (const n of names) {
+    await sendToNameIfWanted(n, "gc_request", notif).catch((e) => functions.logger.warn("[gcPortal] crew alert failed", { name: n, error: e.message })); // eslint-disable-line no-await-in-loop
+    const u = userByName(users, n);
+    if (u) getTokens(u).forEach((t) => skip.push(t));
+  }
+  await sendToRoles(["admin"], notif, skip, "gc_request");
+}
+// Open requests filed before gc_inbox existed → their crew copy. Runs from
+// gcPortalListRequests / gcPortalHealMirrors. Never touches a request that
+// already has a copy. Returns how many it wrote.
+async function gcBackfillInbox() {
+  try {
+    const open = await db.collection("gc_requests").where("status", "==", "new").get();
+    const docs = open.docs.filter((d) => (d.data() || {}).type !== "contact" && (d.data() || {}).jobId);
+    if (!docs.length) return 0;
+    const have = await db.getAll(...docs.map((d) => db.collection("gc_inbox").doc(d.id)));
+    const missing = docs.filter((d, i) => !have[i].exists);
+    if (!missing.length) return 0;
+    const jobIds = [...new Set(missing.map((d) => String(d.data().jobId)))];
+    const jobSnaps = await db.getAll(...jobIds.map((id) => db.collection("jobs").doc(id)));
+    const simproByJob = {};
+    jobSnaps.forEach((s) => { if (s.exists) simproByJob[s.id] = String(((s.data() || {}).data || {}).simproNo || "").slice(0, 20); });
+    await gcPortalCommitChunked(missing.map((d) => {
+      const r = d.data() || {};
+      return { ref: db.collection("gc_inbox").doc(d.id), op: "set", data: gcPortal.gcInboxDocFrom(d.id, { ...r, simproNo: r.simproNo || simproByJob[String(r.jobId)] || "" }) };
+    }));
+    functions.logger.info("[gcPortal] gc_inbox backfilled", { count: missing.length });
+    return missing.length;
+  } catch (e) { functions.logger.warn("[gcPortal] gc_inbox backfill failed (non-fatal)", e.message); return 0; }
+}
+
+// Crew / office answer a GC request (Accept/Apply, Reply, Dismiss on the job
+// page and My Day). requireMember (their own live PIN, memberCallable). Allowed
+// for admins/managers or the job's own foreman / lead / junior foreman
+// (gcPortal.canRespondToGcRequest). Writes the request + its crew copy +
+// the link marker the portal shows ("Confirmed" / "Homestead: <reply>").
+// Never writes the job — the client applies the date/punch/answer itself
+// (dates only, never a status). Contact (roster) requests stay office-only.
+// → { ok, id, status, reply, handledBy, handledAt }
+exports.gcInboxRespond = functions.https.onCall(async (data) => {
+  const user = await requireMember(data);
+  const id = String((data && data.id) || "").trim();
+  if (!id || id.length > 64 || /[/]/.test(id)) throw new functions.https.HttpsError("invalid-argument", "bad request id");
+  const status = String((data && data.status) || "");
+  if (status !== "applied" && status !== "dismissed") throw new functions.https.HttpsError("invalid-argument", "status must be applied or dismissed");
+  const reply = gcPortal.stripHtml(String((data && data.reply) == null ? "" : data.reply)).slice(0, 1000);
+  const ref = db.collection("gc_requests").doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) throw new functions.https.HttpsError("not-found", "no such request");
+  const req = snap.data() || {};
+  if (req.type === "contact" || !req.jobId) throw new functions.https.HttpsError("failed-precondition", "roster changes are handled in the office");
+  if (req.status && req.status !== "new") throw new functions.https.HttpsError("failed-precondition", "already handled");
+  let job = null;
+  try { const js = await db.collection("jobs").doc(String(req.jobId)).get(); job = js.exists ? ((js.data() || {}).data || null) : null; } catch (e) {}
+  // Roster names let a one-word job field ("Gage") match its only owner.
+  let rosterNames = null;
+  try { rosterNames = (await getUsers()).map((u) => (u && u.name) || ""); } catch (e) { rosterNames = null; }
+  if (!gcPortal.canRespondToGcRequest(user, gcAdminAccessOf(user), job, rosterNames)) {
+    throw new functions.https.HttpsError("permission-denied", "Only this job's foreman, lead or the office can answer this.");
+  }
+  const handledAt = new Date().toISOString();
+  const handledBy = String(user.name || "").slice(0, 60);
+  // Review fix: claim the request in a transaction — only a request still
+  // "new" can be answered, so two people (or a retry) can never both apply it.
+  // The client patches the job only AFTER this succeeds.
+  await db.runTransaction(async (tx) => {
+    const cur = await tx.get(ref);
+    if (!cur.exists) throw new functions.https.HttpsError("not-found", "no such request");
+    const st = (cur.data() || {}).status;
+    if (st && st !== "new") throw new functions.https.HttpsError("failed-precondition", "already handled");
+    tx.update(ref, { status, handledBy, handledAt, reply, updatedAt: handledAt });
+  });
+  const inboxRef = db.collection("gc_inbox").doc(id);
+  const inSnap = await inboxRef.get();
+  if (inSnap.exists) await inboxRef.update({ status, handledBy, handledAt, reply, updatedAt: handledAt });
+  else await gcWriteInboxCopy(id, { ...req, status, handledBy, handledAt, reply, updatedAt: handledAt });
+  if (req.token) await gcSetRequestStatus(req.token, id, { status, respondedAt: handledAt, reply, type: req.type || "", jobId: req.jobId || "", itemId: req.itemId || "" });
+  await gcRecountInbox();
+  functions.logger.info("[gcPortal] request answered", { id, status, by: handledBy, type: req.type, jobId: req.jobId });
+  return { ok: true, id, status, reply, handledBy, handledAt };
 });
 
 // Live count of open requests for the Contractors tab badge (v397). gc_requests
@@ -7292,6 +7633,7 @@ async function gcRecountInbox() {
 // Office: list open GC requests (admin SDK — client list denied).
 exports.gcPortalListRequests = functions.https.onCall(async (data) => {
   await requireAdmin(data);
+  await gcBackfillInbox();   // v737: open requests from before gc_inbox get their crew copy
   const includeHandled = data.includeHandled === true;
   // Phase 0 fix: always fetch EVERY still-open request via an equality-only
   // query (no composite index needed — a lone equality clause never requires
@@ -7329,29 +7671,31 @@ exports.gcPortalHandleRequest = functions.https.onCall(async (data) => {
       updatedAt: new Date().toISOString(),
     });
   }
-  await ref.update({ status, handledBy: String(data.by || ""), handledAt: new Date().toISOString() });
-  await gcRecountInbox();
-  // Contractor-visible confirmation (Phase 0 fix) — write a compact status
-  // marker onto the LINK doc, which the portal already subscribes to live
-  // (GCPortalPage's onSnapshot), so "did they see my request" is never
-  // unknowable from the contractor's side. Capped + oldest-trimmed so one
-  // busy link can't grow this field unbounded.
-  if (req.token && id) {
+  const handledAt = new Date().toISOString();
+  const handledBy = String(data.by || "").slice(0, 60);
+  await ref.update({ status, handledBy, handledAt });
+  // v737: kept for older office builds; the crew copy (gc_inbox) follows so the
+  // job page / My Day show it handled too.
+  if (req.type !== "contact" && req.jobId) {
     try {
-      const linkRef = db.collection("gc_links").doc(req.token);
-      const linkSnap = await linkRef.get();
-      if (linkSnap.exists) {
-        const curData = linkSnap.data() || {};
-        const cur = (curData.requestStatuses && typeof curData.requestStatuses === "object") ? curData.requestStatuses : {};
-        const next = { ...cur, [id]: { status, respondedAt: new Date().toISOString() } };
-        const keys = Object.keys(next);
-        if (keys.length > 60) {
-          keys.sort((a, b) => String((next[a] || {}).respondedAt || "").localeCompare(String((next[b] || {}).respondedAt || "")));
-          keys.slice(0, keys.length - 60).forEach((k) => delete next[k]);
-        }
-        await linkRef.update({ requestStatuses: next });
-      }
-    } catch (e) { functions.logger.warn("[gcPortal] requestStatuses write failed (non-fatal)", e.message); }
+      const inboxRef = db.collection("gc_inbox").doc(id);
+      const inSnap = await inboxRef.get();
+      const reopened = status === "new";   // reopened → handled fields cleared on the crew copy
+      const p = { status, handledBy: reopened ? "" : handledBy, handledAt: reopened ? "" : handledAt, updatedAt: handledAt };
+      if (inSnap.exists) await inboxRef.update(p);
+      else await gcWriteInboxCopy(id, { ...req, ...p });
+    } catch (e) { functions.logger.warn("[gcPortal] gc_inbox mirror failed (non-fatal)", e.message); }
+  }
+  await gcRecountInbox();
+  // Contractor-visible confirmation (Phase 0 fix) — a compact status marker on
+  // the LINK doc, which the portal already subscribes to live (GCPortalPage's
+  // onSnapshot), so "did they see my request" is never unknowable from the
+  // contractor's side. v737: merged into the existing entry (keeps type/jobId/
+  // itemId) and trimmed to 60 without ever dropping a "new" one.
+  if (req.token && id) {
+    await gcSetRequestStatus(req.token, id, status === "new"
+      ? { status, at: handledAt, type: req.type || "", jobId: req.jobId || "", itemId: req.itemId || "" }
+      : { status, respondedAt: handledAt, type: req.type || "", jobId: req.jobId || "", itemId: req.itemId || "" });
   }
   return { ok: true };
 });
@@ -7360,7 +7704,7 @@ exports.gcPortalHandleRequest = functions.https.onCall(async (data) => {
 // office reads via this admin-SDK callable. Returns tokens — that's fine, the
 // office app is trusted (requireAdmin); the secrecy invariant is about OUTSIDE
 // clients, not Homestead's own management UI.
-exports.gcPortalListLinks = functions.https.onCall(async (data) => {
+exports.gcPortalListLinks = functions.runWith({ timeoutSeconds: 120 }).https.onCall(async (data) => {
   await requireAdmin(data);
   const snap = await db.collection("gc_links").orderBy("createdAt", "desc").limit(300).get();
   // v405.1: the mirror auto-heal does NOT run here (it blew this call's 60s
@@ -7381,9 +7725,61 @@ exports.gcPortalListLinks = functions.https.onCall(async (data) => {
   // Return ONLY the soak fields; never the mail doc itself (it holds the API key).
   let soakLive = null;
   try { const m = (await db.collection("gc_config").doc("mail").get()).data() || {}; soakLive = { soak: !!m.soakTo, soakTo: String(m.soakTo || "") }; } catch (e) {}
-  return { lastDigestByPortal, mailHealth, soakLive, links: snap.docs.map((d) => {
+  // v737: Simpro customers for the office's per-link customer picker, from the
+  // customer map + a light jobs read (select: a few fields, not whole docs).
+  // customers: [{ id, name, jobs: [{ id, simproNo, name }] }] (live jobs only).
+  // suggestedCustomerIds per link: customers of the jobs that match the link by
+  // name or force-include today (minus its excludes). Non-fatal: on a failure
+  // the office still gets its links, with empty customer lists.
+  let customers = [];
+  const suggestedByToken = {};
+  try {
+    const byNo = await gcLoadCustomerMap(true);
+    const js = await db.collection("jobs")
+      .select("data.name", "data.simproNo", "data.gc", "data.archived", "data.deleted", "data.archivedAt", "data.type").get();
+    const live = js.docs.map((d) => ({ id: d.id, ...(((d.data() || {}).data) || {}) }))
+      .filter((j) => j.archived !== true && j.deleted !== true && !j.archivedAt && j.type !== "quote");
+    const byCust = new Map();
+    live.forEach((j) => {
+      const k = gcPortal.simproNoKey(j.simproNo);
+      const e = k ? byNo[k] : null;
+      if (!e || !e.id) return;
+      const c = byCust.get(String(e.id)) || { id: String(e.id), name: String(e.name || ""), jobs: [] };
+      if (!c.name && e.name) c.name = String(e.name);
+      c.jobs.push({ id: j.id, simproNo: k, name: gcPortal.stripHtml(String(j.name || "")).slice(0, 80) });
+      byCust.set(c.id, c);
+    });
+    // Customers a link already lists keep a chip name even with no live job.
+    snap.docs.forEach((d) => (Array.isArray(d.data().simproCustomerIds) ? d.data().simproCustomerIds : []).forEach((cid) => {
+      const id = String(cid);
+      if (byCust.has(id)) return;
+      const hit = Object.keys(byNo).find((sn) => byNo[sn] && String(byNo[sn].id) === id);
+      byCust.set(id, { id, name: hit ? String(byNo[hit].name || "") : "", jobs: [] });
+    }));
+    customers = [...byCust.values()]
+      .map((c) => ({ ...c, jobs: c.jobs.sort((a, b) => (parseInt(b.simproNo, 10) || 0) - (parseInt(a.simproNo, 10) || 0)).slice(0, 100) }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).slice(0, 500);
+    snap.docs.forEach((d) => {
+      const l = d.data();
+      if (l.kind === "super") { suggestedByToken[l.token] = []; return; }
+      const inc = Array.isArray(l.jobIdsInclude) ? l.jobIdsInclude : [];
+      const exc = Array.isArray(l.jobIdsExclude) ? l.jobIdsExclude : [];
+      const ids = new Set();
+      live.forEach((j) => {
+        if (exc.indexOf(j.id) !== -1) return;
+        if (inc.indexOf(j.id) === -1 && gcPortal.gcKeyOf(j.gc) !== l.gcKey) return;
+        const cid = gcPortal.customerIdFor(j, byNo);
+        if (cid) ids.add(cid);
+      });
+      suggestedByToken[l.token] = [...ids].slice(0, 20);
+    });
+  } catch (e) { functions.logger.warn("[gcPortal] customer list failed (non-fatal)", e.message); }
+  return { lastDigestByPortal, mailHealth, soakLive, customers, links: snap.docs.map((d) => {
     const l = d.data();
     return {
+      // v737: Simpro customer matching
+      simproCustomerIds: Array.isArray(l.simproCustomerIds) ? l.simproCustomerIds.map(String) : [],
+      suggestedCustomerIds: suggestedByToken[l.token] || [],
       token: l.token, slug: l.slug, label: l.label, gc: l.gc, gcKey: l.gcKey, portalId: l.portalId,
       accentColor: l.accentColor || "", logoUrl: l.logoUrl || "", contacts: Array.isArray(l.contacts) ? l.contacts : [],
       // Phase 0 fix: jobIdsInclude/Exclude were computed server-side but never
@@ -7655,6 +8051,13 @@ async function gcEnqueueInstants(gcKey, jobId, triggers) {
 // mirror changed since the last digest (no-content / nothing-changed → no email).
 exports.gcPortalDailyDigest = functions.pubsub
   .schedule("0 20 * * *").timeZone(TZ).onRun(async () => {
+    // v737: settings/gcMailHealth (client-readable, function-written) — the
+    // dashboard warns "Contractor emails stopped" when lastRunAt goes stale or
+    // failed > 0. lastStartAt now; the rest at the end (a crash mid-run leaves
+    // lastRunAt old, which is exactly the warning).
+    const healthRef = db.collection("settings").doc("gcMailHealth");
+    try { await healthRef.set({ lastStartAt: new Date().toISOString() }, { merge: true }); }
+    catch (e) { functions.logger.warn("[gcPortalDailyDigest] gcMailHealth start write failed", { message: e.message }); }
     const cfg = await gcLoadMailConfig();
     const links = await db.collection("gc_links").where("revoked", "==", false).get();
     // v405: heal any mirror still on an older projection shape before building
@@ -7664,8 +8067,9 @@ exports.gcPortalDailyDigest = functions.pubsub
     try { await gcPortalHealStaleMirrors(links.docs.map((d) => d.data()), { budgetMs: 20000 }); } catch (e) {}
     const byPortal = {};
     links.docs.forEach((d) => { const l = d.data(); if (l.portalId) (byPortal[l.portalId] = byPortal[l.portalId] || []).push(l); });
-    let sent = 0, portals = 0, failed = 0;
+    let sent = 0, portals = 0, failed = 0, portalsChecked = 0;
     for (const portalId of Object.keys(byPortal)) {
+      portalsChecked++;
       const group = byPortal[portalId];
       const rep = group[0];
       const pdoc = await db.collection("gc_portal").doc(portalId).get();
@@ -7717,7 +8121,14 @@ exports.gcPortalDailyDigest = functions.pubsub
         soak: !!cfg.soakTo, soakTo: cfg.soakTo || "",
       });
     } catch (e) { functions.logger.warn("[gcPortalDailyDigest] health write failed", { message: e.message }); }
-    functions.logger.info("[gcPortalDailyDigest] ran", { portals, sent, failed });
+    try {
+      const endAt = new Date().toISOString();
+      await healthRef.set({
+        lastRunAt: endAt, soak: !!cfg.soakTo, sent, failed, portalsChecked,
+        ...(sent > 0 ? { lastSentAt: endAt } : {}),   // only when something really went out
+      }, { merge: true });
+    } catch (e) { functions.logger.warn("[gcPortalDailyDigest] gcMailHealth end write failed", { message: e.message }); }
+    functions.logger.info("[gcPortalDailyDigest] ran", { portals, sent, failed, portalsChecked });
     return null;
   });
 

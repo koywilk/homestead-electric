@@ -33,7 +33,7 @@ async function seed(gcName) {
   all.docs.forEach((d) => {
     const job = (d.data() || {}).data;
     if (!job || gcPortal.gcKeyOf(job.gc) !== gcKey) return;
-    const v = gcPortal.projectJobForPortal(d.id, job);
+    const v = gcPortal.projectJobForPortal(d.id, job, { updatedAt: (d.data() || {}).updated_at });
     if (v) views.push(v);
   });
   if (!views.length) { console.error("no jobs matched gcKey", JSON.stringify(gcKey)); process.exit(1); }
