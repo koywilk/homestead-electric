@@ -535,5 +535,55 @@ function planAddRooms(args, ctx) {
     result: { floor: floorKey, floorLabel: label, added, skipped: onBoth, pushTo: [] } };
 }
 
+// punch.removeRooms (Koy 2026-12-07, "Do both": clear the junk FieldInk rooms v735 added on 1484 Perkes) — take
+// EMPTY rooms off ONE phase's standard floor by id. A room is removed only when it holds nothing at all: no items,
+// no photos, no questions, no other field but id / name / an empty items list. Anything else is skipped and
+// reported, never touched. ONE tree written. Audit: before = the removed room objects, after = {floor, roomsRemoved}.
+// No take-back (undo.js): the rooms were empty, so cc_add_punch_rooms puts a name back.
+const REMOVE_PHASE_KEYS = { rough: "roughPunch", finish: "finishPunch" };
+function roomIsEmpty(r) {
+  if (!isObj(r)) return false;
+  for (const k of Object.keys(r)) {
+    if (k === "id" || k === "name") continue;
+    const v = r[k];
+    if (v == null || v === "" || v === false) continue;
+    if (Array.isArray(v) && !v.length) continue;
+    if (isObj(v) && !Object.keys(v).length) continue;
+    return false;
+  }
+  return true;
+}
+function planRemoveRooms(args, ctx) {
+  const a = args || {};
+  const g = jobGate(ctx.job); if (g) return g;
+  const data = ctx.job.data, name = data.name || "that job";
+  const key = REMOVE_PHASE_KEYS[String(a.phase || "")];
+  if (!key) return refuse("phase must be rough or finish. Nothing was written.");
+  const floorKey = String(a.floor || "");
+  if (!BASE_FLOORS.includes(floorKey)) return refuse(`floor must be one of ${BASE_FLOORS.join(", ")}. Nothing was written.`);
+  if (!Array.isArray(a.roomIds) || !a.roomIds.length) return refuse("roomIds must be a list of at least one room id (from cc_list_punch).");
+  if (a.roomIds.length > MAX_ROOM_NAMES) return refuse(`At most ${MAX_ROOM_NAMES} rooms per call. Nothing was written.`);
+  const want = [...new Set(a.roomIds.map(x => String(x == null ? "" : x).trim()).filter(Boolean))];
+  if (!want.length) return refuse("roomIds is empty after cleaning. Nothing was written.");
+  const prev = data[key];
+  if (prev != null && !isObj(prev)) return refuse(`${name}'s ${a.phase} punch is still a legacy flat list — open the job in the app first. Nothing was written.`);
+  const floor = normFloor(isObj(prev) ? prev[floorKey] : undefined);
+  const label = FLOOR_LABELS[floorKey];
+  const byId = new Map(floor.rooms.filter(isObj).map(r => [String(r.id), r]));
+  const removed = [], notEmpty = [], notFound = [];
+  for (const id of want) {
+    const r = byId.get(id);
+    if (!r) { notFound.push(id); continue; }
+    if (!roomIsEmpty(r)) { notEmpty.push({ id: r.id, name: r.name || "", items: Array.isArray(r.items) ? r.items.length : 0 }); continue; }
+    removed.push(r);
+  }
+  if (!removed.length) return refuse(`Nothing to remove on ${name}'s ${a.phase} ${label}: ${notEmpty.length ? `${notEmpty.length} room(s) hold something (${notEmpty.map(x => x.name).join(", ")})` : ""}${notEmpty.length && notFound.length ? "; " : ""}${notFound.length ? `${notFound.length} id(s) not on that floor` : ""}. Nothing was written.`);
+  const gone = new Set(removed.map(r => String(r.id)));
+  const nextFloor = { ...floor, rooms: floor.rooms.filter(r => !(isObj(r) && gone.has(String(r.id)))) };
+  const next = rebuildTree(prev, floorKey, nextFloor);
+  return { fields: { [key]: next }, before: { [key]: { floor: floorKey, rooms: removed } }, after: { [key]: { floor: floorKey, roomsRemoved: removed.map(r => ({ id: r.id, name: r.name })) } },
+    result: { phase: a.phase, floor: floorKey, floorLabel: label, removed: removed.map(r => ({ id: r.id, name: r.name })), skippedNotEmpty: notEmpty, notFound, pushTo: [] } };
+}
+
 module.exports = { PHASES, BASE_FLOORS, MAT_SOURCES, HOTCHECK_PHASES, normFloor, normalizeTree, rebuildTree, floorKeysOf, floorLabel, punchOpen, ccRoomNameKey, ccRoomCleanName, adoptRooms, fanOutAddedRooms, locate, allIds, idMinter, punchStamp, toHtml, levelsOff,
-  planSetDone, planAdd, planAssign, planWaiting, planVoid, planRestore, planEditText, planAddRooms };
+  planSetDone, planAdd, planAssign, planWaiting, planVoid, planRestore, planEditText, planAddRooms, planRemoveRooms, roomIsEmpty };

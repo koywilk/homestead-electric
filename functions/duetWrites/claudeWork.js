@@ -42,7 +42,7 @@ const FLAG_ACTIONS = [
   "co.create", "co.edit", "co.setStatus", "co.convert", "rt.create", "rt.update", "job.setStatusUpdate",
   "question.add", "question.answer", "question.reopen",
   "note.add", "note.addLine", "note.editLine", "dailyUpdate.add",
-  "punch.setDone", "punch.add", "punch.assign", "punch.waiting", "punch.editText", "punch.addRooms",
+  "punch.setDone", "punch.add", "punch.assign", "punch.waiting", "punch.editText", "punch.addRooms", "punch.removeRooms",
   "rtPunch.add", "rtPunch.setDone", "rtPunch.waiting", "rtPunch.editText",
   "inspection.setResult", "inspection.items", "inspection.createTrip", "prep.tick", "phase.setDates",
   "material.addCard", "material.editCard", "material.tick",

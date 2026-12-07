@@ -661,7 +661,7 @@ await ok("addRooms: an idempotent replay answers the same without a second write
   assert.strictEqual(io.log.filter(l => l[0] === "update").length, 1, "the undo wrote nothing to the job");
 });
 await ok("handle: the eight actions exist and nothing like a delete / move / add-floor does; BUILD is the ship-6 SW version; api.js has exactly five .delete( and two tx.delete (the door's, ship 12); punch.js imports no Firebase", async () => {
-  assert.deepStrictEqual(api.PUNCH_ACTIONS, ["punch.setDone", "punch.add", "punch.assign", "punch.waiting", "punch.void", "punch.restore", "punch.editText", "punch.addRooms"]);
+  assert.deepStrictEqual(api.PUNCH_ACTIONS, ["punch.setDone", "punch.add", "punch.assign", "punch.waiting", "punch.void", "punch.restore", "punch.editText", "punch.addRooms", "punch.removeRooms"]);
   assert.ok(api.PUNCH_ACTIONS.every(a => api.JOB_WRITE_ACTIONS.includes(a) && api.ACTIONS.includes(a)));
   assert.deepStrictEqual(api.JOB_ACTIONS, ["co.create", "co.edit", "co.setStatus", "co.convert", "rt.create", "rt.update", "job.setStatusUpdate"], "the ship-2 list is untouched");
   assert.ok(api.BUILD >= 605, "BUILD is at least the ship-6 SW version");
@@ -673,6 +673,33 @@ await ok("handle: the eight actions exist and nothing like a delete / move / add
   const pu = fs.readFileSync(path.join(root, "functions", "duetWrites", "punch.js"), "utf8");
   assert.ok(!/firebase|require\("firebase-admin"\)|\.delete\(|FieldValue/.test(pu), "punch.js is pure");
   assert.ok(/require\("\.\.\/punchTicks\.js"\)/.test(pu) && /require\("\.\.\/escapeHtml\.js"\)/.test(pu), "the slot and the escape come from the app's own shared modules");
+});
+// ── punch.removeRooms (Koy 2026-12-07: clear the junk FieldInk rooms on Perkes) ─────────────
+await ok("removeRooms: EMPTY rooms leave ONE phase's floor; a room with items is skipped and kept; unknown ids reported; the rest of the tree the same", async () => {
+  const fin = FINISH(); fin.upper.rooms.push({ id: "f_junk", name: "QTY 1", items: [] }, { id: "f_junk2", name: "ROOM 10", items: [] }, { id: "f_full", name: "Bedroom", items: [{ id: "i9", text: "x" }] });
+  const rgh = ROUGH(); rgh.upper.rooms.push({ id: "r_junk", name: "Clothes steamer", items: [] });
+  const io = fakeIo({ docs: DOCS({ finishPunch: fin, roughPunch: rgh }) });
+  const r = await call(io, "punch.removeRooms", { phase: "finish", floor: "upper", roomIds: ["f_junk", "f_junk2", "f_full", "nope"] });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  const upd = jobUpdate(io);
+  assert.deepStrictEqual(dataKeys(upd), ["data.finishPunch"], "only the finish tree is written");
+  assert.deepStrictEqual(upd["data.finishPunch"].upper.rooms.map(x => x.id), ["f_bath", "f_full"], "the two junk rooms are gone; the room with an item and the untouched room stay");
+  assert.deepStrictEqual(r.body.skippedNotEmpty.map(x => x.name), ["Bedroom"]);
+  assert.deepStrictEqual(upd["data.finishPunch"].upper.hotcheck, [PH1]); assert.deepStrictEqual(upd["data.finishPunch"].main, FINISH().main);
+  assert.deepStrictEqual(r.body.removed.map(x => x.name), ["QTY 1", "ROOM 10"]); assert.deepStrictEqual(r.body.notFound, ["nope"]);
+  const aud = io.store["duet_writes/" + RID(rid)];
+  assert.strictEqual(aud.action, "punch.removeRooms"); assert.deepStrictEqual(aud.after.finishPunch.roomsRemoved.map(x => x.id), ["f_junk", "f_junk2"]);
+});
+await ok("removeRooms: a room holding items / photos / questions is never removed", () => {
+  assert.strictEqual(PU.roomIsEmpty({ id: 1, name: "x", items: [] }), true);
+  assert.strictEqual(PU.roomIsEmpty({ id: 1, name: "x" }), true);
+  assert.strictEqual(PU.roomIsEmpty({ id: 1, name: "x", items: [{ id: 2 }] }), false);
+  assert.strictEqual(PU.roomIsEmpty({ id: 1, name: "x", items: [], photos: [{ url: "y" }] }), false);
+  assert.strictEqual(PU.roomIsEmpty({ id: 1, name: "x", items: [], questions: { a: 1 } }), false);
+  const p = PU.planRemoveRooms({ phase: "rough", floor: "upper", roomIds: ["r_bath"] }, jobCtx());
+  assert.ok(p.refused && /hold something/.test(p.refused), p.refused);
+  assert.ok(PU.planRemoveRooms({ phase: "qc", floor: "upper", roomIds: ["r_bath"] }, jobCtx()).refused);
+  assert.ok(PU.planRemoveRooms({ phase: "rough", floor: "extra_garage_1", roomIds: ["x"] }, jobCtx()).refused);
 });
 console.log(`duet-punch-test: ${n} checks passed`);
 })().catch((e) => { console.error("FAIL", e && e.stack || e); process.exit(1); });

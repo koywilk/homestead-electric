@@ -84,6 +84,7 @@ const NO_TAKE_BACK = {
   "dailyUpdate.add": "the app has no edit or take-back for a daily update (its delete is a hard removal, which Duet never does) — add a correcting update.",
   "punch.add": "the app's only removal of a punch item is a hard delete, which Duet never does — mark it done (cc_punch_done) or leave it; a room it made stays.",
   "punch.addRooms": "the app's only removal of a punch room is a hard delete, which Duet never does — the empty rooms stay; remove one in the app if it shouldn't be there.",
+  "punch.removeRooms": "the removed rooms were empty — put a name back with cc_add_punch_rooms (it lands on Rough and Finish).",
   "material.addCard": "the app's only take-back for a material card is removing it, which Duet never does — tick it ordered / picked up (cc_tick_material_card) or leave it.",
   "co.convert": "a CO → return trip conversion has no take-back in the app — mark the trip complete (cc_update_return_trip) and set the CO's status as needed (cc_set_co_status).",
   "upcoming.add": "the Upcoming pipeline has no remove from Duet — take the row off in the app.",
