@@ -80,10 +80,10 @@ eq("a key is never parsed — odd keys still offer", main.find(o => o.nameKey ==
 eq("other floors have their own slices", [ccRoomOffers(DOC, "basement").map(o => o.name), ccRoomOffers(DOC, "upper").map(o => o.name)], [["Basement theater"], ["Upper Bunk Room"]]);
 eq("page 0 is no page", ccRoomOffers(DOC, "basement")[0].page, null);
 eq("no doc → no offers", [ccRoomOffers(null, "main"), ccRoomOffers({ rooms: [] }, "main"), ccRoomOffers({}, "main")], [[], [], []]);
-eq("record shape", Object.keys(great).sort(), ["basis", "checked", "floor", "hidden", "keys", "loads", "name", "nameKey", "page", "sheet"]);
+eq("record shape", Object.keys(great).sort(), ["basis", "checked", "floor", "hidden", "keys", "loads", "name", "nameKey", "page", "sheet", "zoned"]);
 // hidden rows + loads folding (reviewer 2026-10-29)
 const withHidden = ccRoomOffers(DOC, "main", { includeHidden: true });
-eq("includeHidden lists the hidden row too, unchecked, flagged, with its keys for Unhide", withHidden.find(o => o.nameKey === "mud room"), { nameKey: "mud room", name: "Mud Room", floor: "main", page: 1, sheet: "E1", basis: "load", loads: 3, hidden: true, keys: ["tokA__main__mud_room"], checked: false });
+eq("includeHidden lists the hidden row too, unchecked, flagged, with its keys for Unhide", withHidden.find(o => o.nameKey === "mud room"), { nameKey: "mud room", name: "Mud Room", floor: "main", page: 1, sheet: "E1", basis: "load", loads: 3, hidden: true, zoned: false, keys: ["tokA__main__mud_room"], checked: false });
 eq("visible rows are not flagged hidden", withHidden.filter(o => o.hidden).map(o => o.name), ["Mud Room"]);
 eq("a row with one hidden and one visible record is still offered (Hide flags every key, so this is a half-written state)", ccRoomOffers({ rooms: { a: rec({ name: "Loft", floor: "main", basis: "load", loads: 2 }), b: rec({ name: "loft", floor: "main", basis: "load", loads: 2, planShareId: "p2", office: { dismissed: true } }) } }, "main").map(o => [o.name, o.hidden, o.keys.length]), [["Loft", false, 2]]);
 eq("duplicate records across plan tokens never add their loads up (max, not sum)", ccRoomOffers({ rooms: { a: rec({ name: "Great Room", floor: "main", basis: "load", loads: 6 }), b: rec({ name: "Great Room", floor: "main", basis: "load", loads: 6, planShareId: "p2" }) } }, "main")[0].loads, 6);
@@ -195,7 +195,7 @@ ok("payload never names a field-owned key", !JSON.stringify(ccRoomsOfficePayload
 
 // ── v735 ccRoomsAutoPatch: the rooms land by themselves ─────────────────────
 {
-  const rec = (name, floor, basis, extra = {}) => ({ name, floor, basis, loads: basis === "load" ? 2 : 0, page: 1, ...extra });
+  const rec = (name, floor, basis, extra = {}) => ({ name, floor, basis, loads: basis === "load" ? 2 : 0, page: 1, zoned: basis !== "name", ...extra });
   const DOC = { rooms: { a: rec("Kitchen", "main", "zone"), b: rec("Office", "main", "load"), c: rec("Old Spelling", "main", "name"), d: rec("Gym", "basement", "zone"), e: rec("Hidden Den", "main", "zone", { office: { dismissed: true } }), f: rec("Gone", "main", "zone", { removedAt: 5 }), g: rec("No Floor", null, "zone") } };
   const job0 = { roughPunch: { upper: [], main: { general: [], rooms: [{ id: "r1", name: "kitchen", items: [{ id: "i1", text: "x" }] }], hotcheck: [], photos: [] }, basement: [] }, finishPunch: { upper: [], main: [], basement: [] } };
   const r1 = ccRoomsAutoPatch(job0, DOC, false, mk("n"), []);
@@ -214,6 +214,28 @@ ok("payload never names a field-owned key", !JSON.stringify(ccRoomsOfficePayload
   eq("auto: a removed level is skipped", ccRoomsAutoPatch(job0, DOC, false, mk("z"), ["basement"]).added, { main: ["Kitchen", "Office"] });
   eq("auto: Legacy QC joins only while it shows", Object.keys(ccRoomsAutoPatch(job0, DOC, true, mk("y"), []).patch).sort(), ["ccRoomsAuto", "finishPunch", "qcPunch", "roughPunch"]);
   ok("auto: never mutates the job", job0.finishPunch.main.length === 0 && job0.ccRoomsAuto === undefined);
+}
+
+// ── v736: only real rooms land by themselves (Perkes: Clothes steamer, ROOM 10, QTY 2) ──
+{
+  const rec = (name, floor, basis, extra = {}) => ({ name, floor, basis, loads: basis === "load" ? 2 : 0, page: 1, ...extra });
+  const DOC = { rooms: {
+    a: rec("Kitchen", "main", "load", { zoned: true }),
+    b: rec("Clothes steamer", "main", "load", { zoned: false }),
+    c: rec("Ice maker in garage", "main", "load"),
+    d: rec("ROOM 10", "basement", "zone", { zoned: true }),
+    e: rec("QTY 2", "basement", "zone", { zoned: true }),
+    f: rec("1", "basement", "load", { zoned: true }),
+    g: rec("Gym", "basement", "zone", { zoned: true }),
+  } };
+  const job0 = { roughPunch: { upper: [], main: [], basement: [] }, finishPunch: { upper: [], main: [], basement: [] } };
+  const r = ccRoomsAutoPatch(job0, DOC, false, mk("v"), []);
+  eq("v736 auto: only rooms drawn in the Rooms tool with a real name land", r.added, { main: ["Kitchen"], basement: ["Gym"] });
+  const sheet = ccRoomOffers(DOC, "basement").filter(o => o.checked).map(o => o.name);
+  eq("v736 sheet: generic names start unticked", sheet, ["Gym"]);
+  const main = ccRoomOffers(DOC, "main").filter(o => o.checked).map(o => o.name).sort();
+  eq("v736 sheet: a load-only name is still offered ticked for a tap", main, ["Clothes steamer", "Ice maker in garage", "Kitchen"]);
+  eq("v736 auto: a doc from an older FieldInk (no zoned) adds nothing by itself", ccRoomsAutoPatch(job0, { rooms: { a: rec("Den", "main", "zone") } }, false, mk("w"), []).added, {});
 }
 
 if (fails) { console.error(`ccrooms-test: ${fails} of ${n} checks FAILED`); process.exit(1); }

@@ -1500,6 +1500,11 @@ const CC_ROOM_BASIS_RANK = { load: 0, zone: 1, name: 2 };
 // collapsed, trimmed (FieldInk's cleanName without its 40-char cap, so a name
 // typed in the office is never cut).
 function ccRoomCleanName(v) { return String(v == null ? "" : v).replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/\s+/g, " ").trim(); }
+// v736 (Koy 2026-12-07, Perkes: "all the rooms (001007, etc.) got pulled into the Command Center rooms"): a
+// GENERIC name - ROOM 10, Room #4, a bare number, a schedule's QTY 2 - is not a room. Never auto-added, never
+// ticked on the FieldInk rooms sheet (FieldInk v832 stops sending them; this covers older FieldInk builds).
+const CC_ROOM_GENERIC_RE = /^(?:room\s*#?\s*\d{1,4}|#?\d{1,4}|qty\.?\s*\d{1,4})$/i;
+function ccRoomGeneric(name) { return CC_ROOM_GENERIC_RE.test(ccRoomCleanName(name)); }
 // The identity rooms fold and dedupe on: FieldInk's nameKeyOf exactly (cleanName
 // — including its 40-char cap — then lowercase), so an office room typed with a
 // pasted zero-width space or longer than FieldInk's cap still matches its twin.
@@ -1538,8 +1543,10 @@ function ccRoomOffers(ccDoc, floorKey, opts) {
     const loads = Number(r.loads) > 0 ? Math.floor(Number(r.loads)) : 0;
     const sheet = typeof r.sheet === "string" && r.sheet.trim() ? r.sheet.trim() : null;
     const cur = byKey.get(nk);
-    if (!cur) { byKey.set(nk, { nameKey: nk, name, floor: floorKey, page, sheet, basis, loads, hidden, keys: [key] }); continue; }
+    const zoned = r.zoned === true;
+    if (!cur) { byKey.set(nk, { nameKey: nk, name, floor: floorKey, page, sheet, basis, loads, hidden, zoned, keys: [key] }); continue; }
     cur.keys.push(key);
+    cur.zoned = cur.zoned || zoned;
     cur.hidden = cur.hidden && hidden;
     // duplicates across plan tokens carry the SAME loads (v757 amendment) — never add them up
     cur.loads = Math.max(cur.loads, loads);
@@ -1548,7 +1555,7 @@ function ccRoomOffers(ccDoc, floorKey, opts) {
     if (page != null && (cur.page == null || page < cur.page)) { cur.page = page; if (sheet) cur.sheet = sheet; }
     if (!cur.sheet && sheet) cur.sheet = sheet;
   }
-  const out = [...byKey.values()].filter(o => !o.hidden || (opts && opts.includeHidden)).map(o => ({ ...o, checked: o.basis !== "name" && !o.hidden }));
+  const out = [...byKey.values()].filter(o => !o.hidden || (opts && opts.includeHidden)).map(o => ({ ...o, checked: o.basis !== "name" && !o.hidden && !ccRoomGeneric(o.name) }));
   out.sort((a, b) => ((a.page == null ? 1e9 : a.page) - (b.page == null ? 1e9 : b.page)) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   return out;
 }
@@ -1717,7 +1724,10 @@ function ccRoomsAutoPatch(job, ccDoc, legacyShowing, mkId, offLevels) {
   for (const fk of CC_ROOM_FLOORS) {
     if (off.includes(fk)) continue;
     const had = new Set(seen[fk]);
-    const fresh = ccRoomOffers(ccDoc, fk).filter(o => o.checked && o.nameKey && !had.has(o.nameKey));
+    // v736 (Koy 2026-12-07: "why are things like ice maker and clothes steamer getting pulled into the room names?
+    // Those aren't on the room list at all"): ONLY a room drawn in FieldInk's Rooms tool (zoned, FieldInk v832) is
+    // added by itself. A name that lives only on loads (an old code named after a note) stays on the sheet for a tap.
+    const fresh = ccRoomOffers(ccDoc, fk).filter(o => o.checked && o.zoned === true && o.nameKey && !had.has(o.nameKey));
     if (!fresh.length) continue;
     seen[fk] = [...seen[fk], ...fresh.map(o => o.nameKey)];
     seenChanged = true;
