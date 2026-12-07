@@ -15,7 +15,7 @@ const { planDocPull } = require("../functions/docPull.js");
 const PARENT = "PARENT";
 const eq = (a, b, m) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b), m);
 
-function world({ ccJobs = {}, appQuoteFolder = null, seedFiles = [], mail = [], groups = {}, unconverted = false, chat = { spaces: [], messages: {}, media: {} }, chatSignIn = null } = {}) {
+function world({ ccJobs = {}, appQuoteFolder = null, seedFiles = [], mail = [], groups = {}, unconverted = false, chat = { spaces: [], messages: {}, media: {} }, chatSignIn = null, watch = null } = {}) {
   // ── Firestore ──
   const store = new Map();               // "coll/id" → object
   const writes = [];
@@ -69,6 +69,12 @@ function world({ ccJobs = {}, appQuoteFolder = null, seedFiles = [], mail = [], 
       if (addParents) f.parents.push(addParents);
       driveLog.push(["update", f.name, addParents || ""]); return { data: { ...f } };
     },
+    async copy({ fileId, requestBody }) {
+      const src = files.get(fileId); if (!src) throw new Error("404");
+      const id = `C${String(nextId++).padStart(12, "0")}`;
+      files.set(id, { ...src, id, name: requestBody.name, parents: requestBody.parents });
+      driveLog.push(["copy", requestBody.name]); return { data: { id } };
+    },
     async delete() { throw new Error("DELETE CALLED — never allowed"); },
   } };
   const upload = async (auth, { name, parentId, buffer }) => {
@@ -88,6 +94,18 @@ function world({ ccJobs = {}, appQuoteFolder = null, seedFiles = [], mail = [], 
     assert.strictEqual(method, "GET", "Simpro is read-only");
     const p = path.split("?")[0];
     const ok = (data) => ({ ok: true, status: 200, data });
+    // Simpro watch (2026-12-07): watched jobs / quotes, list call with columns.
+    if (watch) {
+      if (p === "/quotes/" && !unconverted) return ok([{ ID: 2299, Name: "Tolbert Residence - Wasatch County", Stage: "Complete", DateIssued: "2025-11-21", IsClosed: true, JobNo: 1407, LinkedJobID: null }, ...(watch.openQuotes || [])]);
+      const wm = p.match(/^\/(quotes|jobs)\/(\d+)\/attachments\/(folders|files)\/(\w+)?$/);
+      const wl = wm && (wm[1] === "jobs" ? (watch.jobs || {})[wm[2]] : (watch.quotes || {})[wm[2]]);
+      if (wl) {
+        if (wm[3] === "folders") return ok([{ ID: 1, Name: "Plans" }, { ID: 2, Name: "Take-offs" }]);
+        if (!wm[4]) return ok(wl.map(f => ({ ID: f.ID, Filename: f.Filename, Folder: f.folder ? { ID: 1, Name: f.folder } : null, DateAdded: f.added, FileSizeBytes: 1000, MimeType: f.mime || "application/pdf" })));
+        const f = wl.find(x => String(x.ID) === wm[4]);
+        return ok({ Base64Data: f.b });
+      }
+    }
     if (p === "/sites/") return ok([{ ID: 6488, Name: "Tolbert Residence", Address: { Address: "1326 S 5360 E" } }]);
     if (unconverted && p === "/quotes/") return ok([{ ID: 2299, Name: "Tolbert Residence - Wasatch County", Stage: "Approved", DateIssued: "2025-11-21", IsClosed: false, JobNo: null, LinkedJobID: null }]);
     if (unconverted && p === "/jobs/") return ok([]);
@@ -550,5 +568,98 @@ const outsideAllowed = (w) => w.writes.filter(x => !/^(planIntakeState|agentQueu
   eq(w.driveLog.filter(x => x[0] === "delete").length, 0, "nothing deleted");
 }
 
-console.log("planintake-sim: dry / live / idempotent / conflict / import-link / adopt / sign-in-alert / layout / hand-filed / from-here-on / email+routine-api / phase-4 delivery / residential-only / quote-folder-name / texted-plans / chat-plans scenarios passed");
+// 17 ── Simpro watch (Koy 2026-12-06 "Add Simpro to it"; 12-07 "they could go to both as long as if it goes
+// to most updated it archives the old version if its the same plan")
+{
+  const pdf = (x) => Buffer.from(`%PDF-${x}`).toString("base64");
+  const recent = new Date(Date.now() - 2 * 86400e3).toISOString().slice(0, 19).replace("T", " ") + "-07";
+  const watch = {
+    jobs: { 1430: [
+      { ID: "a1", Filename: "Brandt Full Set.pdf", folder: "Plans", added: "2026-03-04 13:17:45-07", b: pdf("brandt-rev2") },
+      { ID: "a2", Filename: "Brandt Full Set Rev 3.pdf", folder: "Plans", added: recent, b: pdf("brandt-rev3") },
+      { ID: "a3", Filename: "Page 12 Rough In_take_off.pdf", folder: "Take-offs", added: recent, b: pdf("takeoff") },
+      { ID: "a4", Filename: "Old Lighting.pdf", folder: "Plans", added: "2026-04-01 09:00:00-06", b: pdf("old-lighting") },
+    ] },
+    quotes: { 2978: [{ ID: "q1", Filename: "Perkes Bid Set.pdf", folder: "Plans", added: "2026-11-01 09:00:00-06", b: pdf("perkes-bid") }] },
+    openQuotes: [{ ID: 2978, Name: "Perkes Residence", Site: { ID: 9, Name: "Perkes" }, IsClosed: false, Stage: "Pending", LinkedJobID: null, JobNo: null }],
+  };
+  const folder = "BRANDT0000001";
+  const seed = [
+    { id: folder, name: "#1430 - Brandt Residence", mimeType: "application/vnd.google-apps.folder", parents: [PARENT] },
+    { id: "BPLANS000001", name: "Plans", mimeType: "application/vnd.google-apps.folder", parents: [folder] },          // the v413 import's root layout
+    { id: "BOLD00000001", name: "Brandt Full Set.pdf", parents: ["BPLANS000001"], md5Checksum: "m-brandt-rev2" },
+    { id: "BCUR00000001", name: "MOST UPDATED", mimeType: "application/vnd.google-apps.folder", parents: [folder] },
+    { id: "BCURREV20001", name: "#1430 – Rev 2 – 2026-03-03 – Brandt Full Set.pdf", parents: ["BCUR00000001"], md5Checksum: "m-brandt-rev2" },
+  ];
+  const w = world({ ccJobs: { j1430: { name: "Brandt Residence", simproNo: "1430", driveFolderId: folder } }, seedFiles: seed, watch });
+  w.setMode("live");                                      // plan intake live, Simpro watch not set → preview only
+  const kids = (id) => [...w.files.values()].filter(f => f.parents.includes(id));
+  await (w.pi._runOnce());
+  eq(w.driveLog.filter(x => x[0] !== "create" || ![...w.files.values()].some(f => f.name === x[1] && f.parents.includes(folder))).filter(x => x[0] === "upload" && /Brandt|take_off|Lighting/.test(x[1])), [], "preview: nothing copied");
+  eq(kids(folder).map(f => f.name).sort(), ["MOST UPDATED", "Plans"], "preview: the job folder is untouched");
+  const prev = w.docs("agentFindings").find(f => f.id === "swdry_job_1430");
+  assert(prev && /^Preview, not done yet: Simpro watch would copy 3 files/.test(prev.summary) && /1 PDF would be sorted into MOST UPDATED/.test(prev.summary), `preview finding says what it would do (${prev && prev.summary})`);
+  assert(!w.docs("agentQueue").some(q => q.type === "simpro_pdf"), "preview: nothing queued");
+  assert(!w.docs("planIntakeState").some(d => d.id === "watch_job_1430"), "preview: no live watch state");
+
+  // live
+  w.setMode("live", { simproWatch: "live", runLockAt: "" });
+  await (w.pi._runOnce());
+  eq(kids(folder).map(f => f.name).sort(), ["MOST UPDATED", "Plans", "Take-offs"], "live: files go where the import put Simpro's folders (no SIMPRO/ made)");
+  eq(kids("BPLANS000001").map(f => f.name).sort(), ["Brandt Full Set Rev 3.pdf", "Brandt Full Set.pdf", "Old Lighting.pdf"], "live: new plans copied next to the imported ones; the imported file not copied again");
+  const q = w.docs("agentQueue").filter(x => x.type === "simpro_pdf");
+  eq(q.map(x => x.filename), ["Brandt Full Set Rev 3.pdf"], "live: only the recent plan PDF is queued (not the take-off, not the months-old file on the first look)");
+  eq([q[0].kind, q[0].number, q[0].folderId], ["job", "1430", folder], "queued against the job it sits on in Simpro");
+
+  // the Routine
+  const TOKEN = "e".repeat(64);
+  process.env.PLAN_ROUTINE_TOKEN = TOKEN;
+  const call = async (method, path, { body: b = {}, query = {} } = {}) => {
+    const res = { code: 200, status(c) { this.code = c; return this; }, json(o) { this.body = o; return this; }, set() { return this; }, send(x) { this.body = x; return this; } };
+    await w.pi.planRoutineApi({ method, path, query, body: b, get: (h) => (h.toLowerCase() === "authorization" ? `Bearer ${TOKEN}` : "") }, res);
+    return res;
+  };
+  const work = await call("GET", "/work");
+  const it = work.body.items.find(x => x.id === q[0].id);
+  eq(it.current.map(f => f.name), ["#1430 – Rev 2 – 2026-03-03 – Brandt Full Set.pdf"], "/work shows what MOST UPDATED holds");
+  eq(Buffer.from((await call("GET", "/file", { query: { item: it.id } })).body).toString(), "%PDF-brandt-rev3", "/file serves the Simpro copy");
+  eq((await call("GET", "/current", { query: { kind: "job", number: "1430" } })).body.files.length, 1, "/current lists a job's MOST UPDATED");
+  eq((await call("GET", "/currentfile", { query: { kind: "job", number: "1430", file: "BOLD00000001" } })).code, 404, "/currentfile serves only MOST UPDATED files");
+  eq((await call("POST", "/decide", { body: { item: it.id, action: "file", kind: "job", number: "1407", category: "plans" } })).code, 422, "a Simpro file can't be filed to another job");
+  eq((await call("POST", "/decide", { body: { item: it.id, action: "file", kind: "job", number: "1430", category: "plans", replaces: ["BOLD00000001"] } })).code, 422, "replaces must be in MOST UPDATED");
+  assert(w.files.get("BOLD00000001").parents[0] === "BPLANS000001", "a refused decision moves nothing");
+  const ok = await call("POST", "/decide", { body: { item: it.id, action: "file", kind: "job", number: "1430", category: "plans", rev: "3", date: "2026-12-01", replaces: ["BCURREV20001"], reason: "full set rev 3 replaces rev 2" } });
+  eq([ok.body.ok, ok.body.note, ok.body.archived], [true, "#1430 – Rev 3 – 2026-12-01 – Brandt Full Set Rev 3.pdf", ["#1430 – Rev 2 – 2026-03-03 – Brandt Full Set.pdf"]], "filed into MOST UPDATED, old version archived");
+  eq(kids("BCUR00000001").map(f => f.name), ["#1430 – Rev 3 – 2026-12-01 – Brandt Full Set Rev 3.pdf"], "MOST UPDATED holds only the new version");
+  const arch = kids(folder).find(f => f.name === "ARCHIVE");
+  eq(kids(arch.id).map(f => f.name), ["#1430 – Rev 2 – 2026-03-03 – Brandt Full Set.pdf"], "the old version is in ARCHIVE (moved, same file)");
+  assert(w.files.has("BCURREV20001"), "nothing deleted");
+  assert(kids("BPLANS000001").some(f => f.name === "Brandt Full Set Rev 3.pdf"), "the Simpro mirror keeps its copy");
+  assert(w.docs("agentFindings").some(f => f.type === "plans_filed" && /moved the older version to ARCHIVE/.test(f.summary)), "the archive is logged");
+
+  // re-run: nothing new
+  const before = w.driveLog.length;
+  w.store.set("planIntakeState/watch_job_1430", { ...w.get("planIntakeState/watch_job_1430"), lastCheckAt: "" });
+  w.store.set("planIntakeState/config", { ...w.get("planIntakeState/config"), runLockAt: "" });
+  await (w.pi._runOnce());
+  eq(w.driveLog.length, before, "re-run: no Drive changes");
+
+  // quotes: first look is a baseline (no folder); a new file → quote folder + tracking, only the new file queued
+  eq(w.get("planIntakeState/watch_quote_2978").baselineIds, { q1: true }, "open quote baselined on the first look");
+  assert(![...w.files.values()].some(f => /Quote #2978/.test(f.name)), "no folder for a quote with nothing new");
+  watch.quotes[2978].push({ ID: "q2", Filename: "Perkes Rev 1.pdf", folder: "Plans", added: recent, b: pdf("perkes-rev1") });
+  w.store.set("planIntakeState/watch_quote_2978", { ...w.get("planIntakeState/watch_quote_2978"), lastCheckAt: "" });
+  w.store.set("planIntakeState/config", { ...w.get("planIntakeState/config"), runLockAt: "" });
+  await (w.pi._runOnce());
+  const qs = w.get("planIntakeState/quote_2978");
+  assert(qs && qs.folderId && w.files.get(qs.folderId).name === "Quote #2978 - Perkes Residence", "new file → its Quote #2978 folder");
+  eq(w.get("planIntakeState/watch_quote_2978").tracking, false, "handed to normal quote tracking");
+  w.store.set("planIntakeState/config", { ...w.get("planIntakeState/config"), runLockAt: "" });
+  await (w.pi._runOnce());
+  const qq = w.docs("agentQueue").filter(x => x.type === "simpro_pdf" && x.kind === "quote");
+  eq(qq.map(x => [x.number, x.filename]), [["2978", "Perkes Rev 1.pdf"]], "both quote files copied, only the new one queued");
+  eq(w.driveLog.filter(x => x[0] === "delete").length, 0, "nothing deleted");
+}
+
+console.log("planintake-sim: dry / live / idempotent / conflict / import-link / adopt / sign-in-alert / layout / hand-filed / from-here-on / email+routine-api / phase-4 delivery / residential-only / quote-folder-name / texted-plans / chat-plans / simpro-watch scenarios passed");
 })().catch((e) => { console.error(e); process.exit(1); });

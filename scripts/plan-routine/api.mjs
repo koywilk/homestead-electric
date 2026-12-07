@@ -3,6 +3,8 @@
 //   node scripts/plan-routine/api.mjs file <item> <out.pdf>    → download a queued PDF
 //   node scripts/plan-routine/api.mjs decide '<json>'          → post one decision
 //   node scripts/plan-routine/api.mjs review [days]            → weekly score + corrections (JSON on stdout)
+//   node scripts/plan-routine/api.mjs current <job|quote> <n>  → what that job's / quote's MOST UPDATED holds (JSON)
+//   node scripts/plan-routine/api.mjs currentfile <job|quote> <n> <fileId> <out.pdf> → download one of those files
 // Auth: the Routine environment's API credential is attached by the sandbox's
 // web proxy. Node's built-in fetch ignores proxy settings (first run,
 // 2026-10-04: fetch → 401, curl → 200), so every call goes through curl, which
@@ -45,4 +47,18 @@ if (cmd === "work") {
   const r = call(`/review?days=${encodeURIComponent(a || "30")}`);
   if (r.status !== 200) fail(`review ${r.status}: ${r.body.toString().slice(0, 300)}`);
   process.stdout.write(JSON.stringify(JSON.parse(r.body.toString()), null, 1));
-} else fail("commands: work | file <item> <out.pdf> | decide '<json>' | review [days]");
+} else if (cmd === "current") {
+  const [kind, num] = [a, b];
+  if (!kind || !num) fail("usage: current <job|quote> <number>");
+  const r = call(`/current?kind=${encodeURIComponent(kind)}&number=${encodeURIComponent(num)}`);
+  if (r.status !== 200) fail(`current ${r.status}: ${r.body.toString().slice(0, 300)}`);
+  process.stdout.write(JSON.stringify(JSON.parse(r.body.toString()), null, 1));
+} else if (cmd === "currentfile") {
+  const [kind, num, fileId, out] = process.argv.slice(3);
+  if (!kind || !num || !fileId || !out) fail("usage: currentfile <job|quote> <number> <fileId> <out.pdf>");
+  const r = call(`/currentfile?kind=${encodeURIComponent(kind)}&number=${encodeURIComponent(num)}&file=${encodeURIComponent(fileId)}`);
+  if (r.status !== 200) fail(`currentfile ${r.status}: ${r.body.toString().slice(0, 300)}`);
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(out, r.body);
+  console.log(`saved ${out} (${r.body.length} bytes)`);
+} else fail("commands: work | file <item> <out.pdf> | decide '<json>' | review [days] | current <job|quote> <n> | currentfile <job|quote> <n> <fileId> <out.pdf>");

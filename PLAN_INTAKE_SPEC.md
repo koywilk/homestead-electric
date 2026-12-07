@@ -57,6 +57,7 @@ The routine has a daily run cap, so anything rule-based stays in the function.
 4. **Handle conversion.** When a quote converts to a job in Simpro (the job links back to its source quote), rename the folder to CC's job format, e.g. `#1249 Livingston Residence`. Keep the same folder ID so links stay valid.
 5. **Change CC's import.** Before creating a Drive folder, CC's job import checks whether a folder exists for the source quote. If it does, it links that folder. Otherwise it creates a new one as today.
 6. **New Simpro attachments.** File new plan attachments on tracked quotes and jobs into their folders. Dedupe by file hash.
+   **Simpro watch (Koy, 2026-12-06/07):** every active residential app job with a folder and every open residential Simpro quote is watched (no 180-day limit); new plan PDFs are also queued as `simpro_pdf` so the Routine files a copy into MOST UPDATED and moves the version it replaces into ARCHIVE. Switch: `planIntakeState/config.simproWatch` (`dry` preview by default, `live`, `off`). See FEATURES.md.
 7. **Log everything.** Write each action to `agentFindings`:
    `{ number, type, summary, links, createdAt, seen:false }`
 

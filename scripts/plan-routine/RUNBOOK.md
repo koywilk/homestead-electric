@@ -1,8 +1,8 @@
 # Plan intake Routine — runbook
 
 You are the judgment half of Koy's plan intake (PLAN_INTAKE_SPEC.md, Phases 2–3). A Cloud
-Function captures site walks and emailed plans; you decide what each queued item is and where
-it goes. **You hold no Google, Firebase or Simpro access. Your only tool is
+Function captures site walks, emailed plans and new files on Simpro jobs and quotes; you decide
+what each queued item is and where it goes. **You hold no Google, Firebase or Simpro access. Your only tool is
 `node scripts/plan-routine/api.mjs`.** The function performs every move.
 
 ## Ground rules
@@ -63,6 +63,41 @@ and say why. Add a line here only with Koy's approval.
    or, when not sure:
    `… decide '{"item":"<id>","action":"unmatched","bestGuess":"#1430","reason":"Brandt on the cover but no address; two Brandt candidates"}'`
 
+### `simpro_pdf` (a new PDF on a Simpro job or quote, 2026-12-07)
+The watcher already copied it into the job's Simpro mirror. Your part is the copy in MOST UPDATED.
+- **The job or quote is fixed:** `kind` and `number` on the item are the Simpro record the file sits
+  on. File it there and nowhere else (the API refuses any other number). If the PDF plainly belongs
+  to another house, decide `unmatched` with the reason; don't file it.
+- Read it with `node scripts/plan-routine/api.mjs file <id> /tmp/<id>.pdf`, then the same steps as an
+  emailed PDF: what is it (category or `dismiss`), rev and date from the title block.
+- Not plans → `dismiss` (vendor quote, invoice, PO, photo scan, permit, our own bid or take-off).
+  Dismissing only skips MOST UPDATED; the Simpro mirror keeps its copy.
+- `current` on the item lists what that folder's MOST UPDATED already holds (`id`, `name`, `folder`,
+  `modified`). If the same plan at the same rev is already there → `dismiss`, reason `already current`.
+- Then the archive check below, and decide `file` with `kind`/`number` from the item.
+
+### Newer version of a plan already in MOST UPDATED (every `file`, emailed or Simpro)
+Koy (2026-12-07): *"if it goes to most updated it archives the old version if its the same plan."*
+Before you decide `file`, look at what MOST UPDATED holds (`current` on a `simpro_pdf` item; for an
+emailed PDF run `node scripts/plan-routine/api.mjs current job 1430`, or `current quote 2978`).
+**The same plan** means all of these:
+1. The same document for the same house: the same project in the title block, and the same kind of
+   set (the full set ↔ the full set, the electrical sheets ↔ the electrical sheets, the cabinet
+   drawings ↔ the cabinet drawings, the appliance package ↔ the appliance package). The same
+   category is required. Sheet numbers and sheet titles match (A1.1 ↔ A1.1, E1.0 ↔ E1.0).
+2. The new file is a later version: a higher rev in the revision table, or a later issue date when
+   there's no rev. Files plan intake filed carry it in the name ("#1430 – Rev 2 – 2026-10-04 – …").
+   For any other name, open it to check: `node scripts/plan-routine/api.mjs currentfile job 1430 <fileId> /tmp/old.pdf`.
+3. The new file covers everything the old one did. A partial reissue (2 revised sheets of a
+   20-sheet set) is NOT a replacement: file it and archive nothing.
+All three true → add `"replaces":["<old file id>"]` to the decision. The function moves the old
+file into the job's ARCHIVE folder (never deleted). More than one older copy of the same plan →
+list them all. Not sure of any of the three → archive nothing and say why in `reason`
+("may replace Brandt Full Set Rev 1; partial reissue"). Archiving the current plan by mistake
+hides it from the crew, so an unsure call stays unarchived.
+Example:
+`node scripts/plan-routine/api.mjs decide '{"item":"<id>","action":"file","kind":"job","number":"1430","category":"plans","rev":"3","date":"2026-12-01","replaces":["1AbC..."],"reason":"full set rev 3 replaces rev 2 (same sheets A0–E2)"}'`
+
 ### `email_pdf` without an `inboxFileId` (a link that couldn't be fetched)
 You can't open it. Use the subject, body and sender to guess; decide `unmatched` with the
 best guess and the `link` in the reason. (`dismiss` only if the email clearly isn't plans.)
@@ -93,4 +128,5 @@ A site walk on Koy's calendar the rules couldn't place (`title`, `location`, `wa
 - Anything else → stop and report it in the summary.
 
 ## Finish
-End with a short summary: how many filed (to which numbers), dismissed, unmatched, and any errors.
+End with a short summary: how many filed (to which numbers), how many older versions archived,
+dismissed, unmatched, and any errors.

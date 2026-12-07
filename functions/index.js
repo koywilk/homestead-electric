@@ -2928,6 +2928,16 @@ async function _pullJobDocs(jobId, providerKey, by) {
       for (const [name, id] of Object.entries(driveFolders)) {
         for (const it of await _driveListChildren(drive, id)) if (it.mimeType !== "application/vnd.google-apps.folder") driveFiles.push({ name: it.name, folderName: name });
       }
+      // A plan-intake folder mirrors Simpro under SIMPRO/<Simpro folder> (the watcher
+      // keeps it filled), so what's there counts as already pulled — Pull from Simpro
+      // must not drop a second copy at the top (2026-12-07, Simpro watch).
+      const simproDir = Object.entries(driveFolders).find(([n]) => /^\s*simpro\s*$/i.test(n));
+      if (simproDir) {
+        for (const it of await _driveListChildren(drive, simproDir[1])) {
+          if (it.mimeType !== "application/vnd.google-apps.folder") driveFiles.push({ name: it.name, folderName: "" });
+          else for (const g of await _driveListChildren(drive, it.id)) if (g.mimeType !== "application/vnd.google-apps.folder") driveFiles.push({ name: g.name, folderName: String(it.name || "").trim() });
+        }
+      }
       // 3. Plan (pure), then execute
       const plan = planDocPull({ files: srcFiles, folders: srcFolders.map(f => f.name), driveFolders, driveFiles });
       state.total = plan.copies.length; state.skipped = plan.skipped.filter(x => x.reason === "already in Drive").length;
