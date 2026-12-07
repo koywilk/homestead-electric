@@ -1700,6 +1700,38 @@ function ccRoomsOfficePayload(keys, dismissed, stamp) {
   for (const k of (Array.isArray(keys) ? keys : [])) if (typeof k === "string" && k) recs[k] = { office: { dismissed: !!dismissed, officeUpdatedAt: stamp } };
   return Object.keys(recs).length ? { rooms: recs } : null;
 }
+// v735 ★FIELDINK ROOMS LAND BY THEMSELVES★ (Koy 2026-12-07: "We really need to make pushing the rooms to Command
+// Center easier because I can never remember where it is"). The rooms the FieldInk rooms sheet would offer TICKED
+// (a room with loads or a drawn outline, on a floor, not hidden) go onto Rough + Finish (+ Legacy QC while it shows)
+// with no tap, append-only through the same ccRoomsAdoptPatch. Every name it has offered on a floor is remembered in
+// job.ccRoomsAuto[floor] (name keys), so a room Koy deletes or renames on the punch list never comes back on its own;
+// a name-only room still waits behind the floor's FieldInk rooms button. A level the job removed is skipped.
+// → { patch, added: { floorKey: [names] } }; an empty patch means nothing to write.
+function ccRoomsAutoPatch(job, ccDoc, legacyShowing, mkId, offLevels) {
+  const seenIn = job && job.ccRoomsAuto && typeof job.ccRoomsAuto === "object" && !Array.isArray(job.ccRoomsAuto) ? job.ccRoomsAuto : {};
+  const off = Array.isArray(offLevels) ? offLevels : [];
+  const seen = {};
+  for (const fk of CC_ROOM_FLOORS) seen[fk] = Array.isArray(seenIn[fk]) ? seenIn[fk].filter(k => typeof k === "string") : [];
+  let work = job, patch = {}, seenChanged = false;
+  const added = {};
+  for (const fk of CC_ROOM_FLOORS) {
+    if (off.includes(fk)) continue;
+    const had = new Set(seen[fk]);
+    const fresh = ccRoomOffers(ccDoc, fk).filter(o => o.checked && o.nameKey && !had.has(o.nameKey));
+    if (!fresh.length) continue;
+    seen[fk] = [...seen[fk], ...fresh.map(o => o.nameKey)];
+    seenChanged = true;
+    const names = ccRoomPendingNames(work, fk, fresh, legacyShowing);
+    if (!names.length) continue;
+    const p = ccRoomsAdoptPatch(work, fk, names, legacyShowing, mkId);
+    if (!Object.keys(p).length) continue;
+    work = { ...work, ...p };
+    patch = { ...patch, ...p };
+    added[fk] = names;
+  }
+  if (seenChanged) patch.ccRoomsAuto = { ...seenIn, ...seen };
+  return { patch, added };
+}
 // ── end ccrooms OFFICE derivations ──────────────────────────────────────────
 
 // Hide / unhide FieldInk room offers: writes ONLY rooms.<key>.office on
@@ -34467,6 +34499,23 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
     return { byFloor, noFloor, open: (fk) => setCcRoomsSheet(fk) };
   }, [ccRoomsInbox, job, legacyQcShowing]);
   const ccFloorLabel = (fk) => fk === "upper" ? "Upper Level" : fk === "basement" ? "Basement" : "Main Level";
+  // v735: the rooms land by themselves (ccRoomsAutoPatch) whenever FieldInk's rooms for this job change - residential
+  // jobs only (the funnel never reaches commercial punch), never an archived job; ONE u() patch from jobRef.current.
+  const ccRoomsAutoSigRef = useRef("");
+  useEffect(() => {
+    if (!ccRoomsInbox || job.id == null) return;
+    const prev = jobRef.current;
+    if (!prev || prev.id !== job.id || prev.archived || isCommercial(prev)) return;
+    const sig = job.id + "|" + JSON.stringify(ccRoomsInbox.rooms || {}).length + "|" + String(ccRoomsInbox.updatedAt && ccRoomsInbox.updatedAt.seconds || ccRoomsInbox.updatedAt || "");
+    const legacy = !!(prev.qcPunch && punchOpen(prev.qcPunch) > 0);
+    const { patch, added } = ccRoomsAutoPatch(prev, ccRoomsInbox, legacy, undefined, PunchLevels.levelsOff(prev));
+    if (!Object.keys(patch).length) { ccRoomsAutoSigRef.current = sig; return; }
+    if (ccRoomsAutoSigRef.current === sig && !Object.keys(added).length) return;
+    ccRoomsAutoSigRef.current = sig;
+    u(patch);
+    const n = Object.keys(added).reduce((t, k) => t + added[k].length, 0);
+    if (n) showToast(`Added ${n} FieldInk room${n === 1 ? "" : "s"} to the punch list`);
+  }, [ccRoomsInbox, job.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Add: ONE u() patch built from jobRef.current (ccRoomsAdoptPatch) — append-only.
   const adoptCcRooms = (floorKey, names) => {
     const prev = jobRef.current;

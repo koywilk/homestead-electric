@@ -18,8 +18,8 @@ const nf = src.match(/\nfunction normFloor\(v\) \{[\s\S]*?\n\}\n/);
 if (!nf) { console.error("ccrooms-test: normFloor not found in src/App.js"); process.exit(1); }
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(nf[0] + src.slice(a, b) + "\n" + ["CC_ROOM_FLOORS","ccRoomNameKey","ccRoomsDocId","ccRoomOffers","ccRoomsNoFloorCount","ccRoomNamesOnFloor","ccRoomTargetKeys","ccRoomAddCounts","ccRoomOffersPending","ccRoomPendingNames","adoptRooms","ccRoomsAdoptPatch","fanOutAddedRooms","ccRoomsOfficePayload"].map(n => `this.${n} = ${n};`).join(" "), ctx);
-const { CC_ROOM_FLOORS, ccRoomNameKey, ccRoomsDocId, ccRoomOffers, ccRoomsNoFloorCount, ccRoomTargetKeys, ccRoomAddCounts, ccRoomOffersPending, ccRoomPendingNames, adoptRooms, ccRoomsAdoptPatch, fanOutAddedRooms, ccRoomsOfficePayload } = ctx;
+vm.runInContext(nf[0] + src.slice(a, b) + "\n" + ["CC_ROOM_FLOORS","ccRoomNameKey","ccRoomsDocId","ccRoomOffers","ccRoomsNoFloorCount","ccRoomNamesOnFloor","ccRoomTargetKeys","ccRoomAddCounts","ccRoomOffersPending","ccRoomPendingNames","adoptRooms","ccRoomsAdoptPatch","fanOutAddedRooms","ccRoomsOfficePayload","ccRoomsAutoPatch"].map(n => `this.${n} = ${n};`).join(" "), ctx);
+const { CC_ROOM_FLOORS, ccRoomNameKey, ccRoomsDocId, ccRoomOffers, ccRoomsNoFloorCount, ccRoomTargetKeys, ccRoomAddCounts, ccRoomOffersPending, ccRoomPendingNames, adoptRooms, ccRoomsAdoptPatch, fanOutAddedRooms, ccRoomsOfficePayload, ccRoomsAutoPatch } = ctx;
 
 let fails = 0, n = 0;
 const eq = (name, got, want) => {
@@ -192,6 +192,29 @@ eq("Unhide payload", ccRoomsOfficePayload(["k1"], false, "TS"), { rooms: { k1: {
 eq("nothing valid → null (no write)", [ccRoomsOfficePayload([], true, "TS"), ccRoomsOfficePayload([3, "", null], true, "TS"), ccRoomsOfficePayload(null, true, "TS")], [null, null, null]);
 eq("a dotted record key stays one literal map key (the SDK splits only string field paths)", Object.keys(ccRoomsOfficePayload(["tok.a__main__den"], true, "TS").rooms), ["tok.a__main__den"]);
 ok("payload never names a field-owned key", !JSON.stringify(ccRoomsOfficePayload(["k"], true, "TS")).includes("removedAt"));
+
+// ── v735 ccRoomsAutoPatch: the rooms land by themselves ─────────────────────
+{
+  const rec = (name, floor, basis, extra = {}) => ({ name, floor, basis, loads: basis === "load" ? 2 : 0, page: 1, ...extra });
+  const DOC = { rooms: { a: rec("Kitchen", "main", "zone"), b: rec("Office", "main", "load"), c: rec("Old Spelling", "main", "name"), d: rec("Gym", "basement", "zone"), e: rec("Hidden Den", "main", "zone", { office: { dismissed: true } }), f: rec("Gone", "main", "zone", { removedAt: 5 }), g: rec("No Floor", null, "zone") } };
+  const job0 = { roughPunch: { upper: [], main: { general: [], rooms: [{ id: "r1", name: "kitchen", items: [{ id: "i1", text: "x" }] }], hotcheck: [], photos: [] }, basement: [] }, finishPunch: { upper: [], main: [], basement: [] } };
+  const r1 = ccRoomsAutoPatch(job0, DOC, false, mk("n"), []);
+  eq("auto: ticked rooms land on both lists, name-only / hidden / removed / floor-less never", [r1.added.main, r1.added.basement], [["Kitchen", "Office"], ["Gym"]]);
+  eq("auto: a room already on Rough is only added to Finish; Rough keeps its own room and items", r1.patch.roughPunch.main.rooms.map(r => r.name), ["kitchen", "Office"]);
+  ok("auto: the existing room object is the same (never rewritten)", r1.patch.roughPunch.main.rooms[0] === job0.roughPunch.main.rooms[0]);
+  eq("auto: Finish gets all three", [r1.patch.finishPunch.main.rooms.map(r => r.name), r1.patch.finishPunch.basement.rooms.map(r => r.name)], [["Kitchen", "Office"], ["Gym"]]);
+  eq("auto: every offered name is remembered per floor", r1.patch.ccRoomsAuto, { upper: [], main: ["kitchen", "office"], basement: ["gym"] });
+  const job1 = { ...job0, ...r1.patch };
+  eq("auto: a second run with nothing new writes nothing", Object.keys(ccRoomsAutoPatch(job1, DOC, false, mk("q"), []).patch), []);
+  const deleted = { ...job1, finishPunch: { ...job1.finishPunch, main: { ...job1.finishPunch.main, rooms: job1.finishPunch.main.rooms.filter(r => r.name !== "Office") } } };
+  eq("auto: a room Koy deleted from the punch list never comes back on its own", Object.keys(ccRoomsAutoPatch(deleted, DOC, false, mk("q"), []).patch), []);
+  const DOC2 = { rooms: { ...DOC.rooms, h: rec("Pantry", "main", "zone") } };
+  const r3 = ccRoomsAutoPatch(deleted, DOC2, false, mk("p"), []);
+  eq("auto: only the new room lands later", r3.added, { main: ["Pantry"] });
+  eq("auto: a removed level is skipped", ccRoomsAutoPatch(job0, DOC, false, mk("z"), ["basement"]).added, { main: ["Kitchen", "Office"] });
+  eq("auto: Legacy QC joins only while it shows", Object.keys(ccRoomsAutoPatch(job0, DOC, true, mk("y"), []).patch).sort(), ["ccRoomsAuto", "finishPunch", "qcPunch", "roughPunch"]);
+  ok("auto: never mutates the job", job0.finishPunch.main.length === 0 && job0.ccRoomsAuto === undefined);
+}
 
 if (fails) { console.error(`ccrooms-test: ${fails} of ${n} checks FAILED`); process.exit(1); }
 console.log(`ccrooms-test: ${n} checks passed`);
