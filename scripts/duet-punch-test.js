@@ -563,8 +563,105 @@ await ok("all seven actions in a row touch only jobs/<id> and duet_writes — ev
   assert.deepStrictEqual(Object.keys(after.punchTicks).sort(), [PU1.id, PU2.id, PQ1.id].sort());
   assert.deepStrictEqual(after.changeOrders, [{ id: "c1" }]); assert.strictEqual(after.roughStatus, "inprogress"); assert.strictEqual(after.foreman, "Keegan");
 });
-await ok("handle: the seven actions exist and nothing like a delete / move / add-floor does; BUILD is the ship-6 SW version; api.js has exactly five .delete( and two tx.delete (the door's, ship 12); punch.js imports no Firebase", async () => {
-  assert.deepStrictEqual(api.PUNCH_ACTIONS, ["punch.setDone", "punch.add", "punch.assign", "punch.waiting", "punch.void", "punch.restore", "punch.editText"]);
+// ── punch.addRooms (the FieldInk rooms sheet's Add, server twin) ─────────────
+await ok("addRooms upper: EMPTY rooms appended to BOTH roughPunch and finishPunch, a fresh id per tree (never shared, never an existing id), names already on a floor skipped by ccRoomNameKey, repeats in the batch dropped; only the two trees written, the rest of each tree the same, qcPunch untouched even with open items", async () => {
+  const io = fakeIo({ docs: DOCS() });
+  const r = await call(io, "punch.addRooms", { floor: "upper", names: ["primary bath", "Office", "  office ", "Loft", "", "​"] });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  const upd = jobUpdate(io); checkStamp(upd);
+  assert.deepStrictEqual(dataKeys(upd), ["data.finishPunch", "data.roughPunch"]);
+  const rough = upd["data.roughPunch"], finish = upd["data.finishPunch"];
+  assert.deepStrictEqual(rough.upper.rooms.map(x => x.name), ["Primary bath", "Office", "Loft"]);
+  assert.deepStrictEqual(finish.upper.rooms.map(x => x.name), ["PRIMARY  BATH", "Office", "Loft"]);
+  const newR = rough.upper.rooms.slice(1), newF = finish.upper.rooms.slice(1);
+  [...newR, ...newF].forEach(x => assert.deepStrictEqual(Object.keys(x).sort(), ["id", "items", "name"]) || assert.deepStrictEqual(x.items, []));
+  const ids = [...newR, ...newF].map(x => String(x.id));
+  assert.strictEqual(new Set(ids).size, 4, "four rooms, four ids — one id per room per tree");
+  const taken = new Set(PU.allIds(JOB_DOC("Forth").data).map(String));
+  assert.ok(ids.every(id => !taken.has(id) && /^\d{13,}$/.test(id)), "uid-shaped and never an id already on the job");
+  assert.deepStrictEqual(rough.upper.rooms[0], ROUGH().upper.rooms[0], "the existing room object kept as is");
+  assert.deepStrictEqual({ ...rough.upper, rooms: [] }, { ...ROUGH().upper, rooms: [] }, "general / hot check / photos on the floor untouched");
+  assert.deepStrictEqual(rough.main, [PM1], "adoptRooms spreads the live tree — the legacy main floor stays as it is");
+  assert.deepStrictEqual(rough.extra_garage_1, ROUGH().extra_garage_1); assert.deepStrictEqual(rough.extras, ROUGH().extras);
+  assert.deepStrictEqual({ ...finish, upper: null }, { ...FINISH(), upper: null });
+  restIdentical(io, ["roughPunch", "finishPunch"]);
+  assert.deepStrictEqual(r.body.added, { rough: ["Office", "Loft"], finish: ["Office", "Loft"] });
+  assert.deepStrictEqual(r.body.skipped, ["primary bath"]); assert.strictEqual(r.body.floor, "upper"); assert.strictEqual(r.body.floorLabel, "Upper Level");
+  const aud = io.store["duet_writes/" + RID(rid)];
+  assert.strictEqual(aud.action, "punch.addRooms"); assert.deepStrictEqual(aud.fields.sort(), ["finishPunch", "roughPunch"]);
+  assert.deepStrictEqual(aud.before, { roughPunch: null, finishPunch: null });
+  assert.deepStrictEqual(aud.after.roughPunch, { floor: "upper", roomsAdded: newR.map(x => ({ id: x.id, name: x.name })) });
+  assert.deepStrictEqual(aud.after.finishPunch, { floor: "upper", roomsAdded: newF.map(x => ({ id: x.id, name: x.name })) });
+});
+await ok("addRooms: a tree nothing is added to stays OUT of the patch (finish already has Office on upper) — added.finish is [], skipped lists only names on both", () => {
+  const fin = FINISH(); fin.upper.rooms.push({ id: "f_off", name: "OFFICE", items: [] });
+  const p = PU.planAddRooms({ floor: "upper", names: ["Office", "Primary Bath"] }, jobCtx({ finishPunch: fin }));
+  assert.ok(!p.refused, p.refused);
+  assert.deepStrictEqual(Object.keys(p.fields), ["roughPunch"]);
+  assert.deepStrictEqual(p.result.added, { rough: ["Office"], finish: [] }); assert.deepStrictEqual(p.result.skipped, ["Primary Bath"]);
+  assert.deepStrictEqual(Object.keys(p.before), ["roughPunch"]);
+});
+await ok("addRooms: an empty floor (basement), a 40-char cap on a name, a number accepted as text; a MISSING finish tree starts from the app's emptyPunch shape exactly as adoptRooms does", () => {
+  const long = "Great Room " + "x".repeat(60);
+  const p = PU.planAddRooms({ floor: "basement", names: [long, 12] }, jobCtx());
+  assert.deepStrictEqual(p.result.added.rough, [long.slice(0, 40), "12"]);
+  assert.deepStrictEqual(p.fields.roughPunch.basement.rooms.map(x => x.name), [long.slice(0, 40), "12"]);
+  const q = PU.planAddRooms({ floor: "main", names: ["Kitchen"] }, ctx({ job: { id: NOTREE, data: JOB_DOC("NoTree", { finishPunch: undefined }).data } }));
+  assert.deepStrictEqual(Object.keys(q.fields).sort(), ["finishPunch", "roughPunch"]);
+  assert.deepStrictEqual(q.fields.finishPunch.upper, []); assert.deepStrictEqual(q.fields.finishPunch.basement, []);
+  assert.deepStrictEqual(q.fields.finishPunch.main.rooms.map(x => x.name), ["Kitchen"]);
+  assert.deepStrictEqual(q.fields.roughPunch.main, { general: [PM1], rooms: [q.fields.roughPunch.main.rooms[0]], hotcheck: [], photos: [] }, "the legacy main floor normalized by adoptRooms on the floor it adds to");
+});
+await ok("addRooms refusals (nothing written, audited): no names / all blank / every name already on both lists / not a list / over 80 / an object name; floor must be upper|main|basement (extras, junk, blank refused); a legacy flat-list tree; an archived job", async () => {
+  const cases = [
+    [{ floor: "upper", names: [] }, /empty/],
+    [{ floor: "upper", names: ["  ", "​", null] }, /No room names left/],
+    [{ floor: "upper", names: ["PRIMARY BATH", "primary   bath"] }, /already on both the Rough and Finish punch.*Upper Level/],
+    [{ floor: "upper", names: "Office" }, /must be a list/],
+    [{ floor: "upper", names: Array.from({ length: 81 }, (_, i) => "Room " + i) }, /At most 80/],
+    [{ floor: "upper", names: [{ name: "Office" }] }, /must be text/],
+    [{ floor: "extra_garage_1", names: ["Bay 1"] }, /floor must be one of upper, main, basement/],
+    [{ floor: "attic", names: ["Bay 1"] }, /floor must be one of/],
+    [{ names: ["Bay 1"] }, /floor must be one of/],
+  ];
+  for (const [args, re] of cases) {
+    const io = fakeIo({ docs: DOCS() });
+    const r = await call(io, "punch.addRooms", args);
+    assert.strictEqual(r.status, 400, JSON.stringify(args)); assert.ok(re.test(r.body.refused), r.body.refused);
+    assert.ok(!io.log.some(l => l[0] === "update"), "nothing written for " + JSON.stringify(args).slice(0, 60));
+    assert.strictEqual(io.store["duet_writes/" + RID(rid)].ok, false, "the refusal is audited");
+  }
+  const io = fakeIo({ docs: DOCS() });
+  const b = await run({ requestId: RID(++rid), action: "punch.addRooms", args: { jobId: BARE, floor: "upper", names: ["Office"] } }, io);
+  assert.strictEqual(b.status, 400); assert.ok(/legacy flat list/.test(b.body.refused)); assert.ok(!io.log.some(l => l[0] === "update"));
+  const gone = await run({ requestId: RID(++rid), action: "punch.addRooms", args: { jobId: GONE, floor: "upper", names: ["Office"] } }, io);
+  assert.strictEqual(gone.status, 400); assert.ok(/archived/.test(gone.body.refused));
+});
+await ok("addRooms + punchLevelsOff: a level the job took off is refused with how to bring it back; another level still adds; an all-three list (bad write) counts as none off, the app's levelsOff rule", async () => {
+  const io = fakeIo({ docs: DOCS({ punchLevelsOff: ["basement"] }) });
+  const r = await call(io, "punch.addRooms", { floor: "basement", names: ["Theater"] });
+  assert.strictEqual(r.status, 400); assert.ok(/Basement taken off its punch lists/.test(r.body.refused) && /\+ Basement/.test(r.body.refused), r.body.refused);
+  assert.ok(!io.log.some(l => l[0] === "update"));
+  const ok2 = await call(io, "punch.addRooms", { floor: "main", names: ["Theater"] });
+  assert.strictEqual(ok2.status, 200, JSON.stringify(ok2.body)); assert.deepStrictEqual(ok2.body.added, { rough: ["Theater"], finish: ["Theater"] });
+  assert.deepStrictEqual(PU.levelsOff({ punchLevelsOff: ["upper", "main", "basement"] }), []);
+  assert.deepStrictEqual(PU.levelsOff({ punchLevelsOff: ["upper", "upper", "garage"] }), ["upper"]);
+  const all3 = PU.planAddRooms({ floor: "upper", names: ["Loft"] }, jobCtx({ punchLevelsOff: ["upper", "main", "basement"] }));
+  assert.ok(!all3.refused, all3.refused);
+});
+await ok("addRooms: an idempotent replay answers the same without a second write; undo.apply refuses it (no hard delete of a room from Duet) and writes nothing", async () => {
+  const io = fakeIo({ docs: DOCS() });
+  const id = RID(++rid);
+  const r1 = await run({ requestId: id, action: "punch.addRooms", args: { jobId: FORTH, floor: "upper", names: ["Office"] } }, io);
+  assert.strictEqual(r1.status, 200);
+  const r2 = await run({ requestId: id, action: "punch.addRooms", args: { jobId: FORTH, floor: "upper", names: ["Office"] } }, io);
+  assert.strictEqual(r2.body.replayed, true); assert.strictEqual(io.log.filter(l => l[0] === "update").length, 1);
+  const u = await run({ requestId: RID(++rid), action: "undo.apply", args: { requestId: id } }, io);
+  assert.strictEqual(u.status, 400, JSON.stringify(u.body)); assert.ok(/punch room is a hard delete/.test(u.body.refused), u.body.refused);
+  assert.strictEqual(io.log.filter(l => l[0] === "update").length, 1, "the undo wrote nothing to the job");
+});
+await ok("handle: the eight actions exist and nothing like a delete / move / add-floor does; BUILD is the ship-6 SW version; api.js has exactly five .delete( and two tx.delete (the door's, ship 12); punch.js imports no Firebase", async () => {
+  assert.deepStrictEqual(api.PUNCH_ACTIONS, ["punch.setDone", "punch.add", "punch.assign", "punch.waiting", "punch.void", "punch.restore", "punch.editText", "punch.addRooms"]);
   assert.ok(api.PUNCH_ACTIONS.every(a => api.JOB_WRITE_ACTIONS.includes(a) && api.ACTIONS.includes(a)));
   assert.deepStrictEqual(api.JOB_ACTIONS, ["co.create", "co.edit", "co.setStatus", "co.convert", "rt.create", "rt.update", "job.setStatusUpdate"], "the ship-2 list is untouched");
   assert.ok(api.BUILD >= 605, "BUILD is at least the ship-6 SW version");

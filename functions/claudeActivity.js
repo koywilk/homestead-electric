@@ -29,7 +29,7 @@ const ACTION_LABEL = {
   "dailyUpdate.add": "Added a daily update",
   "job.setPeople": "Set the job's people",
   "punch.setDone": "Checked off punch", "punch.add": "Added a punch item", "punch.assign": "Assigned a punch item", "punch.waiting": "Marked a punch item waiting",
-  "punch.void": "Voided a punch item", "punch.restore": "Restored a punch item", "punch.editText": "Edited a punch item",
+  "punch.void": "Voided a punch item", "punch.restore": "Restored a punch item", "punch.editText": "Edited a punch item", "punch.addRooms": "Added punch rooms",
   "phase.setStatus": "Set a phase status", "phase.setStage": "Set the stage", "phase.setDates": "Set phase dates",
   "inspection.setResult": "Logged an inspection result", "inspection.items": "Logged inspection items", "inspection.createTrip": "Added an inspection trip",
   "qc.setStatus": "Set QC status", "prep.tick": "Ticked a prep item",

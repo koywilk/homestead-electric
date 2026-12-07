@@ -471,5 +471,69 @@ function planEditText(args, ctx) {
       materialNote: changed.some(k => k.startsWith("material")) ? "Material is noted on the item; the material card is not written from Duet yet — ship 8." : undefined, pushTo: [] } };
 }
 
-module.exports = { PHASES, BASE_FLOORS, MAT_SOURCES, HOTCHECK_PHASES, normFloor, normalizeTree, rebuildTree, floorKeysOf, floorLabel, punchOpen, ccRoomNameKey, ccRoomCleanName, adoptRooms, fanOutAddedRooms, locate, allIds, idMinter, punchStamp, toHtml,
-  planSetDone, planAdd, planAssign, planWaiting, planVoid, planRestore, planEditText };
+// ── 7. add EMPTY rooms (the FieldInk rooms sheet's Add) ──────────────────────
+// adoptCcRooms → ccRoomsAdoptPatch (App.js ~L1645 / ~L34470): each target tree
+// through adoptRooms with its OWN fresh ids (one room, one id per tree),
+// append-only, names already on that floor skipped by ccRoomNameKey; a tree
+// nothing was added to is left out of the patch. Targets are Rough + Finish
+// (ccRoomTargetKeys(false)) — Legacy QC is not written from here.
+// job.punchLevelsOff (src/punchLevels.js levelsOff, v725): a standard level
+// the job took off is hidden on every punch screen, so rooms there would be
+// invisible — refused, with how to bring the level back.
+// args: { jobId, floor: upper|main|basement, names: string[] (1..80) }.
+const MAX_ROOM_NAMES = 80, ROOM_NAME_MAX = 40;
+// levelsOff (src/punchLevels.js, a copy — functions can't import src/): only
+// standard keys, no repeats, never all three.
+function levelsOff(data) {
+  const raw = (Array.isArray(data && data.punchLevelsOff) ? data.punchLevelsOff : []).filter(k => BASE_FLOORS.includes(k));
+  const out = [...new Set(raw)];
+  return out.length >= BASE_FLOORS.length ? [] : out;
+}
+function planAddRooms(args, ctx) {
+  const a = args || {};
+  const g = jobGate(ctx.job); if (g) return g;
+  const data = ctx.job.data, name = data.name || "that job";
+  const floorKey = String(a.floor || "");
+  if (!BASE_FLOORS.includes(floorKey)) return refuse(`floor must be one of ${BASE_FLOORS.join(", ")} — FieldInk rooms go on the standard levels only (an extra floor's key is the app's). Nothing was written.`);
+  const label = FLOOR_LABELS[floorKey];
+  if (levelsOff(data).includes(floorKey)) return refuse(`${name} has the ${label} taken off its punch lists, so rooms added there wouldn't show — put the level back in the app first (+ ${label} beside + Add Floor / Area). Nothing was written.`);
+  if (!Array.isArray(a.names)) return refuse("names must be a list of room names.");
+  if (!a.names.length) return refuse("names is empty — give at least one room name.");
+  if (a.names.length > MAX_ROOM_NAMES) return refuse(`At most ${MAX_ROOM_NAMES} room names per call (got ${a.names.length}). Nothing was written.`);
+  const cleaned = [], seen = new Set();
+  for (const n of a.names) {
+    if (n != null && typeof n !== "string" && typeof n !== "number") return refuse("Every room name must be text.");
+    const nm = ccRoomCleanName(n).slice(0, ROOM_NAME_MAX).trim();
+    const k = ccRoomNameKey(nm);
+    if (!nm || seen.has(k)) continue;
+    seen.add(k); cleaned.push(nm);
+  }
+  if (!cleaned.length) return refuse("No room names left after cleaning (all blank). Nothing was written.");
+  const targets = ccRoomTargetKeys(false);
+  const phaseOf = { roughPunch: "rough", finishPunch: "finish" };
+  for (const key of targets) {
+    const t = data[key];
+    if (t != null && !isObj(t)) return refuse(`${name}'s ${phaseOf[key]} punch is still a legacy flat list the app can't show or edit — open the job in the app first. Nothing was written.`);
+  }
+  const mint = idMinter(Date.parse(ctx.nowIso), data);
+  const fields = {}, before = {}, after = {}, added = {};
+  for (const key of targets) {
+    const prev = data[key];
+    const next = adoptRooms(prev, floorKey, cleaned, mint);
+    added[phaseOf[key]] = [];
+    if (next === prev) continue;
+    const prevIds = new Set(normFloor(isObj(prev) ? prev[floorKey] : undefined).rooms.map(r => r && r.id).filter(id => id != null).map(String));
+    const fresh = normFloor(next[floorKey]).rooms.filter(r => r && !prevIds.has(String(r.id)));
+    fields[key] = next;
+    before[key] = null;
+    after[key] = { floor: floorKey, roomsAdded: fresh.map(r => ({ id: r.id, name: r.name })) };
+    added[phaseOf[key]] = fresh.map(r => r.name);
+  }
+  const onBoth = cleaned.filter(nm => targets.every(key => !added[phaseOf[key]].some(x => ccRoomNameKey(x) === ccRoomNameKey(nm))));
+  if (!Object.keys(fields).length) return refuse(`Every name is already on both the Rough and Finish punch on ${name}'s ${label} (${cleaned.slice(0, 12).join(", ")}${cleaned.length > 12 ? ", …" : ""}). Nothing was written.`);
+  return { fields, before, after,
+    result: { floor: floorKey, floorLabel: label, added, skipped: onBoth, pushTo: [] } };
+}
+
+module.exports = { PHASES, BASE_FLOORS, MAT_SOURCES, HOTCHECK_PHASES, normFloor, normalizeTree, rebuildTree, floorKeysOf, floorLabel, punchOpen, ccRoomNameKey, ccRoomCleanName, adoptRooms, fanOutAddedRooms, locate, allIds, idMinter, punchStamp, toHtml, levelsOff,
+  planSetDone, planAdd, planAssign, planWaiting, planVoid, planRestore, planEditText, planAddRooms };

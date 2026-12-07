@@ -539,7 +539,7 @@ await ok("handle: stage, inspection (fail → failedAgain → trip), QC fail →
 await ok("handle: the eight actions exist, nothing like a delete does (job.archive became a real action in ship 9 — its own reversible shape); BUILD is 606; the ship-6 and ship-2 lists are untouched; api.js has exactly five .delete( and two tx.delete (the door's, ship 12); stages.js is pure", async () => {
   assert.deepStrictEqual(api.STAGE_ACTIONS, ["phase.setStatus", "phase.setStage", "inspection.setResult", "inspection.items", "inspection.createTrip", "qc.setStatus", "prep.tick", "phase.setDates"]);
   assert.ok(api.STAGE_ACTIONS.every(a => api.JOB_WRITE_ACTIONS.includes(a) && api.ACTIONS.includes(a)));
-  assert.deepStrictEqual(api.PUNCH_ACTIONS, ["punch.setDone", "punch.add", "punch.assign", "punch.waiting", "punch.void", "punch.restore", "punch.editText"]);
+  assert.deepStrictEqual(api.PUNCH_ACTIONS, ["punch.setDone", "punch.add", "punch.assign", "punch.waiting", "punch.void", "punch.restore", "punch.editText", "punch.addRooms"]);
   assert.deepStrictEqual(api.JOB_ACTIONS, ["co.create", "co.edit", "co.setStatus", "co.convert", "rt.create", "rt.update", "job.setStatusUpdate"]);
   assert.ok(api.BUILD >= 606, "BUILD at least 606 (ship 8 bumped it to 607)");
   for (const a of ["job.delete", "job.create", "job.unarchive", "inspection.deleteItem", "inspection.clearAttempts", "prep.override", "phase.setMode"]) {   // job.setField became a real action in ship 11 (fieldPolicy.js allowlist)

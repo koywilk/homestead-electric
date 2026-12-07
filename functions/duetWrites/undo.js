@@ -25,7 +25,7 @@
 //            the app's soft delete; a note line → cleared to ""; a crew team →
 //            removed; a roster name → removed / re-added; an imported job or a
 //            building → archived (Duet's reversible shape). No take-back
-//            exists for: a question, a daily update, a punch item on a phase
+//            exists for: a question, a daily update, a punch item (or empty rooms, punch.addRooms) on a phase
 //            tree (mark it done), a material card (mark it ordered / picked up), a CO → trip
 //            conversion, an Upcoming row, a project, a removed team → refused
 //            with the reason.
@@ -83,6 +83,7 @@ const NO_TAKE_BACK = {
   "question.add": "the app has no take-back for a question — answer it, mark it done (cc_answer_question) or leave it.",
   "dailyUpdate.add": "the app has no edit or take-back for a daily update (its delete is a hard removal, which Duet never does) — add a correcting update.",
   "punch.add": "the app's only removal of a punch item is a hard delete, which Duet never does — mark it done (cc_punch_done) or leave it; a room it made stays.",
+  "punch.addRooms": "the app's only removal of a punch room is a hard delete, which Duet never does — the empty rooms stay; remove one in the app if it shouldn't be there.",
   "material.addCard": "the app's only take-back for a material card is removing it, which Duet never does — tick it ordered / picked up (cc_tick_material_card) or leave it.",
   "co.convert": "a CO → return trip conversion has no take-back in the app — mark the trip complete (cc_update_return_trip) and set the CO's status as needed (cc_set_co_status).",
   "upcoming.add": "the Upcoming pipeline has no remove from Duet — take the row off in the app.",

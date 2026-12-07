@@ -286,7 +286,7 @@ const AUDIT = "duet_writes";
 const QUESTION_ACTIONS = ["question.add", "question.answer", "question.reopen"];
 const NOTE_ACTIONS = ["note.add", "note.addLine", "note.editLine", "note.archive", "note.delete", "dailyUpdate.add"];
 const PEOPLE_ACTIONS = ["job.setPeople"];
-const PUNCH_ACTIONS = ["punch.setDone", "punch.add", "punch.assign", "punch.waiting", "punch.void", "punch.restore", "punch.editText"];
+const PUNCH_ACTIONS = ["punch.setDone", "punch.add", "punch.assign", "punch.waiting", "punch.void", "punch.restore", "punch.editText", "punch.addRooms"];   // addRooms: EMPTY FieldInk rooms onto Rough + Finish (the rooms sheet's Add)
 const RT_PUNCH_ACTIONS = ["rtPunch.add", "rtPunch.setDone", "rtPunch.waiting", "rtPunch.editText"];   // a return trip's own punch list (tripPunch.js): ONE jobWrite() on data.returnTrips
 const STAGE_ACTIONS = ["phase.setStatus", "phase.setStage", "inspection.setResult", "inspection.items", "inspection.createTrip", "qc.setStatus", "prep.tick", "phase.setDates"];
 const JOB_ACTIONS = ["co.create", "co.edit", "co.setStatus", "co.convert", "rt.create", "rt.update", "job.setStatusUpdate"];
@@ -514,6 +514,10 @@ function planJobAction(action, args, ctx) {
       case "punch.void": return PU.planVoid(args, c);
       case "punch.restore": return PU.planRestore(args, c);
       case "punch.editText": return PU.planEditText(args, c);
+      // The FieldInk rooms sheet's Add (ccRoomsAdoptPatch): EMPTY rooms appended to one
+      // standard floor of roughPunch + finishPunch, fresh ids per tree, a tree with
+      // nothing new left out. Audit: per tree {floor, roomsAdded:[{id, name}]}, before null.
+      case "punch.addRooms": return PU.planAddRooms(args, c);
       // ── A return trip's own punch list ─────────────────────────────────────
       // data.returnTrips written back whole with ONE trip's punch array changed
       // (the trip card's upd(t.id, {punch})). rtPunch.add: a batch appended in
