@@ -34515,7 +34515,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
     u(patch);
     const n = Object.keys(added).reduce((t, k) => t + added[k].length, 0);
     if (n) showToast(`Added ${n} FieldInk room${n === 1 ? "" : "s"} to the punch list`);
-  }, [ccRoomsInbox, job.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ccRoomsInbox, job.id]);
   // Add: ONE u() patch built from jobRef.current (ccRoomsAdoptPatch) — append-only.
   const adoptCcRooms = (floorKey, names) => {
     const prev = jobRef.current;
