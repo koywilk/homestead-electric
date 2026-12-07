@@ -29790,6 +29790,29 @@ async function linkQuoteFolderFirst(jobId) {
   }
 }
 
+// v733 (Koy, 2026-12-06: Perkes was converted on the dashboard and had no Drive
+// folder): the dashboard's "Make it job #N" / "Merge into job #N" links the quote's
+// plan-intake folder by itself. saveJob is debounced, so wait until the job (with its
+// Simpro #) is on the server, then make the same linkQuoteFolder call the Drive
+// section's button makes. Link only: it never makes a new folder (residential
+// stopped auto-creating them), never replaces a folder already on the job.
+async function linkQuoteFolderWhenSaved(jobId, tries = 12) {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const s = await getDocFromServer(doc(db, "jobs", jobId));
+      if (s.exists() && String((s.data().data || {}).simproNo || "").trim()) break;
+    } catch (e) { /* offline or not there yet: wait and look again */ }
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  try {
+    const r = await httpsCallable(functions, "linkQuoteFolder")({ jobId });
+    return (r && r.data) || {};
+  } catch (e) {
+    console.warn("[HE] linkQuoteFolder after convert skipped:", e?.message || e);
+    return { linked: false, error: e?.message || String(e) };
+  }
+}
+
 async function runDriveChain(jobId, by) {
   const linked = await linkQuoteFolderFirst(jobId);
   const mk = httpsCallable(functions, "createJobDriveFolder");
@@ -69111,8 +69134,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-06 · App SW version: v732
+**Last manifest update:** 2026-12-07 · App SW version: v733
 ---
+
+- **Dashboard quote to job links the quote's Drive folder by itself** · 'in-flight 2026-12-07' · 'SW v733' · 'linkQuoteFolderWhenSaved' · 'linkUpcomingQuote' · Koy, 2026-12-06 (1484 Perkes Residence - Springville, converted on the dashboard, no Drive folder): *"what changes the job folder from the quote to the job in google drive?"*, then *"Yes, build it"* to the dashboard's convert linking the folder. **Make it job #N** and **Merge into job #N** (From Simpro: quotes to close out) now, once the job is on the server with its Simpro # (saveJob is debounced, so it waits), call the existing 'linkQuoteFolder' callable, the same one the Drive section's button calls first: Simpro's ConvertedFrom gives the quote, its plan-intake folder is renamed "#<job> - <name>" and moved out of _Quotes (same folder id) and stamped on the job only if the job has no folder. Merge skips a job that already has a folder. Link only: no new folder is made when there's no quote folder (residential stopped auto-creating them); a toast says so and points to Create Drive folder. Guide 'dashboard.html'. **Deploy:** hosting only. **Why it won't lose data:** the same server call the job card's button already makes; its transaction never replaces a folder already on a job; nothing is deleted or duplicated.
 
 - **The job card's status update follows the newest GC note, Talked to GC or GC request; any entry can be set as the status** · 'in-flight 2026-12-06' · 'SW v732' · 'withGcStatus' · 'statusFromEntry' · 'isStatusOf' · 'UpPanel setStatus' · Koy, 2026-12-06: *"I feel like the most recent note or contact with GC should be the job status. What do you think? Or at least the option to set as the job status"* · *"im meaning the status update on the job cards"* · *"Build it"*. In the one GC request and notes panel (job card and dashboard, 'UpPanel' with 'isJob'), saving a GC request, Talked to GC or Add note also sets 'statusUpdate' to that entry with its local date ("12/6 · Talked to GC: …", "12/6 · GC request: …", a note as itself), 'statusUpdateBy' who saved it, 'statusUpdateAt' now, and appends to 'statusUpdateHistory' (last 50) the way the card's own status editor does ('src/upcomingModel.js' 'withGcStatus' / 'statusFromEntry'). Every live entry but change lines has **Set as status** (admins, foremen and jr. foremen on the card; admins outside Foreman view on the dashboard); the entry that is the status reads **Status update** ('isStatusOf', by text). A typed status stays until the next GC note. Checked with GC / Not needed right now, change lines and archived entries never set it. Upcoming board rows (not jobs) have no status update and are unchanged. Lead meeting prep reads 'statusUpdate' as before (plain text). No Status Update push for these (Koy, Dec 6: *"Typed only"*): the patch also sets 'statusUpdateAuto' to the same text, and 'onJobUpdate' (functions/index.js) skips the push while 'statusUpdateAuto' equals the new 'statusUpdate'; a typed status (different text) or clearing one pushes as before. Tests 'scripts/upcoming-model-test.js' (+9). Guides 'jobinfo.html', 'dashboard.html'. **Deploy:** hosting and 'Deploy-functions: onJobUpdate'. **Why it won't lose data:** the status update keeps its history (old text, who, when) on every change; no stage, rough / finish status, start or Simpro field is written; one patch through the app's own save; the one new field, 'statusUpdateAuto', only decides the push.
 
@@ -83197,6 +83222,7 @@ function App() {
     if (!u) { toast.error("That row isn't on Upcoming any more."); return; }
     const title = String(u.name || "").trim();
     let jobName = x.jobName || "";
+    let linkFolderJobId = "";   // v733: the job whose quote folder gets linked once it's saved
     if (x.out === "converted") {
       const no = String(x.jobNo || "").replace(/^#/, "").trim();
       const appJob = allJobs.find(j => j && !j.archived && !j.deleted && j.type !== "quote" && String(j.simproNo || "").replace(/^#/, "").trim() === no) || null;
@@ -83207,7 +83233,8 @@ function App() {
       if (!ok) return;
       const plan = UpModel.linkPlan({ u, jobNo: no, jobName, quoteNo: x.quoteNo, appJob, by });
       if (appJob) { jobName = appJob.name || jobName; if (Object.keys(plan.patch).length) updateJob({ ...appJob, ...plan.patch }, plan.patch); }
-      else { const j = stampDivision(blankJob()); Object.assign(j, plan.create); jobName = j.name; setAllJobs(js => [j, ...js]); saveJob(j); }
+      else { const j = stampDivision(blankJob()); Object.assign(j, plan.create); jobName = j.name; setAllJobs(js => [j, ...js]); saveJob(j); linkFolderJobId = j.id; }
+      if (appJob && !String(appJob.driveFolderId || "").trim()) linkFolderJobId = appJob.id;
       if (simproCandidates.some(c => String(c.simproId) === no)) {
         try { await setDoc(doc(db, "settings", "simproCandidates"), { candidates: simproCandidates.filter(c => String(c.simproId) !== no), updated_at: new Date().toISOString() }, { merge: true }); }
         catch (e) { console.error("[HE] link quote: inbox update failed", e); }
@@ -83215,6 +83242,15 @@ function App() {
     } else {
       const ok = await showConfirm({ title: `Move ${title} to closed?`, message: `Simpro archived quote #${x.quoteNo}: ${x.reason || "lost"}. It leaves Upcoming and stays on the closed list.`, confirmLabel: "Move to closed", cancelLabel: "Cancel" });
       if (!ok) return;
+    }
+    // v733: link the quote's Drive folder (renamed "#<job> - <name>", same folder) in the background.
+    if (linkFolderJobId) {
+      const no = String(x.jobNo || "").replace(/^#/, "").trim();
+      linkQuoteFolderWhenSaved(linkFolderJobId).then(r => {
+        if (r.linked) toast.success(`Job #${no}: linked its Drive folder "${r.folderName || "from the quote"}"`);
+        else if (r.why === "has another folder") toast.info(`Job #${no} already has a Drive folder, so the quote's folder was left as is`);
+        else if (!r.alreadyLinked && !r.mode) toast.info(`Job #${no}: no quote folder found in Drive. Use Create Drive folder on the job card.`);
+      }).catch(() => {});
     }
     const entry = UpModel.closedEntry({ u, out: x.out, quoteNo: x.quoteNo, jobNo: x.jobNo || "", jobName, reason: x.reason || "", by });
     const next = upcoming.filter(r => r && r.id !== u.id), closed = [entry, ...upcomingClosed].slice(0, 300);

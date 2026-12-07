@@ -1,5 +1,21 @@
 [
  {
+  "v": 733,
+  "heads": [
+   {
+    "h": "NEW (OFFICE)",
+    "first": "**Quote folders follow the job.** When you tap Make it job or Merge into job on the dashboard's quotes to close out, the job now gets the quote's Google Drive folder linked by itself, renamed with the"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW (OFFICE)",
+    "t": "Quote folders follow the job",
+    "d": "When you tap Make it job or Merge into job on the dashboard's quotes to close out, the job now gets the quote's Google Drive folder linked by itself, renamed with the job number. No new folder is made"
+   }
+  ]
+ },
+ {
   "v": 732,
   "heads": [
    {
@@ -540,67 +556,6 @@
     "h": "OFFICE (CREW CALENDAR)",
     "t": "Fixed: booking messages name both Jameses in full",
     "d": "(James Livingston, James Coleman Christen)."
-   }
-  ]
- },
- {
-  "v": 699,
-  "heads": [
-   {
-    "h": "REMOVED OR CHANGED",
-    "first": "**Highlight, Lowlight and Training no longer fill themselves.** They start empty for you to type into. Koy picks Training topics from the latest app updates."
-   }
-  ],
-  "items": [
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "Meetings tab",
-    "d": "New in the top bar, right after My Day. Crew, leads and jr. foremen see the Wednesday Lead Meeting. Foremen also see the Foreman Meeting. Type into any section, press Enter, and it's on the list with "
-   },
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "The job tags itself",
-    "d": "Put the job number or a name like \"Shaikh\" in the line and the job shows under it. Tap the × if it picked the wrong one."
-   },
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "+ Meeting button",
-    "d": "Bottom right on every screen. Pick the meeting and the section, type, add a photo. If a job card is open, it starts on that job."
-   },
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "Check it off",
-    "d": "Tick the box next to an item when it's handled and it goes away. Undo shows for a few seconds if you tapped the wrong one. Action items take who and when, and Send to My Day."
-   },
-   {
-    "h": "EVERYONE (RESI AND COMMERCIAL)",
-    "t": "No dollar figures",
-    "d": "A line with a dollar amount won't add. Margin %, hours and days are fine."
-   },
-   {
-    "h": "FOREMEN, JR. FOREMEN AND LEADS",
-    "t": "My Jobs is on My Day now",
-    "d": "The My Jobs button in the top bar is gone. Open My Day and tap My jobs: same jobs, margin %, hours, Job costs and Reports. Your My Jobs home-screen icon now opens My Day."
-   },
-   {
-    "h": "FOREMEN, JR. FOREMEN AND LEADS",
-    "t": "Meetings this week",
-    "d": "A card on My Day shows the meetings you're on and how many items are open. Tap Open to go straight there."
-   },
-   {
-    "h": "REMOVED OR CHANGED",
-    "t": "Highlight, Lowlight and Training no longer fill themselves",
-    "d": "They start empty for you to type into. Koy picks Training topics from the latest app updates."
-   },
-   {
-    "h": "REMOVED OR CHANGED",
-    "t": "Team check is gone from the Foreman Meeting",
-    "d": "Use Notes."
-   },
-   {
-    "h": "REMOVED OR CHANGED",
-    "t": "Last week's action items no longer carry over",
-    "d": "Nothing needs carrying: an item stays until someone checks it off."
    }
   ]
  }
