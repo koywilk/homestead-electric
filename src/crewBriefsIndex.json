@@ -1,5 +1,26 @@
 [
  {
+  "v": 754,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**Trainings on the meetings.** The office can put a training on a meeting. It shows on the meeting with an **Open the training** link."
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "Trainings on the meetings",
+    "d": "The office can put a training on a meeting. It shows on the meeting with an Open the training link."
+   },
+   {
+    "h": "NEW",
+    "t": "Clock in and out training",
+    "d": "A step by step guide to clocking in and out in Command Center. It's still a test with Keegan only, so keep clocking in Simpro."
+   }
+  ]
+ },
+ {
   "v": 753,
   "heads": [],
   "items": [
@@ -640,30 +661,5 @@
   "v": 721,
   "heads": [],
   "items": []
- },
- {
-  "v": 720,
-  "heads": [
-   {
-    "h": "NEW (everyone)",
-    "first": "**A \"Reload\" bar if the app ever loses its connection to the job data.** If you see a dark bar at the bottom that says \"This tab stopped syncing,\" tap Reload. Anything you typed after the bar showed u"
-   },
-   {
-    "h": "CHANGED (office)",
-    "first": "**Admin: \"Restore from Local Backup\" will usually say \"No backup found.\"** That local copy was never complete. Use Download Backup instead."
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW (everyone)",
-    "t": "A \"Reload\" bar if the app ever loses its connection to the job data",
-    "d": "If you see a dark bar at the bottom that says \"This tab stopped syncing,\" tap Reload. Anything you typed after the bar showed up may not have saved, so check your last change after it reloads."
-   },
-   {
-    "h": "CHANGED (office)",
-    "t": "Admin: \"Restore from Local Backup\" will usually say \"No backup found.\"",
-    "d": "That local copy was never complete. Use Download Backup instead."
-   }
-  ]
  }
 ]

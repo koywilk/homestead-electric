@@ -119,7 +119,7 @@ function itemsAt(items, kind, ymd) {
   const ms = (x) => { const v = Date.parse(x || ""); return Number.isFinite(v) ? v : NaN; };
   const keep = (it, state) => ({ id: it.id, sec: it.sec, text: it.text || "", state, jobId: it.jobId || "", jobNo: it.jobNo || "", jobName: it.jobName || "",
     who: it.who || "", due: it.due || "", photos: Array.isArray(it.photos) ? it.photos : [], by: it.by || "", at: it.at || "",
-    doneBy: state === "done" ? (it.doneBy || "") : "", doneAt: state === "done" ? (it.doneAt || "") : "", sentAt: it.sentAt || "", pick: it.pick || "" });
+    doneBy: state === "done" ? (it.doneBy || "") : "", doneAt: state === "done" ? (it.doneAt || "") : "", sentAt: it.sentAt || "", pick: it.pick || "", ...(it.link ? { link: it.link } : {}) });
   const open = [], done = [];
   (items || []).forEach(it => {
     if (!it || it.kind !== kind) return;
@@ -247,6 +247,16 @@ function cleanPhoto(p, user, nowIso) {
 }
 const dateOk = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
 // A new item. job: the jobs/<id> record the server read (or null); never the caller's words for it.
+// A training's link: a plain https address (no user:password@), at most 500 characters. Anything else → "".
+function cleanLink(v) {
+  const raw = String(v == null ? "" : v).trim();
+  if (!raw || raw.length > 500 || /\s/.test(raw)) return "";
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:" || u.username || u.password || !/\./.test(u.hostname)) return "";
+    return u.href;
+  } catch (_) { return ""; }
+}
 function planAdd(data, user, job, nowIso) {
   const role = roleOf(user);
   const kind = String((data && data.kind) || "");
@@ -265,10 +275,15 @@ function planAdd(data, user, job, nowIso) {
   const who = line(data && data.who, 80);
   const pick = data && data.pick ? safeKey(data.pick) : "";
   if (pick && role !== "admin") return { refused: "Only admins pick training items." };
+  // v754 (Koy 2026-12-08: "make it so I can add these trainings to meetings"): a training from the dashboard's
+  // Trainings tab rides along as its link. https only, admins only (a link on a page the crew opens).
+  const link = data && data.link ? cleanLink(data.link) : "";
+  if (data && data.link && !link) return { refused: "That link has to start with https://" };
+  if (link && role !== "admin") return { refused: "Only admins add training links." };
   const item = {
     id, kind, sec, text, status: "open",
     jobId: job ? String(job.id) : "", jobNo: job ? String(job.simproNo || "").replace(/^#/, "") : "", jobName: job ? line(job.name, 120) : "",
-    who, due, photos, pick, via: data && data.via ? safeKey(data.via).slice(0, 20) : "",
+    who, due, photos, pick, ...(link ? { link } : {}), via: data && data.via ? safeKey(data.via).slice(0, 20) : "",
     forWeek: weekFor(kind, Date.parse(nowIso)),
     by: String(user.name || ""), byId: String(user.id || ""), at: nowIso, updatedAt: nowIso,
   };
@@ -398,5 +413,5 @@ function importPlan(kind, recs, nowIso) {
   return out.filter(it => kind === "strategy" || !isMoney(it.text));
 }
 
-module.exports = { cutoverMs, lastHeld, itemsAt, buildSnapshot, viewSnapshot, CUTOVER, denverParts, meetingOfWeek, weekFor, forWeekOf, addDays, DONE_DAYS, KINDS, LABEL, MAX_TEXT, MAX_PHOTOS, ITEM_ID, MONEY_MSG, DEFAULT_LAYOUT, HIDDEN_FOR, roleOf, kindsFor, canSee, isMoney,
+module.exports = { cleanLink, cutoverMs, lastHeld, itemsAt, buildSnapshot, viewSnapshot, CUTOVER, denverParts, meetingOfWeek, weekFor, forWeekOf, addDays, DONE_DAYS, KINDS, LABEL, MAX_TEXT, MAX_PHOTOS, ITEM_ID, MONEY_MSG, DEFAULT_LAYOUT, HIDDEN_FOR, roleOf, kindsFor, canSee, isMoney,
   layoutFor, planLayout, cleanPhoto, planAdd, planUpdate, isOwner, viewItems, importPlan, safeKey };

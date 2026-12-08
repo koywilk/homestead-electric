@@ -1,0 +1,132 @@
+<!doctype html>
+<!--
+  Homestead Electric · training: Clock in and out (test). SW v754, 2026-12-08.
+  Koy: "I want to make one for clocking in and out in CC". Listed on the dashboard's Trainings tab (src/Trainings.js,
+  t_clockin). Pictures are the real Clock in cards (src/ClockIn.js) with sample data, in clock-in/.
+  Keep it matching the app: any change to the Clock in cards updates this page in the same ship.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Clock in and out (test) · Homestead Electric training</title>
+<style>
+  :root{--bg:#F4F6F8;--card:#fff;--line:#E1E4E9;--ink:#1B1F24;--dim:#5E6670;--blue:#2F5BD9;--navy:#14213D;--soft:#EAF0FC;--softline:#C7D5F5}
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:16px;line-height:1.55;-webkit-text-size-adjust:100%;padding:20px 16px 64px}
+  .wrap{max-width:760px;margin:0 auto}
+  .kick{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:700}
+  h1{font-size:30px;line-height:1.15;margin:4px 0 8px;color:var(--navy)}
+  .lead{color:var(--dim);margin:0 0 16px}
+  .test{background:var(--soft);border:1px solid var(--softline);border-radius:14px;padding:14px 16px;margin:0 0 22px}
+  .test b{color:var(--navy)}
+  nav{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin:0 0 26px}
+  nav ol{margin:6px 0 0;padding-left:22px}
+  nav a{color:var(--blue);text-decoration:none;font-weight:600}
+  h2{font-size:22px;color:var(--navy);margin:34px 0 10px;padding-top:6px;border-top:2px solid var(--line)}
+  .step{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px;display:grid;gap:12px}
+  .step h3{margin:0;font-size:18px;display:flex;gap:10px;align-items:baseline}
+  .num{flex:none;width:28px;height:28px;border-radius:50%;background:var(--blue);color:#fff;font-size:14px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;transform:translateY(-2px)}
+  .step p{margin:0}
+  .step ul{margin:0;padding-left:20px}
+  .shot{display:block;max-width:100%;width:400px;border-radius:12px;border:1px solid var(--line);box-shadow:0 2px 10px rgba(20,33,61,.08);background:#fff}
+  .tip{font-size:14.5px;color:var(--navy);background:var(--soft);border-radius:10px;padding:8px 12px}
+  .foot{margin-top:34px;font-size:13px;color:var(--dim)}
+  b.btn{display:inline-block;background:var(--soft);color:var(--blue);border-radius:6px;padding:0 6px}
+</style>
+</head>
+<body><div class="wrap">
+  <div class="kick">Homestead Electric · Command Center training</div>
+  <h1>Clock in and out</h1>
+  <p class="lead">How to clock on, put your time on the right job, and clock off in Command Center. Part 1 is for the crew, part 2 for the office.</p>
+  <div class="test"><b>This is a test with Keegan only.</b> Only testers see the Clock in card on My Day. Nothing here goes to Simpro or payroll yet, so <b>keep clocking in Simpro too</b> until the office says otherwise.</div>
+  <nav><b>What's in here</b>
+    <ol>
+      <li><a href="#crew">Crew: clock on, work, clock off</a></li>
+      <li><a href="#fix">Crew: fix a job's times</a></li>
+      <li><a href="#week">Crew: your week and Send to Justin</a></li>
+      <li><a href="#office">Office: check, fix and approve</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="crew">1. Crew: clock on, work, clock off</h2>
+  <div class="step"><h3><span class="num">1</span>Clock on when you start your day</h3>
+    <p>Open Command Center. The <b>Clock in</b> card sits at the top of <b>My Day</b>. Tap <b class="btn">Clock on</b>. That's your start of day. It doesn't put you on a job yet.</p>
+    <img class="shot" src="clock-in/01-clock-on.png" alt="The Clock in card with the Clock on button" loading="lazy">
+  </div>
+  <div class="step"><h3><span class="num">2</span>Pick your job</h3>
+    <p>Jobs booked for you today in Simpro show first, with their start time. Not there? Search by job name or number in the box, or scroll <b>All jobs</b>. Tap <b class="btn">Pick ›</b>.</p>
+    <p>Not on a job? Use <b>Shop</b>, <b>Store run</b>, <b>Training</b> or <b>Meeting</b> instead.</p>
+    <img class="shot" src="clock-in/02-pick-job.png" alt="Booked for you today and All jobs, each with Pick" loading="lazy">
+  </div>
+  <div class="step"><h3><span class="num">3</span>Check the cost center, then Start work</h3>
+    <p>The cost centers come straight from the job in Simpro. The one you're booked on is already picked. Change it if you're doing other work, like a change order, then tap <b class="btn">Start work</b>.</p>
+    <img class="shot" src="clock-in/03-cost-center.png" alt="Cost center picker with Start work" loading="lazy">
+    <p class="tip">Pick the cost center the work really belongs to. Change order work goes on the change order's cost center.</p>
+  </div>
+  <div class="step"><h3><span class="num">4</span>While you work</h3>
+    <p>The card shows the job, the cost center and how long you've been on it.</p>
+    <img class="shot" src="clock-in/04-working.png" alt="Working timer with Pause for lunch and Stop" loading="lazy">
+  </div>
+  <div class="step"><h3><span class="num">5</span>Lunch</h3>
+    <p>Tap <b class="btn">Pause for lunch</b>. When you're back, tap <b class="btn">Back to work</b>. Lunch comes off your hours on its own.</p>
+    <img class="shot" src="clock-in/05-lunch.png" alt="Paused for lunch with Back to work" loading="lazy">
+  </div>
+  <div class="step"><h3><span class="num">6</span>Done with the job, or switching jobs</h3>
+    <p>Tap <b class="btn">Stop</b>. Add a work note if you want (what you got done), then <b class="btn">Stop and save</b>.</p>
+    <p>Going to another job? After you stop, pick the next job the same way as step 2.</p>
+    <img class="shot" src="clock-in/06-stop-note.png" alt="Work note and Stop and save" loading="lazy">
+  </div>
+  <div class="step"><h3><span class="num">7</span>Clock off at the end of the day</h3>
+    <p>Tap <b class="btn">Clock off</b>. If some time between clock on and clock off isn't on anything (5 minutes or more), the app shows the gaps and asks what they were:</p>
+    <ul>
+      <li><b>Record all as</b>: pick a job or Shop, Store run and so on, then <b class="btn">Record and clock off</b>.</li>
+      <li><b>Don't clock off</b>: go back and fix it first.</li>
+      <li><b>Clock off anyway</b>: leave the gaps as they are.</li>
+    </ul>
+    <img class="shot" src="clock-in/08-gaps.png" alt="Gap check when clocking off" loading="lazy">
+    <p>Clocked off by mistake? Tap <b class="btn">Undo clock off</b> on the card.</p>
+    <img class="shot" src="clock-in/11-done.png" alt="Clocked off with Undo clock off" loading="lazy">
+  </div>
+
+  <h2 id="fix">2. Crew: fix a job's times</h2>
+  <div class="step"><h3><span class="num">8</span>Today's jobs are listed under the card</h3>
+    <p>Each job you stopped shows its times, cost center and hours. Tap <b class="btn">Edit</b> to fix one.</p>
+    <img class="shot" src="clock-in/07-day.png" alt="Today's job blocks, each with Edit" loading="lazy">
+  </div>
+  <div class="step"><h3><span class="num">9</span>Change the times, the job or the cost center</h3>
+    <p>Change <b>Start</b> and <b>End</b>, tap <b class="btn">Change job</b> if you were on the wrong job, or pick another cost center. Then <b class="btn">Save</b>.</p>
+    <img class="shot" src="clock-in/09-edit.png" alt="Edit a job block: start, end, job, cost center" loading="lazy">
+    <p class="tip">A job's times have to stay between your clock on and clock off, and can't overlap another job. Only the office can change your clock on or clock off.</p>
+  </div>
+
+  <h2 id="week">3. Crew: your week and Send to Justin</h2>
+  <div class="step"><h3><span class="num">10</span>Check your week</h3>
+    <p>Tap <b>This week</b> at the bottom of the card. You'll see your hours each day next to what you were booked for in Simpro. Hours past 40 show at 1.5x.</p>
+    <p>At the end of the week tap <b class="btn">Send week to Justin</b>. The card shows when it's sent and when it's approved.</p>
+    <img class="shot" src="clock-in/10-week.png" alt="This week with hours per day and Send week to Justin" loading="lazy">
+  </div>
+
+  <h2 id="office">4. Office: check, fix and approve</h2>
+  <div class="step"><h3><span class="num">11</span>The Clock-in test card</h3>
+    <p>Admins see <b>Clock-in test</b> on My Day. Tap <b>Show</b>. Use <b>‹</b> and <b>›</b> to move between weeks. Each tester shows every day: clock on and off, each job with its cost center and note, lunch, gaps, and the week's hours.</p>
+    <img class="shot" src="clock-in/12-office.png" alt="Office view of a tester's week" loading="lazy">
+  </div>
+  <div class="step"><h3><span class="num">12</span>Fix a day, with a why</h3>
+    <p>Tap <b class="btn">Edit</b> next to a clock on, a clock off or any job. Change it, add a <b>why</b> (for example "forgot to clock off"), and <b class="btn">Save</b>. On a job you can also <b>Delete</b> it.</p>
+    <img class="shot" src="clock-in/13-office-edit.png" alt="Office editing a clock off time with a why" loading="lazy">
+    <p>Every change is kept under <b>Changes</b> on that day, with who made it, when and why. The tester sees that the office changed their day.</p>
+  </div>
+  <div class="step"><h3><span class="num">13</span>Delete a whole day</h3>
+    <p>Tap <b>Delete day</b> next to the day. It asks once and takes off clock on, clock off and every job. The change log stays.</p>
+    <img class="shot" src="clock-in/15-delete-day.png" alt="Delete this whole day, with a why" loading="lazy">
+  </div>
+  <div class="step"><h3><span class="num">14</span>Approve the week, and pick testers</h3>
+    <p>Once a tester sends their week, tap <b class="btn">Approve week</b>. Under <b>Testers</b>, pick someone in <b>Add a tester</b> and tap <b class="btn">Add</b>; tap <b>×</b> to take someone off. Only testers see the Clock in card.</p>
+    <img class="shot" src="clock-in/16-testers.png" alt="Approve week and the Testers list" loading="lazy">
+  </div>
+
+  <div class="foot">Pictures use sample jobs and a sample tester. Command Center v754, December 2026.</div>
+</div></body>
+</html>

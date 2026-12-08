@@ -1,7 +1,7 @@
 // BUILD_v9_FIXED
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment, Component, createContext, useContext } from "react";
 import { YearReviewMyDay, CrewStats } from "./YearReview";   // v719 Year in Review + Crew stats
-import { TrainingsTab } from "./Trainings";   // v752 dashboard Trainings tab (Koy 2026-12-08)
+import { TrainingsTab, mergeTrainings, trainingIsPrivate, trainingHref, PRIVATE_NOTE as TRAINING_PRIVATE_NOTE, MEETING_AUDIENCE } from "./Trainings";   // v752 dashboard Trainings tab (Koy 2026-12-08); v754 add to meetings
 import { ClockInMyDay, ClockInAdmin } from "./ClockIn";   // v747 clock in / out TEST (Keegan; Koy 2026-12-08)
 import { createPortal } from "react-dom";
 import { Analytics } from "@vercel/analytics/react";
@@ -55612,6 +55612,8 @@ function MtgItem({ it, jobs, needs, people, isAdmin, me, meId, onOpenJob, onDone
             {it.kind !== "strategy" && ScrambleToLead.isMoney(edit) ? <span className="mi-err">{MTG_MONEY_MSG}</span> : null}
           </div>
         ) : <div className="mi-txt">{it.text}</div>}
+        {it.link && /^https:\/\//i.test(it.link) ? <div><a className="mi-link" href={it.link} target="_blank" rel="noopener noreferrer">Open the training <span aria-hidden="true">↗</span></a>
+          {trainingIsPrivate(it.link) ? <small className="mi-priv">{TRAINING_PRIVATE_NOTE}</small> : null}</div> : null}
         <div className="mi-sub">
           {it.jobId ? (job ? <button type="button" className="mi-job" onClick={() => onOpenJob && onOpenJob(job)}>{mtgJobLabel(job)}</button> : <span className="mi-job">{it.jobNo ? "#" + it.jobNo + " " : ""}{it.jobName}</span>) : null}
           <small>{MeetingModel.firstOf(it.by) || "Someone"}{when ? " · " + when : ""}{it.imported ? " · from the old page" : ""}</small>
@@ -55793,9 +55795,46 @@ const MTG_ITEMS_CSS = `
   .mi-pick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--cline,rgba(27,33,45,.08));font-size:13px}
   .mi-pick small{display:block;color:var(--cdim,#5D6571);font-size:12px}
   .mi-pick .on{font-size:12px;font-weight:700;color:${OD_B}}
+  .mi-pick small.priv{color:#14213D;font-weight:600}
+  .mi-link{display:inline-flex;align-items:center;gap:4px;margin-top:4px;font-size:13.5px;font-weight:700;color:${OD_B};text-decoration:none;min-height:32px}
+  .mi-link:hover{text-decoration:underline}
+  .mi-priv{display:block;font-size:12px;color:var(--cdim,#5D6571)}
   @media (max-width:560px){.mi-in{grid-template-columns:minmax(0,1fr) auto}.mi-in .mi-add{grid-column:1 / -1}}
   @media (max-width:820px){.mi-undo{bottom:calc(96px + env(safe-area-inset-bottom,0px))}}
 `;
+// v754: a training from the Trainings tab as a meeting item: its name and line, its link, pick tr_<id> (admins only).
+const mtgTrainingPick = (t) => "tr_" + String((t && t.id) || "").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+const mtgAddTraining = (t, kind, sec) => mtgStore.act("add", { id: mtgNewId(), kind, sec,
+  text: `Training: ${t.title}${t.desc ? ". " + String(t.desc).replace(/\.$/, "") + "." : ""}`.slice(0, 600), link: trainingHref(t.url), pick: mtgTrainingPick(t) });
+const loadTrainings = () => getDoc(doc(db, "settings", "trainings")).then(x => (x.exists() ? x.data() : null));
+// The dashboard's Trainings tab, with Add to a meeting (the meetings list from meetingsApi).
+function OdTrainings({ identity }) {
+  const st = useMtgStore(identity);
+  const me = (identity && identity.name) || "";
+  return <TrainingsTab who={me} load={loadTrainings}
+    save={(list, removed) => setDoc(doc(db, "settings", "trainings"), { list, removed: removed || [], updated_at: new Date().toISOString(), updatedBy: me })}
+    meetings={st.loaded && !st.err && st.role === "admin" ? st : null}
+    onAddToMeeting={mtgAddTraining}/>;
+}
+// v754: on a meeting's Training section, admins pick from the Trainings tab too.
+function MtgTrainingTabPicks({ st, kind, sec }) {
+  const [list, setList] = useState(null);
+  const [busy, setBusy] = useState("");
+  useEffect(() => { let live = true; loadTrainings().then(d => { if (live) setList(mergeTrainings(d)); }, () => { if (live) setList(mergeTrainings(null)); }); return () => { live = false; }; }, []);
+  if (!list || !list.length) return null;
+  const on = new Set((st.items || []).filter(it => it && it.kind === kind && it.pick && it.status === "open").map(it => it.pick));
+  const add = async (t) => { setBusy(t.id); try { await mtgAddTraining(t, kind, sec); } catch (e) { showToast((e && e.message) || "Didn't add."); } setBusy(""); };
+  return (
+    <details className="mi-picks">
+      <summary>Pick from the Trainings tab ({list.length})</summary>
+      {list.map(t => { const priv = trainingIsPrivate(t.url);
+        return <div className="mi-pick" key={t.id}>
+          <div><b>{t.title}</b><small>{t.desc}{t.who ? " · For: " + t.who : ""}</small>
+            <small className={priv ? "priv" : ""}>{priv ? `${TRAINING_PRIVATE_NOTE} The ${MEETING_AUDIENCE[kind] || "people at this meeting"} can't open it yet.` : "Anyone with the link can open it."}</small></div>
+          {on.has(mtgTrainingPick(t)) ? <span className="on">On the meeting</span> : <button type="button" className="mt-btn ghost" disabled={busy === t.id} onClick={() => add(t)}>{busy === t.id ? "Adding…" : "Add"}</button>}
+        </div>; })}
+    </details>);
+}
 // Admins' Training pick list: the newest crew-facing lines from the crew briefs (10–15); Add puts one on the meeting.
 function MtgTrainingPicks({ st, kind }) {
   const picks = useMemo(() => MeetingModel.trainingPicks(CrewBriefsIndex, 15), []);
@@ -56722,6 +56761,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
             {kind === "foreman" && sec === "team" ? <div className="mt-src">This week's notes on the team: morale, wins and problems. Type "#1291" to tie one to a job.</div> : null}
             {typedNew && !SNAP ? <div className="mt-src">{sec === "nextsteps" ? "Type an action item, then pick who and when and send it to their My Day." : "Type a line and press Enter. It stays until someone checks it off. A job tags itself from the words; + Photo on any item."}</div> : null}
             {NEW && kind === "lead" && sec === "training" && isAdminM ? <MtgTrainingPicks st={st} kind={kind}/> : null}
+            {NEW && isAdminM && (sec === "training" || /training/i.test(String(label || ""))) ? <MtgTrainingTabPicks st={st} kind={kind} sec={sec}/> : null}
             {costsSec ? <div className="mt-src">The Job Costs page in its foreman view, the same numbers the dashboard shows: percentages and hours, no dollars. + Note under a job adds a line to this week's meeting; Hide takes it off this list.</div> : null}
             {kind === "foreman" && sec === "guys" ? <div className="mt-src">Each foreman's crew from Settings › Team. A line on how each is doing this week.</div> : null}
             {kind === "lead" && sec === "crewout" ? <div className="mt-src">Field crew time off in the next six weeks, approved and asked for.</div> : null}
@@ -59540,9 +59580,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     main = <OdSheets identity={identity} mine={isKoy} asTab/>;
   } else if (tab === "trainings") {
     // v752: every training in one list; admins add or remove them (settings/trainings).
-    main = <TrainingsTab who={(identity && identity.name) || ""}
-      load={() => getDoc(doc(db, "settings", "trainings")).then(x => (x.exists() ? x.data() : null))}
-      save={(list) => setDoc(doc(db, "settings", "trainings"), { list, updated_at: new Date().toISOString(), updatedBy: (identity && identity.name) || "" })}/>;
+    // v754: each training can go on a meeting (Koy 2026-12-08: "make it so I can add these trainings to meetings").
+    main = <OdTrainings identity={identity}/>;
   } else if (tab === "meetings") {
     // v648: the Weekly Scramble (OdMeetings above). Full width, like Job Costs.
     main = <OdMeetings jobs={jobs} needs={needs} upcoming={upcoming} users={users} identity={identity} flags={claudeWork} onOpenJob={openJob} onGoTab={pickTab} money={!fview}/>;
@@ -69623,9 +69662,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-08 · App SW version: v753
+**Last manifest update:** 2026-12-08 · App SW version: v754
 ---
 
+- **Trainings go on meetings, and a clock in / out training in the app** · 'built 2026-12-08' · 'SW v754' · 'OdTrainings' · 'MtgTrainingTabPicks' · 'mtgAddTraining' · 'public/trainings/clock-in.html' · 'meeting_items.link' · Koy, 2026-12-08: *"Now make it so I can add these trainings to meetings, and also I want to make one for clocking in and out in CC"*. **Trainings tab:** each training has **Add to a meeting**: the meetings the admin sees, each with the section it lands in (its Training section, else Notes; General on the Scramble), who sees that meeting and whether they can open the link; **Add** puts it on the meeting coming up; the row says which meetings it's on. Each training says whether anyone with the link can open it or it's a private claude.ai page (only Koy and whoever he shares it with). **Meetings:** a Training section (any meeting, or a section with Training in its name) gets **Pick from the Trainings tab** under the app-update picks (admins); an item that carries a training shows **Open the training ↗** and, for a private claude.ai page, a line saying so. **Server:** 'meetingsApi' add takes 'link' (plain https only, no user:password, 500 characters, admins only; saved on the item and on past-week copies). **Clock in and out (test):** a step by step training at '/trainings/clock-in.html' (crew: clock on, pick the job and cost center, lunch, stop, switch jobs, clock off and the gap check, fix a job block, the week and Send to Justin; office: the Clock-in test card, fixing a day with a why, Delete day, Approve week, testers), pictures of the real screens with sample data, marked as a test with Keegan only. It's a built-in training: it shows on the Trainings tab even on a saved list until someone removes it ('settings/trainings.removed'). Test 'scripts/meeting-items-test.js' (links). Guides 'meetings.html', 'dashboard.html'. **Deploy:** hosting and 'Deploy-functions: meetingsApi'. **Why it won't lose data:** one optional field on new meeting items; existing items, layouts and trainings are only read; the Trainings list gains a 'removed' list on its next save.
 - **FieldInk crew links know each person's jobs: Command Center sends who runs, leads or crews each job** · 'built 2026-12-08' · 'SW v753' · 'crewJobsByName' · 'publishCcCrewJobs' · 'cccrewjobs/index' · Koy, 2026-12-08: *"those are not all trevers jobs.... he should have section of just his jobs i thought"*, then *"Build it"*. When the jobs list and the team list are loaded, the app writes field-ink 'cccrewjobs/index' = '{ byName: { "<lower name>": [jobId] } }': a person's live jobs are the ones they run (foreman) or lead, plus their foreman's jobs when the Crew Board puts them under a foreman (same rule as My Day). Job ids and employee names only. Hash-gated, so an unchanged list writes nothing. FieldInk's /crew list (v842) puts these under **My jobs**. **Why it won't lose data:** one extra write to the separate field-ink project's new 'cccrewjobs' doc; no Command Center doc, field, loader or rule changes.
 - **Dashboard Trainings tab: every training in one list, admins add or remove** · 'built 2026-12-08' · 'SW v752' · 'TrainingsTab' · 'src/Trainings.js' · 'settings/trainings' · Koy, 2026-12-08: *"make a new trainings tab i think."* A Trainings section in the dashboard sidebar (admins; hidden from foremen like Claude and Sheets): each training's name, one line on what it's for, who it's for, and its link (opens in a new tab). Starts with six: Builder training, Contractor live link tutorial, GC portal tutorial, Crew markup guide, Admin dashboard tutorial, Foreman dashboard tutorial (claude.ai pages, which open only for whoever Koy shares them with). **+ Add training** (name, line, who, https link) and **Remove** (asks once) save to 'settings/trainings' { list, updated_at, updatedBy }, so new trainings need no update; until the first save the six show. A search box appears past six. Guide dashboard.html. Deploy: hosting ('Deploy-functions: none'). **Why it won't lose data:** one new settings doc; no job, user or function change.
 - **My Day's From Claude section folds, and starts folded** · 'built 2026-12-08' · 'SW v751' · 'MyDayFromClaude' · 'mdc-tog' · Koy, 2026-12-08 (voice): *"can you make it so the Claude section of [My Day] folds and starts folding?"* The header (From Claude, the count, "N jobs · tap to open") is one button that opens and closes the cards; it starts closed every time My Day opens (not remembered). Answering, Show more and the My Day tab count work as before. Guide myday.html. Deploy: hosting only ('Deploy-functions: none'). **Why it won't lose data:** display only; no read, write or rules change.

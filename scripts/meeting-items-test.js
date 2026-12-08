@@ -47,6 +47,13 @@ const photo = { url: "https://firebasestorage.googleapis.com/v0/b/x/o/a.jpg", st
 a = add(crew, { text: "", photos: [photo, { url: "https://evil.example/a.jpg", storagePath: "jobs/_tasks/task-photos/mtg_lead/p2.jpg" }, { url: photo.url, storagePath: "other/p.jpg" }] });
 ok(a.item && a.item.photos.length === 1 && a.item.photos[0].by === "Seth Doe", "a photo alone is an item; only the app's own Storage photos under the meetings path are kept");
 ok(add(lead, { sec: "training", pick: "tp_696_x" }).refused && add(koy, { sec: "training", pick: "tp_696_x" }).item.pick === "tp_696_x", "only admins add Training picks");
+// v754: a training from the Trainings tab carries its link (admins, https only).
+a = add(koy, { sec: "training", pick: "tr_t_clockin", text: "Training: Clock in and out", link: "https://homestead-electric.web.app/trainings/clock-in.html" });
+ok(a.item && a.item.link === "https://homestead-electric.web.app/trainings/clock-in.html" && a.item.pick === "tr_t_clockin", "an admin adds a training with its link");
+ok(add(crew, { link: "https://claude.ai/artifact/abc" }).refused, "only admins add links");
+ok(add(koy, { link: "http://example.com/x" }).refused && add(koy, { link: "javascript:alert(1)" }).refused && add(koy, { link: "https://u:p@example.com/" }).refused, "a link must be plain https");
+ok(!("link" in add(koy, {}).item), "no link, no link field");
+ok(MI.itemsAt([{ ...a.item, at: "2026-12-07T00:00:00.000Z", forWeek: "2026-12-09" }], "lead", "2026-12-09").some(x => x.link === a.item.link), "a past week's copy keeps the link");
 
 // ── Check off, Undo, remove, edit ──
 const it = add(lead).item;
