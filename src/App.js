@@ -54749,6 +54749,7 @@ const STC_STATE = {
   ipunbooked: ["In progress, nobody booked", "#B0307A", "#fff"],
   est: ["Estimated date", "#A9B2BE", "#1C2029"],
   quote: ["Quote, estimated date", "#7DB8EA", "#1C2029"],
+  trip: ["Return trip", "#FFFFFF", "#1E4FAF"],   // v738: a dated return trip, one day, outlined
 };
 function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 6, division = "resi" }) {
   const [pull, setPull] = useState(null);
@@ -54811,6 +54812,8 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
         .stc .stc-bar.cont{border-top-left-radius:0;border-bottom-left-radius:0;margin-left:0}
         .stc .stc-bar.more{border-top-right-radius:0;border-bottom-right-radius:0;margin-right:0}
         .stc .stc-bar.q{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.7)}
+        .stc .stc-bar.trip{box-shadow:inset 0 0 0 1.5px #1E4FAF}
+        .stc .stc-rt{display:inline-block;margin-right:6px;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:800;line-height:15px;vertical-align:1px;background:#1E4FAF;color:#fff}
         .stc .stc-bar:focus-visible{outline:2px solid #1C2029;outline-offset:1px}
         .stc .stc-bar.on{box-shadow:0 0 0 2px #fff,0 0 0 4px #1C2029}
         .stc .stc-fri{grid-column:5;grid-row:1/-1;background:rgba(27,33,45,.045)}
@@ -54825,7 +54828,7 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
         @media (max-width:640px){.stc .stc-wh,.stc .stc-wb{grid-template-columns:repeat(4,minmax(0,1fr)) 18px}.stc .stc-wh .fri{font-size:0}.stc .stc-wb{background-size:calc((100% - 18px)/4) 100%}.stc .stc-bar{font-size:11px;padding:0 4px}}
       `}</style>
       <div className="stc-top">
-        <div className="stc-lg"><b>Key</b>{Object.entries(STC_STATE).map(([k, [l, c]]) => <span key={k}><i style={{ background: c }}/>{l}</span>)}
+        <div className="stc-lg"><b>Key</b>{Object.entries(STC_STATE).map(([k, [l, c]]) => <span key={k}><i style={{ background: c, boxShadow: k === "trip" ? "inset 0 0 0 1.5px #1E4FAF" : undefined }}/>{l}</span>)}
           <span><b className="stc-gc">GC 12/15</b>contractor asked for that date</span>
           <span><b className="stc-gc no">Not ready</b>contractor marked not ready</span>
           <span><b className="stc-ip" style={{ background: "#127A90", color: "#fff" }}>In progress</b>phase under way, runs from today</span></div>
@@ -54839,9 +54842,13 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
         {sched === undefined ? " Reading Simpro bookings…" : sched === null ? " Couldn't read Simpro bookings, so confirmed starts show red until it reads." : ""}</div>
       {it ? <div className="stc-det" role="status">
         <b>{label(it)} · {it.phase}</b>
+        {it.isTrip ? <>
+          <span>{it.scope || "Return trip"} · {dow(it.tripDate)} {md(it.tripDate)}{it.offDay ? ` (shown on ${dow(it.start)} ${md(it.start)})` : ""}</span>
+          <small>{it.booked ? `Booked in Simpro that day: ${it.who.slice(0, 5).join(", ")}` : it.assigned ? `Assigned to ${it.who[0]} · not booked in Simpro that day` : "Nobody assigned · not booked in Simpro that day"}</small>
+        </> : <>
         <span>{it.hours != null ? `${Math.round(it.hours)} h ÷ 40 = ${it.n} workday${it.n === 1 ? "" : "s"}` : "No hours yet, shown as 1 day"} · {dow(it.start)} {md(it.start)} → {dow(it.end)} {md(it.end)}</span>
         <small>{STC_STATE[it.state][0]}{it.state === "booked" && it.who.length ? `: ${it.who.slice(0, 5).join(", ")}${it.who.length > 5 ? ` +${it.who.length - 5}` : ""}` : ""} · {it.inProgress ? `${it.hoursSrc === "bid hours used up" ? "bid hours used up" : "hours left"}, from today` : it.hoursSrc}{it.isQuote ? " · quote" : ""}</small>
-        {it.gc ? <span className={"stc-gcl" + (it.gc.ready === "not_ready" ? " no" : "")}>{it.gc.ready === "not_ready" ? "Contractor NOT READY" : "Contractor request"}: wants us {odShort(new Date(it.gc.wantsOn + "T12:00:00"))}{it.gc.what ? ` · ${it.gc.what}` : ""}{it.gc.ready === "not_ready" && it.gc.pushback ? ` · pushing back: ${it.gc.pushback}` : ""}</span> : null}
+        {it.gc ? <span className={"stc-gcl" + (it.gc.ready === "not_ready" ? " no" : "")}>{it.gc.ready === "not_ready" ? "Contractor NOT READY" : "Contractor request"}: wants us {odShort(new Date(it.gc.wantsOn + "T12:00:00"))}{it.gc.what ? ` · ${it.gc.what}` : ""}{it.gc.ready === "not_ready" && it.gc.pushback ? ` · pushing back: ${it.gc.pushback}` : ""}</span> : null}</>}
         {job && onOpenJob ? <button type="button" onClick={() => onOpenJob(job)}>Open the job</button> : null}
       </div> : null}
       {cal.weeks.map((w, wi) => (
@@ -54856,15 +54863,16 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
                   style={{ gridColumn: `${sg.a + 1}/${sg.b + 2}`, gridRow: sg.lane + 1, background: STC_STATE[sg.it.state][1], color: STC_STATE[sg.it.state][2] }}
                   title={`${label(sg.it)} · ${sg.it.phase} · ${STC_STATE[sg.it.state][0]}${sg.it.gc ? ` · GC wants us ${odShort(new Date(sg.it.gc.wantsOn + "T12:00:00"))}${sg.it.gc.ready === "not_ready" ? ", NOT READY" : ""}` : ""}`} onClick={() => pick(sg.it)}>
                   {sg.it.gc && !sg.cont ? <span className={"stc-gc" + (sg.it.gc.ready === "not_ready" ? " no" : "")}>{sg.it.gc.ready === "not_ready" ? "Not ready" : `GC ${odShort(new Date(sg.it.gc.wantsOn + "T12:00:00"))}`}</span> : null}
-                  {sg.it.inProgress && !sg.cont ? <span className="stc-ip">In progress</span> : null}{label(sg.it)}</button>
+                  {sg.it.inProgress && !sg.cont ? <span className="stc-ip">In progress</span> : null}{sg.it.isTrip ? <span className="stc-rt">RT</span> : null}{label(sg.it)}</button>
               )) : <div className="stc-none">Nothing starting or running from a start this week</div>}
             </div>
           </div>
         </div>))}
       <div className="stc-foot">
-        {cal.passed.length ? <details><summary>{odPlural(cal.passed.length, "start")} with a date that passed, not started yet</summary>
-          <div>{cal.passed.map(x => <button type="button" key={x.key} onClick={() => pick(x)}>{label(x)} · {md(x.start)}</button>)}</div></details> : null}
+        {cal.passed.length ? <details><summary>{(() => { const t = cal.passed.filter(x => x.isTrip).length, j = cal.passed.length - t; return [j && `${odPlural(j, "start")} with a date that passed, not started yet`, t && `${odPlural(t, "return trip")} past its date, not done`].filter(Boolean).join(" · "); })()}</summary>
+          <div>{cal.passed.map(x => <button type="button" key={x.key} onClick={() => pick(x)}>{x.isTrip ? <span className="stc-rt">RT</span> : null}{label(x)} · {md(x.isTrip ? x.tripDate : x.start)}</button>)}</div></details> : null}
         {cal.noDate.length ? <span>{odPlural(cal.noDate.length, "job")} with no start date yet (on the Upcoming list)</span> : null}
+        {cal.tripsNoDate && cal.tripsNoDate.length ? <span>{odPlural(cal.tripsNoDate.length, "return trip")} with no date yet (on the Upcoming list)</span> : null}
         {cal.later ? <span>{odPlural(cal.later, "more start")} after these weeks</span> : null}
       </div>
     </div>);
@@ -57802,6 +57810,14 @@ function odDashCss() {
         .odash .od-table.upc .tr.qrow{background:rgba(125,184,234,.12);box-shadow:inset 3px 0 0 #7DB8EA}
         .odash .od-table.upc .tr.qrow.open{background:rgba(125,184,234,.2)}
         .odash .od-table small.qtag{display:inline-block;width:max-content;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#1C2029;background:#7DB8EA;border-radius:4px;padding:1px 6px;margin-bottom:3px}
+        .odash .od-table small.qtag.rt{background:#fff;color:#1E4FAF;box-shadow:inset 0 0 0 1.5px #1E4FAF}
+        .odash .od-table.upc .tr.rtrow{background:rgba(30,79,175,.05);box-shadow:inset 3px 0 0 #1E4FAF}
+        .odash .od-table.upc .up-grp{padding:14px 6px 4px;font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#1E4FAF;border-bottom:1px solid var(--cline)}
+        .odash .od-table.upc .up-grp.g0{color:#B4580A}.odash .od-table.upc .up-grp.g1{color:#5B6B84}.odash .od-table.upc .up-grp.g3{color:#2B2F3A}
+        .odash .od-table.upc .up-su{display:block;border-left:3px solid #1E4FAF;padding-left:7px}
+        .odash .od-table.upc .up-su b{display:block;font-size:12.5px;font-weight:700;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+        .odash .od-table.upc .up-su.dim{border-left-color:var(--cline)}
+        .odash .od-table.upc .up-lt{color:var(--cdim);margin-top:4px}
         .odash .od-table small.pill2.sig{background:#1E4FAF;color:#fff}
         .odash .od-table .red,.odash .vwrow .red{color:${OD_R};font-weight:700}
         .odash .od-table .tr.open{background:var(--o-soft)}
@@ -58768,11 +58784,16 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     // (writeJob → onUpdateJob) or the board row (onUpdateUpcoming, the board's own save). No sideways scroll.
     // The v702 foreman pick stays on board rows. Built in upModel (UpModel.buildUpcoming); this only draws it.
     const upM = upModel || { rows: [], done: [], verbalOff: [], pulledAt: "", errors: [] };
-    const upMine = (r) => { if (!foreman) return true; if (foreman === OD_NOFM) return !r.foreman; if (d.crewPick) return !!r.foreman && d.crewPick.people.some(n => sameName(n, r.foreman)); return !!r.foreman && sameName(r.foreman, foreman); };
+    // v738: a return trip goes with the person on it, else the job's foreman, so a crew still sees its unassigned trips.
+    const upMine = (r) => { const fm = r.kind === "rt" ? (r.foreman || r.jobForeman || "") : r.foreman; if (!foreman) return true; if (foreman === OD_NOFM) return !fm; if (d.crewPick) return !!fm && d.crewPick.people.some(n => sameName(n, fm)); return !!fm && sameName(fm, foreman); };
     const upAll = upM.rows.filter(upMine);
     const upF = UpModel.FILTERS.find(x => x[0] === upFilter) || UpModel.FILTERS[0];
-    const upList = upAll.filter(upF[2]);
-    const upNoFm = upAll.filter(r => !r.foreman);
+    // v738 (return trips with the other jobs, Koy 2026-12-07): the list keeps its date order inside four groups:
+    // date passed, started on hold, coming up, no date yet. A header names each group.
+    const upGroup = (r) => r.onHold ? 1 : !r.start ? 3 : r.passed ? 0 : 2;
+    const UP_GROUPS = ["Date passed", "Started, on hold", "Coming up", "Needs a date"];
+    const upList = upAll.filter(upF[2]).map((r, i) => ({ r, i, g: upGroup(r) })).sort((a, b) => a.g - b.g || a.i - b.i).map(x => x.r);
+    const upNoFm = upAll.filter(r => !r.foreman && r.kind !== "rt");
     const upFor = (name) => mode === "commercial" ? 0 : upM.rows.filter(r => r.foreman && sameName(r.foreman, name)).length;
     const upLabel = (r) => r.no ? `#${r.no} · ${r.name}` : r.name || "this job";
     const setUpFm = (r, fm) => {
@@ -58958,11 +58979,12 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           <div className="full"><button type="button" className="up-add on" onClick={saveUpForm}>Save to Upcoming</button><small>Saves to the Upcoming board in the app, same as its + Add.</small></div>
         </div>}
         <div className="od-table upc up2">
-          <div className="tr hd"><span className="c th">Job</span><span className="c th">Coming up</span><span className="c th">Hours left</span><span className="c th">Foreman</span><span className="c th">Contractor</span><span className="c th">Last touched</span></div>
-          {upList.map(r => { const open = upOpen === r.key, kd = UP_KIND[r.kind] || UP_KIND.out; return (
+          <div className="tr hd"><span className="c th">Job</span><span className="c th">Coming up</span><span className="c th">Hours left</span><span className="c th">Foreman</span><span className="c th">Contractor</span><span className="c th">Status update</span></div>
+          {upList.map((r, ri) => { const open = upOpen === r.key, kd = UP_KIND[r.kind] || UP_KIND.out, g = upGroup(r), gHead = ri === 0 || upGroup(upList[ri - 1]) !== g; return (
             <Fragment key={r.key}>
-              <div className={"tr" + (r.isQuote ? " qrow" : "") + (r.gcRequest ? (r.gcRequest.ready === "not_ready" ? " gcno" : " gcreq") : "") + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => tapUp(r)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapUp(r); } }}>
-                <span className="c nm">{r.gcRequest ? <small className={"gctag" + (r.gcRequest.ready === "not_ready" ? " no" : "")}>{r.gcRequest.ready === "not_ready" ? "Contractor: NOT READY" : `Contractor wants us ${r.wantsOn ? odShort(r.wantsOn) : ""}`}</small> : null}{r.isQuote ? <small className="qtag">Quote</small> : null}<b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.name || "Untitled"}</b>
+              {gHead ? <div className={"up-grp g" + g}>{UP_GROUPS[g]}</div> : null}
+              <div className={"tr" + (r.isQuote ? " qrow" : "") + (r.kind === "rt" ? " rtrow" : "") + (r.gcRequest ? (r.gcRequest.ready === "not_ready" ? " gcno" : " gcreq") : "") + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => tapUp(r)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapUp(r); } }}>
+                <span className="c nm">{r.gcRequest ? <small className={"gctag" + (r.gcRequest.ready === "not_ready" ? " no" : "")}>{r.gcRequest.ready === "not_ready" ? "Contractor: NOT READY" : `Contractor wants us ${r.wantsOn ? odShort(r.wantsOn) : ""}`}</small> : null}{r.isQuote ? <small className="qtag">Quote</small> : null}{r.kind === "rt" ? <small className="qtag rt">Return trip{r.tripNo ? " " + r.tripNo : ""}</small> : null}<b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.name || "Untitled"}</b>
                   <small>{[r.gc, r.fromQuote && `from quote #${r.fromQuote}`, r.src === "simpro" && "in Simpro, not on the board yet"].filter(Boolean).join(" · ")}</small>
                   <small className={"pill2 " + kd[1]}>{kd[0]}</small></span>
                 <span className="c">{upComing(r)}</span>
@@ -58972,10 +58994,12 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                       <option value="">No foreman</option>
                       {upOpts(r.foreman).map(n => <option key={n} value={n}>{n}</option>)}
                     </select>
-                  : (r.foreman ? <b>{r.foreman}</b> : <span className="nofm">No foreman</span>)}
+                  : (r.foreman ? <b>{r.foreman}</b> : <span className="nofm">{r.kind === "rt" ? "Nobody assigned" : "No foreman"}</span>)}
                   {r.booked ? <small>{r.booked}</small> : null}</span>
                 <span className="c">{upGc(r)}</span>
-                <span className="c">{r.last && r.last.date ? <>{odShort(r.last.date)}<small>{r.last.what}</small></> : <span className="dim">—</span>}
+                <span className="c">{r.status ? <span className="up-su"><b>{r.status.text}</b><small>{[r.status.at ? odShort(r.status.at) : "", r.status.by ? odFirst(r.status.by) : "", r.status.src === "notes" ? "board note" : ""].filter(Boolean).join(" · ")}</small></span>
+                    : r.kind === "rt" ? <span className="up-su dim"><small>{r.material ? "Material: " + r.material : "No material on the trip yet"}</small></span> : <span className="dim up-su0">No status update</span>}
+                  {r.last && r.last.date ? <small className="up-lt">Last touched {odShort(r.last.date)}{r.last.what ? " · " + r.last.what.toLowerCase() : ""}</small> : null}
                   {r.stale ? <small className="pill2 stale" title="No GC update or check in 4+ weeks. Worth a look.">{r.quiet == null ? "No GC check yet" : `No GC check ${Math.floor(r.quiet / 7)} wks`}</small> : null}
                   {r.stale && gcCheckOk(r) ? <span className="up-gcchk" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                     <button type="button" onClick={() => gcCheck(r, "check")}>Checked with GC</button>
@@ -59236,7 +59260,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       {/* v727 (Friday strategy meeting, Dec 4): the start calendar, every job on its confirmed or estimated start day. The
           dated items (inspections, QC walks, Matterport, return trips) stay in the lists below and the old day grid folds away. */}
       {mode !== "commercial" ? <div className="od-white od-pad">
-        <div className="od-ct">Start calendar<small>every job on its start day · navy confirmed and booked in Simpro · charcoal confirmed, nobody booked · gray estimated · red Not ready</small></div>
+        <div className="od-ct">Start calendar<small>every job on its start day · navy confirmed and booked in Simpro · charcoal confirmed, nobody booked · gray estimated · red Not ready · outlined RT a return trip on its day</small></div>
         <OdStartCal jobs={allJobs || jobs} upcoming={upcoming} onOpenJob={openJob} weeks={6}/>
       </div> : null}
       <details className="od-white od-pad od-daygrid"><summary className="od-ct">Inspections, QC walks, Matterport and return trips by day<small>the old day grid</small></summary>
@@ -69193,8 +69217,15 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-07 · App SW version: v733
+**Last manifest update:** 2026-12-07 · App SW version: v736
 ---
+
+- **Dashboard Jobs: return trips with the other jobs, and each job's status update** · 'in-flight 2026-12-08' · 'SW v738' · 'upcomingModel.statusOf' · 'startCal tripsNoDate' · 'up-grp' · Koy, 2026-12-07: *"Where do return trips and stuff show up on the job tab of the dashboard that shows when they need to be scheduled"*, *"return trips need to be visible with all the other jobs because return trips are something that needs to be scheduled too. like a little job"*, then *"i think we need the status up date easily visible from this page"* and *"go ahead and deploy those two"* (mock-up claude.ai/artifact/7ZBUs3cp2pijCjBikdYs6z). **Upcoming list** (/dashboard › Jobs, under the jobs table): rows keep their date order inside four headed groups, **Date passed**, **Started, on hold**, **Coming up**, **Needs a date**. Return trip rows get a **Return trip N** tag and a light blue band; their Foreman column shows the person on the trip itself or **Nobody assigned** (the job's foreman still decides which crew filter shows the trip; trips no longer count as "No foreman" jobs). The last column is now **Status update**: the job card's status update ('statusUpdate', with 'statusUpdateAt' and 'statusUpdateBy'), or on an Upcoming board row with none, its notes and last follow-up (marked board note); a trip shows its material or "No material on the trip yet". Last touched and the GC check pills stay under it. **Start calendar** (Jobs › Calendar, Weekly Scramble and Forecast folds, strategy meeting): a return trip with a date is a one-day outlined bar with an **RT** badge on that day (a Fri/Sat/Sun trip sits on the next Monday, its own date in the detail); tapping it shows the trip's work, date and who Simpro has booked that day or who it's assigned to. A trip whose date passed joins the passed list ("N return trips past their date, not done"); trips with no date or only a schedule-by date are counted under the calendar. Tests: scripts/start-cal-test.js (trip cases), scripts/upcoming-model-test.js. Guide dashboard.html. **Why it won't lose data:** display only: reads fields the job card and board already save; no write, loader, rule or function changed.
+- **FieldInk rooms: only real rooms land by themselves** · 'in-flight 2026-12-07' · 'SW v736' · 'ccRoomGeneric' · 'zoned' · Koy, 2026-12-07 (1484 Perkes Residence - Springville, right after v735): *"why are things like ice maker and clothes steamer getting pulled into the room names? Those aren't on the room list at all"* and *"all the rooms (001007, etc.) got pulled into the Command Center rooms"*. v735 auto-added every ticked offer, which included generic names (ROOM 10, "1", QTY 2) and old FieldInk room codes named after a note beside their loads (Clothes steamer, Ice maker in garage). Now ccRoomsAutoPatch adds only offers whose ccrooms record says 'zoned: true' (a room drawn in FieldInk's Rooms tool carries the name; FieldInk v832 sends it) and whose name is not generic (CC_ROOM_GENERIC_RE: room n, a bare number, QTY n). Generic names also start unticked on the FieldInk rooms sheet. A doc from an older FieldInk build (no zoned) adds nothing by itself. Why it can't lose data: it only narrows what the v735 auto-add appends; nothing is removed or renamed.
+
+- **FieldInk rooms land on the punch list by themselves** · 'in-flight 2026-12-07' · 'SW v735' · 'ccRoomsAutoPatch' · 'ccRoomsAuto' · Koy, 2026-12-07 (fieldink-helpers): *"We really need to make pushing the rooms to Command Center easier because I can never remember where it is"*. When a job's ccrooms doc (sent by FieldInk v831 on its own after rooms change) has rooms the punch list lacks, opening the job adds them as empty rooms on Rough and Finish for each floor, through the same ccRoomOffers / ccRoomPendingNames / ccRoomsAdoptPatch the FieldInk rooms button uses (ticked offers only, append-only, skips names already there, skips levels removed with Remove level, skips archived and commercial jobs). 'job.ccRoomsAuto[floor]' remembers every name key it has handled so a room Koy deletes is never added back. A toast says how many were added. The FieldInk rooms (N) button stays for leftovers (unticked offers). SOP rough.html / finish.html updated. Why it can't lose data: it only appends empty rooms through the existing adopt patch and one new memory field; nothing is renamed, moved or removed.
+
+- **Plan intake watches Simpro: new files on every active residential job and open quote are copied into its Drive folder, and new plan PDFs are sorted into MOST UPDATED with the older version moved to ARCHIVE (preview first)** · 'in-flight 2026-12-07' · 'functions only, no app change' · 'processWatch' · 'watchJob' · 'watchQuote' · 'queueSimproPdfs' · 'simpro_pdf' · 'currentListing' · 'archiveOld' · 'planIntakeState/simproWatch' · 'planIntakeState/config.simproWatch' · 'scripts/planintake-sim.js' scenario 17 · Koy, 2026-12-06: *"does plan intake check simpro for new plans as well?"* then *"Add Simpro to it"*; 2026-12-07: *"they could go to both as long as if it goes to most updated it archives the old version if its the same plan"* and *"deploy both when youre finished"*. **Before:** the watcher copied new Simpro attachments only for quotes it tracked from a calendar walk or an emailed plan (and the job each became), and stopped 180 days after the folder was made; jobs imported straight into Command Center got their Simpro files once, at Create Drive folder. **Now (planIntakeWatcher, every 30 min, each item every 2 h):** every app job that is residential, not archived or deleted, has a Simpro # and a Drive folder, and every open residential Simpro quote (any age: the file sits on the quote, so the number is exact and the 180-day email cutoff doesn't apply) is watched. One Simpro list call per item (columns give name, folder, size, DateAdded). **Where copies land:** the folder's own Simpro mirror: SIMPRO/ in plan-intake folders, or the folder root when the v413 import already mirrored Simpro's folders there, so each job has one Simpro copy; name dedupe looks in both layouts, md5 across the whole tree backs it up, and Simpro file ids are kept in a ledger. **Quotes:** the first look records the quote's files (no folder made); the first new file makes the usual _Quotes/Quote #N folder (or adopts the app quote's) and hands it to normal quote tracking, which copies everything and queues only the new files. Walk-tracked quotes no longer stop at 180 days: they stop when the quote closes or merges, or when the converted job is archived in the app; ones that aged out are watched again. **MOST UPDATED:** each new plan PDF (not take-offs; a job's first look only files added in the last 14 days) is queued as 'simpro_pdf' for the Plan Intake Routine, which reads it, picks the category, rev and date, and decides 'file' into the job or quote it sits on in Simpro (any other number is refused). The Simpro mirror keeps its copy; MOST UPDATED gets its own. A file whose exact bytes are already in MOST UPDATED is skipped. **Archive the old version (every filing, emailed or Simpro):** the Routine sees what MOST UPDATED holds ('current' on the item, 'api.mjs current job N', 'currentfile' to open one) and adds 'replaces' only when the new file is the same document for the same house (same category, same set and sheet numbers), a later rev or date, and covers everything the old one did (a partial reissue archives nothing). The function checks every 'replaces' id is in that MOST UPDATED before anything moves, then moves each old file into the job's ARCHIVE (never deleted) and logs it. **Pull from Simpro** now also counts what is under SIMPRO/, so it can't drop a second copy at the top of a plan-intake folder. **Rollout:** 'planIntakeState/config.simproWatch' = missing or 'dry' (preview: one Claude-tab finding per job, "Preview, not done yet: Simpro watch would copy N files … N PDFs would be sorted into MOST UPDATED", nothing copied or queued) → 'live' → 'off'. Runbook 'scripts/plan-routine/RUNBOOK.md' (simpro_pdf, archive rule) and 'api.mjs' ('current', 'currentfile'). Deploy-functions: planIntakeWatcher,planRoutineApi,pullJobDocsToDrive. **Why it won't lose data:** Simpro stays read-only; Drive is create, upload, copy and move only (no delete, trash or overwrite: the sim's Drive has no working delete); the archive is a move of a file the API confirmed is in that job's MOST UPDATED, checked before any move; no job write beyond plan intake's existing folder link; preview mode writes only findings and plan-intake state.
 
 - **Dashboard quote to job links the quote's Drive folder by itself** · 'in-flight 2026-12-07' · 'SW v733' · 'linkQuoteFolderWhenSaved' · 'linkUpcomingQuote' · Koy, 2026-12-06 (1484 Perkes Residence - Springville, converted on the dashboard, no Drive folder): *"what changes the job folder from the quote to the job in google drive?"*, then *"Yes, build it"* to the dashboard's convert linking the folder. **Make it job #N** and **Merge into job #N** (From Simpro: quotes to close out) now, once the job is on the server with its Simpro # (saveJob is debounced, so it waits), call the existing 'linkQuoteFolder' callable, the same one the Drive section's button calls first: Simpro's ConvertedFrom gives the quote, its plan-intake folder is renamed "#<job> - <name>" and moved out of _Quotes (same folder id) and stamped on the job only if the job has no folder. Merge skips a job that already has a folder. Link only: no new folder is made when there's no quote folder (residential stopped auto-creating them); a toast says so and points to Create Drive folder. Guide 'dashboard.html'. **Deploy:** hosting only. **Why it won't lose data:** the same server call the job card's button already makes; its transaction never replaces a folder already on a job; nothing is deleted or duplicated.
 

@@ -9,7 +9,9 @@
 //   ipbooked = in progress, booked in Simpro (teal)          │ its own color
 //   ipunbooked = in progress, nobody booked (magenta)        ┘
 // No auto-schedule: only real dates. Rows come from upcomingModel.buildUpcoming (board rows, Simpro verbal
-// quotes, the app's not-started phases, quick jobs); return trips and on-hold phases are left off.
+// quotes, the app's not-started phases, quick jobs); on-hold phases are left off. v738 (Koy 2026-12-07: "return
+// trips need to be visible with all the other jobs ... like a little job"): a return trip with a date is a one-day
+// bar on that day (state trip); one with no date, or only a schedule-by date, is counted in tripsNoDate.
 //
 // Pure, CommonJS, no requires. App.js imports it; scripts/start-cal-test.js drives this exact file.
 "use strict";
@@ -83,9 +85,23 @@ function buildStartCal(input) {
   const { rows = [], phaseHours = {}, bookings = {}, now = new Date(), weeks = 6, startWk = 0, isHoliday = null } = input || {};
   const mon0 = addDays(mondayOf(now), 7 * startWk), end = addDays(mon0, 7 * weeks);
   const todayIso = ymd(now);
-  const items = [], passed = [], noDate = [];
+  const items = [], passed = [], noDate = [], tripsNoDate = [];
   (rows || []).forEach(r => {
-    if (!r || r.kind === "rt" || r.onHold) return;
+    if (!r || r.onHold) return;
+    if (r.kind === "rt") {
+      if (!r.start || r.byOnly) { tripsNoDate.push(r); return; }
+      // A trip keeps its own day; one set on a Fri/Sat/Sun sits on the next Monday, marked so (the grid is Mon–Thu).
+      const d0 = day0(r.start), off = !isMonThu(d0), days = off ? workdays(d0, 1, isHoliday) : [d0];
+      if (!days.length) return;
+      const b = (r.no && bookings && bookings[r.no] && bookings[r.no][ymd(d0)]) || null;
+      const who = b && Array.isArray(b.who) && b.who.length ? b.who.slice() : r.foreman ? [r.foreman] : [];
+      const it = { key: r.key, row: r, no: r.no || "", name: r.name || "", phase: "Return trip" + (r.tripNo ? " " + r.tripNo : ""), inProgress: false, gc: null,
+        start: days[0], end: days[0], days, n: 1, hours: null, hoursSrc: "return trip", state: "trip", who, booked: !!b, assigned: !!r.foreman,
+        tripDate: d0, offDay: off, scope: r.scope || "", confirmed: true, isQuote: false, isTrip: true };
+      if (ymd(d0) < todayIso) { passed.push(it); return; }
+      items.push(it);
+      return;
+    }
     if (!r.start) { noDate.push(r); return; }
     const h = hoursOf(r, phaseHours), used = r.inProgress && h.src !== "no hours" && phaseHours[r.no] && (() => { const p = phaseHours[r.no][r.phase === "finish" ? "f" : "r"]; return Array.isArray(p) && Number(p[0]) >= Number(p[1]); })();
     if (used) { h.hours = null; h.src = "bid hours used up"; }
@@ -122,7 +138,7 @@ function buildStartCal(input) {
     W.push({ mon, cols, lanes, segs: lanes.flat() });
   }
   const shown = items.filter(it => it.start < end);
-  return { weeks: W, items: shown, later: items.length - shown.length, passed, noDate, from: mon0, to: addDays(end, -1) };
+  return { weeks: W, items: shown, later: items.length - shown.length, passed, noDate, tripsNoDate, from: mon0, to: addDays(end, -1) };
 }
 
 module.exports = { HOURS_PER_DAY, daysFor, workdays, hoursOf, bookedOn, buildStartCal, inProgressRows, ymd, mondayOf, addDays };

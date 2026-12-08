@@ -23,9 +23,24 @@ const by = (k) => C.items.find(i => i.key === k);
 ok(by("a").state === "booked" && by("a").n === 6 && by("a").hoursSrc === "rough hours", "Perkes: confirmed + booked = blue, 240 rough hours = 6 days (phase split beats whole job)");
 ok(by("b").state === "unbooked" && by("b").n === 2, "Miller: confirmed, nobody booked = red, 80 h = 2 days");
 ok(by("c").state === "est" && by("c").n === 5, "Chaudry: estimated = gray, 200 h = 5 days");
-ok(!by("d") && !by("e"), "on hold and return trips stay off");
+ok(!by("d"), "on hold stays off");
+ok(by("e") && by("e").state === "trip" && by("e").n === 1 && S.ymd(by("e").start) === "2026-12-08" && !by("e").booked, "v738: a dated return trip is a one-day bar on its day");
+{
+  const T = S.buildStartCal({ rows: [
+    { key: "t1", src: "rt", kind: "rt", no: "1399", name: "Nielsen", start: D(2026, 12, 2), foreman: "" },
+    { key: "t2", src: "rt", kind: "rt", no: "959", name: "Stratton", start: null },
+    { key: "t3", src: "rt", kind: "rt", no: "713", name: "Wagstaff", start: D(2026, 12, 10), byOnly: true },
+    { key: "t4", src: "rt", kind: "rt", no: "1438", name: "Miller", start: D(2026, 12, 12), tripNo: 2, foreman: "Keegan" },
+    { key: "t5", src: "rt", kind: "rt", no: "1321", name: "Micek", start: D(2026, 12, 9), foreman: "Daegan" },
+  ], bookings: { "1321": { "2026-12-09": { who: ["Daegan", "Austin"] } } }, now: D(2026, 12, 7), weeks: 2 });
+  const t = (k) => T.items.find(i => i.key === k);
+  ok(T.passed.some(i => i.key === "t1") && !t("t1"), "a trip whose date passed goes to the passed list");
+  ok(T.tripsNoDate.length === 2 && T.noDate.length === 0, "undated and schedule-by trips are counted apart from jobs");
+  ok(t("t4") && S.ymd(t("t4").start) === "2026-12-14" && t("t4").offDay && S.ymd(t("t4").tripDate) === "2026-12-12" && t("t4").phase === "Return trip 2", "a Saturday trip sits on Monday, marked, keeping its own date");
+  ok(t("t5").booked && t("t5").who.join() === "Daegan,Austin", "booked in Simpro that day: who is on it");
+}
 ok(C.noDate.length === 1, "no start date counted");
-ok(C.weeks[0].segs.length === 2 && C.weeks[0].segs.find(s => s.it.key === "a").more, "week 1: two bars, Perkes runs into next week");
+ok(C.weeks[0].segs.length === 3 && C.weeks[0].segs.some(s => s.it.key === "e") && C.weeks[0].segs.find(s => s.it.key === "a").more, "week 1: two job bars and the Forth return trip, Perkes runs into next week");
 ok(C.weeks[1].segs.find(s => s.it.key === "a").cont, "week 2: Perkes continues");
 const lanesOk = C.weeks.every(w => w.lanes.every(l => l.every((x, i) => l.every((y, j) => i === j || x.b < y.a || x.a > y.b))));
 ok(lanesOk, "no two bars overlap in one lane");
