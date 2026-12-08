@@ -137,9 +137,11 @@ const fn = idx.slice(fnStart, idx.indexOf("\n});", fnStart));
 ok(/Access-Control-Allow-Origin", "\*"/.test(fn) && /req\.method === "OPTIONS"/.test(fn) && /req\.method !== "POST"/.test(fn), "CORS *, OPTIONS answered, POST only");
 ok(/_fiNotice\.parseBody\(req\.body, req\.rawBody\)/.test(fn) && /_fiNotice\.checkBody/.test(fn) && /_fiNotice\.checkShare/.test(fn), "uses the pure module's parse and checks");
 ok(/firestore\.googleapis\.com\/v1\/projects\/field-ink\/databases\/\(default\)\/documents\/shares\//.test(fn), "reads the share from field-ink over REST");
-ok(!/\.(set|update|add|delete)\(/.test(fn.replace(/tx\.set\(flagRef|tx\.set\(rateRef|res\.set\(/g, "")), "writes only the flag and the rate doc");
-ok(/collection\("claude_flags"\)/.test(fn) && /collection\("fieldink_ext_notices"\)/.test(fn), "claude_flags + fieldink_ext_notices only");
-ok(/sendToName\("Koy", \{[^}]*section: "Plans & Links"/.test(fn) && /out\.push/.test(fn), "push to Koy only when the decision says so");
+// v749: a sitting is one GC request (gc_requests + its gc_inbox copy), not a claude_flags flag.
+ok(!/\.(set|update|add|delete)\(/.test(fn.replace(/tx\.set\(reqRef|tx\.set\(rateRef|res\.set\(/g, "")), "writes only the request and the rate doc");
+ok(/collection\("gc_requests"\)/.test(fn) && /collection\("fieldink_ext_notices"\)/.test(fn) && !/collection\("claude_flags"\)/.test(fn), "gc_requests + fieldink_ext_notices, no flag");
+ok(/gcPortal\.markupRequestFrom\(/.test(fn) && /gcWriteInboxCopy\(reqRef\.id, out\.req\)/.test(fn), "request built by markupRequestFrom, crew copy written");
+ok(/sendToName\("Koy", \{[^}]*section: "GC Requests"/.test(fn) && /out\.push/.test(fn), "push to Koy only when the decision says so, opens GC Requests");
 const app = fs.readFileSync(path.join(__dirname, "../src/App.js"), "utf8");
 const key2 = (app.match(/const fieldinkApp = initializeApp\(\{\s*apiKey: "([^"]+)"/) || [])[1];
 ok(key2 && idx.includes(`FIELDINK_REST_KEY = "${key2}"`), "REST key is field-ink's own web apiKey from App.js");

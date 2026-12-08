@@ -2931,6 +2931,31 @@ async function _driveUploadResumable(auth, { name, mime, parentId, buffer }) {
   const j = await put.json().catch(() => ({}));
   return j.id || "";
 }
+// v749: the same resumable upload, fed from a Storage object in 16 MB pieces,
+// so a 500 MB plan set never sits whole in the function's memory.
+async function _driveUploadFromStorage(auth, { name, mime, parentId, file, size }) {
+  const client = await auth.getClient();
+  const tok = (await client.getAccessToken()).token;
+  const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": mime || "application/octet-stream", "X-Upload-Content-Length": String(size) },
+    body: JSON.stringify({ name, parents: [parentId] }),
+  });
+  if (!init.ok) throw new Error(`Drive upload init ${init.status}: ${(await init.text()).slice(0, 160)}`);
+  const session = init.headers.get("location");
+  if (!session) throw new Error("Drive upload: no session URL");
+  const CH = 16 * 1024 * 1024;   // a multiple of 256 KB, as Drive requires for every piece but the last
+  for (let start = 0; start < size; start += CH) {
+    const end = Math.min(size, start + CH) - 1;
+    const [buf] = await file.download({ start, end });   // eslint-disable-line no-await-in-loop
+    const put = await fetch(session, { method: "PUT", headers: { "Content-Length": String(buf.length), "Content-Range": `bytes ${start}-${end}/${size}` }, body: buf });   // eslint-disable-line no-await-in-loop
+    if (put.status === 308) continue;
+    if (!put.ok) throw new Error(`Drive upload ${put.status}: ${(await put.text()).slice(0, 160)}`);
+    const j = await put.json().catch(() => ({}));
+    return j.id || "";
+  }
+  throw new Error("Drive upload: never finished");
+}
 const DOC_PULL_STALE_MS = 12 * 60 * 1000;   // a "running" older than the 9-min function ceiling is a crashed run
 // Commercial mode (2026-09-25): the pull body is a helper so the weekly
 // commercial re-pull (weeklyCommercialDocPull) and the callable share it.
@@ -7258,27 +7283,38 @@ exports.fieldinkContractorNotice = functions.https.onRequest(async (req, res) =>
     const job = raw && raw.data && typeof raw.data === "object" ? raw.data : null;
     if (!job) { res.status(200).json({ ok: false, why: "no job" }); return; }
 
-    const flagRef = db.collection("claude_flags").doc(_fiNotice.flagIdFor(v.shareId, v.session));
+    // v749 (Koy 2026-12-08: "I want it to go to the job under GC request"): a
+    // sitting is ONE request in the job's GC requests (gc_requests + its crew
+    // copy gc_inbox), not a "From Claude" flag. Later posts in the sitting
+    // update its text; a post after it was marked seen opens it again.
+    const flagId = _fiNotice.flagIdFor(v.shareId, v.session);
+    const reqRef = db.collection("gc_requests").doc("fi_" + flagId.replace(/^flg_/, ""));
     const rateRef = db.collection("fieldink_ext_notices").doc(v.shareId);
     const out = await db.runTransaction(async (tx) => {
-      const [flagSnap, rateSnap] = await tx.getAll(flagRef, rateRef);
-      const prior = flagSnap.exists ? flagSnap.data() : null;
+      const [reqSnap, rateSnap] = await tx.getAll(reqRef, rateRef);
+      const prior = reqSnap.exists ? reqSnap.data() : null;
       const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
       const rd = _fiNotice.rateDecision(rateSnap.exists ? rateSnap.data() : null, nowMs, !prior);
       if (!rd.allowSitting) return { why: "busy" };
-      const n = _fiNotice.buildNotice(v, share, job, prior, nowIso);
+      const n = _fiNotice.buildNotice(v, share, job, null, nowIso);   // gates + push words
       if (n.why) return { why: n.why };
-      if (n.flag.id !== flagRef.id) return { why: "bad flag" };
-      tx.set(flagRef, n.flag.doc, { merge: n.flag.patch });
+      const doc = gcPortal.markupRequestFrom(v, share, job, v.shareId, nowIso);
+      const next = prior
+        ? { ...doc, createdAt: prior.createdAt || nowIso, reply: prior.reply || "",
+          ...(prior.status && prior.status !== "new" ? { handledBy: "", handledAt: "" } : { handledBy: prior.handledBy || "", handledAt: prior.handledAt || "" }) }
+        : doc;
+      tx.set(reqRef, next);
       if (!prior) tx.set(rateRef, { ...rd.next, shareId: v.shareId, updatedAt: nowIso });
-      return { push: rd.push && n.first, notice: n };
+      return { push: rd.push && !prior, notice: n, req: next, reopened: !!(prior && prior.status && prior.status !== "new") };
     });
     if (out.why) { res.status(200).json({ ok: false, why: out.why }); return; }
+    await gcWriteInboxCopy(reqRef.id, out.req);
+    await gcRecountInbox();
 
     let pushed = false;
     if (out.push) {
       try {
-        await sendToName("Koy", { title: out.notice.push.title, body: out.notice.push.body, jobId: share.ccJobId, section: "Plans & Links" });
+        await sendToName("Koy", { title: out.notice.push.title, body: out.notice.push.body, jobId: share.ccJobId, section: "GC Requests" });
         pushed = true;
       } catch (e) { functions.logger.warn("[fieldinkContractorNotice] push failed", e && e.message); }
     }
@@ -7527,6 +7563,129 @@ async function gcCheckRateLimit(token) {
 // changes (Phase 0 fix) ALSO now file a gc_requests doc instead of writing
 // live — that field drives who receives every future digest/instant email,
 // so it shouldn't change without a human looking at it first.
+// v749 (Koy 2026-12-07: "them a way to upload plans, photos etc that will sink
+// to the app and drive folder. Some of the plans that we get are massive"): a
+// builder's big file goes straight from their browser to Storage in pieces (a
+// resumable upload session this function opens), never through a function
+// body. The path is ours (gc_uploads/{portalId}/...), so gcPortalSubmit's
+// bucket + prefix pin still holds, and the download token is set up front so
+// the URL works the moment the upload finishes. ≤2 GB a file.
+const GC_UPLOAD_BUCKET = "homestead-electric.firebasestorage.app";
+exports.gcPortalUploadStart = functions.https.onCall(async (data) => {
+  const token = String(data.token || "");
+  const linkSnap = await db.collection("gc_links").doc(token).get();
+  if (!linkSnap.exists) throw new functions.https.HttpsError("permission-denied", "invalid link");
+  const link = linkSnap.data();
+  if (link.revoked === true) throw new functions.https.HttpsError("permission-denied", "link revoked");
+  await gcCheckRateLimit(token);
+  const jobId = String(data.jobId || "");
+  if (!jobId || jobId.length > 64) throw new functions.https.HttpsError("invalid-argument", "bad jobId");
+  const onPortal = await db.collection("gc_portal").doc(link.portalId).collection("jobs").doc(jobId).get();
+  if (!onPortal.exists) throw new functions.https.HttpsError("permission-denied", "job not on this portal");
+  const name = gcPortal.safeUploadName(data.name);
+  const size = Number(data.size) || 0;
+  const why = gcPortal.uploadRefusal(name, size);
+  if (why) throw new functions.https.HttpsError("invalid-argument", name + ": " + why);
+  const contentType = /^[\w.+-]+\/[\w.+-]+$/.test(String(data.contentType || "")) ? String(data.contentType) : "application/octet-stream";
+  const origin = /^https:\/\/[^\s/]{3,200}$/.test(String(data.origin || "")) ? String(data.origin) : undefined;
+  const crypto = require("crypto");
+  const path = "gc_uploads/" + link.portalId + "/" + Date.now().toString(36) + crypto.randomBytes(4).toString("hex") + "_" + name.replace(/[^\w.-]+/g, "_").slice(0, 80);
+  const dlToken = crypto.randomUUID();
+  const file = admin.storage().bucket(GC_UPLOAD_BUCKET).file(path);
+  const [uploadUrl] = await file.createResumableUpload({
+    origin,
+    metadata: { contentType, metadata: { firebaseStorageDownloadTokens: dlToken, gcPortal: link.portalId, gcJob: jobId, originalName: name } },
+  });
+  const url = "https://firebasestorage.googleapis.com/v0/b/" + GC_UPLOAD_BUCKET + "/o/" + encodeURIComponent(path) + "?alt=media&token=" + dlToken;
+  return { uploadUrl, url, path, name };
+});
+
+// v749: a builder's files reach the job's Drive folder on their own, through
+// the plan intake that is already there (no second filing system):
+//   · a PDF goes to _Plan Inbox/_From GC Portal with a note (builder, job
+//     number and name, what we asked for, their note). The watcher queues it
+//     like a texted plan and the Routine files it into the job's MOST UPDATED,
+//     moving the version it replaces into ARCHIVE.
+//   · anything else (photos, spec sheets that aren't PDF) goes straight into
+//     the job's Drive folder under "From <builder>".
+// Results land on the request (driveSync) for the crew card. Never throws.
+exports.gcUploadToDrive = functions.runWith({ timeoutSeconds: 540, memory: "1GB" })
+  .firestore.document("gc_requests/{id}").onCreate(async (snap) => {
+    const req = snap.data() || {};
+    if (req.type !== "upload" || !Array.isArray(req.attachments) || !req.attachments.length) return null;
+    const out = [];
+    try {
+      const { drive, auth } = _driveFullClient();
+      const bucket = admin.storage().bucket(GC_UPLOAD_BUCKET);
+      let job = {};
+      try { const js = await db.collection("jobs").doc(String(req.jobId)).get(); job = js.exists ? ((js.data() || {}).data || {}) : {}; } catch (e) {}
+      const jobFolder = String(job.driveFolderId || "").trim();
+      const label = (req.simproNo ? "#" + req.simproNo + " " : "") + (req.jobName || job.name || "");
+      const ask = (Array.isArray(job.gcAsks) ? job.gcAsks : []).find((a) => a && req.itemId && String(a.id) === String(req.itemId));
+      let dropId = "", sideId = "";
+      const dropFolder = async () => {
+        if (dropId) return dropId;
+        const inbox = (await _driveListChildren(drive, JOBS_PARENT_FOLDER_ID)).find((f) => f.mimeType === "application/vnd.google-apps.folder" && f.name === "_Plan Inbox");
+        if (!inbox) throw new Error("no _Plan Inbox folder");
+        const kids = await _driveListChildren(drive, inbox.id);
+        const hit = kids.find((f) => f.mimeType === "application/vnd.google-apps.folder" && f.name === "_From GC Portal");
+        dropId = hit ? hit.id : (await drive.files.create({ requestBody: { name: "_From GC Portal", mimeType: "application/vnd.google-apps.folder", parents: [inbox.id] }, fields: "id", supportsAllDrives: true })).data.id;
+        return dropId;
+      };
+      const sideFolder = async () => {
+        if (sideId) return sideId;
+        const nm = ("From " + String(req.gcLabel || "builder")).replace(/[\\/]/g, "-").slice(0, 80);
+        const hit = (await _driveListChildren(drive, jobFolder)).find((f) => f.mimeType === "application/vnd.google-apps.folder" && f.name === nm);
+        sideId = hit ? hit.id : (await drive.files.create({ requestBody: { name: nm, mimeType: "application/vnd.google-apps.folder", parents: [jobFolder] }, fields: "id", supportsAllDrives: true })).data.id;
+        return sideId;
+      };
+      for (const a of req.attachments.slice(0, 10)) {
+        const m = String(a.url || "").match(/\/o\/([^?]+)/);
+        let path = "";
+        try { path = m ? decodeURIComponent(m[1]) : ""; } catch (e) { path = ""; }
+        if (!/^gc_uploads\/[^/]+\/[^/]+$/.test(path) || path.split("/").some((seg) => seg === ".." || seg === ".")) { out.push({ name: a.name, status: "skipped", why: "not a portal upload" }); continue; }
+        const file = bucket.file(path);
+        try {
+          const [meta] = await file.getMetadata();   // eslint-disable-line no-await-in-loop
+          const size = Number(meta.size) || 0;
+          const mime = meta.contentType || "application/octet-stream";
+          const name = gcPortal.safeUploadName(a.name);
+          if (gcPortal.isPdfName(name, mime)) {
+            const parent = await dropFolder();   // eslint-disable-line no-await-in-loop
+            const fileName = /\.pdf$/i.test(name) ? name : name + ".pdf";
+            const id = await _driveUploadFromStorage(auth, { name: fileName, mime: "application/pdf", parentId: parent, file, size });   // eslint-disable-line no-await-in-loop
+            const note = {
+              filename: fileName,
+              from: String(req.gcLabel || "Builder") + " portal" + (req.by ? " (" + String(req.by).slice(0, 60) + ")" : ""),
+              conversation: (label + " — sent on the GC portal" + (ask ? " — we asked for: " + String(ask.text || "").slice(0, 200) : "")).slice(0, 300),
+              date: new Date().toLocaleDateString("en-CA", { timeZone: TZ }),
+              texts: req.text ? [{ who: req.by || req.gcLabel || "Builder", text: String(req.text).slice(0, 1000) }] : [],
+            };
+            await _driveUploadResumable(auth, { name: fileName + ".json", mime: "application/json", parentId: parent, buffer: Buffer.from(JSON.stringify(note)) });   // eslint-disable-line no-await-in-loop
+            out.push({ name, status: "plan_inbox", driveId: id });
+          } else if (jobFolder) {
+            const parent = await sideFolder();   // eslint-disable-line no-await-in-loop
+            const id = await _driveUploadFromStorage(auth, { name, mime, parentId: parent, file, size });   // eslint-disable-line no-await-in-loop
+            out.push({ name, status: "job_folder", driveId: id, folderId: parent });
+          } else {
+            out.push({ name, status: "skipped", why: "the job has no Drive folder" });
+          }
+        } catch (e) {
+          functions.logger.warn("[gcUploadToDrive] file failed", { name: a.name, message: e.message });
+          out.push({ name: a.name, status: "failed", why: String(e.message || "").slice(0, 160) });
+        }
+      }
+    } catch (e) {
+      functions.logger.error("[gcUploadToDrive]", e.message);
+      out.push({ name: "", status: "failed", why: String(e.message || "").slice(0, 160) });
+    }
+    try {
+      await snap.ref.update({ driveSync: out, driveSyncAt: new Date().toISOString() });
+      await db.collection("gc_inbox").doc(snap.id).set({ driveSync: out.map((x) => ({ name: String(x.name || "").slice(0, 120), status: x.status, why: String(x.why || "").slice(0, 160) })) }, { merge: true });
+    } catch (e) { functions.logger.warn("[gcUploadToDrive] result write failed", e.message); }
+    return null;
+  });
+
 exports.gcPortalSubmit = functions.https.onCall(async (data) => {
   const token = String(data.token || "");
   const linkSnap = await db.collection("gc_links").doc(token).get();
@@ -7588,7 +7747,7 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
 
   // JOB-scoped → gc_requests office queue. Verify the job is actually on THIS
   // portal (can't file requests against jobs they can't see).
-  const ALLOWED = ["date", "thread", "punch", "answer", "file", "rsvp", "inspection"];   // v746: inspection
+  const ALLOWED = ["date", "thread", "punch", "answer", "file", "rsvp", "inspection", "upload"];   // v746: inspection · v749: upload
   if (ALLOWED.indexOf(type) === -1) throw new functions.https.HttpsError("invalid-argument", "bad type");
   let insp = null;
   if (type === "inspection") {
@@ -7606,11 +7765,20 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
   // Pin the FULL prefix incl. OUR bucket — host+path alone would validate a
   // look-alike URL served from an attacker's own Firebase project's bucket.
   const GC_UPLOAD_PREFIX = "https://firebasestorage.googleapis.com/v0/b/homestead-electric.firebasestorage.app/o/gc_uploads%2F";
-  const attachments = (Array.isArray(data.attachments) ? data.attachments : []).slice(0, 6).map((a) => ({
+  // v749: an "upload" carries up to 10 files and each one's size (plan sets run big).
+  const attachments = (Array.isArray(data.attachments) ? data.attachments : []).slice(0, type === "upload" ? 10 : 6).map((a) => ({
     name: clip(a && a.name, 120) || "file",
     url: (typeof (a && a.url) === "string" && a.url.startsWith(GC_UPLOAD_PREFIX)) ? a.url.slice(0, 700) : "",
+    ...(type === "upload" ? { size: Math.max(0, Math.min(Number(a && a.size) || 0, gcPortal.UPLOAD_MAX_BYTES)) } : {}),
   })).filter((a) => a.url);
   const mirror = mirrorJob.data() || {};
+  let uploadAskId = "";
+  if (type === "upload") {
+    if (!attachments.length) throw new functions.https.HttpsError("invalid-argument", "no files");
+    // An answer to something we asked for must name an ask still open on this job.
+    const askId = clip(data.itemId, 60);
+    if (askId && (Array.isArray(mirror.asks) ? mirror.asks : []).some((a) => a && String(a.id) === askId)) uploadAskId = askId;
+  }
   const rawDateKind = clip(data.dateKind, 20);
   const dateKind = ["suggest", "confirm", "needs-by"].indexOf(rawDateKind) !== -1 ? rawDateKind : (rawDateKind ? "suggest" : "");
   const req = {
@@ -7634,6 +7802,7 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
     createdAt: new Date().toISOString(),
   };
   if (insp) Object.assign(req, insp.fields);   // v746: inspWhich, inspResult, inspItems, itemId, dateIso
+  if (type === "upload") req.itemId = uploadAskId;   // v749: the ask it answers, or ""
   // Date requests: require a date, validate the anchor against the live mirror,
   // and dedupe open (status:"new") same (jobId, itemId, type) so cancel/reopen
   // on the portal can't pile the office inbox (v343 audit).
@@ -7682,7 +7851,7 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
       await dup.ref.update(dupPatch);
       // v737: the crew copy + the portal's "Sent, we'll confirm" marker follow.
       await gcWriteInboxCopy(dup.id, { ...(dup.data() || {}), ...dupPatch, simproNo: (dup.data() || {}).simproNo || req.simproNo });
-      await gcSetRequestStatus(token, dup.id, { status: "new", type, jobId, itemId, at: dupPatch.updatedAt });
+      await gcSetRequestStatus(token, dup.id, { status: "new", type, jobId, itemId, at: dupPatch.updatedAt, said: gcPortal.requestEcho({ ...(dup.data() || {}), ...dupPatch }) });
       functions.logger.info("[gcPortal] date request superseded", { type, jobId, itemId, requestId: dup.id });
       return { ok: true, requestId: dup.id, filed: type, superseded: true };
     }
@@ -7692,7 +7861,7 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
   // v737: the crew-readable copy (gc_inbox, no token/portalId) + the pending
   // marker on the link the portal reads ("Sent, we'll confirm").
   await gcWriteInboxCopy(ref.id, req);
-  await gcSetRequestStatus(token, ref.id, { status: "new", type, jobId, itemId: req.itemId, at: req.createdAt });
+  await gcSetRequestStatus(token, ref.id, { status: "new", type, jobId, itemId: req.itemId, at: req.createdAt, said: gcPortal.requestEcho(req) });   // v749: "You said"
   await gcRecountInbox();
   // Alert so a contractor request never sits unseen. v737: the JOB's foreman,
   // lead (and junior foreman when the job has one) + admins — not every
@@ -7701,11 +7870,13 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
   try {
     const verb = { date: "suggested a date", thread: "sent a message", punch: "added an item",
       answer: "answered a question", file: "shared a file", rsvp: "replied",
+      upload: "sent " + attachments.length + " file" + (attachments.length === 1 ? "" : "s"),
       inspection: req.inspWhich ? ("reported the " + (req.inspWhich === "final" ? "final" : "rough (4-way)") + " inspection " +
         (req.inspResult === "scheduled" ? "set for " + (req.date || req.dateIso) : req.inspResult === "pass" ? "passed" : "failed")) : "sent an inspection" }[type] || "sent a request";
     const notif = {
       title: "📥 " + (req.gcLabel || "Contractor") + " — " + (req.simproNo ? "#" + req.simproNo + " " : "") + (req.jobName || "a job"),
       body: (req.by || "The contractor") + " " + verb + (req.text ? ": " + String(req.text).slice(0, 120) : ""),
+      jobId: String(jobId), section: "GC Requests",   // v749: a tap opens the job's GC Requests tab
     };
     await gcNotifyRequest(jobId, notif);
   } catch (e) { functions.logger.warn("[gcPortal] request alert failed (non-fatal)", e.message); }
@@ -7822,7 +7993,7 @@ exports.gcInboxRespond = functions.https.onCall(async (data) => {
   const inSnap = await inboxRef.get();
   if (inSnap.exists) await inboxRef.update({ status, handledBy, handledAt, reply, updatedAt: handledAt });
   else await gcWriteInboxCopy(id, { ...req, status, handledBy, handledAt, reply, updatedAt: handledAt });
-  if (req.token) await gcSetRequestStatus(req.token, id, { status, respondedAt: handledAt, reply, type: req.type || "", jobId: req.jobId || "", itemId: req.itemId || "" });
+  if (req.token) await gcSetRequestStatus(req.token, id, { status, respondedAt: handledAt, reply, type: req.type || "", jobId: req.jobId || "", itemId: req.itemId || "", said: gcPortal.requestEcho(req) });
   await gcRecountInbox();
   functions.logger.info("[gcPortal] request answered", { id, status, by: handledBy, type: req.type, jobId: req.jobId });
   return { ok: true, id, status, reply, handledBy, handledAt };
@@ -7904,8 +8075,8 @@ exports.gcPortalHandleRequest = functions.https.onCall(async (data) => {
   // itemId) and trimmed to 60 without ever dropping a "new" one.
   if (req.token && id) {
     await gcSetRequestStatus(req.token, id, status === "new"
-      ? { status, at: handledAt, type: req.type || "", jobId: req.jobId || "", itemId: req.itemId || "" }
-      : { status, respondedAt: handledAt, type: req.type || "", jobId: req.jobId || "", itemId: req.itemId || "" });
+      ? { status, at: handledAt, type: req.type || "", jobId: req.jobId || "", itemId: req.itemId || "", said: gcPortal.requestEcho(req) }
+      : { status, respondedAt: handledAt, type: req.type || "", jobId: req.jobId || "", itemId: req.itemId || "", said: gcPortal.requestEcho(req) });
   }
   return { ok: true };
 });

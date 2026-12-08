@@ -53,7 +53,7 @@ function stripHtml(s) {
 // hiddenPlanShares added (SW v406); v4 = punch lists added (SW v407);
 // v5 = completedAt added, changeOrders {count,done,approved,awaiting,open},
 // qc items lose fixedBy, updatedAt = the job envelope's real last save (v737).
-const PROJECTION_VERSION = 8;   // v8 (SW v746): rough/finish inspectionTarget (the 4-way and final dates). // v7 (SW v740): added floors read their real name (punch.extras label), never the raw key. // v6 (SW v739): foreman {name, phone}
+const PROJECTION_VERSION = 9;   // v9 (SW v749): asks (what we asked the builder for). // v8 (SW v746): rough/finish inspectionTarget (the 4-way and final dates). // v7 (SW v740): added floors read their real name (punch.extras label), never the raw key. // v6 (SW v739): foreman {name, phone}
 
 const cap = (arr, n) => (Array.isArray(arr) ? arr.slice(0, n) : []);
 const str = (v, max) => stripHtml(v).slice(0, max || 300);
@@ -159,6 +159,88 @@ function flattenQuestions(q) {
     (Array.isArray(q[z]) ? q[z] : []).forEach((item) => { if (item && item.id) out.push(item); });
   });
   return out;
+}
+
+// v749 (Koy 2026-12-07: "give us a way to request plans ... and a text box so
+// we can type appliance spec, cabinets etc"): what we asked the builder for on
+// this job (job.gcAsks, written by the crew in the app). Open asks only, the
+// typed text and when; the portal shows each under Needs your input with an
+// upload box. [{ id, text, at }], newest first, ≤10.
+function asksView(job) {
+  return (Array.isArray(job && job.gcAsks) ? job.gcAsks : [])
+    .filter((a) => a && a.id && a.status !== "answered" && a.status !== "withdrawn" && String(a.text || "").trim())
+    .sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")))
+    .slice(0, 10)
+    .map((a) => ({ id: str(a.id, 40), text: str(a.text, 500), at: str(a.at, 40) }));
+}
+// v749 (Koy 2026-12-08: "their message should show what they said so they
+// don't forget what they said when we respond"): a short copy of what the
+// builder sent, kept on link.requestStatuses[id].said so the portal can show
+// "You said: …" above our reply. Plain text, ≤300.
+function requestEcho(req) {
+  const r = req && typeof req === "object" ? req : {};
+  const cut = (s) => { const t = stripHtml(s).replace(/\s+/g, " ").trim(); return t.length > 300 ? t.slice(0, 297) + "…" : t; };
+  const text = cut(r.text);
+  const files = (Array.isArray(r.attachments) ? r.attachments : []).map((a) => a && a.name).filter(Boolean);
+  const fileWord = files.length ? (files.length === 1 ? "1 file: " + files[0] : files.length + " files: " + files.slice(0, 3).join(", ") + (files.length > 3 ? "…" : "")) : "";
+  switch (r.type) {
+    case "date": return cut("Suggested " + (r.date || r.dateIso || "a date") + (r.timeNote ? " (" + r.timeNote + ")" : "") + (text ? ". " + text : ""));
+    case "upload": return cut("Sent " + (fileWord || "files") + (text ? ". " + text : ""));
+    case "inspection": {
+      const which = r.inspWhich === "final" ? "Final" : "Rough (4-way)";
+      const res = r.inspResult === "scheduled" ? "set for " + (r.date || r.dateIso || "a date") : r.inspResult === "pass" ? "passed" : r.inspResult === "fail" ? "failed" : "";
+      const items = (Array.isArray(r.inspItems) ? r.inspItems : []).filter(Boolean);
+      return cut(which + " inspection " + res + (items.length ? ": " + items.join("; ") : "") + (text ? ". " + text : ""));
+    }
+    case "file": return cut("Shared " + (r.fileName || fileWord || "a file") + (text ? ". " + text : ""));
+    default: return cut(text || fileWord);
+  }
+}
+// v749 (Koy 2026-12-07/08): a markup on a FieldInk contractor link lands in the
+// job's GC requests like any portal message. share: fieldinkNotice.checkShare's
+// share; v: its checkBody value; job: the CC job data. → the gc_requests doc
+// (no token / portalId — nothing goes back to a portal).
+function markupRequestFrom(v, share, job, shareId, nowIso) {
+  const s = (x, n) => stripHtml(x).slice(0, n);
+  const pl = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+  const ROLE = { gc: "GC", designer: "Designer", homeowner: "Homeowner" };
+  const parts = [pl(Number(v.marks) || 0, "mark")];
+  if (Number(v.changes) > 0) parts.push(pl(Number(v.changes), "change"));
+  if (Number(v.notes) > 0) parts.push(pl(Number(v.notes), "note"));
+  const pages = Array.isArray(v.pages) ? v.pages : [];
+  const plan = share.planName ? "the live plan \"" + share.planName + "\"" : "the live plan";
+  return {
+    type: "markup",
+    jobId: s(share.ccJobId, 64),
+    jobName: s(job && job.name, 80),
+    simproNo: s(job && job.simproNo, 20).replace(/^#/, ""),
+    gcLabel: s(share.forName || ROLE[share.role || v.role] || "Contractor", 80),
+    by: s(v.name, 60),
+    text: "Added " + parts.join(", ") + " on " + plan + "." + (pages.length ? " " + (pages.length === 1 ? "Sheet " : "Sheets ") + pages.join(", ") + "." : "") + " Open the plan in FieldInk to see their layer.",
+    itemId: s(shareId, 60),
+    shareId: s(shareId, 60),
+    status: "new",
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+// v749: a builder's file name, made safe for a Storage path / Drive name.
+function safeUploadName(name) {
+  const n = String(name == null ? "" : name).replace(/[\u0000-\u001f]/g, "").replace(/[\\/]+/g, "-").trim();
+  return (n || "file").slice(0, 120);
+}
+function isPdfName(name, contentType) {
+  return /\.pdf$/i.test(String(name || "")) || /^application\/pdf$/i.test(String(contentType || ""));
+}
+// v749: an upload the portal may start. ≤2 GB a file (big plan sets), any type
+// but executables / scripts. → "" when fine, else the reason.
+const UPLOAD_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+function uploadRefusal(name, size) {
+  const n = Number(size);
+  if (!isFinite(n) || n <= 0) return "empty file";
+  if (n > UPLOAD_MAX_BYTES) return "over 2 GB";
+  if (/\.(exe|bat|cmd|com|scr|msi|js|vbs|ps1|sh|app|dmg|apk|jar|html?|svg)$/i.test(String(name || ""))) return "that kind of file can't be sent";
+  return "";
 }
 
 function questionsView(job) {
@@ -421,9 +503,9 @@ function inspectionRequestFrom(data) {
 function gcInboxDocFrom(id, req) {
   const r = req && typeof req === "object" ? req : {};
   const s = (v, n) => String(v == null ? "" : v).slice(0, n);
-  const att = (Array.isArray(r.attachments) ? r.attachments : []).slice(0, 6)
+  const att = (Array.isArray(r.attachments) ? r.attachments : []).slice(0, 10)   // v749: an upload carries up to 10
     .filter((a) => a && typeof a.url === "string" && /^https:\/\//.test(a.url))
-    .map((a) => ({ name: s(a.name, 120) || "file", url: s(a.url, 700) }));
+    .map((a) => ({ name: s(a.name, 120) || "file", url: s(a.url, 700), ...(Number(a.size) > 0 ? { size: Number(a.size) } : {}) }));
   const now = new Date().toISOString();
   const status = ["new", "applied", "dismissed"].indexOf(r.status) !== -1 ? r.status : "new";
   return {
@@ -865,6 +947,7 @@ function projectJobForPortal(jobId, job, opts) {
     hiddenPlanShares: cap((Array.isArray(job.hiddenPlanShares) ? job.hiddenPlanShares : []).filter((x) => typeof x === "string").map((x) => x.slice(0, 64)), 50),
     returnTrips: returnTripsView(job.returnTrips),
     questions: questionsView(job),
+    asks: asksView(job),   // v749: what we asked them for (open)
     changeOrders: changeOrderCounts(job.changeOrders),
   };
 }
@@ -893,6 +976,8 @@ module.exports = {
   autoCustomerIdsFor,      // v744
   oldestCompanyLink,       // v745
   inspectionRequestFrom,   // v746
+  asksView, safeUploadName, isPdfName, uploadRefusal, UPLOAD_MAX_BYTES,   // v749
+  requestEcho, markupRequestFrom,   // v749
   duplicateCompanyLinks,   // v745
   gcInboxDocFrom,
   trimRequestStatuses,
