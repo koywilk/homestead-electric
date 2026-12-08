@@ -191,7 +191,22 @@ ok(/role !== "admin"\) throw new functions\.https\.HttpsError\("permission-denie
 ok(/if \(s\.exists\) \{ out = \{ ok: true, item:/.test(body), "meetingsApi: a retried add adds nothing twice");
 ok(/"unsent", "week"\]\.includes\(act\)/.test(body) && /landsOn\[k\] = _mi\.weekFor\(k, nowMs\)/.test(body), "meetingsApi: the move action, and where adds land right now");
 ok(/_mi\.viewSnapshot\(snap, user\)/.test(body) && /if \(!kinds\.includes\(kind\)\) throw new functions\.https\.HttpsError\("permission-denied", "You can't open that meeting\."\);\s*if \(act === "snapshots"\)/.test(body), "meetingsApi: past copies only for who sees that meeting");
-ok(/exports\.meetingSnapshots = functions[\s\S]{0,200}schedule\("\*\/30 \* \* \* \*"\)/.test(idx) && /_mi\.lastHeld\(kind, nowMs\)/.test(idx) && /if \(have\.exists\) continue;/.test(idx), "meetingSnapshots: every 30 minutes, one copy per meeting once it's over, never overwritten");
+ok(/exports\.meetingSnapshots = functions[\s\S]{0,200}schedule\("\*\/30 \* \* \* \*"\)/.test(idx) && /_mi\.lastHeld\(kind, nowMs\)/.test(idx) && /let copied = have\.exists;\s*if \(!copied\) \{/.test(idx), "meetingSnapshots: every 30 minutes, one copy per meeting once it's over, never overwritten");
+// This week only (Koy 2026-12-08): oneWeek items come off once their meeting is over and copied.
+ok(/if \(!copied\) continue;[\s\S]{0,300}where\("oneWeek", "==", true\)\.where\("status", "==", "open"\)/.test(idx) && /status: "removed", removedBy: _mi\.ONE_WEEK_BY/.test(idx), "meetingSnapshots: this-week-only items come off after the copy, marked removed (never deleted)");
+{
+  const ow = (id, o) => ({ id, kind: "scramble", status: "open", oneWeek: true, forWeek: "2026-12-08", at: "2026-12-08T15:55:00.000Z", ...o });
+  const list = [ow("mi_aaaaaa01"), ow("mi_aaaaaa02", { forWeek: "2026-12-15" }), ow("mi_aaaaaa03", { oneWeek: false }), ow("mi_aaaaaa04", { status: "done" }),
+    ow("mi_aaaaaa05", { kind: "lead" }), ow("mi_aaaaaa06", { forWeek: "2026-12-01" }), ow("bad id")];
+  const got = MI.oneWeekExpired(list, "scramble", "2026-12-08");
+  ok(got.join() === "mi_aaaaaa01,mi_aaaaaa06", "this week only: that week's and older open oneWeek items of that meeting, nothing else (" + got.join() + ")");
+  ok(MI.oneWeekExpired(list, "scramble", "2026-12-01").join() === "mi_aaaaaa06", "this week only: next week's items stay until their own meeting");
+  ok(MI.oneWeekExpired(list, "scramble", "").length === 0 && MI.oneWeekExpired(null, "scramble", "2026-12-08").length === 0, "this week only: no date or no list takes nothing off");
+  const at = MI.itemsAt([ow("mi_aaaaaa01")], "scramble", "2026-12-08");
+  ok(at.length === 1 && at[0].state === "open", "this week only: the meeting's copy (taken before the sweep) keeps the item");
+  const off = MI.itemsAt([ow("mi_aaaaaa01", { status: "removed", removedAt: "2026-12-09T00:30:00.000Z" })], "scramble", "2026-12-15");
+  ok(off.length === 0, "this week only: next week's page doesn't show it");
+}
 ok(/batch\.create\(/.test(body) && !/batch\.(set|update|delete)\(/.test(body), "meetingsApi: the move only creates items that aren't there");
 const rules = fs.readFileSync(path.join(__dirname, "..", "firestore.rules"), "utf8");
 ok(/allow get: if !meetingId\.matches\('strategy_\.\*'\);/.test(rules) && /allow list: if resource\.data\.type != 'strategy' && resource\.data\.type != 'strategy_prefs';/.test(rules), "rules: Friday Strategy records can't be read from a browser");

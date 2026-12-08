@@ -8709,9 +8709,23 @@ exports.meetingSnapshots = functions
     for (const kind of _mi.KINDS) {
       const ymd = _mi.lastHeld(kind, nowMs);
       const have = await db.collection("meeting_snapshots").doc(`${kind}_${ymd}`).get();
-      if (have.exists) continue;
-      try { await saveMeetingSnapshot(kind, ymd, nowIso, false); console.log("[meetingSnapshots] saved", kind, ymd); }
-      catch (e) { console.error("[meetingSnapshots]", kind, ymd, e && e.message); }
+      let copied = have.exists;
+      if (!copied) {
+        try { await saveMeetingSnapshot(kind, ymd, nowIso, false); copied = true; console.log("[meetingSnapshots] saved", kind, ymd); }
+        catch (e) { console.error("[meetingSnapshots]", kind, ymd, e && e.message); }
+      }
+      // This week only: once the meeting's copy is saved, its oneWeek items come off (the copy keeps them).
+      if (!copied) continue;
+      try {
+        const ow = await db.collection("meeting_items").where("oneWeek", "==", true).where("status", "==", "open").limit(200).get();
+        const ids = _mi.oneWeekExpired(ow.docs.map(d => ({ ...d.data(), id: d.id })), kind, ymd);
+        if (ids.length) {
+          const batch = db.batch();
+          ids.forEach(id => batch.update(db.collection("meeting_items").doc(id), { status: "removed", removedBy: _mi.ONE_WEEK_BY, removedAt: nowIso, updatedAt: nowIso }));
+          await batch.commit();
+          console.log("[meetingSnapshots] this week only, taken off", kind, ymd, ids.length);
+        }
+      } catch (e) { console.error("[meetingSnapshots] this week only", kind, ymd, e && e.message); }
     }
     return null;
   });
