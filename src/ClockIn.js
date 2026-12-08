@@ -12,7 +12,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 
 export const CLOCK_TESTERS_DEFAULT = ["u_1773780761778"];   // Keegan Wilkinson
-const K = { blue: "#2F5BD9", navy: "#14213D", ink: "#1B1F24", dim: "#5E6670", line: "#E1E4E9", soft: "#EAF0FC", softLine: "#C7D5F5", bg: "#F4F6F8", slate: "#56657A", slateBg: "#E8ECF2", red: "#C62828" };
+const K = { blue: "#2F5BD9", navy: "#14213D", ink: "#1B1F24", dim: "#5E6670", line: "#E1E4E9", soft: "#EAF0FC", softLine: "#C7D5F5", bg: "#F4F6F8", slate: "#56657A", slateBg: "#E8ECF2", red: "#C62828", green: "#1E7E34", orange: "#C2570C", orangeBg: "#FBE9DC" };
 const TZ = "America/Denver";
 const tm = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" }); };
 const hm = (m) => { const x = Math.max(0, Math.round(m || 0)); return `${Math.floor(x / 60)}h ${String(x % 60).padStart(2, "0")}m`; };
@@ -111,7 +111,9 @@ const jobNoOf = (j) => String((j && (j.simproNo || j.number || j.jobNumber)) || 
 const label = (b) => b.kind === "activity" ? b.activity : `${b.jobNo}${b.jobName ? ` · ${b.jobName}` : ""}`;
 
 const card = { background: "#fff", border: `1px solid ${K.line}`, borderRadius: 14, padding: "14px 16px", marginBottom: 12 };
-const btn = (kind) => ({ minHeight: 48, borderRadius: 12, fontFamily: "inherit", fontSize: 16, fontWeight: 700, cursor: "pointer", padding: "0 16px",
+// Keegan's ask (v758): clock on / back to work = solid green, clock off = solid red, lunch pause = solid orange.
+const SOLID = { go: "#1E7E34", stop: "#C62828", pause: "#C2570C" };
+const btn = (kind) => SOLID[kind] ? ({ minHeight: 48, borderRadius: 12, fontFamily: "inherit", fontSize: 16, fontWeight: 800, cursor: "pointer", padding: "0 16px", border: "none", background: SOLID[kind], color: "#fff" }) : ({ minHeight: 48, borderRadius: 12, fontFamily: "inherit", fontSize: 16, fontWeight: 700, cursor: "pointer", padding: "0 16px",
   border: kind === "primary" ? "none" : kind === "dark" ? "none" : `1.5px solid ${kind === "blue" ? K.blue : "#CDD3DB"}`,
   background: kind === "primary" ? K.blue : kind === "dark" ? K.navy : "#fff", color: kind === "primary" || kind === "dark" ? "#fff" : kind === "blue" ? K.blue : K.ink });
 const chip = { display: "inline-block", background: K.soft, color: K.blue, borderRadius: 6, padding: "2px 8px", fontSize: 12.5, fontWeight: 700 };
@@ -201,7 +203,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
 
   let body;
   if (t.state === "off") {
-    body = <button type="button" style={{ ...btn("primary"), width: "100%", minHeight: 60, fontSize: 19 }} disabled={!!busy} onClick={() => act("clockOn")}>{busy ? "Clocking on…" : "Clock on"}</button>;
+    body = <button type="button" style={{ ...btn("go"), width: "100%", minHeight: 60, fontSize: 19 }} disabled={!!busy} onClick={() => act("clockOn")}>{busy ? "Clocking on…" : "Clock on"}</button>;
   } else if (t.state === "done") {
     body = <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
       <span style={{ fontSize: 15 }}>Clocked off at <b>{tm(t.clockOff)}</b> · {hm(t.workedMinutes)} on jobs</span>
@@ -209,7 +211,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
   } else if (run) {
     body = <div style={{ display: "grid", gap: 10 }}>
       <div style={{ textAlign: "center", padding: "6px 0" }}>
-        <span style={{ ...chip, background: t.state === "paused" ? K.slateBg : K.blue, color: t.state === "paused" ? K.slate : "#fff" }}>{t.state === "paused" ? "Paused for lunch" : "Working"}</span>
+        <span style={{ ...chip, background: t.state === "paused" ? K.orangeBg : K.green, color: t.state === "paused" ? K.orange : "#fff" }}>{t.state === "paused" ? "Paused for lunch" : "Working"}</span>
         <div style={{ fontSize: 40, fontWeight: 800, color: K.navy, fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>{hm(run.minutes)}</div>
         <div style={{ fontSize: 14, color: K.dim }}>{label(run)}{run.kind === "job" ? ` · ${run.ccName}` : ""} · since {tm(run.start)}</div>
       </div>
@@ -222,8 +224,8 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
         </div></div>
       : <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 8 }}>
         {t.state === "paused"
-          ? <button type="button" style={btn("primary")} disabled={!!busy} onClick={() => act("resume")}>Back to work</button>
-          : <button type="button" style={btn()} disabled={!!busy} onClick={() => act("pause")}>Pause for lunch</button>}
+          ? <button type="button" style={btn("go")} disabled={!!busy} onClick={() => act("resume")}>Back to work</button>
+          : <button type="button" style={btn("pause")} disabled={!!busy} onClick={() => act("pause")}>Pause for lunch</button>}
         <button type="button" style={btn("dark")} disabled={!!busy} onClick={() => setStopNote("")}>Stop</button>
       </div>}
     </div>;
@@ -248,12 +250,12 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
             {(t.blocks || []).filter(b => b.kind === "job").reduce((a, b) => a.some(x => x.jobNo === b.jobNo && x.ccName === b.ccName) ? a : a.concat([b]), []).map(b => <option key={`j${b.jobNo}${b.ccName}`} value={JSON.stringify({ jobNo: b.jobNo, jobName: b.jobName, ccId: b.ccId, ccSectionId: b.ccSectionId, ccName: b.ccName })}>{b.jobNo} · {b.ccName}</option>)}
             {(st.activities || []).map(a => <option key={a} value={JSON.stringify({ activity: a })}>{a}</option>)}
           </select></label>
-        <button type="button" style={{ ...btn("primary"), opacity: fill ? 1 : .5 }} disabled={!fill || !!busy} onClick={() => act("clockOff", { fill: JSON.parse(fill) })}>Record and clock off</button>
+        <button type="button" style={{ ...btn("stop"), opacity: fill ? 1 : .5 }} disabled={!fill || !!busy} onClick={() => act("clockOff", { fill: JSON.parse(fill) })}>Record and clock off</button>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 8 }}>
           <button type="button" style={{ ...btn(), fontSize: 14 }} onClick={() => setGaps(null)}>Don't clock off</button>
-          <button type="button" style={{ ...btn(), fontSize: 14 }} disabled={!!busy} onClick={() => act("clockOff", { anyway: true })}>Clock off anyway</button>
+          <button type="button" style={{ ...btn("stop"), fontSize: 14 }} disabled={!!busy} onClick={() => act("clockOff", { anyway: true })}>Clock off anyway</button>
         </div>
-      </div> : !pick ? <button type="button" style={{ ...btn(), width: "100%" }} disabled={!!busy} onClick={() => act("clockOff")}>{busy === "clockOff" ? "Clocking off…" : "Clock off"}</button> : null}
+      </div> : !pick ? <button type="button" style={{ ...btn("stop"), width: "100%", minHeight: 56, fontSize: 18 }} disabled={!!busy} onClick={() => act("clockOff")}>{busy === "clockOff" ? "Clocking off…" : "Clock off"}</button> : null}
     </div>;
   }
 

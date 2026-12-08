@@ -1,5 +1,21 @@
 [
  {
+  "v": 758,
+  "heads": [
+   {
+    "h": "CHANGED",
+    "first": "**Clock in buttons stand out (clock-in testers).** Clock on and Back to work are green, Pause for lunch is orange, and Clock off is red. Thanks Keegan for the idea."
+   }
+  ],
+  "items": [
+   {
+    "h": "CHANGED",
+    "t": "Clock in buttons stand out (clock-in testers)",
+    "d": "Clock on and Back to work are green, Pause for lunch is orange, and Clock off is red. Thanks Keegan for the idea."
+   }
+  ]
+ },
+ {
   "v": 757,
   "heads": [
    {
@@ -642,17 +658,6 @@
     "h": "PUNCH LISTS",
     "t": "Bring it back",
     "d": "Tap + Upper Level next to + Add Floor / Area at the bottom of the punch list."
-   }
-  ]
- },
- {
-  "v": 724,
-  "heads": [],
-  "items": [
-   {
-    "h": "FIXES",
-    "t": "Partially picked up stays partial",
-    "d": "When a receipt went on a PO in Simpro, the app could mark the card Picked Up by Simpro even though you had ticked Partially picked up and were still waiting on items. Now a receipt never closes a part"
    }
   ]
  }
