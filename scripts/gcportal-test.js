@@ -496,5 +496,21 @@ console.log("gcInboxRespond permission (v737):");
   t("foreman: no book → name only", JSON.stringify(FV({ foreman: "Pat" }, null)) === JSON.stringify({ name: "Pat", phone: "" }));
 }
 
+console.log("one-tap create: auto Simpro customer (v744):");
+{
+  const { customerNameMatchesGc: NM, autoCustomerIdsFor: AC } = require("../functions/gcPortal.js");
+  t("name: Robison Build Co matches GC robison", NM("Robison Build Co", "robison"));
+  t("name: Robison Build Co matches GC robison build co", NM("Robison Build Co", "robison build co"));
+  t("name: homeowner does not match", !NM("Smith, John", "robison"));
+  t("name: too short never matches", !NM("Ro", "ro"));
+  const map = { "929": { id: "78", name: "Robison Build Co" }, "889": { id: "78", name: "Robison Build Co" }, "500": { id: "613", name: "Jones Family" } };
+  const a = AC([{ simproNo: "929" }, { simproNo: "889" }, { simproNo: "" }, { simproNo: "77777" }], map, "robison");
+  t("auto: builder customer attached once", JSON.stringify(a.ids) === JSON.stringify(["78"]) && a.names["78"] === "Robison Build Co");
+  const b = AC([{ simproNo: "929" }, { simproNo: "500" }], map, "robison");
+  t("auto: one job billed to someone else → attach none (keeps name match)", b.ids.length === 0 && b.blockedBy === 1);
+  t("auto: no known customers → none", AC([{ simproNo: "1" }], map, "robison").ids.length === 0);
+  t("auto: bad input safe", AC(null, null, "robison").ids.length === 0);
+}
+
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");
 process.exit(failures ? 1 : 0);

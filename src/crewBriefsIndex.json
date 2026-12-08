@@ -1,5 +1,35 @@
 [
  {
+  "v": 744,
+  "heads": [
+   {
+    "h": "FIXED",
+    "first": "**Making a contractor portal works again.** Creating a portal could take a long time and then show \"internal\". It now takes a few seconds."
+   },
+   {
+    "h": "CHANGED",
+    "first": "**Contractor portals take one tap to make.** On the Contractors screen, tap Create portal next to a builder and the link is ready to copy. Contacts, color and logo are set after with Edit."
+   }
+  ],
+  "items": [
+   {
+    "h": "FIXED",
+    "t": "Making a contractor portal works again",
+    "d": "Creating a portal could take a long time and then show \"internal\". It now takes a few seconds."
+   },
+   {
+    "h": "CHANGED",
+    "t": "Contractor portals take one tap to make",
+    "d": "On the Contractors screen, tap Create portal next to a builder and the link is ready to copy. Contacts, color and logo are set after with Edit."
+   },
+   {
+    "h": "CHANGED",
+    "t": "Contractor portal links can be deleted",
+    "d": "Each link has Revoke (turn it off, can turn back on) and Delete (gone for good)."
+   }
+  ]
+ },
+ {
   "v": 743,
   "heads": [
    {
@@ -583,22 +613,6 @@
     "h": "DASHBOARD",
     "t": "New: tap filters on the Jobs table",
     "d": "Upcoming, Starts in 2 weeks, Needs a date, Past their date, and Waiting on GC, inspection or us."
-   }
-  ]
- },
- {
-  "v": 710,
-  "heads": [],
-  "items": [
-   {
-    "h": "DASHBOARD",
-    "t": "Fixed: job status on the dashboard now matches the job card",
-    "d": "A job whose finish says Awaiting Start Date no longer shows Finish in progress just because some finish work was logged. Logged work shows as a small Work logged tag next to the status instead."
-   },
-   {
-    "h": "DASHBOARD",
-    "t": "New: Upcoming jobs follow their foreman",
-    "d": "Once a foreman is picked on an Upcoming job, it shows when you filter the dashboard to him, on his foreman card, and in an Upcoming group on his My jobs in My Day."
    }
   ]
  }

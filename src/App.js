@@ -65453,18 +65453,15 @@ function GCPortalManager({ jobs, identity, onCount }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");        // token (or token+"_test"/"create") while a call is in flight
   const [gcName, setGcName] = useState("");
-  const [accent, setAccent] = useState("#2F5BD9");
-  const [logoUrl, setLogoUrl] = useState("");
-  const [excluded, setExcluded] = useState(() => new Set());
-  const [contacts, setContacts] = useState([]);
-  const [created, setCreated] = useState(null); // {token, slug, jobCount}
+  // v744 (Koy 2026-12-07: "can you simplify the creating of a contractor
+  // portal"): Create is one tap. Contacts, color, logo, hidden jobs and extra
+  // jobs are all set afterwards with Edit on the link's card.
+  const [created, setCreated] = useState(null); // {token, slug, jobCount, label, pending, customers}
   const [editing, setEditing] = useState(null);   // token of the link currently open for edit, or null
   const [editDraft, setEditDraft] = useState(null); // {label, accentColor, logoUrl, contacts, jobIdsExclude:Set}
   const [testTo, setTestTo] = useState({});      // token -> draft email address for "send test digest"
   const [testSent, setTestSent] = useState({});  // token -> confirmation message
-  const [pullingKey, setPullingKey] = useState(""); // discovery gcKey whose contacts are being pulled from Simpro
-  const pullSeqRef = useRef(0); // monotonically increasing pull id — guards against a slow pull landing under a newer click's GC
-  const [includedIds, setIncludedIds] = useState(() => new Set()); // create form: jobs force-added from other GC spellings (jobIdsInclude)
+  const [pullingKey, setPullingKey] = useState(""); // "edit:<token>" while an edit form's contacts are being pulled from Simpro
   const [digestInfo, setDigestInfo] = useState({ byPortal: {}, health: null }); // per-portal lastDigestAt + last digest-run health (from gcPortalListLinks)
   const [custList, setCustList] = useState(null); // v737: Simpro customers on our jobs ({id,name,jobs[]}) from gcPortalListLinks; null = older server
 
@@ -65490,26 +65487,59 @@ function GCPortalManager({ jobs, identity, onCount }) {
   const origin = (typeof window!=="undefined" && window.location && window.location.origin) || "";
   const urlOf = (token) => origin + "/p/" + token; // v410: /p/<token> (server-rendered, own manifest)
 
-  const create = async () => {
-    if(!gcName.trim() || busy) return;
-    setBusy("create"); setErr(""); setCreated(null);
+  // v744: one tap. nameArg = a builder from "On your jobs" (or the typed name).
+  // Jobs hidden on any earlier link for this builder stay hidden (P0-8: the
+  // mirror is per builder). The server attaches the builder's Simpro customer
+  // when that is safe and returns it as `customers`.
+  const create = async (nameArg) => {
+    const name = String(nameArg != null ? nameArg : gcName).trim();
+    if(!name || busy) return;
+    setBusy("create:" + _gcKeyOf(name)); setErr(""); setCreated(null);
     try {
-      const jobIdsExclude = matched.filter(j => excluded.has(j.id)).map(j => j.id);
+      const prior = new Set();
+      (links||[]).filter(l => l.gcKey === _gcKeyOf(name)).forEach(l => (l.jobIdsExclude||[]).forEach(id => prior.add(id)));
       const r = await gc("gcPortalCreateLink",{
-        label: gcName.trim(), gc: gcName.trim(),
-        contacts, accentColor: accent, logoUrl: logoUrl.trim(), jobIdsExclude,
-        jobIdsInclude: Array.from(includedIds), by: identity?.name || "",
+        label: name, gc: name, contacts: [], accentColor: "#2E477D", logoUrl: "",
+        jobIdsExclude: Array.from(prior), jobIdsInclude: [], by: identity?.name || "",
       });
-      setCreated(r.data);
-      setGcName(""); setContacts([]); setExcluded(new Set()); setIncludedIds(new Set()); setAccent("#2F5BD9"); setLogoUrl("");
+      setCreated({ ...(r.data||{}), label: name });
+      setGcName("");
       await refresh();
-    } catch(e) { setErr(e.message||"Create failed"); }
+    } catch(e) {
+      // A timeout reads "internal"/"deadline-exceeded": the link may exist anyway.
+      const code = String((e && e.code) || ""), msg = String((e && e.message) || "");
+      setErr(/internal|deadline/i.test(code + " " + msg)
+        ? "That took too long to finish. Check the list below before trying again: the link may already be there."
+        : (msg || "Couldn't create it"));
+      refresh();
+    }
     setBusy("");
   };
   const call = async (name, payload, token) => {
     setBusy(token||name); setErr("");
     try { await gc(name, payload); await refresh(); }
     catch(e) { setErr(e.message||"Action failed"); }
+    setBusy("");
+  };
+  // v744 (Koy: "should be able to both revoke and delete them as well").
+  // Revoke = the link stops working, can be turned back on. Delete = gone for
+  // good (the server only deletes a revoked link, so an active one is revoked first).
+  const revokeLink = (l) => {
+    if (!l.revoked && !window.confirm("Revoke the " + (l.label||"contractor") + " link? It stops working right away. You can turn it back on later.")) return;
+    call("gcPortalSetRevoked", { token: l.token, revoked: !l.revoked }, l.token);
+  };
+  const deleteLink = async (l) => {
+    if (busy) return;
+    const kids = l.kind === "super" ? 0 : (links||[]).filter(x => x.kind === "super" && x.gcKey === l.gcKey).length;
+    if (!window.confirm("Delete the " + (l.label||"contractor") + " link for good? It stops working right away and can't be turned back on." + (kids ? " Their personal links go with it." : "") + " Requests they already sent stay on the jobs.")) return;
+    setBusy(l.token); setErr("");
+    try {
+      if (!l.revoked) await gc("gcPortalSetRevoked", { token: l.token, revoked: true });
+      await gc("gcPortalDeleteLink", { token: l.token });
+      if (created && created.token === l.token) setCreated(null);
+      toast.success((l.label||"Link") + " deleted");
+    } catch(e) { setErr(e.message || "Couldn't delete it"); }
+    await refresh();
     setBusy("");
   };
   const copy = (txt) => { try { navigator.clipboard.writeText(txt); } catch(e){} };
@@ -65670,53 +65700,27 @@ function GCPortalManager({ jobs, identity, onCount }) {
     return arr;
   }, [jobs, links]);
 
-  // "Create portal" from the discovery list: prefill the create form's name, then
-  // pull Simpro SiteContacts across this GC's jobs (reuses fetchSimproJobBasics),
-  // dedupe, and prefill contacts. Capped at 10 jobs so a big GC can't hang the
-  // pull; you review every pulled contact in the form before Create, so a mis-map
-  // can't reach a live portal. Read-only — no Simpro or Firestore writes.
-  // Review-pass guards: reset EVERY create-form field on each discovery click —
-  // stale contacts/accent/logo from a previous GC must never survive into a
-  // different GC's form (one Create later and GC A's real people are wired to
-  // GC B's portal — same outside-party-data class as the Kweller rules). The
-  // seq ref drops a slow in-flight pull whose result would land under a newer
-  // click's GC name.
-  async function pullAndPrefill(g) {
-    const seq = ++pullSeqRef.current;
-    setGcName(g.name); setExcluded(new Set()); setIncludedIds(new Set());
-    setContacts([]); setAccent("#2F5BD9"); setLogoUrl("");
-    const sn = (g.simproNos || [])[0]; // all a GC's jobs share a Simpro customer — one lookup covers it
-    if (!sn) return; // no Simpro-linked jobs — name is prefilled, add contacts by hand
-    setPullingKey(g.key);
-    try {
-      // Admin-gated like every other gc* office callable (review finding: this
-      // returns customer PII, so the shipped-in-bundle app key alone is too low
-      // a bar — requireAdmin verifies a live admin PIN server-side).
-      const res = await gc("gcSimproCustomerContacts", { simproJobNo: sn });
-      if (seq !== pullSeqRef.current) return; // a newer pull started — drop this result
-      const r = (res && res.data) || {};
-      // Bulk-pulled contacts start MUTED (review finding): defaulting them ON
-      // meant every Simpro import — supers, estimators, AP clerks — would go
-      // live for digests the night the soak ends, the opposite of the staged
-      // "flip people on one at a time" rollout. Hand-ADDED contacts still
-      // default ON (deliberate: typing someone in is an explicit choice).
-      const pulled = (Array.isArray(r.contacts) ? r.contacts : [])
-        .map((c) => ({ name: c.name, role: c.role, emailAddr: c.emailAddr, phone: c.phone, email: false, text: false }));
-      if (pulled.length) {
-        setContacts(pulled);
-        // Show WHICH Simpro company these came from — the office's chance to
-        // catch a wrong-customer prefill before it reaches a live portal.
-        toast.success("Pulled " + pulled.length + " contact" + (pulled.length === 1 ? "" : "s") + (r.customerName ? " for " + r.customerName : "") + " — all start email OFF; flip on who should get updates, then Create");
-        if (r.failedCount) toast.warn(r.failedCount + " contact" + (r.failedCount === 1 ? "" : "s") + " couldn't load from Simpro — pull again or add by hand");
-      }
-      else toast.info("No Simpro contacts found for " + g.name + " — add them by hand");
-    } catch (e) { if (seq === pullSeqRef.current) toast.error("Couldn't reach Simpro — try again, or add contacts by hand"); }
-    finally { if (seq === pullSeqRef.current) setPullingKey(""); }
-  }
-
   return (
     <div style={{fontSize:14,color:"#2E477D"}}>
       {err ? <div style={{background:"#FBE9E9",border:"1px solid #E5B4B4",color:"#8A2A2A",borderRadius:8,padding:"7px 11px",marginBottom:10,fontSize:13.5}}>{err}</div> : null}
+      {/* v744: the link just made, at the top where the tap happened. */}
+      {created ? (
+        <div style={{background:"#EAEEF6",border:"1px solid #CDD9EC",borderRadius:10,padding:"10px 12px",marginBottom:12,fontSize:13.5,color:"#2E477D"}}>
+          <div style={{fontWeight:700,color:"#1B1F24",marginBottom:4}}>
+            {(created.label||"Portal") + (created.reused ? " was already made a moment ago" : " portal is ready")}
+            {created.jobCount != null ? " · " + created.jobCount + " job" + (created.jobCount!==1?"s":"") : created.pending ? " · jobs load in a minute" : ""}
+          </div>
+          {Array.isArray(created.customers) && created.customers.length ? (
+            <div style={{marginBottom:6}}>Matched by Simpro customer: <b>{created.customers.map(c => c.name || ("#"+c.id)).join(", ")}</b>. Every job for them shows on it.</div>
+          ) : null}
+          <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+            <code style={{background:"#fff",border:"1px solid #CDD9EC",borderRadius:6,padding:"3px 7px",fontSize:13,wordBreak:"break-all"}}>{urlOf(created.token)}</code>
+            <button onClick={()=>{ copy(urlOf(created.token)); toast.success("Link copied"); }} style={B.gbtn}>Copy link</button>
+            {(() => { const l = (links||[]).find(x => x.token === created.token); return l && !l.revoked ? <button onClick={()=>startEdit(l)} style={B.gbtn}>Edit</button> : null; })()}
+            <button onClick={()=>setCreated(null)} aria-label="Close" style={{...B.gbtn,marginLeft:"auto"}}>Done</button>
+          </div>
+        </div>
+      ) : null}
       {/* Digest-run health banner (review finding: a failing digest run was
           invisible — 403s never reach gc_bounces, only function logs). The
           digest writes gc_config/mail_health each run; surface failures here. */}
@@ -65734,7 +65738,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
             <span style={{marginLeft:"auto",fontSize:13,color:"#5E6670",fontWeight:700}}>{discovery.length} contractor{discovery.length===1?"":"s"}</span>
           </div>
           <div style={{fontSize:13,color:"#5E6670",marginBottom:10,lineHeight:1.5}}>
-            Pulled from the <b>GC</b> field on your jobs, most jobs first. Tap one to start a portal — it fills in the name below and the new link auto-matches those jobs. One-off names sink to the bottom; ignore what you don't need. Near-duplicates (e.g. "City Point" vs "City Point Homes") show separately — fix the stray job's GC field to match the main spelling and it flows into that portal automatically.
+            From the <b>GC</b> field on your jobs, most jobs first. Tap Create portal and the link is made in one step. Add contacts, a color or a logo after with Edit on its card.
           </div>
           <div style={{display:"flex",flexDirection:"column",gap:6,maxHeight:340,overflowY:"auto"}}>
             {discovery.map(g => (
@@ -65744,101 +65748,28 @@ function GCPortalManager({ jobs, identity, onCount }) {
                   <div style={{fontSize:13,color:C.faint,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{g.jobs.slice(0,4).join(" · ")}{g.jobs.length>4?" · +"+(g.jobs.length-4)+" more":""}</div>
                 </div>
                 <span style={{fontSize:12.5,fontWeight:700,color:"#2E477D",background:"#EAEEF6",borderRadius:99,padding:"2px 9px",flexShrink:0}}>{g.count} job{g.count===1?"":"s"}</span>
-                <button disabled={!!pullingKey} onClick={()=>pullAndPrefill(g)}
-                  style={{border:"1px solid #2E477D",background:pullingKey?"#8A93A3":"#2E477D",color:"#fff",borderRadius:8,padding:"6px 11px",fontWeight:700,fontSize:13,cursor:pullingKey?"wait":"pointer",fontFamily:"inherit",flexShrink:0,whiteSpace:"nowrap"}}>{pullingKey===g.key?"Pulling…":"Create portal"}</button>
+                <button disabled={!!busy} onClick={()=>create(g.name)}
+                  style={{border:"1px solid #2E477D",background:busy?"#8A93A3":"#2E477D",color:"#fff",borderRadius:8,padding:"6px 11px",fontWeight:700,fontSize:13,cursor:busy?"wait":"pointer",fontFamily:"inherit",flexShrink:0,whiteSpace:"nowrap"}}>{busy==="create:"+g.key?"Creating…":"Create portal"}</button>
               </div>
             ))}
           </div>
         </div>
       )}
 
-      {/* create */}
+      {/* create — v744: one step. Everything else is on Edit after. */}
       <div style={{background:"#fff",border:"1px solid #E1E4E9",borderRadius:10,padding:12,marginBottom:14}}>
-        <div style={{fontWeight:700,marginBottom:8,color:"#1B1F24"}}>Create a contractor link</div>
-        <input value={gcName} onChange={e=>{
-          const v = e.target.value;
-          // Review finding: retyping the name to a DIFFERENT GC must not carry
-          // the previous GC's pulled contacts / force-included jobs along (same
-          // outside-party class as the discovery-click reset), and must drop any
-          // in-flight Simpro pull so it can't land under the new name.
-          if (_gcKeyOf(v) !== _gcKeyOf(gcName)) { pullSeqRef.current++; setContacts([]); setIncludedIds(new Set()); }
-          setGcName(v);
-          // P0-8 fix: seed hidden-jobs from EVERY existing link for this GC,
-          // revoked or not, unioned together — exclude is GC-level (shared
-          // mirror), so a new link must inherit prior hides even if the link
-          // that set them has since been revoked (its exclude choice still
-          // reflects a real decision about what that GC shouldn't see).
-          const exist = (links||[]).filter(l=>l.gcKey===_gcKeyOf(v));
-          const union = new Set();
-          exist.forEach(l => (l.jobIdsExclude||[]).forEach(id=>union.add(id)));
-          setExcluded(union);
-        }} placeholder="General contractor name (must match the job's GC field)" style={B.field}/>
+        <div style={{fontWeight:700,marginBottom:8,color:"#1B1F24"}}>Or type a builder's name</div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+          <input value={gcName} onChange={e=>setGcName(e.target.value)} onKeyDown={e=>{ if (e.key==="Enter") create(); }}
+            placeholder="Builder name, as it is on the job's GC field" style={{...B.field,flex:"1 1 240px",marginBottom:0}}/>
+          <button onClick={()=>create()} disabled={!gcName.trim()||!!busy} style={{...B.btn,opacity:(!gcName.trim()||busy)?0.5:1}}>{busy==="create:"+_gcKeyOf(gcName)?"Creating…":"Create portal"}</button>
+          <HelpDot section="gcportal"/>
+        </div>
         {gcName.trim() ? (
-          <div style={{margin:"9px 0",fontSize:13.5,color:"#5E6670"}}>
-            {matched.length ? (
-              <Fragment>
-                <div style={{marginBottom:4}}><b>{matched.filter(j=>!excluded.has(j.id)).length}</b> of {matched.length} matching job{matched.length!==1?"s":""} will be included — uncheck any to hide:</div>
-                <div style={{maxHeight:150,overflowY:"auto",display:"flex",flexDirection:"column",gap:3}}>
-                  {matched.map(j=>(
-                    <label key={j.id} style={{display:"flex",alignItems:"center",gap:7,cursor:"pointer"}}>
-                      <input type="checkbox" checked={!excluded.has(j.id)} onChange={()=>{ const n=new Set(excluded); n.has(j.id)?n.delete(j.id):n.add(j.id); setExcluded(n); }}/>
-                      <span>{j.name}{j.address?" · "+j.address:""}</span>
-                    </label>
-                  ))}
-                </div>
-              </Fragment>
-            ) : <div style={{color:C.slate}}>No jobs match "{gcName.trim()}" yet — check the spelling against the GC field on the jobs, or create the link now and jobs will appear as they're added.</div>}
-
-            {/* Force-include picker (review finding: jobIdsInclude had no UI) —
-                merges a job filed under a different GC spelling into THIS portal
-                without touching the job record. */}
-            <div style={{marginTop:8}}>
-              {Array.from(includedIds).map(id => { const j = activeJobs.find(x=>x.id===id); return (
-                <span key={id} style={{display:"inline-flex",alignItems:"center",gap:6,background:"#EAEEF6",border:"1px solid #CDD9EC",borderRadius:99,padding:"2px 10px",margin:"0 6px 6px 0",fontSize:13,color:"#2E477D",fontWeight:600}}>
-                  {(j&&j.name)||id}{j&&j.gc?<span style={{color:C.faint,fontWeight:400}}>({j.gc})</span>:null}
-                  <button onClick={()=>{ const n=new Set(includedIds); n.delete(id); setIncludedIds(n); }} style={{minWidth:"var(--he-tap, 32px)",border:"none",background:"none",color:"#8A2A2A",cursor:"pointer",fontWeight:700,padding:0,fontSize:14}}>×</button>
-                </span>
-              ); })}
-              <select value="" onChange={e=>{ const v=e.target.value; if(v){ const n=new Set(includedIds); n.add(v); setIncludedIds(n); } }}
-                style={{border:"1px solid #CDD9EC",borderRadius:8,padding:"6px 9px",fontSize:13,color:"#2E477D",background:"#fff",fontFamily:"inherit",maxWidth:"100%"}}>
-                <option value="">+ include a job filed under a different GC spelling…</option>
-                {activeJobs.slice().sort((a,b)=>String(a.gc||"").localeCompare(String(b.gc||""))||String(a.name||"").localeCompare(String(b.name||""))).filter(j=>!matched.some(m=>m.id===j.id) && !includedIds.has(j.id)).map(j=>(
-                  <option key={j.id} value={j.id}>{j.gc?j.gc+" — ":""}{j.name}</option>
-                ))}
-              </select>
-              <div style={{fontSize:12.5,color:C.faint,marginTop:3}}>Merges near-duplicates — e.g. add the "City Point" job to the "City Point Homes" portal. (Or just fix the job's GC spelling and it flows in on its own.)</div>
-            </div>
-          </div>
-        ) : null}
-
-        {/* contacts */}
-        <div style={{margin:"10px 0 4px",fontWeight:600,fontSize:13.5,color:"#1B1F24"}}>Contacts (optional)</div>
-        <GCContactEditor contacts={contacts} onChange={setContacts}/>
-
-        {/* accent */}
-        <div style={{display:"flex",alignItems:"center",gap:8,margin:"12px 0"}}>
-          <span style={{fontSize:13.5,color:"#1B1F24",fontWeight:600}}>Accent:</span>
-          {GC_ACCENTS.map(c=>(
-            <button key={c} onClick={()=>setAccent(c)} title={c} style={{width:22,height:22,borderRadius:"50%",background:c,border:accent===c?"3px solid #1B1F24":"2px solid #CDD9EC",cursor:"pointer"}}/>
-          ))}
-        </div>
-
-        {/* co-brand logo — renders next to the Homestead longhorn in the portal header */}
-        <div style={{display:"flex",alignItems:"center",gap:8,margin:"0 0 12px"}}>
-          <span style={{fontSize:13.5,color:"#1B1F24",fontWeight:600,whiteSpace:"nowrap"}}>Their logo:</span>
-          <input value={logoUrl} onChange={e=>setLogoUrl(e.target.value)} placeholder="https:// image URL (optional — shows next to ours in their portal header; transparent PNG works best)" style={{...B.field,flex:1}}/>
-        </div>
-        <GCLogoFinder contacts={contacts} value={logoUrl} onPick={setLogoUrl} gcCall={gc} B={B}/>
-
-        <button onClick={create} disabled={!gcName.trim()||busy==="create"} style={{...B.btn,opacity:(!gcName.trim()||busy==="create")?0.5:1}}>{busy==="create"?"Creating…":"Create portal link"}</button>
-        {" "}<HelpDot section="gcportal"/>
-        {created ? (
-          <div style={{marginTop:10,background:"#ECF2EE",border:"1px solid #CDE6D7",borderRadius:8,padding:"9px 11px",fontSize:13.5}}>
-            <div style={{fontWeight:700,color:"#2C5C40",marginBottom:4}}>Link created — {created.jobCount} job{created.jobCount!==1?"s":""} on it.</div>
-            <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
-              <code style={{background:"#fff",border:"1px solid #CDE6D7",borderRadius:6,padding:"3px 7px",fontSize:13,wordBreak:"break-all"}}>{urlOf(created.token)}</code>
-              <button onClick={()=>copy(urlOf(created.token))} style={B.gbtn}>Copy link</button>
-            </div>
+          <div style={{marginTop:7,fontSize:13.5,color:"#5E6670"}}>
+            {matched.length
+              ? <span><b>{matched.length}</b> job{matched.length!==1?"s":""} under this name: {matched.slice(0,4).map(j=>(j.simproNo?"#"+j.simproNo+" ":"")+(j.name||"")).join(" · ")}{matched.length>4?" · +"+(matched.length-4)+" more":""}</span>
+              : <span>No jobs under this name yet. Jobs show up on the portal as they're added.</span>}
           </div>
         ) : null}
       </div>
@@ -65863,7 +65794,8 @@ function GCPortalManager({ jobs, identity, onCount }) {
                 {!l.revoked ? <button onClick={()=>copy(urlOf(l.token))} style={B.gbtn}>Copy link</button> : null}
                 {!l.revoked && !isEditing ? <button disabled={busy===l.token} onClick={()=>startEdit(l)} style={B.gbtn}>Edit</button> : null}
                 {!l.revoked ? <button disabled={busy===l.token} onClick={()=>call("gcPortalBackfill",{token:l.token},l.token)} style={B.gbtn}>{busy===l.token?"…":"Rebuild"}</button> : null}
-                <button disabled={busy===l.token} onClick={()=>call("gcPortalSetRevoked",{token:l.token,revoked:!l.revoked},l.token)} style={{...B.gbtn,borderColor:l.revoked?"#CDE6D7":"#E5B4B4",color:l.revoked?"#2C5C40":"#8A2A2A"}}>{l.revoked?"Reactivate":"Revoke"}</button>
+                <button disabled={busy===l.token} onClick={()=>revokeLink(l)} style={{...B.gbtn,borderColor:l.revoked?"#CDE6D7":"#E5B4B4",color:l.revoked?"#2C5C40":"#8A2A2A"}}>{l.revoked?"Turn back on":"Revoke"}</button>
+                <button disabled={busy===l.token} onClick={()=>deleteLink(l)} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>Delete</button>
               </span>
             </div>
             {!l.revoked ? <code style={{display:"block",marginTop:6,background:"#F4F6F8",borderRadius:6,padding:"3px 7px",fontSize:12.5,color:"#5E6670",wordBreak:"break-all"}}>{urlOf(l.token)}</code> : null}
@@ -65914,7 +65846,8 @@ function GCPortalManager({ jobs, identity, onCount }) {
                               : <span style={{fontSize:13,color:C.faint}}>shows {(k.jobIdsView||[]).length} job{(k.jobIdsView||[]).length===1?"":"s"} · no email</span>}
                             <span style={{marginLeft:"auto",display:"flex",gap:6,flexWrap:"wrap"}}>
                               {!k.revoked ? <button onClick={()=>copy(urlOf(k.token))} style={B.gbtn}>Copy link</button> : null}
-                              <button disabled={busy===k.token} onClick={()=>call("gcPortalSetRevoked",{token:k.token,revoked:!k.revoked},k.token)} style={{...B.gbtn,borderColor:k.revoked?"#CDE6D7":"#E5B4B4",color:k.revoked?"#2C5C40":"#8A2A2A"}}>{k.revoked?"Reactivate":"Revoke"}</button>
+                              <button disabled={busy===k.token} onClick={()=>revokeLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:k.revoked?"#CDE6D7":"#E5B4B4",color:k.revoked?"#2C5C40":"#8A2A2A"}}>{k.revoked?"Turn back on":"Revoke"}</button>
+                              <button disabled={busy===k.token} onClick={()=>deleteLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>Delete</button>
                             </span>
                           </div>
                           {!k.revoked ? <code style={{display:"block",marginTop:6,background:"#F4F6F8",borderRadius:6,padding:"3px 7px",fontSize:12.5,color:"#5E6670",wordBreak:"break-all"}}>{urlOf(k.token)}</code> : null}
@@ -69414,9 +69347,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-08 · App SW version: v743
+**Last manifest update:** 2026-12-08 · App SW version: v744
 ---
 
+- **Contractor portal: one-tap create, no more "internal", revoke or delete** · 'built, not deployed 2026-12-08' · 'SW v744' · 'gcPortalCreateLink' · 'gcPortalDeleteLink' · 'gcLightJobsSnap' · 'autoCustomerIdsFor' · Koy, 2026-12-07: *"can you simplify the creating of a contractor portal. it takes so long to load and it keeps saying internal when im trying to create one"* and *"should be able to both revoke and delete them as well."* Cause: every portal rebuild read the whole jobs collection (about 150 MB) inside a 60-second, 256 MB function, so Create ran out of time or memory and showed "internal" after the link was already saved, and a retry made a second link. Fix: rebuilds read only the few fields membership needs, then the member jobs' full docs; Create, Update, Revoke and Rebuild get 180s and 512 MB; a second Create of the same link within 2 minutes returns the one just made; a rebuild that fails after the link is saved returns the link with "jobs load in a minute" and the next heal fills it. Create is one tap (the "On your jobs" row, or type a name); contacts, color, logo, hidden and extra jobs moved to Edit. The builder's Simpro customer is attached on its own only when every name-matched job with a known customer is billed to a customer named like the builder (else nothing changes). Delete removes a revoked link for good (the button revokes first); deleting a builder's last company link also deletes its revoked per-super links; GC requests stay on the jobs. Guide: public/sops/gcportal.html "Creating one".
 - **GC portal's Live plan opens the GC's own contractor link, and a GC or designer marking up a plan sends Koy one grouped notice (phone alert + My Day)** · 'built, not deployed 2026-12-08' · 'SW v741' · 'fieldinkContractorNotice' · 'functions/fieldinkNotice.js' · 'fieldink_ext_notices' · 'kind: 'contractor'' · Koy, 2026-12-07 (FieldInk contractor links, mock-up first): *"I don't want crews, GCs and designers on the same live link."* His answers on the mock-up: they type their name and email once per phone; *"they should have a choice of all the colors, and they should also just have like their own layers"*; their marks *"should stay on their layer, and then I can turn their layer off if I need to"*; notices *"probably both"* (phone alert and My Day), one per sitting, not one per mark. FieldInk makes the link (field-ink 'shares/<id>' with 'kind: 'contractor'', 'role: 'gc' | 'designer'', 'forName', 'baseShareId', 'ccJobId', 'revoked', 'notify'); this ship is the Command Center half. **GC portal:** the live-plan listener keeps only the job's links with 'kind: 'contractor'' and 'role: 'gc'' (not revoked, office hide still honored), so crew links are no longer shown to GCs; the Live plan button (card Links row and job detail) opens '#/v/<id>' with no crew tag, because the contractor link signs them in itself; the line under it reads "mark up the plan here · updated 2h ago" (updated time from the crew share it views). No contractor link on a job = no Live plan button (Plans folder and Matterport stay); the Plans & docs count uses the same list. **Notices:** new HTTP function 'fieldinkContractorNotice' (POST, CORS *, JSON or a sendBeacon text body '{shareId, session, name, role, marks, changes, notes, pages}'). It reads the share from field-ink over the Firestore REST API (public read, nothing written there), needs 'kind: 'contractor'', not revoked, 'notify' not false and a 'ccJobId' that is a Command Center job, then writes one Needs you / My Day "From Claude" flag per sitting (key 'fi-ext-<share>-<session>', the same 'claude_flags' shape and id scheme as 'flag.post', built by 'claudeWork.planFlags'; routine "FieldInk contractor link", ask "done"), e.g. "Jordan Pratt (GC · Wasatch Builders) added 12 marks", detail with changes, notes and sheets. First post of a sitting also pushes Koy ('sendToName', bell inbox too, Plans & Links); later posts update the count with no push; a sitting Koy already marked done is not reopened. Per share: at most 6 pushes an hour and 1 per 3 minutes (flag still written), at most 12 new sittings an hour. No dollar figures. Guide: gcportal. Gate: 'scripts/fieldink-notice-test.js'. Deploy: 'Deploy-functions: fieldinkContractorNotice' plus hosting. **Why it won't lose data:** no job field, loader or rules change; the portal change is read-only (a filter on a listener it already had and a link with less in it); the function writes only new 'claude_flags/<flg_…>' docs (its own keys) and its own 'fieldink_ext_notices/<shareId>' rate docs, both server-only under the catch-all deny, inside one transaction; a later post rewrites only that sitting's flag; nothing is ever written to field-ink.
 - **GC portal guide opens by itself the first time** · 'built, not deployed 2026-12-08' · 'SW v743' · 'gcportal_how_seen_v1' · Koy, 2026-12-08: *"Pop open first time"*. The How it works guide (v742) now opens by itself the first time a phone opens any GC portal link, once the link and its jobs have loaded (never over a revoked or loading page). Once per device across all portal links: 'localStorage gcportal_how_seen_v1' is stamped as it opens, so closing it ends the auto-open and the button and footer link stay the way back in. A deep link ('&job=', an alert tap) skips it so the job opens, and leaves the stamp unset. If localStorage throws, no auto-open. Guide: gcportal. **Why it won't lose data:** render-only; the only new storage is one per-device key; no Firestore read or write, no rules or data change.
 - **GC portal "How it works" guide** · 'shipped 2026-12-08' · 'SW v742' · 'GCHowItWorks' · 'GC_HOW_STEPS' · 'public/gcguide/' · Koy, 2026-12-07 (app-building): *"Build it into both"* (the portal and the contractor live link). A **How it works** button under the home-screen card, and a "How this portal works" link in the footer, open a read-only guide on the portal itself: 9 short steps (add to phone with the GC's real home-screen name, front page boxes, a job card, open a job, suggest a date, answer questions, punch list, message the crew, change orders) with real portal pictures, job names, addresses and people blurred so any builder can see them. Escape, the backdrop or Close shuts it. Guide: gcportal. **Why it won't lose data:** render-only; no read or write, no rules or data change; pictures are static files.

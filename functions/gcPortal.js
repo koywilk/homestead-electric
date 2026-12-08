@@ -331,6 +331,39 @@ function cleanCustomerIds(arr) {
   return out.length > 10 ? null : out;
 }
 
+// ── One-tap create (v744) ────────────────────────────────────────────────────
+// Koy, 2026-12-07: "anything robison should be them" and "can you simplify the
+// creating of a contractor portal". A new link picks up the builder's Simpro
+// customer on its own, but ONLY when it is safe: every name-matched job whose
+// customer is known must be billed to a customer whose name is the builder's
+// (e.g. "Robison Build Co" for GC "Robison"). If even one job is billed to
+// someone else (a homeowner), attaching would drop that job off the portal
+// (the customer id decides once a link has ids), so none are attached and the
+// link keeps matching by name, exactly as before.
+function alnumKey(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+function customerNameMatchesGc(customerName, gcKey) {
+  const a = alnumKey(customerName), b = alnumKey(gcKey);
+  if (a.length < 3 || b.length < 3) return false;
+  return a.indexOf(b) === 0 || b.indexOf(a) === 0;
+}
+// matchedJobs: name-matched live jobs ({ simproNo }); bySimproNo: the customer
+// map. → { ids: [...] (to attach, ≤10), names: { id: name }, blockedBy: n }
+function autoCustomerIdsFor(matchedJobs, bySimproNo, gcKey) {
+  const map = bySimproNo && typeof bySimproNo === "object" ? bySimproNo : {};
+  const ids = [], names = {};
+  let blockedBy = 0;
+  (Array.isArray(matchedJobs) ? matchedJobs : []).forEach((j) => {
+    const k = simproNoKey(j && j.simproNo);
+    const e = k ? map[k] : null;
+    if (!e || !e.id) return;   // unknown customer: the job still matches by name
+    const id = String(e.id);
+    if (!customerNameMatchesGc(e.name, gcKey)) { blockedBy++; return; }
+    if (ids.indexOf(id) === -1) { ids.push(id); names[id] = String(e.name || ""); }
+  });
+  if (blockedBy || ids.length > 10) return { ids: [], names: {}, blockedBy };
+  return { ids, names, blockedBy: 0 };
+}
+
 // ── GC requests → crew (v737) ────────────────────────────────────────────────
 // The crew-readable copy of a gc_requests doc (gc_inbox/{id}, client-readable).
 // EXPLICIT allowlist: never the link token or portalId (the token is the GC's
@@ -800,6 +833,8 @@ module.exports = {
   customerFromSimproJob,
   customerMapTodo,
   cleanCustomerIds,
+  customerNameMatchesGc,   // v744
+  autoCustomerIdsFor,      // v744
   gcInboxDocFrom,
   trimRequestStatuses,
   canRespondToGcRequest,

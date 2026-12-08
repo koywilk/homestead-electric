@@ -6827,7 +6827,7 @@ async function gcRefreshCustomerMap(opts) {
         if ((Array.isArray(l.simproCustomerIds) ? l.simproCustomerIds : []).some((x) => newIds.has(String(x)))) keys.add(l.gcKey);
       });
       if (keys.size) {
-        const allJobs = await db.collection("jobs").get();
+        const allJobs = await gcLightJobsSnap();   // v744
         for (const k of keys) {
           if (Date.now() - t0 > budgetMs) break;
           const m = await gcPortalGcMembership(k); // eslint-disable-line no-await-in-loop
@@ -6884,6 +6884,12 @@ async function gcPortalSyncSuperViews(gcKey) {
 // Rebuild a GC's whole mirror: full jobs scan → project members → write
 // subdocs → delete stale ones. Uses GC-LEVEL union membership so the shared
 // mirror is consistent regardless of which link triggered the rebuild.
+// v744: the fields portal membership reads (gcPortal.jobBelongsToLink + the
+// customer lookup) — a small read shared across rebuilds, never whole job docs.
+function gcLightJobsSnap() {
+  return db.collection("jobs").select("data.gc", "data.simproNo", "data.archived", "data.deleted", "data.archivedAt", "data.type", "data.name").get();
+}
+
 async function gcPortalRebuildMirror(link, jobsSnap) {
   // Resolve GC-level membership (union across all active links); fall back to
   // the passed link if the query somehow returns nothing (e.g. mid-create race).
@@ -6892,23 +6898,38 @@ async function gcPortalRebuildMirror(link, jobsSnap) {
   // v405.1: the healer passes ONE jobs snapshot for every portal it rebuilds —
   // the full-collection read was the slow part (~18s per portal ×7 blew the
   // 60s callable timeout on the first Contractors-tab open after v405).
-  const all = jobsSnap || await db.collection("jobs").get();
+  // v744 (Koy 2026-12-07: "it takes so long to load and it keeps saying
+  // internal"): the jobs collection is ~150 MB in full, which ran Create (60s,
+  // 256 MB) out of time and memory. Now: membership from a LIGHT read (the few
+  // fields the rule needs; a passed snapshot is used the same way), then the
+  // full docs of the member jobs only.
+  const all = jobsSnap || await gcLightJobsSnap();
   // v737: customer-id membership. Map unreadable (null) + a customer-matched
   // link → refuse: a name-only rebuild would delete its customer-matched jobs.
   const custMap = await gcLoadCustomerMap();
   if (!custMap && Array.isArray(m.simproCustomerIds) && m.simproCustomerIds.length) {
     throw new Error("customer map unavailable — rebuild skipped for " + portalId);
   }
+  const memberRefs = [];
+  all.docs.forEach((d) => {
+    const job = (d.data() || {}).data;
+    if (job && gcPortal.jobBelongsToLink(d.id, job, m, gcPortal.customerIdFor(job, custMap))) memberRefs.push(d.ref);
+  });
   const wanted = {};
   const phoneBook = await gcLoadPhoneBook();   // v739: our foreman's phone on each job
-  all.docs.forEach((d) => {
-    const raw = d.data() || {};
-    const job = raw.data;
-    if (!job || !gcPortal.jobBelongsToLink(d.id, job, m, gcPortal.customerIdFor(job, custMap))) return;
-    // v737: updatedAt = the envelope's real last save (top-level updated_at)
-    const view = gcPortal.projectJobForPortal(d.id, job, { updatedAt: raw.updated_at, phoneBook });
-    if (view) wanted[d.id] = view;
-  });
+  for (let i = 0; i < memberRefs.length; i += 100) {
+    const docs = await db.getAll(...memberRefs.slice(i, i + 100)); // eslint-disable-line no-await-in-loop
+    docs.forEach((d) => {
+      if (!d.exists) return;
+      const raw = d.data() || {};
+      const job = raw.data;
+      // Re-check on the full doc (a save may have landed between the reads).
+      if (!job || !gcPortal.jobBelongsToLink(d.id, job, m, gcPortal.customerIdFor(job, custMap))) return;
+      // v737: updatedAt = the envelope's real last save (top-level updated_at)
+      const view = gcPortal.projectJobForPortal(d.id, job, { updatedAt: raw.updated_at, phoneBook });
+      if (view) wanted[d.id] = view;
+    });
+  }
   const pref = db.collection("gc_portal").doc(portalId);
   const existing = await pref.collection("jobs").get();
   const ops = [];
@@ -6949,7 +6970,7 @@ async function gcPortalHealStaleMirrors(activeLinks, opts) {
   }
   let healed = 0, remaining = stale.length;
   if (!stale.length) return { healed, remaining };
-  const jobsSnap = await db.collection("jobs").get();
+  const jobsSnap = await gcLightJobsSnap();   // v744: light read, members fetched per portal
   for (const { portalId, link } of stale) {
     if (Date.now() - t0 > budgetMs) break;
     try { await gcPortalRebuildMirror(link, jobsSnap); healed++; remaining--; }
@@ -6998,7 +7019,15 @@ function normalizeGcContacts(arr) {
   });
 }
 
-exports.gcPortalCreateLink = functions.https.onCall(async (data) => {
+// v744 (Koy 2026-12-07: "can you simplify the creating of a contractor portal.
+// it takes so long to load and it keeps saying internal"): longer timeout and
+// more memory; the rebuild reads only the member jobs (gcPortalRebuildMirror);
+// a second tap within 2 minutes returns the link it just made instead of a
+// copy; the builder's Simpro customer is attached on its own when that is safe
+// (gcPortal.autoCustomerIdsFor); and a rebuild that fails AFTER the link is
+// saved no longer reports "internal" (which led to retries and duplicate
+// links): the link is returned with pending:true and the next heal fills it.
+exports.gcPortalCreateLink = functions.runWith({ timeoutSeconds: 180, memory: "512MB" }).https.onCall(async (data) => {
   await requireAdmin(data);
   const label = String(data.label || "").trim();
   const gcRaw = String(data.gc || "").trim();
@@ -7006,12 +7035,53 @@ exports.gcPortalCreateLink = functions.https.onCall(async (data) => {
   if (!label || !gcKey) {
     throw new functions.https.HttpsError("invalid-argument", "label and gc are required");
   }
-  const custIds = data.simproCustomerIds == null ? [] : gcPortal.cleanCustomerIds(data.simproCustomerIds);
+  let custIds = data.simproCustomerIds == null ? [] : gcPortal.cleanCustomerIds(data.simproCustomerIds);
   if (!custIds) throw new functions.https.HttpsError("invalid-argument", "simproCustomerIds: up to 10 Simpro customer numbers (digits only)");
   // one mirror per GC: reuse the portalId of any existing active link
   const prior = await db.collection("gc_links")
-    .where("gcKey", "==", gcKey).where("revoked", "==", false).limit(1).get();
+    .where("gcKey", "==", gcKey).where("revoked", "==", false).get();
+  // Double tap / retry guard: the same company link made in the last 2 minutes.
+  const recent = prior.docs.map((d) => d.data()).find((l) => l.kind !== "super" && l.label === label &&
+    Date.now() - Date.parse(l.createdAt || "") < 120000);
+  if (recent) {
+    const meta = (await db.collection("gc_portal").doc(recent.portalId).get()).data() || {};
+    return { token: recent.token, slug: recent.slug, portalId: recent.portalId, jobCount: null, reused: true,
+      pending: meta.projectionVersion !== gcPortal.PROJECTION_VERSION,
+      customers: (recent.simproCustomerIds || []).map((id) => ({ id: String(id), name: "" })) };
+  }
   const portalId = prior.empty ? gcPortal.makeToken() : (prior.docs[0].data().portalId || gcPortal.makeToken());
+  // Auto-attach the builder's Simpro customer (only when the office sent none).
+  let customerNames = {};
+  if (data.simproCustomerIds == null && data.autoCustomers !== false) {
+    try {
+      const light = await gcLightJobsSnap();
+      const matchedJobs = light.docs.map((d) => (d.data() || {}).data || {})
+        .filter((j) => j.archived !== true && j.deleted !== true && !j.archivedAt && j.type !== "quote" && gcPortal.gcKeyOf(j.gc) === gcKey);
+      let byNo = (await gcLoadCustomerMap(true)) || {};
+      // Look up (≤10) of this builder's jobs the map doesn't know yet, straight from Simpro.
+      const missing = [...new Set(matchedJobs.map((j) => gcPortal.simproNoKey(j.simproNo)).filter((k) => k && !byNo[k]))].slice(0, 10);
+      if (missing.length) {
+        const found = {};
+        const at = new Date().toISOString();
+        await Promise.all(missing.map(async (sn) => {
+          try {
+            const c = gcPortal.customerFromSimproJob(await _simproGetJson(`/jobs/${encodeURIComponent(sn)}?columns=ID,Customer`));
+            if (c) found[sn] = { id: c.id, name: c.name, at };
+          } catch (e) { /* unknown stays unknown: that job keeps matching by name */ }
+        }));
+        if (Object.keys(found).length) {
+          await db.collection("gc_config").doc("customerMap").set({ at, bySimproNo: found }, { merge: true });
+          _gcCustMap = null;
+          byNo = { ...byNo, ...found };
+        }
+      }
+      const auto = gcPortal.autoCustomerIdsFor(matchedJobs, byNo, gcKey);
+      custIds = auto.ids; customerNames = auto.names;
+    } catch (e) {
+      functions.logger.warn("[gcPortal] auto customer match skipped (link matches by name)", e.message);
+      custIds = []; customerNames = {};
+    }
+  }
   const token = gcPortal.makeToken();
   const slug = gcPortal.makeSlug(label);
   const cleanIds = (a) => Array.isArray(a) ? a.map(String).filter(Boolean).slice(0, 500) : [];
@@ -7028,9 +7098,17 @@ exports.gcPortalCreateLink = functions.https.onCall(async (data) => {
     createdBy: String(data.by || ""),
   };
   await db.collection("gc_links").doc(token).set(doc);
-  const jobCount = await gcPortalRebuildMirror(doc);
-  functions.logger.info("[gcPortal] link created", { gcKey, slug, jobCount });
-  return { token, slug, portalId, jobCount };
+  const customers = custIds.map((id) => ({ id, name: customerNames[id] || "" }));
+  let jobCount = null;
+  try {
+    jobCount = await gcPortalRebuildMirror(doc);
+  } catch (e) {
+    functions.logger.error("[gcPortal] link created, mirror build failed (heal will retry)", { gcKey, slug, message: e.message });
+    try { await db.collection("gc_portal").doc(portalId).set({ gcKey, projectionVersion: 0 }, { merge: true }); } catch (e2) { /* heal still sees a missing stamp */ }
+    return { token, slug, portalId, jobCount: null, pending: true, customers };
+  }
+  functions.logger.info("[gcPortal] link created", { gcKey, slug, jobCount, customers: custIds.length });
+  return { token, slug, portalId, jobCount, customers };
 });
 
 // v407 — per-super link (Koy: "create a link for each individual super … so
@@ -7203,7 +7281,7 @@ exports.fieldinkContractorNotice = functions.https.onRequest(async (req, res) =>
   }
 });
 
-exports.gcPortalSetRevoked = functions.https.onCall(async (data) => {
+exports.gcPortalSetRevoked = functions.runWith({ timeoutSeconds: 180, memory: "512MB" }).https.onCall(async (data) => {   // v744: rebuilds
   await requireAdmin(data);
   const token = String(data.token || "");
   const ref = db.collection("gc_links").doc(token);
@@ -7284,6 +7362,34 @@ exports.gcPortalSetRevoked = functions.https.onCall(async (data) => {
   return { ok: true };
 });
 
+// v744 (Koy 2026-12-07: "should be able to both revoke and delete them as
+// well"): delete a link for good. Only a REVOKED link can be deleted, so the
+// revoke path above has already cut off (or rotated) the mirror; the office
+// button revokes first, then deletes. Deleting the builder's last company link
+// also deletes its per-super links (all revoked by the cascade). The GC's
+// requests (gc_requests / gc_inbox) stay: they are the job history.
+exports.gcPortalDeleteLink = functions.https.onCall(async (data) => {
+  await requireAdmin(data);
+  const token = String(data.token || "");
+  if (!token) throw new functions.https.HttpsError("invalid-argument", "token is required");
+  const ref = db.collection("gc_links").doc(token);
+  const snap = await ref.get();
+  if (!snap.exists) return { ok: true, deleted: 0 };
+  const l = snap.data() || {};
+  if (l.revoked !== true) throw new functions.https.HttpsError("failed-precondition", "Revoke the link before deleting it.");
+  const refs = [ref];
+  if (l.kind !== "super" && l.gcKey) {
+    const same = await db.collection("gc_links").where("gcKey", "==", l.gcKey).get();
+    const otherCompany = same.docs.some((d) => d.id !== token && d.data().kind !== "super");
+    if (!otherCompany) same.docs.forEach((d) => { if (d.id !== token && d.data().kind === "super" && d.data().revoked === true) refs.push(d.ref); });
+  }
+  const b = db.batch();
+  refs.forEach((r) => b.delete(r));
+  await b.commit();
+  functions.logger.info("[gcPortal] link deleted", { gcKey: l.gcKey, kind: l.kind || "company", deleted: refs.length });
+  return { ok: true, deleted: refs.length };
+});
+
 // Clean the mirror when a job is HARD-deleted (onJobUpdate never fires on
 // delete, so without this the subdoc would orphan). Resolves the job's GC →
 // active link → portalId and drops the subdoc. Fire-and-forget.
@@ -7315,7 +7421,7 @@ exports.gcPortalOnJobDelete = functions.firestore
 
 // Update office-managed link fields (contacts, accent, label). Explicit field
 // allowlist — never a blind merge of caller data onto the link doc.
-exports.gcPortalUpdateLink = functions.https.onCall(async (data) => {
+exports.gcPortalUpdateLink = functions.runWith({ timeoutSeconds: 180, memory: "512MB" }).https.onCall(async (data) => {   // v744: rebuilds
   await requireAdmin(data);
   const token = String(data.token || "");
   const ref = db.collection("gc_links").doc(token);
@@ -7366,7 +7472,7 @@ exports.gcPortalUpdateLink = functions.https.onCall(async (data) => {
   return { ok: true };
 });
 
-exports.gcPortalBackfill = functions.https.onCall(async (data) => {
+exports.gcPortalBackfill = functions.runWith({ timeoutSeconds: 180, memory: "512MB" }).https.onCall(async (data) => {   // v744: rebuilds
   await requireAdmin(data);
   const token = String(data.token || "");
   const snap = await db.collection("gc_links").doc(token).get();
