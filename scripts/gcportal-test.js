@@ -188,7 +188,7 @@ t("plans: only label/kind/url cross", Object.keys(v.plans[1]).sort().join(",") =
 t("plans: empty when the job has none", projectJobForPortal("x", { ...FIXTURE, planLink: "", planFiles: [] }).plans.length === 0);
 t("plans: http folder link dropped, missing fields safe", plansView({ planLink: "http://drive.google.com/x" }).length === 0 && plansView({}).length === 0);
 t("projection shape is stamped: PROJECTION_VERSION must be bumped when the top-level keys change",
-  PROJECTION_VERSION === 6 && Object.keys(v).sort().join(",") === "address,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
+  PROJECTION_VERSION === 7 && Object.keys(v).sort().join(",") === "address,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
   "keys=" + Object.keys(v).sort().join(",") + " version=" + PROJECTION_VERSION);
 t("hiddenPlanShares: string ids only, capped", (() => { const r = projectJobForPortal("x", { ...FIXTURE, hiddenPlanShares: ["s1", 7, null, "s2"] }).hiddenPlanShares; return r.length === 2 && r[0] === "s1" && projectJobForPortal("x", FIXTURE).hiddenPlanShares.length === 0; })());
 console.log("punch lists (v407):");
@@ -201,6 +201,9 @@ t("punch: general bucket has empty room, hotcheck labeled", (() => { const g = v
 t("punch: open items first, done sorted newest first", (() => { const its = v.punch.rough.items; const firstDone = its.findIndex((it) => it.done); return its.slice(0, firstDone).every((it) => !it.done) && its.slice(firstDone).every((it) => it.done); })());
 t("punch: empty/garbage safe", punchView(null).open === 0 && punchView("x").items.length === 0 && punchView({ main: { rooms: [{ items: [null, { text: "" }] }] } }).items.length === 0);
 t("punch: caps (80 open / 60 done)", (() => { const big = { main: { general: Array.from({ length: 200 }, (_, i) => ({ text: "i" + i, done: i % 2 === 0, checkedAtTs: "2026-01-01T00:00:00.000Z" })) } }; const pv = punchView(big); return pv.open === 100 && pv.done === 100 && pv.items.length === 140; })());
+t("punch: added floor shows its label, not its key (v740)", (() => { const pv = punchView({ extras: [{ key: "extra_exterior_1792441868924", label: "Exterior" }], extra_exterior_1792441868924: { general: [{ text: "EV charger" }] } }); return pv.items.length === 1 && pv.items[0].zone === "Exterior"; })());
+t("punch: added floor with no label drops extra_ and the timestamp (v740)", (() => { const pv = punchView({ extra_pool_house_1776205847625: { general: [{ text: "x" }] } }); return pv.items[0].zone === "Pool house"; })());
+t("punch: extras list itself is never read as a floor (v740)", punchView({ extras: [{ key: "extra_a_1700000000000", label: "A" }] }).items.length === 0);
 t("punch: waiting ignored on done items", punchView({ main: { general: [{ text: "x", done: true, waiting: true, waitingOn: "y" }] } }).waiting === 0);
 
 console.log("per-link manifest (v409):");

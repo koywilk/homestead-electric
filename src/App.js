@@ -69414,9 +69414,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-08 · App SW version: v739
+**Last manifest update:** 2026-12-08 · App SW version: v740
 ---
 
+- **GC portal: added floor names, honest home-screen name, Completed only when punch is clear** · 'shipped 2026-12-08' · 'SW v740' · 'punchExtraLabels' · '_gcHomeName' · '_gcPunchOpen' · Koy, 2026-12-07 (voice, app-building), from the portal tutorial review: *"I want those three things built."* **(1)** Added punch floors read their real name from 'punch.extras[{key,label}]' ("Exterior"), never the raw key ('extra_exterior_1792441868924'); a key with no label drops 'extra_' and the timestamp (projection v7, mirrors heal on the bump). **(2)** The "Add this to your home screen" card names the icon exactly as the phone does, "Homestead × Robison" ('_gcHomeName' mirrors 'portalShortName'), instead of the link label. **(3)** A job is "Completed & closed" (and can fold into Past jobs) only when no rough or finish punch item is open; one with an open item stays with the active jobs. Guide: gcportal. Gate: gcportal-test (+3). **Why it won't lose data:** render and projection only; no job field, rule or loader change; the mirror is derived and rebuilds itself on the version bump.
 - **GC portal ready for contractors: jobs matched by Simpro customer, plain words, GC requests on the job page and My Day** · 'shipped 2026-12-07' · 'SW v739' · 'gcInboxRespond' · 'gc_inbox' · 'gcPortalRefreshCustomers' · 'simproCustomerIds' · '_gcNeedsOf' · 'GCRequestCard' · Koy, 2026-12-07 (voice, app-building), after a full review (https://claude.ai/artifact/NH1JS7dwSnBtmV7Y8auHc6): *"I just want it to be like actually usable and functioning correctly so that I can start using it with contractors."* Decided item by item. **Matching:** a link lists Simpro customers ('simproCustomerIds'); a job joins when its Simpro job's customer is on the list (function-only map 'gc_config/customerMap', built weekdays 6:40 by 'gcPortalCustomerMapDaily' from Simpro '/jobs/{no}', never writes jobs); jobs with no Simpro number or links with no customers still match by name; include/exclude unchanged. Office picks customers on each link card (Simpro customers editor, suggested from today's name matches). **Portal (projection v5):** real last-change date (envelope 'updated_at', hash ignores it), change orders as done / approved / waiting on your OK (unsent and internal ones hidden), no crew names on the QC walk, 'completedAt' folds jobs into Past jobs 30 days after finishing, plain words for every status code, "We're waiting on" replaces "Waiting on you", one needs count (no double return trips), other parties' questions stay visible as "Waiting on <who>" but aren't counted as the GC's (Koy: GCs see them to chase answers), "Sent, we'll confirm" / "Confirmed" / "Homestead: <reply>" from 'link.requestStatuses', Back and Escape close a job, 320px phones fit, one-tap Links row on each job card and detail (Live plan, Plans folder, Matterport; '_gcQuickLinks'), our foreman on each job (name + phone from the Simpro employee record, projection v6 'foreman'; card chip and job detail), Koy's name and phone in the contact line, home-screen name reads "Homestead × <GC>" (was H×R; Homestead longhorn icon),  YYYY-MM-DD dates read local, blue accent presets only, one "Built by Homestead Electric." line. **Requests:** the Contractors tab inbox is retired. Each request lands in 'gc_inbox' (crew-readable copy, no token) and shows on the job's Open Items tab ("From the GC") and My Day ("From GCs"). Everyone can read; only that job's foreman / lead and admins / managers get Accept, Reply, Dismiss ('gcInboxRespond', live PIN). Accepting a date sets the date only, never a status: finish projected start, Matterport date, or a return trip's 'gcRequestedDate' (trip not marked scheduled; GC sees "Date requested"). Push goes to the job's foreman, lead and admins. **Email:** 'settings/gcMailHealth' written by the 8 PM digest; the dashboard warns when it hasn't run in 30 hours or a send failed. Test mode (soak) untouched: nothing goes to contractors. Guides: gcportal, openitems, myday. Gates: gcportal-test, gcnotify-test. **Why it won't lose data:** no job field is renamed or removed; job writes are only the same per-field patches the old inbox made, minus every status write; new server writes go to new docs ('gc_config/customerMap', 'gc_inbox', 'settings/gcMailHealth') and link fields; the mirror is derived and rebuilds itself on the version bump.
 - **Dashboard Jobs: return trips with the other jobs, and each job's status update** · 'in-flight 2026-12-08' · 'SW v738' · 'upcomingModel.statusOf' · 'startCal tripsNoDate' · 'up-grp' · Koy, 2026-12-07: *"Where do return trips and stuff show up on the job tab of the dashboard that shows when they need to be scheduled"*, *"return trips need to be visible with all the other jobs because return trips are something that needs to be scheduled too. like a little job"*, then *"i think we need the status up date easily visible from this page"* and *"go ahead and deploy those two"* (mock-up claude.ai/artifact/7ZBUs3cp2pijCjBikdYs6z). **Upcoming list** (/dashboard › Jobs, under the jobs table): rows keep their date order inside four headed groups, **Date passed**, **Started, on hold**, **Coming up**, **Needs a date**. Return trip rows get a **Return trip N** tag and a light blue band; their Foreman column shows the person on the trip itself or **Nobody assigned** (the job's foreman still decides which crew filter shows the trip; trips no longer count as "No foreman" jobs). The last column is now **Status update**: the job card's status update ('statusUpdate', with 'statusUpdateAt' and 'statusUpdateBy'), or on an Upcoming board row with none, its notes and last follow-up (marked board note); a trip shows its material or "No material on the trip yet". Last touched and the GC check pills stay under it. **Start calendar** (Jobs › Calendar, Weekly Scramble and Forecast folds, strategy meeting): a return trip with a date is a one-day outlined bar with an **RT** badge on that day (a Fri/Sat/Sun trip sits on the next Monday, its own date in the detail); tapping it shows the trip's work, date and who Simpro has booked that day or who it's assigned to. A trip whose date passed joins the passed list ("N return trips past their date, not done"); trips with no date or only a schedule-by date are counted under the calendar. Tests: scripts/start-cal-test.js (trip cases), scripts/upcoming-model-test.js. Guide dashboard.html. **Why it won't lose data:** display only: reads fields the job card and board already save; no write, loader, rule or function changed.
 - **FieldInk rooms: only real rooms land by themselves** · 'in-flight 2026-12-07' · 'SW v736' · 'ccRoomGeneric' · 'zoned' · Koy, 2026-12-07 (1484 Perkes Residence - Springville, right after v735): *"why are things like ice maker and clothes steamer getting pulled into the room names? Those aren't on the room list at all"* and *"all the rooms (001007, etc.) got pulled into the Command Center rooms"*. v735 auto-added every ticked offer, which included generic names (ROOM 10, "1", QTY 2) and old FieldInk room codes named after a note beside their loads (Clothes steamer, Ice maker in garage). Now ccRoomsAutoPatch adds only offers whose ccrooms record says 'zoned: true' (a room drawn in FieldInk's Rooms tool carries the name; FieldInk v832 sends it) and whose name is not generic (CC_ROOM_GENERIC_RE: room n, a bare number, QTY n). Generic names also start unticked on the FieldInk rooms sheet. A doc from an older FieldInk build (no zoned) adds nothing by itself. Why it can't lose data: it only narrows what the v735 auto-add appends; nothing is removed or renamed.
@@ -79357,6 +79358,9 @@ function GCPortalPage({ token, deepJobId }) {
     // quick/service jobs are terminal at complete OR invoice (matches the app's
     // own STAGE_SECTIONS "Completed" test) — otherwise an invoiced service call
     // would sit forever in the active list.
+    // v740 (Koy 2026-12-07): a job with any punch item still open is not
+    // "Completed & closed" — it stays with the active jobs until nothing is open.
+    if(_gcPunchOpen(j) > 0) return false;
     if(j.quickJob) return j.quickJobStatus==="complete" || j.quickJobStatus==="invoice";
     return rc && fc;
   };
@@ -79484,7 +79488,7 @@ function GCPortalPage({ token, deepJobId }) {
       </div>
 
       {/* v409: install as their own app */}
-      <GCInstallCard P={P} accent={accent} token={token} label={link.label}/>
+      <GCInstallCard P={P} accent={accent} token={token} label={_gcHomeName(link)}/>
 
       {/* v407: whose slice this is (per-super link) */}
       {isSuper ? (
@@ -79801,6 +79805,19 @@ const _gcIsStandalone = () => { try { return !!((window.matchMedia && window.mat
 const _gcIsIOS = () => { try { return /iPad|iPhone|iPod/.test(navigator.userAgent||"") && !window.MSStream; } catch(e) { return false; } };
 const _gcIsPhone = () => { try { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent||""); } catch(e) { return false; } };
 
+// v740 (Koy 2026-12-07): the card names the icon exactly as the phone will —
+// "Homestead × Robison" — mirroring functions/gcPortal.js portalShortName
+// (company words minus filler, max 2; a super link uses its company's name).
+const _GC_HOME_FILLER = new Set(["build","co","company","inc","llc","corp","ltd","group","homes","home","construction","contracting","contractors","the","and","&","of"]);
+const _gcHomeName = (link) => {
+  const base = String((link && link.kind === "super" && link.gc) ? link.gc : (link && link.label) || "").replace(/\s+—\s+.*$/, "");
+  const words = _gcTxt(base).split(/[\s\-_/,.]+/).map(w=>w.trim()).filter(Boolean);
+  let keep = words.filter(w=>!_GC_HOME_FILLER.has(w.toLowerCase())).slice(0,2);
+  if(!keep.length) keep = words.slice(0,2);
+  const n = keep.join(" ").slice(0,24).trim();
+  return n ? "Homestead × " + n : "Homestead";
+};
+
 // "Add this to your home screen" card (v409). Android: a real Install button
 // via beforeinstallprompt. iPhone: the two-step instruction with the share
 // glyph (Safari has no install API). Desktop: a one-line phone hint. Hidden
@@ -79850,6 +79867,8 @@ function GCInstallCard({ P, accent, token, label }) {
 
 // v407 punch helpers (portal). A mirror written before v407 has no `punch` key.
 const _gcPunchPhase = (j, k) => { const p = j && j.punch && typeof j.punch === "object" ? j.punch[k] : null; return (p && Array.isArray(p.items)) ? p : null; };
+// v740: punch items still open across both phases (a "Completed & closed" job has none).
+const _gcPunchOpen = (j) => ["rough","finish"].reduce((s,k)=>{ const p=_gcPunchPhase(j,k); return s + (p ? (Number(p.open)||0) : 0); }, 0);
 const _gcPunchWaiting = (j) => ["rough","finish"].reduce((s,k)=>{ const p=_gcPunchPhase(j,k); return s + (p ? (Number(p.waiting)||0) : 0); }, 0);
 const _gcDoneMs = (it) => { const t = Date.parse(it.doneTs||""); if (t) return t; const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(it.doneDate||""); return m ? new Date(+m[3], +m[1]-1, +m[2]).getTime() : 0; };
 
