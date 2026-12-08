@@ -5212,11 +5212,32 @@ async function runUpcomingPullJob() {
   functions.logger.info("upcomingPull", { ...out.counts, errors: out.errors.length });
   return { ok: true, ...out.counts, errors: out.errors.length };
 }
+// v760 (Koy, Dec 8: "auto pull should be live wtf. get it live assap"): it ran once a day at 5:55 AM, so a row added
+// at 2:50 PM (#2609 Cox) or a quote marked Won - Verbal at 3:43 PM showed nothing until the next morning. Now every
+// 15 minutes, 5 AM to 9:45 PM Denver (the name stays: the deploy never deletes a live function), plus right away when
+// a board save adds a number (upcomingPullOnBoard below).
 exports.upcomingPullDaily = functions
   .runWith({ timeoutSeconds: 300, memory: "512MB" })
-  .pubsub.schedule("55 5 * * *")
+  .pubsub.schedule("*/15 5-21 * * *")
   .timeZone(TZ)
   .onRun(() => stampAutoRun("feedUpcoming", runUpcomingPullJob).then(() => null));
+// v760: a save of the Upcoming board (settings/upcoming_jobs: the board's + Add, the dashboard's + Add job, Duet's
+// cc_upcoming_job) that adds a number the last pull didn't try reads Simpro now. Edits that add no number (notes,
+// foreman, dates) start nothing. It writes only settings/upcomingSimpro, so it can't trigger itself.
+exports.upcomingPullOnBoard = functions
+  .runWith({ timeoutSeconds: 300, memory: "512MB" })
+  .firestore.document("settings/upcoming_jobs")
+  .onWrite(async (change) => {
+    const after = change.after.exists ? (change.after.data() || {}) : {};
+    const items = Array.isArray(after.items) ? after.items : [];
+    const last = await db.doc("settings/upcomingSimpro").get();
+    const added = _upcomingPull.boardNosAdded(items, _upcomingPull.triedNos(last.exists ? last.data() : null));
+    if (!added.length) return null;
+    functions.logger.info("upcomingPullOnBoard", { added: added.slice(0, 20) });
+    try { await stampAutoRun("feedUpcoming", runUpcomingPullJob); }
+    catch (e) { functions.logger.error("[upcomingPull] board pull failed", { error: e.message }); }
+    return null;
+  });
 exports.upcomingPullNow = functions
   .runWith({ timeoutSeconds: 300, memory: "512MB" })
   .https.onCall(async (data) => {

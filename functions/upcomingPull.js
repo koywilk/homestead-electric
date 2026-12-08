@@ -104,6 +104,21 @@ function shapeSchedules(rows) {
   return by;
 }
 
+// v760 (Koy, Dec 8: "auto pull should be live"): the Upcoming board numbers a save added. A row typed in at 2:50pm
+// ("#2609", Cox) used to wait for the next 5:55am pull and read "Not found in Simpro" all afternoon; now a board save
+// that adds a number the last pull didn't try (its boardNos) starts a pull right away. Returns the added numbers (sorted).
+function boardNosAdded(items, tried) {
+  const have = new Set((Array.isArray(tried) ? tried : []).map(String));
+  const nos = new Set((Array.isArray(items) ? items : []).filter(u => u && !u.archived).map(u => rowNo(u.name)).filter(Boolean));
+  return [...nos].filter(n => !have.has(n)).sort();
+}
+// The numbers the last pull tried (v760 docs carry boardNos; an older doc only has the rows it matched).
+function triedNos(pull) {
+  if (!pull || typeof pull !== "object") return [];
+  if (Array.isArray(pull.boardNos)) return pull.boardNos;
+  return Object.values(pull.board || {}).map(b => b && b.no).filter(Boolean);
+}
+
 function ymd(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 
 // The run. deps: { get(path) → parsed JSON or null, upcomingItems, appJobs, now }.
@@ -171,10 +186,10 @@ async function runUpcomingPull({ get, upcomingItems = [], appJobs = [], now = ne
 
   return {
     at: now.toISOString(), source: "upcomingPull", from, to,
-    quotes, jobs, board, booked: shapeSchedules(sched),
+    quotes, jobs, board, boardNos: rowNos, booked: shapeSchedules(sched),
     counts: { quotes: Object.keys(quotes).length, verbal: Object.values(quotes).filter(q => q.kind === "verbal").length, jobs: Object.keys(jobs).length, boardRows: rows.length, matched: Object.keys(board).length },
     errors: errors.slice(0, 20),
   };
 }
 
-module.exports = { quoteKind, rowNo, rowName, keyWords, nameScore, shapeQuote, shapeJob, hoursLeft, pickRecord, shapeSchedules, runUpcomingPull, Q_VERBAL, Q_CONVERT, Q_ARCHIVE };
+module.exports = { boardNosAdded, triedNos, quoteKind, rowNo, rowName, keyWords, nameScore, shapeQuote, shapeJob, hoursLeft, pickRecord, shapeSchedules, runUpcomingPull, Q_VERBAL, Q_CONVERT, Q_ARCHIVE };

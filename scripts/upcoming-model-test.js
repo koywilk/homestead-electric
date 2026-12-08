@@ -244,6 +244,29 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
     const idx = require("fs").readFileSync(require("path").join(__dirname, "../functions/index.js"), "utf8");
     ok(/const autoStatus = !!after\.statusUpdate && after\.statusUpdateAuto === after\.statusUpdate;\s*if \(\(before\.statusUpdate \|\| ""\) !== \(after\.statusUpdate \|\| ""\) && !autoStatus\)/.test(idx), "v732: onJobUpdate skips the Status Update push for a marked text, pushes typed ones (Koy: \"Typed only\")");
   }
+  // ── v760 (Koy, Dec 8: "auto pull should be live"): #2609 Cox added to the board at 2:50 PM read "Not found" until 5:55 AM ──
+  {
+    const board = [{ id: "x1", name: "#2609", customer: "E-Builders" }, { id: "x2", name: "#3205 - Farnsworth Residence" }, { id: "x3", name: "Fratto Farms" }, { id: "x4", name: "#3105 - Moose", archived: true }];
+    ok(JSON.stringify(U.boardNosAdded(board, ["3205"])) === '["2609"]', "v760: a board number the last pull didn't try starts a pull");
+    ok(U.boardNosAdded(board, ["2609", "3205"]).length === 0, "v760: notes / foreman edits (no new number) start nothing");
+    ok(U.boardNosAdded(board, null).join() === "2609,3205", "v760: no pull yet = every number is new");
+    ok(U.triedNos({ boardNos: ["1", "2"] }).join() === "1,2" && U.triedNos({ board: { a: { no: "9" } } }).join() === "9" && U.triedNos(null).length === 0, "v760: tried numbers from boardNos, else the matched board");
+    const DB2 = { "/quotes/2609": { ID: 2609, Name: "Cox Residence - Holladay", Status: { ID: 428, Name: "Quote: Won - Verbal" }, IsClosed: false, Total: { ExTax: 1000 }, Totals: { ResourcesCost: { LaborHours: { Estimate: 700 } } }, Customer: { CompanyName: "E Builders" } } };
+    const get2 = async (p) => { const k = Object.keys(DB2).find(k => p.startsWith(k)); return k ? DB2[k] : (p.startsWith("/quotes/?") || p.startsWith("/schedules/") ? [] : null); };
+    const p2 = await U.runUpcomingPull({ get: get2, upcomingItems: [board[0]], appJobs: [], now });
+    ok(Array.isArray(p2.boardNos) && p2.boardNos.includes("2609") && p2.board.x1 && p2.board.x1.kind === "quote", "v760: the pull records the numbers it tried and reads #2609 as the Cox quote");
+    const m2 = M.buildUpcoming({ upcoming: [board[0]], jobs: [], pull: p2, now });
+    const cox = m2.rows.find(r => r.key === "ux1");
+    ok(cox && cox.name === "Cox Residence - Holladay" && cox.kind === "verbal" && cox.isQuote && cox.hrsLeft === 700, "v760: a number-only row takes Simpro's name, shows as a Verbal win quote");
+    const stale = { ...p2, board: {}, boardNos: ["3205"] };
+    const m3 = M.buildUpcoming({ upcoming: [board[0]], jobs: [], pull: stale, now });
+    ok(m3.rows.find(r => r.key === "ux1").kind === "unread", "v760: a number added after the last pull says Simpro not read yet, not Not found");
+    const m4 = M.buildUpcoming({ upcoming: [board[2]], jobs: [], pull: stale, now });
+    ok(m4.rows.find(r => r.key === "ux3").kind === "nomatch", "v760: a row with no number still says not found after a pull");
+    const idx2 = require("fs").readFileSync(require("path").join(__dirname, "../functions/index.js"), "utf8");
+    ok(/exports\.upcomingPullDaily = functions[\s\S]{0,120}\.pubsub\.schedule\("\*\/15 5-21 \* \* \*"\)/.test(idx2), "v760: the pull runs every 15 minutes, 5 AM to 9:45 PM");
+    ok(/exports\.upcomingPullOnBoard = functions[\s\S]{0,160}\.firestore\.document\("settings\/upcoming_jobs"\)[\s\S]{0,200}\.onWrite/.test(idx2), "v760: a board save that adds a number pulls right away");
+  }
   if (fails) { console.error(`\n${fails} FAILED`); process.exit(1); }
   console.log("\nupcoming-model-test: all passed");
 })().catch(e => { console.error(e); process.exit(1); });
