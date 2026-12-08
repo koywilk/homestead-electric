@@ -7124,7 +7124,7 @@ exports.gcPortalHtml = functions.https.onRequest(async (req, res) => {
   }
 });
 
-// v740 — FieldInk contractor link notices (Koy 2026-12-07: "probably both").
+// v741 — FieldInk contractor link notices (Koy 2026-12-07: "probably both").
 // A GC or designer marking up a FieldInk contractor link (field-ink
 // shares/<id>, kind:'contractor') gets Koy ONE notice per sitting: a phone
 // alert on the sitting's first post and a Needs you / My Day "From Claude"

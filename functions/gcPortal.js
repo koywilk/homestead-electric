@@ -53,7 +53,7 @@ function stripHtml(s) {
 // hiddenPlanShares added (SW v406); v4 = punch lists added (SW v407);
 // v5 = completedAt added, changeOrders {count,done,approved,awaiting,open},
 // qc items lose fixedBy, updatedAt = the job envelope's real last save (v737).
-const PROJECTION_VERSION = 6;   // v6 (SW v739): foreman {name, phone}
+const PROJECTION_VERSION = 7;   // v7 (SW v740): added floors read their real name (punch.extras label), never the raw key. // v6 (SW v739): foreman {name, phone}
 
 const cap = (arr, n) => (Array.isArray(arr) ? arr.slice(0, n) : []);
 const str = (v, max) => stripHtml(v).slice(0, max || 300);
@@ -475,15 +475,30 @@ function cleanSupersPatch(patch) {
 // so the projection stays time-independent (a stable hash means the mirror
 // isn't rewritten just because a day passed).
 const PUNCH_ZONE_LABEL = { main: "Main Level", upper: "Upper Level", basement: "Basement", exterior: "Exterior", garage: "Garage" };
-function punchZoneLabel(zone) {
+// v740 (Koy 2026-12-07): an added floor is stored under a key like
+// "extra_exterior_1792441868924" with its real name in punch.extras[{key,label}].
+// Show that name ("Exterior"), never the raw key. A key with no label left
+// still reads as words: "extra_" and the trailing timestamp are dropped.
+function punchExtraLabels(punch) {
+  const out = {};
+  const ex = punch && Array.isArray(punch.extras) ? punch.extras : [];
+  ex.forEach((e) => { if (e && e.key) { const l = stripHtml(String(e.label || "")).trim().slice(0, 40); if (l) out[String(e.key)] = l; } });
+  return out;
+}
+function punchZoneLabel(zone, extraLabels) {
   const z = String(zone || "").trim();
   if (!z) return "";
+  if (extraLabels && extraLabels[z]) return extraLabels[z];
   if (PUNCH_ZONE_LABEL[z.toLowerCase()]) return PUNCH_ZONE_LABEL[z.toLowerCase()];
-  return z.charAt(0).toUpperCase() + z.slice(1).toLowerCase();
+  let w = z;
+  if (/^extra_/i.test(w)) w = w.replace(/^extra_/i, "").replace(/_\d{6,}$/, "").replace(/_+/g, " ").trim();
+  if (!w) return "";
+  return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
 }
 function punchView(punch) {
   const open = [], done = [];
   let waiting = 0;
+  const extraLabels = punchExtraLabels(punch);
   eachPunchItem(punch, (it, where, zone) => {
     if (!it || typeof it !== "object") return;
     const text = str(it.text, 200);
@@ -492,7 +507,7 @@ function punchView(punch) {
     const isWaiting = !isDone && bool(it.waiting);
     if (isWaiting) waiting++;
     const row = {
-      zone: punchZoneLabel(zone),
+      zone: punchZoneLabel(zone, extraLabels),
       where: where === "general" ? "" : (where === "hotcheck" ? "Hotcheck" : str(where, 40)),
       text,
       done: isDone,

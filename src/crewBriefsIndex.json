@@ -1,6 +1,6 @@
 [
  {
-  "v": 740,
+  "v": 741,
   "heads": [
    {
     "h": "NEW",
@@ -26,6 +26,11 @@
     "h": "CHANGED",
     "t": "GC portal Live plan button",
     "d": "It now opens the GC's own contractor link, not our crew link. A job with no GC link yet shows no Live plan button (the Plans folder and Matterport buttons stay). Our crew links work the same as before"
+   },
+   {
+    "h": "CHANGED",
+    "t": "GC portal tidy-ups",
+    "d": "Added floors show their real name (like Exterior), the home-screen icon name matches what the phone shows, and a job only reads Completed once no punch item is open."
    }
   ]
  },

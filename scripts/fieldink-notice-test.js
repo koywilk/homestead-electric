@@ -1,4 +1,4 @@
-// fieldink-notice-test.js — functions/fieldinkNotice.js (SW v740): grouped GC / designer
+// fieldink-notice-test.js — functions/fieldinkNotice.js (SW v741): grouped GC / designer
 // mark notices from FieldInk contractor links. Run: node scripts/fieldink-notice-test.js
 "use strict";
 const fs = require("fs");

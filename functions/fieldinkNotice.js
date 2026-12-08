@@ -1,6 +1,6 @@
 "use strict";
 // fieldinkNotice.js — grouped notices when a GC or designer marks up a FieldInk
-// contractor link (SW v740, Koy 2026-12-07).
+// contractor link (SW v741, Koy 2026-12-07).
 //
 // Koy: "I don't want crews, GCs and designers on the same live link." FieldInk
 // now makes a contractor link (field-ink shares/<id> with kind:'contractor',
