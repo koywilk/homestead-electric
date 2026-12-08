@@ -69571,9 +69571,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-08 · App SW version: v750
+**Last manifest update:** 2026-12-08 · App SW version: v751
 ---
 
+- **My Day's From Claude section folds, and starts folded** · 'built 2026-12-08' · 'SW v751' · 'MyDayFromClaude' · 'mdc-tog' · Koy, 2026-12-08 (voice): *"can you make it so the Claude section of [My Day] folds and starts folding?"* The header (From Claude, the count, "N jobs · tap to open") is one button that opens and closes the cards; it starts closed every time My Day opens (not remembered). Answering, Show more and the My Day tab count work as before. Guide myday.html. Deploy: hosting only ('Deploy-functions: none'). **Why it won't lose data:** display only; no read, write or rules change.
 - **Clock-in test: office deletes a whole accidental day, job list with search by name or number, change a block's job** · 'built 2026-12-08' · 'SW v748' · 'JobPicker' · 'ClearDay' · 'clearDay' · Koy, 2026-12-08: *"I do need a way to delete time entries from people in case they're just complete accidents, and then I need not search by job number. I need to be able to search by either pulling up a list of all the jobs or searching by job name, not just job number, for the crews clocking in and for me"*. **Picking a job** (tester's card and every block editor): a search box (job name or number, any words) over a scrolling list of every job in the app (number · name, newest number first; archived ones only when searched), with today's Simpro bookings on top, and a typed number not in the app still pickable. **Change job** in the block editor (crew and office): pick another job, then its cost center from Simpro. **Office Delete day** on the Clock-in test card: clears that day's clock on, clock off and every block, asks first, optional why, kept in the day's change log with who and when (the tester can clock on again that day). Delete on a single block was already there. Test 'scripts/clock-test-test.js'. Guide myday.html. Deploy: hosting + 'Deploy-functions: clockMine,clockAdmin'. **Why it won't lose data:** only the test's own server-only day docs change; a deleted day keeps its log; no job, user or Simpro write.
 - **Clock in / out, TEST for Keegan only: clock on, start the job, pause for lunch, stop, clock off with a gap check, send the week to Justin; office view of every tester** · 'built 2026-12-08' · 'SW v747' · 'ClockInMyDay' · 'ClockInAdmin' · 'src/ClockIn.js' · 'functions/clockTest.js' · 'clockMine' · 'clockAdmin' · 'clockTestConfig' · Koy, 2026-12-07: *"need to basically mock the way guys clock into simpro"* (Josh wants the schedule and clock-in in one app); mock-up claude.ai/artifact/CwhQoa5vFxyCCiGQQZaTxD copied from Simpro Mobile's help guide; his answers: *"clock on and then start job"*, *"pause for lunch, tap to go back to work"*, *"no travel time"*, *"justin approves i beleive"*, Simpro for now and Josh's platform later; then *"the clock in and out should be tested by a couple of people before it's available ... Let's use Keegan as a test dummy."* **Who:** testers only, from 'clockTestConfig/main.testers' (default Keegan Wilkinson 'u_1773780761778'; phones may read that one doc, ids only); everyone else never calls the server. **Card (top of My Day):** Clock on; today's jobs from the Simpro schedule (this person's own rows, number and name) or another job number; the job's open cost centers read from Simpro (fully invoiced, Permit and Service left out; the booked one preselected); Shop, Store run, Training, Meeting; Pause for lunch / Back to work; Stop with a work note; Clock off asks about gaps of 5 min or more (Record all as, Don't clock off, Clock off anyway), Undo clock off; today's blocks, each with **Edit** (start, end, cost center; must stay inside his clock on and clock off and not overlap another block; Koy: *"they should be able to edit their job clock in times and blocks, but not the main clock in time or clock off time"*); This week with hours past 40 marked 1.5x and booked hours, Send week to Justin. **Office (My Day, admin access):** Clock-in test card, week by week: each tester's clock on/off, blocks, cost centers, notes, gaps, total, past 40, sent, Approve week; add or remove testers; **Edit** any clock on, clock off or block (times, cost center, delete) with an optional why, logged with who and when (Koy: *"is there a way for me to manually edit and fix his times?"*). **Storage:** 'clockTestDays/<uid>__<day>' and 'clockTestWeeks/<uid>__<monday>', server-only (catch-all deny); 'clockMine' checks the tester's own live PIN, 'clockAdmin' the office PIN (Koy or admin access). **Simpro is only read** (the week's schedule, a job's cost centers); nothing is written to Simpro, so testers keep clocking in there for payroll. Guide: myday.html "Clock in (test)". Test 'scripts/clock-test-test.js'. Deploy: hosting, rules, 'Deploy-functions: clockMine,clockAdmin'. **Why it won't lose data:** new server-only collections and one new read-only config doc; no job, user or Simpro write; the card shows only for testers.
 - **Builder files go into a "GC uploads" folder in the job's Drive folder, not plan intake** · 'built, not deployed 2026-12-08' · 'SW v750' · 'gcUploadToDrive' · 'GC_UPLOADS_FOLDER' · 'gcUploadDriveName' · Koy, 2026-12-08: *"i just want plans uploaded by GC in a folder called 'GC uploads' or something, and then they can be sorted from there."* 'gcUploadToDrive' now copies every file a builder sends, PDFs included, into '<job Drive folder>/GC uploads' (made when missing); no _Plan Inbox drop, no note, nothing into MOST UPDATED. A job with no Drive folder yet: the files wait in a top-level '_GC uploads' folder, named '#<no> <name> - <file>'. driveSync status 'gc_uploads' / 'gc_uploads_nojob'; the crew card reads "→ GC uploads folder". The watcher keeps reading '_From GC Portal' for any PDF sent while v749 was live. Guides 'gcrequests.html', 'gcportal.html'; runbook note. Gate: 'gcportal-test' (+6). **Why it won't lose data:** only where the copy lands changes; the file stays in Storage and on the request as before; no job field, loader or rules change.
@@ -77456,6 +77457,7 @@ function myDayCategories(rows) {
 // titles never carry them (cc_post_flags refuses dollars). Blue accent only.
 const MDC_CARDS_FIRST = 6, MDC_FLAGS_FIRST = 3;
 function MyDayFromClaude({ cards = [], jobs = [], identity, onOpenJob, onAnswered }) {
+  const [open, setOpen] = useState(false);   // v751: folds, starts folded every time (Koy 2026-12-08)
   const [allCards, setAllCards] = useState(false);
   const [openCards, setOpenCards] = useState({});   // card key → show all its flags
   const [busy, setBusy] = useState(null);
@@ -77486,6 +77488,10 @@ function MyDayFromClaude({ cards = [], jobs = [], identity, onOpenJob, onAnswere
         .mdc{background:${C.card};border:1px solid ${C.border};border-radius:14px;margin:0 0 12px;overflow:hidden}
         .mdc-sh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid ${C.border}}
         .mdc-sh h2{font-size:16px;margin:0;font-weight:700;color:${C.text}}
+        .mdc-tog{width:100%;background:none;border:0;border-radius:0;font:inherit;text-align:left;cursor:pointer;min-height:48px;color:${C.text};flex-wrap:nowrap}
+        .mdc-tog[aria-expanded="false"]{border-bottom:0}
+        .mdc-tog:focus-visible{outline:3px solid ${C.blue};outline-offset:-3px}
+        .mdc-tog .mdc-why{flex:1 1 auto;text-align:right;min-width:0;margin-left:auto;flex-basis:auto}
         .mdc-c{background:${C.steelBg};color:${C.blue};font-size:13px;font-weight:700;border-radius:99px;padding:1px 9px}
         .mdc-why{margin-left:auto;font-size:13px;color:${C.faint}}
         .mdc-item{padding:12px 16px;border-bottom:1px solid ${C.border}}
@@ -77516,7 +77522,10 @@ function MyDayFromClaude({ cards = [], jobs = [], identity, onOpenJob, onAnswere
         .mdc-foot{padding:10px 16px 14px}
         @media(max-width:720px){.mdc .od-mini-btn,.mdc-more,.mdc .od-q{min-height:44px}.mdc-why{margin-left:0;flex-basis:100%}}
       `}</style>
-      <div className="mdc-sh"><h2 id="mdc-h">From Claude</h2><span className="mdc-c">{cards.length}</span><span className="mdc-why">One card per job, gone once it's answered</span></div>
+      <button type="button" className="mdc-sh mdc-tog" aria-expanded={open} aria-controls="mdc-body" onClick={() => setOpen(o => !o)}>
+        <h2 id="mdc-h">From Claude</h2><span className="mdc-c">{cards.length}</span><span className="mdc-why">{open ? "One card per job, gone once it's answered" : `${cards.length === 1 ? "1 job" : `${cards.length} jobs`} · tap to open`}</span>
+        <span aria-hidden="true" style={{ display: "inline-flex", transform: open ? "rotate(180deg)" : "none", color: C.dim }}><Icon name="chevronDown" size={18} stroke={2.4} /></span></button>
+      {open ? <div id="mdc-body">
       {shown.map(c => {
         const lb = odClaudeJobLabel({ jobId: c.jobId, jobNo: c.jobNo, jobName: c.jobName }, jobs);
         const noJob = c.key === "nojob";
@@ -77541,6 +77550,7 @@ function MyDayFromClaude({ cards = [], jobs = [], identity, onOpenJob, onAnswere
           </div>);
       })}
       {cards.length > MDC_CARDS_FIRST ? <div className="mdc-foot"><button type="button" className="mdc-more" onClick={() => setAllCards(a => !a)}>{allCards ? "Show fewer" : `Show all ${cards.length} jobs`}</button></div> : null}
+      </div> : null}
     </section>);
 }
 

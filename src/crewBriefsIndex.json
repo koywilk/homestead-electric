@@ -1,5 +1,21 @@
 [
  {
+  "v": 751,
+  "heads": [
+   {
+    "h": "CHANGED",
+    "first": "**From Claude on My Day folds.** It starts closed with its count showing; tap the header to open it. Only Koy sees this section."
+   }
+  ],
+  "items": [
+   {
+    "h": "CHANGED",
+    "t": "From Claude on My Day folds",
+    "d": "It starts closed with its count showing; tap the header to open it. Only Koy sees this section."
+   }
+  ]
+ },
+ {
   "v": 750,
   "heads": [
    {
@@ -632,26 +648,5 @@
   "v": 718,
   "heads": [],
   "items": []
- },
- {
-  "v": 717,
-  "heads": [
-   {
-    "h": "REMOVED OR CHANGED",
-    "first": "The My Day tab number now also counts Koy's From Claude cards."
-   }
-  ],
-  "items": [
-   {
-    "h": "MY DAY (KOY)",
-    "t": "New: From Claude at the top of Koy's My Day",
-    "d": "Everything Claude's watches flag for Koy now shows on My Day, one card per job with the job number and name. Each item has its own buttons (Done, Dismiss, Add to my tasks, Schedule it, or Yes / No on "
-   },
-   {
-    "h": "MY DAY (KOY)",
-    "t": "New: Claude flagged this too",
-    "d": "When Claude flags something that's already a task on My Day, it isn't listed twice. The task gets a small blue pill instead."
-   }
-  ]
  }
 ]
