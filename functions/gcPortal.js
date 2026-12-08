@@ -364,6 +364,34 @@ function autoCustomerIdsFor(matchedJobs, bySimproNo, gcKey) {
   return { ids, names, blockedBy: 0 };
 }
 
+// v745: one company link per builder. The oldest ACTIVE company link (not a
+// per-super link) among `links`, or null. Oldest = the one most likely already
+// sent to the builder.
+function oldestCompanyLink(links) {
+  const live = (Array.isArray(links) ? links : [])
+    .filter((l) => l && l.token && l.revoked !== true && l.kind !== "super");
+  if (!live.length) return null;
+  return live.slice().sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")) || String(a.token).localeCompare(String(b.token)))[0];
+}
+// v745: builders with more than one active company link → [{ gcKey, keep, extras: [...] }]
+// keep = the oldest; extras = the rest, oldest first.
+function duplicateCompanyLinks(links) {
+  const by = new Map();
+  (Array.isArray(links) ? links : []).forEach((l) => {
+    if (!l || !l.token || l.revoked === true || l.kind === "super" || !l.gcKey) return;
+    if (!by.has(l.gcKey)) by.set(l.gcKey, []);
+    by.get(l.gcKey).push(l);
+  });
+  const out = [];
+  by.forEach((arr, gcKey) => {
+    if (arr.length < 2) return;
+    const keep = oldestCompanyLink(arr);
+    out.push({ gcKey, keep, extras: arr.filter((l) => l.token !== keep.token)
+      .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || ""))) });
+  });
+  return out.sort((a, b) => b.extras.length - a.extras.length || a.gcKey.localeCompare(b.gcKey));
+}
+
 // ── GC requests → crew (v737) ────────────────────────────────────────────────
 // The crew-readable copy of a gc_requests doc (gc_inbox/{id}, client-readable).
 // EXPLICIT allowlist: never the link token or portalId (the token is the GC's
@@ -835,6 +863,8 @@ module.exports = {
   cleanCustomerIds,
   customerNameMatchesGc,   // v744
   autoCustomerIdsFor,      // v744
+  oldestCompanyLink,       // v745
+  duplicateCompanyLinks,   // v745
   gcInboxDocFrom,
   trimRequestStatuses,
   canRespondToGcRequest,

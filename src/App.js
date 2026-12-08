@@ -65447,6 +65447,24 @@ function GCCustomerEditor({ link, customers, busy, onSave }) {
 // v737: portal accent presets — blue family only (house rule: no olive,
 // maroon, yellow or brown). Default is the app blue. A link saved earlier with
 // another colour keeps it until someone picks a new one.
+// v745: builders with more than one ACTIVE company link (same rule as
+// functions/gcPortal.js duplicateCompanyLinks): keep = oldest, extras = the rest.
+function _gcDuplicateLinks(links) {
+  const by = new Map();
+  (Array.isArray(links) ? links : []).forEach(l => {
+    if (!l || !l.token || l.revoked === true || l.kind === "super" || !l.gcKey) return;
+    if (!by.has(l.gcKey)) by.set(l.gcKey, []);
+    by.get(l.gcKey).push(l);
+  });
+  const byAge = (a, b) => String(a.createdAt||"").localeCompare(String(b.createdAt||"")) || String(a.token).localeCompare(String(b.token));
+  const out = [];
+  by.forEach((arr, gcKey) => {
+    if (arr.length < 2) return;
+    const sorted = arr.slice().sort(byAge);
+    out.push({ gcKey, keep: sorted[0], extras: sorted.slice(1) });
+  });
+  return out.sort((a, b) => b.extras.length - a.extras.length || a.gcKey.localeCompare(b.gcKey));
+}
 const GC_ACCENTS = [C.accent, "#1E3A8A", "#2E477D", "#0B6FA4", "#4A6FA5"];
 function GCPortalManager({ jobs, identity, onCount }) {
   const [links, setLinks] = useState(null);   // null=loading
@@ -65502,7 +65520,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
         label: name, gc: name, contacts: [], accentColor: "#2E477D", logoUrl: "",
         jobIdsExclude: Array.from(prior), jobIdsInclude: [], by: identity?.name || "",
       });
-      setCreated({ ...(r.data||{}), label: name });
+      setCreated({ ...(r.data||{}), label: (r.data && r.data.existing && r.data.label) || name });
       setGcName("");
       await refresh();
     } catch(e) {
@@ -65528,19 +65546,40 @@ function GCPortalManager({ jobs, identity, onCount }) {
     if (!l.revoked && !window.confirm("Revoke the " + (l.label||"contractor") + " link? It stops working right away. You can turn it back on later.")) return;
     call("gcPortalSetRevoked", { token: l.token, revoked: !l.revoked }, l.token);
   };
-  const deleteLink = async (l) => {
-    if (busy) return;
-    const kids = l.kind === "super" ? 0 : (links||[]).filter(x => x.kind === "super" && x.gcKey === l.gcKey).length;
-    if (!window.confirm("Delete the " + (l.label||"contractor") + " link for good? It stops working right away and can't be turned back on." + (kids ? " Their personal links go with it." : "") + " Requests they already sent stay on the jobs.")) return;
-    setBusy(l.token); setErr("");
+  // v745 (Koy: "deleting jobs they dont dissapear, and there is no sign that it
+  // is deleting"): the card says Deleting… while it runs, drops out of the list
+  // the moment the server confirms, and a failure shows on that card.
+  const [deleting, setDeleting] = useState({});   // token -> "busy" | error text
+  const deleteOne = async (l) => {
+    setDeleting(d => ({ ...d, [l.token]: "busy" }));
     try {
       if (!l.revoked) await gc("gcPortalSetRevoked", { token: l.token, revoked: true });
       await gc("gcPortalDeleteLink", { token: l.token });
+      setLinks(ls => (ls||[]).filter(x => x.token !== l.token));
+      setDeleting(d => { const n = { ...d }; delete n[l.token]; return n; });
       if (created && created.token === l.token) setCreated(null);
-      toast.success((l.label||"Link") + " deleted");
-    } catch(e) { setErr(e.message || "Couldn't delete it"); }
-    await refresh();
-    setBusy("");
+      return true;
+    } catch(e) {
+      setDeleting(d => ({ ...d, [l.token]: "Couldn't delete: " + (e.message || "try again") }));
+      return false;
+    }
+  };
+  const deleteLink = async (l) => {
+    if (deleting[l.token] === "busy") return;
+    const kids = l.kind === "super" ? 0 : (links||[]).filter(x => x.kind === "super" && x.gcKey === l.gcKey).length;
+    if (!window.confirm("Delete the " + (l.label||"contractor") + " link for good? It stops working right away and can't be turned back on." + (kids ? " Their personal links go with it." : "") + " Requests they already sent stay on the jobs.")) return;
+    if (await deleteOne(l)) toast.success((l.label||"Link") + " deleted");
+    refresh();
+  };
+  // v745: a builder with several company links keeps the oldest (the one most
+  // likely already sent); the others are deleted in one go.
+  const deleteExtras = async (group) => {
+    const n = group.extras.length;
+    if (!window.confirm("Keep the " + (group.keep.label||"oldest") + " link made " + _gcShortDate(group.keep.createdAt) + " and delete the other " + n + "? Anyone holding one of those " + n + " links loses access. This can't be undone.")) return;
+    let ok = 0;
+    for (const l of group.extras) { if (await deleteOne(l)) ok++; }   // one at a time: each revoke moves the shared portal
+    toast[ok === n ? "success" : "error"](ok === n ? "Deleted " + n + " extra link" + (n===1?"":"s") : ok + " of " + n + " deleted. Tap again for the rest.");
+    refresh();
   };
   const copy = (txt) => { try { navigator.clipboard.writeText(txt); } catch(e){} };
   // v407: a per-super child link (filter, not wall — see gcPortalCreateSuperLink).
@@ -65707,7 +65746,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
       {created ? (
         <div style={{background:"#EAEEF6",border:"1px solid #CDD9EC",borderRadius:10,padding:"10px 12px",marginBottom:12,fontSize:13.5,color:"#2E477D"}}>
           <div style={{fontWeight:700,color:"#1B1F24",marginBottom:4}}>
-            {(created.label||"Portal") + (created.reused ? " was already made a moment ago" : " portal is ready")}
+            {(created.label||"Portal") + (created.existing ? " already has a portal. Here's its link" : created.reused ? " was already made a moment ago" : " portal is ready")}
             {created.jobCount != null ? " · " + created.jobCount + " job" + (created.jobCount!==1?"s":"") : created.pending ? " · jobs load in a minute" : ""}
           </div>
           {Array.isArray(created.customers) && created.customers.length ? (
@@ -65774,6 +65813,28 @@ function GCPortalManager({ jobs, identity, onCount }) {
         ) : null}
       </div>
 
+      {/* v745: builders with more than one link → keep the oldest, delete the rest */}
+      {(() => {
+        const groups = _gcDuplicateLinks(links||[]);
+        if (!groups.length) return null;
+        return (
+          <div style={{background:"#EAEEF6",border:"1px solid #CDD9EC",borderRadius:10,padding:"10px 12px",marginBottom:12,fontSize:13.5,color:"#2E477D"}}>
+            <div style={{fontWeight:700,color:"#1B1F24",marginBottom:6}}>{groups.length} builder{groups.length===1?" has":"s have"} more than one link</div>
+            {groups.map(g => {
+              const working = g.extras.some(x => deleting[x.token]==="busy");
+              return (
+                <div key={g.gcKey} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"6px 0",borderTop:"1px solid #CDD9EC"}}>
+                  <div style={{flex:"1 1 220px",minWidth:0}}>
+                    <b style={{color:"#1B1F24"}}>{g.keep.label}</b>: {g.extras.length+1} links. Keeping the one made {_gcShortDate(g.keep.createdAt)}.
+                  </div>
+                  <button disabled={working} onClick={()=>deleteExtras(g)} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>{working?"Deleting…":"Delete the other "+g.extras.length}</button>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
+
       {/* existing links */}
       <div style={{fontWeight:700,marginBottom:6,color:"#1B1F24"}}>Existing links {links?"("+links.filter(x=>x.kind!=="super").length+")":""}</div>
       {links===null ? <div style={{color:C.faint}}>Loading…</div> : null}
@@ -65785,7 +65846,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
         // v407: per-super child links render nested under their company card
         const kids = (links||[]).filter(x=>x.kind==="super" && x.gcKey===l.gcKey);
         return (
-          <div key={l.token} style={{background:"#fff",border:"1px solid #E1E4E9",borderRadius:10,padding:"10px 12px",marginBottom:8,opacity:l.revoked?0.6:1}}>
+          <div key={l.token} style={{background:"#fff",border:"1px solid #E1E4E9",borderRadius:10,padding:"10px 12px",marginBottom:8,opacity:(l.revoked||deleting[l.token]==="busy")?0.6:1}}>
             <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
               <b style={{color:"#1B1F24"}}>{l.label}</b>
               <span style={{fontSize:13,color:C.faint}}>{count} job{count!==1?"s":""}</span>
@@ -65795,9 +65856,10 @@ function GCPortalManager({ jobs, identity, onCount }) {
                 {!l.revoked && !isEditing ? <button disabled={busy===l.token} onClick={()=>startEdit(l)} style={B.gbtn}>Edit</button> : null}
                 {!l.revoked ? <button disabled={busy===l.token} onClick={()=>call("gcPortalBackfill",{token:l.token},l.token)} style={B.gbtn}>{busy===l.token?"…":"Rebuild"}</button> : null}
                 <button disabled={busy===l.token} onClick={()=>revokeLink(l)} style={{...B.gbtn,borderColor:l.revoked?"#CDE6D7":"#E5B4B4",color:l.revoked?"#2C5C40":"#8A2A2A"}}>{l.revoked?"Turn back on":"Revoke"}</button>
-                <button disabled={busy===l.token} onClick={()=>deleteLink(l)} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>Delete</button>
+                <button disabled={busy===l.token||deleting[l.token]==="busy"} onClick={()=>deleteLink(l)} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>{deleting[l.token]==="busy"?"Deleting…":"Delete"}</button>
               </span>
             </div>
+            {deleting[l.token] && deleting[l.token]!=="busy" ? <div style={{marginTop:6,background:"#FBE9E9",border:"1px solid #E5B4B4",color:"#8A2A2A",borderRadius:8,padding:"5px 9px",fontSize:13}}>{deleting[l.token]}</div> : null}
             {!l.revoked ? <code style={{display:"block",marginTop:6,background:"#F4F6F8",borderRadius:6,padding:"3px 7px",fontSize:12.5,color:"#5E6670",wordBreak:"break-all"}}>{urlOf(l.token)}</code> : null}
             {/* Digest observability (review finding): when this portal's digest
                 last actually went out — previously invisible everywhere. The
@@ -65847,7 +65909,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
                             <span style={{marginLeft:"auto",display:"flex",gap:6,flexWrap:"wrap"}}>
                               {!k.revoked ? <button onClick={()=>copy(urlOf(k.token))} style={B.gbtn}>Copy link</button> : null}
                               <button disabled={busy===k.token} onClick={()=>revokeLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:k.revoked?"#CDE6D7":"#E5B4B4",color:k.revoked?"#2C5C40":"#8A2A2A"}}>{k.revoked?"Turn back on":"Revoke"}</button>
-                              <button disabled={busy===k.token} onClick={()=>deleteLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>Delete</button>
+                              <button disabled={busy===k.token} onClick={()=>deleteLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} disabled={deleting[k.token]==="busy"} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>{deleting[k.token]==="busy"?"Deleting…":deleting[k.token]?"Try again":"Delete"}</button>
                             </span>
                           </div>
                           {!k.revoked ? <code style={{display:"block",marginTop:6,background:"#F4F6F8",borderRadius:6,padding:"3px 7px",fontSize:12.5,color:"#5E6670",wordBreak:"break-all"}}>{urlOf(k.token)}</code> : null}
@@ -69347,10 +69409,11 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-08 · App SW version: v744
+**Last manifest update:** 2026-12-08 · App SW version: v745
 ---
 
-- **Contractor portal: one-tap create, no more "internal", revoke or delete** · 'built, not deployed 2026-12-08' · 'SW v744' · 'gcPortalCreateLink' · 'gcPortalDeleteLink' · 'gcLightJobsSnap' · 'autoCustomerIdsFor' · Koy, 2026-12-07: *"can you simplify the creating of a contractor portal. it takes so long to load and it keeps saying internal when im trying to create one"* and *"should be able to both revoke and delete them as well."* Cause: every portal rebuild read the whole jobs collection (about 150 MB) inside a 60-second, 256 MB function, so Create ran out of time or memory and showed "internal" after the link was already saved, and a retry made a second link. Fix: rebuilds read only the few fields membership needs, then the member jobs' full docs; Create, Update, Revoke and Rebuild get 180s and 512 MB; a second Create of the same link within 2 minutes returns the one just made; a rebuild that fails after the link is saved returns the link with "jobs load in a minute" and the next heal fills it. Create is one tap (the "On your jobs" row, or type a name); contacts, color, logo, hidden and extra jobs moved to Edit. The builder's Simpro customer is attached on its own only when every name-matched job with a known customer is billed to a customer named like the builder (else nothing changes). Delete removes a revoked link for good (the button revokes first); deleting a builder's last company link also deletes its revoked per-super links; GC requests stay on the jobs. Guide: public/sops/gcportal.html "Creating one".
+- **Contractor portal: one link per builder, Delete that shows it worked, all live plans on the portal home page** · 'built, not deployed 2026-12-08' · 'SW v745' · 'oldestCompanyLink' · 'duplicateCompanyLinks' · '_gcDuplicateLinks' · Koy, 2026-12-07: *"it shouldnt let me create duplicate contractor portals. like robison has multiple so does ebuilders etc."*, *"deleting jobs they dont dissapear, and there is no sign that it is deleting or completed deletings"* and *"I thnk all live link plans for the builder should show on the home page of their portal too for easy acess"*. Create returns the builder's existing active company link (the oldest) instead of making another, matched by GC name or by a Simpro customer another link already follows (replaces v744's 2-minute guard). The Contractors tab shows "N builders have more than one link" with "Delete the other N" per builder (keeps the oldest). Delete now reads Deleting…, the card drops out as soon as the server confirms, and a failure shows on that card. Why v744's Delete looked broken: the app update went live a few minutes before the delete function finished deploying, and errors showed only at the top of the page. GC portal home page: a Live plans panel lists each job (number and name) with its contractor live link plans (same list as the job cards). Guide: public/sops/gcportal.html.
+- **Contractor portal: one-tap create, no more "internal", revoke or delete** · 'shipped 2026-12-08' · 'SW v744' · 'gcPortalCreateLink' · 'gcPortalDeleteLink' · 'gcLightJobsSnap' · 'autoCustomerIdsFor' · Koy, 2026-12-07: *"can you simplify the creating of a contractor portal. it takes so long to load and it keeps saying internal when im trying to create one"* and *"should be able to both revoke and delete them as well."* Cause: every portal rebuild read the whole jobs collection (about 150 MB) inside a 60-second, 256 MB function, so Create ran out of time or memory and showed "internal" after the link was already saved, and a retry made a second link. Fix: rebuilds read only the few fields membership needs, then the member jobs' full docs; Create, Update, Revoke and Rebuild get 180s and 512 MB; a second Create of the same link within 2 minutes returns the one just made; a rebuild that fails after the link is saved returns the link with "jobs load in a minute" and the next heal fills it. Create is one tap (the "On your jobs" row, or type a name); contacts, color, logo, hidden and extra jobs moved to Edit. The builder's Simpro customer is attached on its own only when every name-matched job with a known customer is billed to a customer named like the builder (else nothing changes). Delete removes a revoked link for good (the button revokes first); deleting a builder's last company link also deletes its revoked per-super links; GC requests stay on the jobs. Guide: public/sops/gcportal.html "Creating one".
 - **GC portal's Live plan opens the GC's own contractor link, and a GC or designer marking up a plan sends Koy one grouped notice (phone alert + My Day)** · 'built, not deployed 2026-12-08' · 'SW v741' · 'fieldinkContractorNotice' · 'functions/fieldinkNotice.js' · 'fieldink_ext_notices' · 'kind: 'contractor'' · Koy, 2026-12-07 (FieldInk contractor links, mock-up first): *"I don't want crews, GCs and designers on the same live link."* His answers on the mock-up: they type their name and email once per phone; *"they should have a choice of all the colors, and they should also just have like their own layers"*; their marks *"should stay on their layer, and then I can turn their layer off if I need to"*; notices *"probably both"* (phone alert and My Day), one per sitting, not one per mark. FieldInk makes the link (field-ink 'shares/<id>' with 'kind: 'contractor'', 'role: 'gc' | 'designer'', 'forName', 'baseShareId', 'ccJobId', 'revoked', 'notify'); this ship is the Command Center half. **GC portal:** the live-plan listener keeps only the job's links with 'kind: 'contractor'' and 'role: 'gc'' (not revoked, office hide still honored), so crew links are no longer shown to GCs; the Live plan button (card Links row and job detail) opens '#/v/<id>' with no crew tag, because the contractor link signs them in itself; the line under it reads "mark up the plan here · updated 2h ago" (updated time from the crew share it views). No contractor link on a job = no Live plan button (Plans folder and Matterport stay); the Plans & docs count uses the same list. **Notices:** new HTTP function 'fieldinkContractorNotice' (POST, CORS *, JSON or a sendBeacon text body '{shareId, session, name, role, marks, changes, notes, pages}'). It reads the share from field-ink over the Firestore REST API (public read, nothing written there), needs 'kind: 'contractor'', not revoked, 'notify' not false and a 'ccJobId' that is a Command Center job, then writes one Needs you / My Day "From Claude" flag per sitting (key 'fi-ext-<share>-<session>', the same 'claude_flags' shape and id scheme as 'flag.post', built by 'claudeWork.planFlags'; routine "FieldInk contractor link", ask "done"), e.g. "Jordan Pratt (GC · Wasatch Builders) added 12 marks", detail with changes, notes and sheets. First post of a sitting also pushes Koy ('sendToName', bell inbox too, Plans & Links); later posts update the count with no push; a sitting Koy already marked done is not reopened. Per share: at most 6 pushes an hour and 1 per 3 minutes (flag still written), at most 12 new sittings an hour. No dollar figures. Guide: gcportal. Gate: 'scripts/fieldink-notice-test.js'. Deploy: 'Deploy-functions: fieldinkContractorNotice' plus hosting. **Why it won't lose data:** no job field, loader or rules change; the portal change is read-only (a filter on a listener it already had and a link with less in it); the function writes only new 'claude_flags/<flg_…>' docs (its own keys) and its own 'fieldink_ext_notices/<shareId>' rate docs, both server-only under the catch-all deny, inside one transaction; a later post rewrites only that sitting's flag; nothing is ever written to field-ink.
 - **GC portal guide opens by itself the first time** · 'built, not deployed 2026-12-08' · 'SW v743' · 'gcportal_how_seen_v1' · Koy, 2026-12-08: *"Pop open first time"*. The How it works guide (v742) now opens by itself the first time a phone opens any GC portal link, once the link and its jobs have loaded (never over a revoked or loading page). Once per device across all portal links: 'localStorage gcportal_how_seen_v1' is stamped as it opens, so closing it ends the auto-open and the button and footer link stay the way back in. A deep link ('&job=', an alert tap) skips it so the job opens, and leaves the stamp unset. If localStorage throws, no auto-open. Guide: gcportal. **Why it won't lose data:** render-only; the only new storage is one per-device key; no Firestore read or write, no rules or data change.
 - **GC portal "How it works" guide** · 'shipped 2026-12-08' · 'SW v742' · 'GCHowItWorks' · 'GC_HOW_STEPS' · 'public/gcguide/' · Koy, 2026-12-07 (app-building): *"Build it into both"* (the portal and the contractor live link). A **How it works** button under the home-screen card, and a "How this portal works" link in the footer, open a read-only guide on the portal itself: 9 short steps (add to phone with the GC's real home-screen name, front page boxes, a job card, open a job, suggest a date, answer questions, punch list, message the crew, change orders) with real portal pictures, job names, addresses and people blurred so any builder can see them. Escape, the backdrop or Close shuts it. Guide: gcportal. **Why it won't lose data:** render-only; no read or write, no rules or data change; pictures are static files.
@@ -79491,6 +79554,36 @@ function GCPortalPage({ token, deepJobId }) {
           ))}
         </div>
       ) : null}
+
+      {/* v745 (Koy 2026-12-07: "all live link plans for the builder should show
+          on the home page of their portal too for easy acess"): every live plan on
+          this board, one row per job, opening their contractor link. Same list the
+          job cards use (contractor links only, minus plans hidden on that job). */}
+      {(() => {
+        const rows = actives.concat(donesRecent).map(j => {
+          const hidden = new Set(Array.isArray(j.hiddenPlanShares) ? j.hiddenPlanShares : []);
+          const lp = (livePlans[j.id] || []).filter(p => p && p.id && !hidden.has(p.id));
+          return { j, lp };
+        }).filter(r => r.lp.length);
+        if (!rows.length) return null;
+        return (
+          <div style={{background:P.card,border:"1px solid "+P.line,borderRadius:11,padding:"12px 14px",marginBottom:14}}>
+            <h3 style={{fontSize:13,color:P.ink,letterSpacing:".08em",textTransform:"uppercase",margin:"0 0 8px"}}>Live plans</h3>
+            <div style={{display:"flex",flexDirection:"column",gap:8}}>
+              {rows.map(({ j, lp }) => (
+                <div key={j.id} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                  <span style={{flex:"1 1 180px",minWidth:0,fontSize:14,fontWeight:600,color:P.ink,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{(j.simproNo?"#"+_gcTxt(j.simproNo)+" ":"")+_gcTxt(j.name)}</span>
+                  {lp.slice(0, 4).map(p => { const url = safeUrl(FIELDINK_VIEWER_BASE + p.id); return url ? (
+                    <a key={p.id} href={url} target="_blank" rel="noopener noreferrer"
+                      style={{fontSize:13,fontWeight:700,borderRadius:8,padding:"6px 10px",minHeight:32,boxSizing:"border-box",display:"inline-flex",alignItems:"center",
+                        background:accent+"14",border:"1px solid "+accent+"55",color:accent,textDecoration:"none"}}>{lp.length > 1 ? _gcTxt(p.name).slice(0, 24) || "Live plan" : "Live plan"} ↗</a>
+                  ) : null; })}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* cards */}
       {actives.length===0 && dones.length===0 ? (

@@ -1,5 +1,35 @@
 [
  {
+  "v": 745,
+  "heads": [
+   {
+    "h": "FIXED",
+    "first": "**Deleting a contractor link shows it worked.** The button reads Deleting… and the link drops off the list when it's done. If it fails, the reason shows on that link."
+   },
+   {
+    "h": "CHANGED",
+    "first": "**One contractor link per builder.** Making a portal for a builder that already has one shows the link they already have. Builders with extra links show at the top of the Contractors screen with a but"
+   }
+  ],
+  "items": [
+   {
+    "h": "FIXED",
+    "t": "Deleting a contractor link shows it worked",
+    "d": "The button reads Deleting… and the link drops off the list when it's done. If it fails, the reason shows on that link."
+   },
+   {
+    "h": "CHANGED",
+    "t": "One contractor link per builder",
+    "d": "Making a portal for a builder that already has one shows the link they already have. Builders with extra links show at the top of the Contractors screen with a button to delete the extras."
+   },
+   {
+    "h": "CHANGED",
+    "t": "Live plans on the contractor portal's home page",
+    "d": "Builders see every live plan for their jobs in one list at the top of their portal."
+   }
+  ]
+ },
+ {
   "v": 744,
   "heads": [
    {
@@ -597,22 +627,6 @@
     "h": "MEETINGS",
     "t": "New: Move to this week / Move to next week",
     "d": "under an item you added, if it landed on the wrong week."
-   }
-  ]
- },
- {
-  "v": 711,
-  "heads": [],
-  "items": [
-   {
-    "h": "DASHBOARD",
-    "t": "New: the dashboard is now six sections in a sidebar",
-    "d": "Today, Jobs, Money, Quality, Meetings and Claude, with a My Day link at the bottom. On a phone the sections run across the top. Nothing was taken away: People and Activity are under Today, the Schedul"
-   },
-   {
-    "h": "DASHBOARD",
-    "t": "New: tap filters on the Jobs table",
-    "d": "Upcoming, Starts in 2 weeks, Needs a date, Past their date, and Waiting on GC, inspection or us."
    }
   ]
  }

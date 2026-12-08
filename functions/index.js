@@ -7040,15 +7040,17 @@ exports.gcPortalCreateLink = functions.runWith({ timeoutSeconds: 180, memory: "5
   // one mirror per GC: reuse the portalId of any existing active link
   const prior = await db.collection("gc_links")
     .where("gcKey", "==", gcKey).where("revoked", "==", false).get();
-  // Double tap / retry guard: the same company link made in the last 2 minutes.
-  const recent = prior.docs.map((d) => d.data()).find((l) => l.kind !== "super" && l.label === label &&
-    Date.now() - Date.parse(l.createdAt || "") < 120000);
-  if (recent) {
-    const meta = (await db.collection("gc_portal").doc(recent.portalId).get()).data() || {};
-    return { token: recent.token, slug: recent.slug, portalId: recent.portalId, jobCount: null, reused: true,
+  // v745 (Koy 2026-12-07: "it shouldnt let me create duplicate contractor
+  // portals"): one company link per builder. An active one already there is
+  // returned (existing:true) instead of a new one. Replaces v744's 2-minute guard.
+  const existingReply = async (l) => {
+    const meta = (await db.collection("gc_portal").doc(l.portalId).get()).data() || {};
+    return { token: l.token, slug: l.slug, portalId: l.portalId, label: l.label, jobCount: null, existing: true,
       pending: meta.projectionVersion !== gcPortal.PROJECTION_VERSION,
-      customers: (recent.simproCustomerIds || []).map((id) => ({ id: String(id), name: "" })) };
-  }
+      customers: (l.simproCustomerIds || []).map((id) => ({ id: String(id), name: "" })) };
+  };
+  const sameName = gcPortal.oldestCompanyLink(prior.docs.map((d) => d.data()));
+  if (sameName) return existingReply(sameName);
   const portalId = prior.empty ? gcPortal.makeToken() : (prior.docs[0].data().portalId || gcPortal.makeToken());
   // Auto-attach the builder's Simpro customer (only when the office sent none).
   let customerNames = {};
@@ -7081,6 +7083,13 @@ exports.gcPortalCreateLink = functions.runWith({ timeoutSeconds: 180, memory: "5
       functions.logger.warn("[gcPortal] auto customer match skipped (link matches by name)", e.message);
       custIds = []; customerNames = {};
     }
+  }
+  // Same builder under another spelling: an active company link that already
+  // follows one of these Simpro customers.
+  if (custIds.length) {
+    const byCust = await db.collection("gc_links").where("simproCustomerIds", "array-contains-any", custIds.slice(0, 10)).get();
+    const sameCust = gcPortal.oldestCompanyLink(byCust.docs.map((d) => d.data()));
+    if (sameCust) return existingReply(sameCust);
   }
   const token = gcPortal.makeToken();
   const slug = gcPortal.makeSlug(label);

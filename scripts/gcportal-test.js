@@ -512,5 +512,26 @@ console.log("one-tap create: auto Simpro customer (v744):");
   t("auto: bad input safe", AC(null, null, "robison").ids.length === 0);
 }
 
+console.log("one link per builder (v745):");
+{
+  const { oldestCompanyLink: OL, duplicateCompanyLinks: DL } = require("../functions/gcPortal.js");
+  const L = [
+    { token: "b", gcKey: "robison", createdAt: "2026-12-08T05:00:00Z" },
+    { token: "a", gcKey: "robison", createdAt: "2026-07-17T00:00:00Z" },
+    { token: "c", gcKey: "robison", createdAt: "2026-12-08T05:01:00Z" },
+    { token: "s", gcKey: "robison", createdAt: "2026-01-01T00:00:00Z", kind: "super" },
+    { token: "r", gcKey: "robison", createdAt: "2026-01-02T00:00:00Z", revoked: true },
+    { token: "e", gcKey: "ebuilders", createdAt: "2026-11-01T00:00:00Z" },
+    { token: "f", gcKey: "ebuilders", createdAt: "2026-12-01T00:00:00Z" },
+    { token: "x", gcKey: "solo", createdAt: "2026-12-01T00:00:00Z" },
+  ];
+  t("oldest active company link wins (not super, not revoked)", OL(L.filter(l => l.gcKey === "robison")).token === "a");
+  t("no active company link → null", OL([{ token: "s", kind: "super" }, { token: "r", revoked: true }]) === null);
+  const D = DL(L);
+  t("duplicates: two builders, biggest first", D.length === 2 && D[0].gcKey === "robison" && D[1].gcKey === "ebuilders");
+  t("duplicates: keep oldest, extras oldest-first", D[0].keep.token === "a" && D[0].extras.map(l => l.token).join() === "b,c");
+  t("duplicates: a builder with one link is not listed", !D.some(g => g.gcKey === "solo"));
+}
+
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");
 process.exit(failures ? 1 : 0);
