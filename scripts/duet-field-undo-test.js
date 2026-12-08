@@ -447,7 +447,7 @@ await ok("api.js: job.setField rides JOB_WRITE_ACTIONS (one jobWrite transaction
   assert.ok(api.BUILD >= 610 && Number.isInteger(api.BUILD));
   assert.deepStrictEqual(api.SETTINGS_DOCS, { timeOffRequests: ["list"], crewPTO: ["list"], crewTeams: ["teams"], simproCandidates: ["candidates"], crewRoster: ["names"], upcoming_jobs: ["items", "updated_at"] });
   const src = fs.readFileSync(path.join(root, "functions", "duetWrites", "api.js"), "utf8");
-  assert.strictEqual((src.match(/tx\.delete\(/g) || []).length, 2, "exactly two tx.delete, both the door's (ship 12): doc.delete and its undo's docDelete"); assert.strictEqual((src.match(/\.delete\(/g) || []).length, 5); assert.strictEqual((src.match(/tx\.create\(/g) || []).length, 8);
+  assert.strictEqual((src.match(/tx\.delete\(/g) || []).length, 2, "exactly two tx.delete, both the door's (ship 12): doc.delete and its undo's docDelete"); assert.strictEqual((src.match(/\.delete\(/g) || []).length, 5); assert.strictEqual((src.match(/tx\.create\(/g) || []).length, 9);   // v760: + the portal link
   assert.strictEqual((src.match(/tx\.update\(io\.auditRef\(/g) || []).length, 1, "the undoneBy stamp is the only write to an existing audit doc");
   for (const f of ["fieldPolicy.js", "undo.js"]) { const t = fs.readFileSync(path.join(root, "functions", "duetWrites", f), "utf8"); assert.ok(!/require\(["']firebase|from ["']firebase/i.test(t), f + " imports no Firebase"); }
   assert.ok(!api.ACTIONS.includes("job.deleteField") && !api.ACTIONS.includes("undo.all"));

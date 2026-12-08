@@ -80,6 +80,7 @@ const SENDS = {
   "material.previewPo": "that was a preview (a read) — nothing was written, nothing to put back.",
 };
 const NO_TAKE_BACK = {
+  "gcLink.create": "a portal link is taken back in the Contractors tab (Revoke, then Delete on its card), which also tidies its mirror — Duet never deletes one.",   // v760
   "question.add": "the app has no take-back for a question — answer it, mark it done (cc_answer_question) or leave it.",
   "dailyUpdate.add": "the app has no edit or take-back for a daily update (its delete is a hard removal, which Duet never does) — add a correcting update.",
   "punch.add": "the app's only removal of a punch item is a hard delete, which Duet never does — mark it done (cc_punch_done) or leave it; a room it made stays.",

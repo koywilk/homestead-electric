@@ -309,8 +309,10 @@ const DOC_ACTIONS = AD.DOC_ACTIONS;             // ship 12: anyDocWrite() — an
 const CW = require("./claudeWork.js");
 const WORK_ACTIONS = [...CW.ROUTINE_ACTIONS, ...CW.FLAG_ACTIONS_API];   // v633: Automations + Needs you (claude_routines / claude_flags) — like Reports: no duet_writes audit, no undo, not in the hourly limit; nothing in Command Center is touched
 const MT = require("./meetings.js");
+const GL = require("./gcLinks.js");                // v760: portal links (Add a builder / Add a design team), preview then create
+const GC_LINK_ACTIONS = GL.ACTIONS;
 const MEETING_ACTIONS = MT.MEETING_ACTIONS;     // v676: ONE item on a dashboard meeting (meetings/<kind>_<date>) — audited, undoable, in the hourly limit
-const ACTIONS = ["task.create", "task.update", ...JOB_WRITE_ACTIONS, ...PHOTO_ACTIONS, ...THREAD_ACTIONS, ...CREW_ACTIONS, ...TIMEOFF_ACTIONS, ...MATERIAL_PO_ACTIONS, ...JOB_SETUP_ACTIONS, ...OFFICE_ACTIONS, ...UNDO_ACTIONS, ...ACTIVITY_ACTIONS, ...REPORT_ACTIONS, ...DOC_ACTIONS, ...WORK_ACTIONS, ...MEETING_ACTIONS];
+const ACTIONS = ["task.create", "task.update", ...JOB_WRITE_ACTIONS, ...PHOTO_ACTIONS, ...THREAD_ACTIONS, ...CREW_ACTIONS, ...TIMEOFF_ACTIONS, ...MATERIAL_PO_ACTIONS, ...JOB_SETUP_ACTIONS, ...OFFICE_ACTIONS, ...UNDO_ACTIONS, ...ACTIVITY_ACTIONS, ...REPORT_ACTIONS, ...DOC_ACTIONS, ...WORK_ACTIONS, ...MEETING_ACTIONS, ...GC_LINK_ACTIONS];
 const NEED_ID = /^need_[0-9]+_[a-z0-9]{3,8}$|^toneed_/;
 const JOB_ID = /^\d{10,15}$/;
 const RID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -1351,6 +1353,67 @@ async function meetingAdd(io, requestId, action, args, ctx, finish, refused) {
 // opts (v633): { okBy } when Koy's own Yes on a dashboard flag runs the change
 // (claudeFlagAnswer, in-process) — stamped on the audit doc so the Claude tab and
 // undo show it was his tap, not Claude's own call.
+// v760: a portal link, the Contractors tab's Add a builder / Add a design team
+// (gcPortalCreateLink), in two steps. gcLink.preview reads the active links on
+// the team's key and audits the exact link it would make (hash); gcLink.create
+// needs that preview's id (under 15 minutes, hash unchanged), re-reads the key
+// and, if no active company link has appeared, creates gc_links/<token> and the
+// mirror meta gc_portal/<portalId> in ONE transaction with the audit. An active
+// company link already on the key is answered (existing:true), never doubled.
+async function gcLinkWrite(io, requestId, action, args, ctx, finish, refused) {
+  const p = GL.planLink(args);
+  if (p.refused) return refused(400, p.refused, { coll: "gc_links" });
+  const link = p.link;
+  const hash = GL.previewHash(link);
+  const active = await io.activeLinksByKey(link.gcKey);
+  const existing = GL.existingFor(active);
+  const auditBase = { coll: "gc_links", docId: existing ? existing.token : null };
+  if (action === "gcLink.preview") {
+    const view = GL.previewView(link, existing, null);
+    const body = { ok: true, requestId, action, previewId: requestId, preview: view, validForMinutes: GL.PREVIEW_TTL_MS / 60e3,
+      next: existing ? "This team already has an active link: tell Koy and give him that one. Nothing to create." : "Show Koy this preview. On his yes, call cc_create_portal_link with the same fields and this previewId." };
+    const r = finish(200, body, { ok: true, ...auditBase, read: true, fields: [], preview: { hash, gcKey: link.gcKey, audience: link.audience, label: link.label } });
+    await io.runTx(async (tx) => { tx.set(io.auditRef(requestId), r.audit); });
+    return { status: 200, body };
+  }
+  // gcLink.create
+  const previewId = String(args.confirmPreviewId || "");
+  if (!RID.test(previewId)) return refused(400, "confirmPreviewId must be the previewId from cc_preview_portal_link. Preview first, show Koy, then create. Nothing was written.", auditBase);
+  const prior = await io.getAudit(previewId);
+  const mismatch = GL.previewMatches(prior, { hash, nowIso: ctx.nowIso });
+  if (mismatch) return refused(409, mismatch, { ...auditBase, confirmPreviewId: previewId });
+  const answerExisting = (l) => {
+    const body = { ok: true, requestId, action, existing: true, token: l.token, slug: l.slug || "", label: l.label || "", url: GL.portalUrl(l.token), message: "This team already has an active link, so nothing new was made. This is that link." };
+    return body;
+  };
+  if (existing) {
+    const r = finish(200, answerExisting(existing), { ok: true, noop: true, ...auditBase, confirmPreviewId: previewId, fields: [] });
+    await io.runTx(async (tx) => { tx.set(io.auditRef(requestId), r.audit); });
+    return { status: 200, body: r.body };
+  }
+  const mk = io.gcMake();
+  const token = mk.token(), slug = mk.slug(link.label);
+  const portalId = active.length && active[0].portalId ? String(active[0].portalId) : mk.token();   // one mirror per key (the callable's rule)
+  const d = GL.buildDocs(link, { token, slug, portalId, nowIso: ctx.nowIso, newContactId: mk.contactId, by: SAVED_BY });
+  let out = null;
+  await io.runTx(async (tx) => {
+    // Re-check under the transaction: a link made in the app since the read wins.
+    const again = GL.existingFor(await io.activeLinksByKey(link.gcKey, tx));
+    if (again) { out = finish(200, answerExisting(again), { ok: true, noop: true, coll: "gc_links", docId: again.token, confirmPreviewId: previewId, fields: [] }); tx.set(io.auditRef(requestId), out.audit); return; }
+    const metaRef = io.anyRef("gc_portal", portalId);
+    const metaSnap = await tx.get(metaRef);
+    tx.create(io.anyRef("gc_links", token), d.doc);
+    tx.set(metaRef, d.meta, { merge: true });
+    const body = { ok: true, requestId, action, created: true, token, slug, portalId, label: d.doc.label, kind: link.audience === "designer" ? "design team" : "builder", url: GL.portalUrl(token),
+      contacts: d.doc.contacts.length, pending: d.pending,
+      note: d.pending ? "The link works now. Its jobs fill in the next time the Contractors tab opens (or overnight)." : "The link works now. It has no jobs yet; link them from the card's + Link a job." };
+    out = finish(200, body, { ok: true, coll: "gc_links", docId: token, confirmPreviewId: previewId, fields: Object.keys(d.doc), before: null, after: d.doc,
+      also: [{ coll: "gc_portal", docId: portalId, before: metaSnap && metaSnap.exists ? metaSnap.data() : null, after: d.meta, merge: true }] });
+    tx.set(io.auditRef(requestId), out.audit);
+  });
+  return { status: out.status, body: out.body };
+}
+
 async function handle(body, io, opts) {
   const b = body && typeof body === "object" ? body : {};
   const requestId = String(b.requestId || "");
@@ -1537,6 +1600,11 @@ async function handle(body, io, opts) {
     return { status: r.status, body: r.body };
   }
 
+  if (GC_LINK_ACTIONS.includes(b.action)) {
+    const r = await gcLinkWrite(io, requestId, b.action, args, ctx, finish, refused);
+    return { status: r.status, body: r.body };
+  }
+
   if (UNDO_ACTIONS.includes(b.action)) {
     const r = await undoApply(io, requestId, b.action, args, ctx, finish, refused);
     return { status: r.status, body: r.body };
@@ -1673,6 +1741,10 @@ function firestoreIo({ functions, db, FieldValue, FieldPath, getUsers, TZ, stora
       const s = await q.limit(200).get();
       return s.docs.map(d => (d.data() || {}).data).filter(Boolean);
     },
+    // v760: portal links. The active links on one key (gcPortalCreateLink's prior
+    // query), under a transaction's lock when one is passed; the callable's own makers.
+    activeLinksByKey: async (gcKey, tx) => { const q = db.collection("gc_links").where("gcKey", "==", String(gcKey)).where("revoked", "==", false); const s = tx ? await tx.get(q) : await q.get(); return s.docs.map(d => d.data() || {}); },
+    gcMake: () => { const G = require("../gcPortal.js"); return { token: G.makeToken, slug: G.makeSlug, contactId: G.makeContactId }; },
     runTx: (fn) => db.runTransaction(fn),
     needRef: (id) => db.collection("needs").doc(id),
     jobRef: (id) => db.collection("jobs").doc(id),
@@ -1886,6 +1958,7 @@ module.exports.REPORT_ACTIONS = REPORT_ACTIONS;
 module.exports.DOC_ACTIONS = DOC_ACTIONS;
 module.exports.WORK_ACTIONS = WORK_ACTIONS;
 module.exports.MEETING_ACTIONS = MEETING_ACTIONS;
+module.exports.GC_LINK_ACTIONS = GC_LINK_ACTIONS;
 module.exports.SEND_PO_PER_HOUR = SEND_PO_PER_HOUR;
 module.exports.BROADCAST_PER_HOUR = BROADCAST_PER_HOUR;
 module.exports.SETTINGS_DOCS = SETTINGS_DOCS;
