@@ -188,7 +188,7 @@ t("plans: only label/kind/url cross", Object.keys(v.plans[1]).sort().join(",") =
 t("plans: empty when the job has none", projectJobForPortal("x", { ...FIXTURE, planLink: "", planFiles: [] }).plans.length === 0);
 t("plans: http folder link dropped, missing fields safe", plansView({ planLink: "http://drive.google.com/x" }).length === 0 && plansView({}).length === 0);
 t("projection shape is stamped: PROJECTION_VERSION must be bumped when the top-level keys change",
-  PROJECTION_VERSION === 8 && Object.keys(v).sort().join(",") === "address,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
+  PROJECTION_VERSION === 9 && Object.keys(v).sort().join(",") === "address,asks,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
   "keys=" + Object.keys(v).sort().join(",") + " version=" + PROJECTION_VERSION);
 t("hiddenPlanShares: string ids only, capped", (() => { const r = projectJobForPortal("x", { ...FIXTURE, hiddenPlanShares: ["s1", 7, null, "s2"] }).hiddenPlanShares; return r.length === 2 && r[0] === "s1" && projectJobForPortal("x", FIXTURE).hiddenPlanShares.length === 0; })());
 console.log("punch lists (v407):");
@@ -512,6 +512,28 @@ console.log("one-tap create: auto Simpro customer (v744):");
   t("auto: bad input safe", AC(null, null, "robison").ids.length === 0);
 }
 
+console.log("plan requests and uploads (v748):");
+{
+  const { asksView: AV, uploadRefusal: UR, safeUploadName: SN, isPdfName: PDF, projectJobForPortal: PJ } = require("../functions/gcPortal.js");
+  const job = { gcAsks: [
+    { id: "a1", text: "Appliance specs", at: "2026-12-08T01:00:00Z", status: "open", by: "Koy Wilkinson" },
+    { id: "a2", text: "Cabinet plans", at: "2026-12-08T02:00:00Z" },
+    { id: "a3", text: "old", at: "2026-12-01T00:00:00Z", status: "answered" },
+    { id: "a4", text: "gone", status: "withdrawn" },
+    { id: "a5", text: "   " },
+  ] };
+  const av = AV(job);
+  t("asks: open only, newest first", av.map(a => a.id).join() === "a2,a1");
+  t("asks: no crew name leaves (only id/text/at)", av.every(a => Object.keys(a).sort().join() === "at,id,text"));
+  t("asks: on the projection", Array.isArray(PJ("j", { ...FIXTURE, gcAsks: job.gcAsks }).asks) && PJ("j", { ...FIXTURE, gcAsks: job.gcAsks }).asks.length === 2);
+  t("upload: a 600 MB plan set is fine", UR("Miller plans rev 4.pdf", 600 * 1024 * 1024) === "");
+  t("upload: over 2 GB refused", UR("big.pdf", 3 * 1024 * 1024 * 1024) !== "");
+  t("upload: empty refused", UR("a.pdf", 0) !== "");
+  t("upload: scripts/pages refused", UR("x.html", 10) !== "" && UR("x.exe", 10) !== "" && UR("x.svg", 10) !== "");
+  t("upload: name made safe", SN("../../etc/passwd") === "..-..-etc-passwd" && SN("") === "file");
+  t("pdf: by name or type", PDF("a.PDF", "") && PDF("scan", "application/pdf") && !PDF("a.jpg", "image/jpeg"));
+}
+
 console.log("builder inspection reports (v746):");
 {
   const { inspectionRequestFrom: IR, gcInboxDocFrom: IB } = require("../functions/gcPortal.js");
@@ -548,6 +570,24 @@ console.log("one link per builder (v745):");
   t("duplicates: two builders, biggest first", D.length === 2 && D[0].gcKey === "robison" && D[1].gcKey === "ebuilders");
   t("duplicates: keep oldest, extras oldest-first", D[0].keep.token === "a" && D[0].extras.map(l => l.token).join() === "b,c");
   t("duplicates: a builder with one link is not listed", !D.some(g => g.gcKey === "solo"));
+}
+
+console.log("you said + markups (v748):");
+{
+  const { requestEcho: RE, markupRequestFrom: MR, gcInboxDocFrom: IB } = require("../functions/gcPortal.js");
+  t("echo: message text", RE({ type: "thread", text: "Can you <b>come</b> Tuesday?" }) === "Can you come Tuesday?");
+  t("echo: long text cut to 300 or less", (s => s.length <= 300 && s.endsWith("…"))(RE({ type: "thread", text: "x".repeat(500) })));
+  t("echo: date", RE({ type: "date", date: "Dec 12", text: "morning" }) === "Suggested Dec 12. morning");
+  t("echo: upload names files", RE({ type: "upload", attachments: [{ name: "plans.pdf" }, { name: "a.jpg" }] }) === "Sent 2 files: plans.pdf, a.jpg");
+  t("echo: inspection fail items", RE({ type: "inspection", inspWhich: "rough", inspResult: "fail", inspItems: ["GFCI kitchen", "box fill"] }) === "Rough (4-way) inspection failed: GFCI kitchen; box fill");
+  t("echo: empty → empty", RE({}) === "");
+  const job = { name: "Cougar Moon Lot 84", simproNo: "#1402" };
+  const m = MR({ name: "Jordan", role: "gc", marks: 3, changes: 1, notes: 0, pages: [2] }, { ccJobId: "J1", role: "gc", forName: "Harwood", planName: "E1" }, job, "sh_1", "2026-12-08T07:00:00Z");
+  t("markup: type, job, label, by", m.type === "markup" && m.jobId === "J1" && m.simproNo === "1402" && m.gcLabel === "Harwood" && m.by === "Jordan");
+  t("markup: text says marks, plan, sheet", /Added 3 marks, 1 change on the live plan "E1"\. Sheet 2\./.test(m.text));
+  t("markup: new, itemId is the share, no token", m.status === "new" && m.itemId === "sh_1" && !("token" in m) && !("portalId" in m));
+  t("markup: no forName → role word", MR({ name: "A", marks: 1, pages: [] }, { ccJobId: "J1", role: "designer" }, job, "s", "t").gcLabel === "Designer");
+  t("markup: crew copy keeps it", IB("fi_x", m).type === "markup" && IB("fi_x", m).text === m.text);
 }
 
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");

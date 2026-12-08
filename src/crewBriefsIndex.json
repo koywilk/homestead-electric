@@ -1,5 +1,40 @@
 [
  {
+  "v": 748,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**GC Requests tab on every job.** Everything a builder sends us on a job is in one place now: messages, items, dates, inspections, files, and marks a GC or designer makes on a FieldInk contractor link"
+   },
+   {
+    "h": "CHANGED",
+    "first": "**Builders see their own words with our reply.** When you Reply to a builder, their portal shows what they said right above your answer."
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "GC Requests tab on every job",
+    "d": "Everything a builder sends us on a job is in one place now: messages, items, dates, inspections, files, and marks a GC or designer makes on a FieldInk contractor link. The number on the tab is how man"
+   },
+   {
+    "h": "NEW",
+    "t": "Ask a builder for plans or info",
+    "d": "On the GC Requests tab, tap + Ask the builder for plans or info and type what you need, like appliance specs or cabinet plans. It shows on their contractor portal with a box to upload."
+   },
+   {
+    "h": "NEW",
+    "t": "Builders can send us files",
+    "d": "Plans, photos and spec sheets, big plan sets included, from their portal. They show on GC Requests as Sent files. Tap Apply to job to put them on the job's Plans. PDFs also go into the job's Drive fol"
+   },
+   {
+    "h": "CHANGED",
+    "t": "Builders see their own words with our reply",
+    "d": "When you Reply to a builder, their portal shows what they said right above your answer."
+   }
+  ]
+ },
+ {
   "v": 747,
   "heads": [
    {
@@ -616,22 +651,6 @@
     "h": "FIXES",
     "t": "Shop pick list: a line listed twice now ticks on its own",
     "d": "A PO with the same line more than once (like three \"118ft 10-2 cut\" lines) used to tick all of them at once. Each one is its own tap now. Ticks you already made still show the same."
-   }
-  ]
- },
- {
-  "v": 714,
-  "heads": [],
-  "items": [
-   {
-    "h": "DASHBOARD",
-    "t": "New: the Jobs table is sorted by the closest date",
-    "d": "The job with the soonest start, inspection or return trip is at the top. Jobs with no date sit at the bottom."
-   },
-   {
-    "h": "DASHBOARD",
-    "t": "New: Sort by",
-    "d": "Under the search box, pick Foreman, Job number, Stage, Margin % (lowest first) or Hours vs bid (most over first). Margin and hours show under each job while picked."
    }
   ]
  }

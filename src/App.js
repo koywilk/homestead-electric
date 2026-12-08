@@ -8704,7 +8704,7 @@ const Spinner = ({size=12, color="currentColor", stroke=2, style={}}) => (
 // publish with no deploy at all, only the `file` line below changes — no
 // button, no tab, no caller.
 /* SOPS_START */
-const SOP_FILES_INLINE = [{"key":"activity","title":"Activity — Crew Guide","file":"/sops/activity.html"},{"key":"biditems","title":"Bid Items — Crew Guide","file":"/sops/biditems.html"},{"key":"changeorders","title":"Change Orders — Crew & Office Guide","file":"/sops/changeorders.html"},{"key":"commercialmode","title":"Commercial Mode — Guide","file":"/sops/commercialmode.html"},{"key":"completed","title":"Completed — Guide","file":"/sops/completed.html"},{"key":"crewlink","title":"The Crew Link — Live Plans for the Field","file":"/sops/crewlink.html"},{"key":"dashboard","title":"Dashboard — Live Office Dashboard Guide","file":"/sops/dashboard.html"},{"key":"finish","title":"Finish Tab — Crew Guide","file":"/sops/finish.html"},{"key":"gcportal","title":"The GC Portal — Office Guide","file":"/sops/gcportal.html"},{"key":"gear","title":"Gear — Commercial Phase Guide","file":"/sops/gear.html"},{"key":"generatorlink","title":"The Generator Link — Homeowner Picks Their Loads","file":"/sops/generatorlink.html"},{"key":"homeruns","title":"Home Runs — Crew Guide","file":"/sops/homeruns.html"},{"key":"jobinfo","title":"Job Info — Crew Guide","file":"/sops/jobinfo.html"},{"key":"jobprep","title":"Job Prep — Office Guide","file":"/sops/jobprep.html"},{"key":"jobstart","title":"Job Start — Commercial Pre-Con Guide","file":"/sops/jobstart.html"},{"key":"lighting","title":"Lighting — Commercial Phase Guide","file":"/sops/lighting.html"},{"key":"lightinglinks","title":"Lighting Links — Collab, Hub & Loads","file":"/sops/lightinglinks.html"},{"key":"liveviewlink","title":"The Live View Link — Home Runs Progress","file":"/sops/liveviewlink.html"},{"key":"materials","title":"Materials — Commercial Ordering Guide","file":"/sops/materials.html"},{"key":"meetings","title":"Meetings — Crew & Office Guide","file":"/sops/meetings.html"},{"key":"myday","title":"My Day — Crew Guide","file":"/sops/myday.html"},{"key":"needs","title":"Needs — Crew Guide","file":"/sops/needs.html"},{"key":"openitems","title":"Open Items — Crew Guide","file":"/sops/openitems.html"},{"key":"panelizedlighting","title":"Panelized Lighting — Crew Guide","file":"/sops/panelizedlighting.html"},{"key":"photos","title":"Photos — Crew Guide","file":"/sops/photos.html"},{"key":"planslinks","title":"Plans & Links — Crew Guide","file":"/sops/planslinks.html"},{"key":"power","title":"Power — Commercial Phase Guide","file":"/sops/power.html"},{"key":"projects","title":"Projects — Office & Crew Guide","file":"/sops/projects.html"},{"key":"qc","title":"QC Walks — Crew Guide","file":"/sops/qc.html"},{"key":"questionlinks","title":"Question Links — GCs, Designers & Homeowners","file":"/sops/questionlinks.html"},{"key":"questions","title":"Job Questions — Crew Guide","file":"/sops/questions.html"},{"key":"returntrips","title":"Return Trips — Crew Guide","file":"/sops/returntrips.html"},{"key":"rough","title":"Rough Tab — Crew Guide","file":"/sops/rough.html"},{"key":"scoreboard","title":"Scoreboard — Office Guide","file":"/sops/scoreboard.html"},{"key":"settings","title":"Settings — Devices, App Versions & the Version Lock","file":"/sops/settings.html"},{"key":"tapelight","title":"Tape Light — Crew Guide","file":"/sops/tapelight.html"},{"key":"tools","title":"Tools — Field Calculators Guide","file":"/sops/tools.html"},{"key":"underground","title":"Underground — Commercial Phase Guide","file":"/sops/underground.html"}];
+const SOP_FILES_INLINE = [{"key":"activity","title":"Activity — Crew Guide","file":"/sops/activity.html"},{"key":"biditems","title":"Bid Items — Crew Guide","file":"/sops/biditems.html"},{"key":"changeorders","title":"Change Orders — Crew & Office Guide","file":"/sops/changeorders.html"},{"key":"commercialmode","title":"Commercial Mode — Guide","file":"/sops/commercialmode.html"},{"key":"completed","title":"Completed — Guide","file":"/sops/completed.html"},{"key":"crewlink","title":"The Crew Link — Live Plans for the Field","file":"/sops/crewlink.html"},{"key":"dashboard","title":"Dashboard — Live Office Dashboard Guide","file":"/sops/dashboard.html"},{"key":"finish","title":"Finish Tab — Crew Guide","file":"/sops/finish.html"},{"key":"gcportal","title":"The GC Portal — Office Guide","file":"/sops/gcportal.html"},{"key":"gcrequests","title":"GC Requests — Crew Guide","file":"/sops/gcrequests.html"},{"key":"gear","title":"Gear — Commercial Phase Guide","file":"/sops/gear.html"},{"key":"generatorlink","title":"The Generator Link — Homeowner Picks Their Loads","file":"/sops/generatorlink.html"},{"key":"homeruns","title":"Home Runs — Crew Guide","file":"/sops/homeruns.html"},{"key":"jobinfo","title":"Job Info — Crew Guide","file":"/sops/jobinfo.html"},{"key":"jobprep","title":"Job Prep — Office Guide","file":"/sops/jobprep.html"},{"key":"jobstart","title":"Job Start — Commercial Pre-Con Guide","file":"/sops/jobstart.html"},{"key":"lighting","title":"Lighting — Commercial Phase Guide","file":"/sops/lighting.html"},{"key":"lightinglinks","title":"Lighting Links — Collab, Hub & Loads","file":"/sops/lightinglinks.html"},{"key":"liveviewlink","title":"The Live View Link — Home Runs Progress","file":"/sops/liveviewlink.html"},{"key":"materials","title":"Materials — Commercial Ordering Guide","file":"/sops/materials.html"},{"key":"meetings","title":"Meetings — Crew & Office Guide","file":"/sops/meetings.html"},{"key":"myday","title":"My Day — Crew Guide","file":"/sops/myday.html"},{"key":"needs","title":"Needs — Crew Guide","file":"/sops/needs.html"},{"key":"openitems","title":"Open Items — Crew Guide","file":"/sops/openitems.html"},{"key":"panelizedlighting","title":"Panelized Lighting — Crew Guide","file":"/sops/panelizedlighting.html"},{"key":"photos","title":"Photos — Crew Guide","file":"/sops/photos.html"},{"key":"planslinks","title":"Plans & Links — Crew Guide","file":"/sops/planslinks.html"},{"key":"power","title":"Power — Commercial Phase Guide","file":"/sops/power.html"},{"key":"projects","title":"Projects — Office & Crew Guide","file":"/sops/projects.html"},{"key":"qc","title":"QC Walks — Crew Guide","file":"/sops/qc.html"},{"key":"questionlinks","title":"Question Links — GCs, Designers & Homeowners","file":"/sops/questionlinks.html"},{"key":"questions","title":"Job Questions — Crew Guide","file":"/sops/questions.html"},{"key":"returntrips","title":"Return Trips — Crew Guide","file":"/sops/returntrips.html"},{"key":"rough","title":"Rough Tab — Crew Guide","file":"/sops/rough.html"},{"key":"scoreboard","title":"Scoreboard — Office Guide","file":"/sops/scoreboard.html"},{"key":"settings","title":"Settings — Devices, App Versions & the Version Lock","file":"/sops/settings.html"},{"key":"tapelight","title":"Tape Light — Crew Guide","file":"/sops/tapelight.html"},{"key":"tools","title":"Tools — Field Calculators Guide","file":"/sops/tools.html"},{"key":"underground","title":"Underground — Commercial Phase Guide","file":"/sops/underground.html"}];
 /* SOPS_END */
 
 // Optional polish only. A guide needs NO entry here — its title comes from the
@@ -31034,11 +31034,11 @@ function PlansTab({job, onUpdate, onOpenBidItems=null}) {
 // lighting tabs constantly. Bid Items got its own tab right after Plans & Links
 // (Koy, 2026-10-05: "people cant remember where it is so it needs to be easier
 // to see") — it used to be a folded section at the top of Plans & Links.
-const TABS = ["Job Info","Activity","Photos","Plans & Links","Bid Items","Rough","Finish","Questions","Home Runs","Panelized Lighting","Tape Light",
+const TABS = ["Job Info","Activity","Photos","Plans & Links","Bid Items","Rough","Finish","Questions","GC Requests","Home Runs","Panelized Lighting","Tape Light",
 
               "Change Orders","Return Trips","Open Items","Completed","QC"];
 // ── Commercial job card (spec §7). Residential-only tabs simply aren't in this list. ──
-const COMM_TABS = ["Job Info","Activity","Photos","Plans & Links","Bid Items","Materials","Job Start","Power","Lighting","Gear","Underground","Gear & Submittals","RFIs","Change Orders","Open Items","Completed"];
+const COMM_TABS = ["Job Info","Activity","Photos","Plans & Links","Bid Items","Materials","Job Start","Power","Lighting","Gear","Underground","Gear & Submittals","RFIs","GC Requests","Change Orders","Open Items","Completed"];
 // v467: the on-site commercial phase tabs (Koy: "power, lighting, gear, underground;
 // tabs inside of underground: utility work, building site work, building
 // underground"). Each is a CommPhaseTab stored under commercial.phases[<key>]
@@ -34736,6 +34736,11 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
   // cheap localStorage reads). The pill is the whole point of the tab —
   // visible from the moment the job opens, before any scrolling.
   const qNewCount = countUnseenAnswers(job);
+  // v748 (Koy: "I want it to go to the job under GC request"): GC messages,
+  // contractor-link markups, inspections and uploads have their own tab; its
+  // badge is the open count (live from gc_inbox).
+  const gcRows = useGcInbox("jobId", job && job.id ? String(job.id) : "");
+  const gcOpenCount = (gcRows || []).filter(_gcIsNewReq).length;
   // v574: open approved COs per punch list — shown on the Rough/Finish tab and the Punch List header
   const coOpenRough = approvedCOsOnPhase(job, "rough").filter(e => !e.done).length;
   const coOpenFinish = approvedCOsOnPhase(job, "finish").filter(e => !e.done).length;
@@ -35109,7 +35114,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
               {(()=>{
                 // Side list only (.he-jd-badge): the tab row on a phone stays exactly as wide as it was.
                 const rtOpen = (job.returnTrips||[]).filter(r=>!r.signedOff).length;
-                const b = t==="Rough" ? (job.roughStage||"") : t==="Finish" ? (job.finishStage||"") : t==="Questions" ? (openQ||"") : t==="Change Orders" ? (pendingCOs||"") : t==="Return Trips" ? (rtOpen||"") : (t==="QC"&&job.qcStatus==="fail") ? "Fail" : "";
+                const b = t==="Rough" ? (job.roughStage||"") : t==="Finish" ? (job.finishStage||"") : t==="Questions" ? (openQ||"") : t==="Change Orders" ? (pendingCOs||"") : t==="Return Trips" ? (rtOpen||"") : (t==="QC"&&job.qcStatus==="fail") ? "Fail" : t==="GC Requests" ? (gcOpenCount||"") : "";
                 return b ? <span className="he-jd-badge" style={{flex:"none",marginLeft:"auto",fontSize:12,fontWeight:700,padding:"0 6px",lineHeight:"18px",borderRadius:99,
                   background:tab===t?C.card:C.slateBg,color:tab===t?C.accent:(t==="QC"?C.red:C.slateInk)}}>{b}</span> : null;
               })()}
@@ -37493,12 +37498,22 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
           )}
 
 
+          {tab==="GC Requests"&&(
+            <div>
+              {/* v748: everything from the builder on this job, in one place */}
+              <GCInboxJobSection job={job} identity={identity} users={users} rows={gcRows} alwaysShow={true} onUpdateJob={(next, patch)=>u(patch)}/>
+            </div>
+          )}
+
           {tab==="Open Items"&&(
 
             <div>
 
-              {/* v737: contractor requests for this job, live from gc_inbox */}
-              <GCInboxJobSection job={job} identity={identity} users={users} onUpdateJob={(next, patch)=>u(patch)}/>
+              {/* v748: contractor requests moved to their own GC Requests tab */}
+              <button type="button" onClick={()=>setTab("GC Requests")}
+                style={{display:"block",width:"100%",textAlign:"left",border:"1px solid "+C.border,background:C.card,color:C.blue,borderRadius:10,padding:"10px 12px",marginBottom:10,fontWeight:700,fontSize:14,cursor:"pointer",fontFamily:"inherit"}}>
+                {gcOpenCount ? gcOpenCount + " open from the GC · " : ""}GC requests have their own tab now →
+              </button>
 
               <Section label="Open Items" color="#2F5BD9" defaultOpen={true}>
                 <JobOpenItems
@@ -64958,13 +64973,35 @@ function _gcApplyInspection(job, r, who, now) {
   }
   return { ok: false, reason: "Couldn't read this inspection report. Dismiss it." };
 }
+// v748: a builder's upload → the job's Plans list (planFiles, same shape the
+// Plans upload box writes), and the ask it answers marked answered. The Drive
+// copy happens on its own on the server (gcUploadToDrive).
+function _gcApplyUpload(job, r, who) {
+  const photos = _gcPhotosOf(r);
+  if (!photos.length) return { ok: false, reason: "No files came through on this. Dismiss it." };
+  const sizes = new Map((Array.isArray(r.attachments) ? r.attachments : []).map(a => [String(a && a.url), Number(a && a.size) || 0]));
+  const have = new Set((Array.isArray(job.planFiles) ? job.planFiles : []).map(f => String(f && f.url)));
+  const add = photos.filter(p => !have.has(String(p.url))).map(p => ({ id: p.id, name: p.name, url: p.url, storagePath: p.storagePath,
+    type: p.type || "application/octet-stream", size: sizes.get(String(p.url)) || 0, uploadedAt: new Date().toISOString(), fromGC: true, addedBy: who || "" }));
+  const patch = {};
+  if (add.length) patch.planFiles = [...(Array.isArray(job.planFiles) ? job.planFiles : []), ...add];
+  const asks = Array.isArray(job.gcAsks) ? job.gcAsks : [];
+  const ai = r.itemId ? asks.findIndex(a => a && String(a.id) === String(r.itemId)) : -1;
+  if (ai >= 0 && asks[ai].status !== "answered") {
+    const next = asks.slice(); next[ai] = { ...asks[ai], status: "answered", answeredAt: new Date().toISOString(), answeredBy: who || "" };
+    patch.gcAsks = next;
+  }
+  if (!Object.keys(patch).length) return { ok: true, patch: null, summary: "Already on the job" };
+  return { ok: true, patch, summary: (add.length ? add.length + " file" + (add.length === 1 ? "" : "s") + " added to Plans" : "Files already on Plans") + (patch.gcAsks ? ", ask marked answered" : "") };
+}
 function _gcPlanApply(job, req, who) {
   const r = req || {};
-  const structural = r.type === "answer" || r.type === "punch" || r.type === "date" || r.type === "inspection";
+  const structural = r.type === "answer" || r.type === "punch" || r.type === "date" || r.type === "inspection" || r.type === "upload";
   if (!structural) return { ok: true, patch: null, summary: "Marked seen" };
   if (!job) return { ok: false, reason: "This job isn't loaded here. Open the job to apply it, or Dismiss." };
   if (r.type === "date") return _gcApplyDatePatch(job, r, who, new Date());
   if (r.type === "inspection") return _gcApplyInspection(job, r, who, new Date());
+  if (r.type === "upload") return _gcApplyUpload(job, r, who);
   const photos = _gcPhotosOf(r);
   if (r.type === "answer") {
     if (!r.itemId) return { ok: false, reason: "No question is attached to this answer. Add it by hand, then Dismiss." };
@@ -65013,6 +65050,11 @@ function _gcPreviewOf(job, req) {
     if (!job) return { warn: "Open the job to accept this date." };
     const res = _gcApplyDatePatch(job, r, "", new Date());
     return res.ok ? { text: "Accept → " + res.summary } : { warn: res.reason };
+  }
+  if (r.type === "upload") {
+    if (!job) return { warn: "Open the job to add these files." };
+    const res = _gcApplyUpload(job, r, "");
+    return res.ok ? { text: "Apply → " + res.summary } : { warn: res.reason };
   }
   if (r.type === "inspection") {
     if (!job) return { warn: "Open the job to apply this inspection." };
@@ -65074,12 +65116,14 @@ function useGcInbox(field, value) {
   }, [field, value]);
   return rows;
 }
-const GC_REQ_TYPE = { answer: "Answered a question", punch: "Added an item", date: "Asked for a date", thread: "Sent a message", file: "Shared a file", rsvp: "Replied", inspection: "Inspection" };
+const GC_REQ_TYPE = { answer: "Answered a question", punch: "Added an item", date: "Asked for a date", thread: "Sent a message", file: "Shared a file", rsvp: "Replied", inspection: "Inspection", upload: "Sent files", markup: "Marked up the plan" };
 function _gcAnchorOf(r, job) {
   const id = String((r && r.itemId) || "");
   if (!id) return "";
   if (id === "finish_start") return "Finish start";
   if (id === "matterport") return "Matterport";
+  if (r.type === "markup") return "Live plan";   // v748: a FieldInk contractor link
+  if (r.type === "upload") { const a = (Array.isArray(job && job.gcAsks) ? job.gcAsks : []).find(x => x && String(x.id) === id); return a ? "For: " + String(a.text || "").slice(0, 80) : ""; }
   if (r.type === "inspection") return (r.inspWhich === "final" ? "Final" : "Rough (4-way)") + ": " + (r.inspResult === "scheduled" ? "date set" : r.inspResult === "pass" ? "passed" : r.inspResult === "fail" ? "failed" : "");
   if (r.type === "date") {
     const t = (Array.isArray(job && job.returnTrips) ? job.returnTrips : []).find(x => x && String(x.id) === id);
@@ -65096,7 +65140,7 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
   const landedRef = useRef(false); // the answer is recorded on the server — never send it again from this card
   const isNew = _gcIsNewReq(r);
   const canAct = isNew && !landedRef.current && gcCanRespond(identity, job, users);
-  const structural = r.type === "answer" || r.type === "punch" || r.type === "date" || r.type === "inspection";
+  const structural = r.type === "answer" || r.type === "punch" || r.type === "date" || r.type === "inspection" || r.type === "upload";
   const who = r.by ? (r.by + " · " + (r.gcLabel || "GC")) : ("GC — " + (r.gcLabel || ""));
   const prev = isNew ? _gcPreviewOf(job, r) : null;
   const q = r.type === "answer" && job ? _gcFindQuestion(job, r.itemId) : null;
@@ -65149,7 +65193,7 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
         <span style={{ marginLeft: "auto", fontSize: 12.5, color: C.faint }}>{r.by ? r.by + " · " : ""}{_gcAgo(r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toISOString() : r.createdAt)}</span>
       </div>
       {showJob ? (
-        <button onClick={() => onOpenJob && onOpenJob(r.jobId)} disabled={!onOpenJob}
+        <button onClick={() => onOpenJob && onOpenJob(r.jobId, "GC Requests")} disabled={!onOpenJob}
           style={{ display: "block", border: "none", background: "none", padding: 0, margin: "0 0 4px", color: C.blue, fontWeight: 700, fontSize: 13.5, cursor: onOpenJob ? "pointer" : "default", fontFamily: "inherit", textAlign: "left" }}>{jobLine}</button>
       ) : null}
       {q && q.q && q.q.question ? <div style={{ fontSize: 13, color: C.dim, marginBottom: 4 }}>Question: {String(q.q.question)}</div> : null}
@@ -65170,6 +65214,13 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
           ) : (
             <a key={i} href={safeUrl(a && a.url)} target="_blank" rel="noopener noreferrer" style={{ color: C.blue, fontWeight: 700, fontSize: 13.5, border: "1px solid " + C.border, borderRadius: 8, padding: "5px 10px" }}>{(a && a.name) || "File"} ↗</a>
           ))}
+        </div>
+      ) : null}
+      {r.type === "upload" ? (
+        <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 6 }}>
+          {Array.isArray(r.driveSync) && r.driveSync.length
+            ? "Drive: " + r.driveSync.map(x => (x.name || "file") + (x.status === "plan_inbox" ? " → Plan Intake (files it in MOST UPDATED)" : x.status === "job_folder" ? " → job folder" : " not copied" + (x.why ? " (" + x.why + ")" : ""))).join(" · ")
+            : "Drive: copying…"}
         </div>
       ) : null}
       {!isNew ? (
@@ -65203,14 +65254,68 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
   );
 }
 // Job page → Open Items: "From the GC" — this job's requests, open first.
-function GCInboxJobSection({ job, identity, users, onUpdateJob }) {
-  const rows = useGcInbox("jobId", job && job.id ? String(job.id) : "");
+// v748 (Koy 2026-12-07: "give us a way to request plans ... and a text box so we
+// can type appliance spec, cabinets etc"): ask the builder for something on this
+// job. Saved on the job (gcAsks); their portal shows it under Needs your input
+// with an upload box, and their files come back here as "Sent files".
+function GCAskBuilder({ job, identity, onUpdateJob, canAsk }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const asks = (Array.isArray(job && job.gcAsks) ? job.gcAsks : []).filter(a => a && a.status !== "answered" && a.status !== "withdrawn");
+  const save = async (next, msg) => {
+    setBusy(true);
+    try { await Promise.resolve(onUpdateJob({ ...job, gcAsks: next }, { gcAsks: next })); if (msg) toast.success(msg); }
+    catch (e) { toast.error("Couldn't save. Try again."); }
+    setBusy(false);
+  };
+  const send = async () => {
+    const t = text.trim().slice(0, 500);
+    if (!t || busy) return;
+    const next = [...(Array.isArray(job.gcAsks) ? job.gcAsks : []), { id: uid(), text: t, by: (identity && identity.name) || "", at: new Date().toISOString(), status: "open" }];
+    await save(next, "Asked. It shows on their portal under Needs your input.");
+    setText(""); setOpen(false);
+  };
+  const withdraw = (a) => save((job.gcAsks || []).map(x => x && x.id === a.id ? { ...x, status: "withdrawn", withdrawnAt: new Date().toISOString() } : x), "Taken off their portal");
+  const btn = (primary) => ({ border: "1px solid " + (primary ? C.blue : C.border), background: primary ? C.blue : C.card, color: primary ? "#fff" : C.blue,
+    borderRadius: 8, padding: "6px 12px", minHeight: 36, fontWeight: 700, fontSize: 13.5, cursor: "pointer", fontFamily: "inherit", opacity: busy ? 0.6 : 1 });
+  return (
+    <div style={{ marginBottom: 10 }}>
+      {asks.map(a => (
+        <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", background: C.surface, border: "1px solid " + C.border, borderRadius: 8, padding: "7px 10px", marginBottom: 6 }}>
+          <span style={{ flex: "1 1 200px", fontSize: 13.5, color: C.text }}><b>Asked the builder:</b> {a.text}<span style={{ color: C.faint }}>{a.by ? " · " + a.by : ""}{a.at ? " · " + _gcAgo(a.at) : ""}</span></span>
+          {canAsk ? <button disabled={busy} onClick={() => withdraw(a)} style={{ ...btn(false), minHeight: 30, padding: "3px 9px", fontSize: 12.5 }}>Take back</button> : null}
+        </div>
+      ))}
+      {canAsk ? (open ? (
+        <div>
+          <textarea value={text} onChange={e => setText(e.target.value.slice(0, 500))} rows={2} autoFocus
+            placeholder="What do you need from the builder? e.g. appliance specs, cabinet plans, updated lighting plan"
+            style={{ width: "100%", boxSizing: "border-box", border: "1px solid " + C.border, borderRadius: 8, padding: "8px 10px", fontSize: 14, fontFamily: "inherit", marginBottom: 6, resize: "vertical" }} />
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button disabled={busy || !text.trim()} onClick={send} style={{ ...btn(true), opacity: (busy || !text.trim()) ? 0.5 : 1 }}>{busy ? "Saving…" : "Ask the builder"}</button>
+            <button disabled={busy} onClick={() => { setOpen(false); setText(""); }} style={btn(false)}>Cancel</button>
+          </div>
+          <div style={{ fontSize: 12.5, color: C.faint, marginTop: 4 }}>It shows on their contractor portal, if they have one, with a box to upload files.</div>
+        </div>
+      ) : <button onClick={() => setOpen(true)} style={btn(false)}>+ Ask the builder for plans or info</button>) : null}
+    </div>
+  );
+}
+function GCInboxJobSection({ job, identity, users, onUpdateJob, rows: rowsIn, alwaysShow = false }) {
+  const rowsOwn = useGcInbox("jobId", rowsIn === undefined && job && job.id ? String(job.id) : "");
+  const rows = rowsIn === undefined ? rowsOwn : rowsIn;
   const [showDone, setShowDone] = useState(false);
-  if (!rows || !rows.length) return null;
+  const canAsk = !!onUpdateJob && gcCanRespond(identity, job, users);
+  const hasAsks = (Array.isArray(job && job.gcAsks) ? job.gcAsks : []).some(a => a && a.status !== "answered" && a.status !== "withdrawn");
+  if (!rows) return alwaysShow ? <div style={{ fontSize: 13.5, color: C.faint, padding: "6px 0" }}>Loading…</div> : null;
+  if (!alwaysShow && !rows.length && !hasAsks && !(canAsk && job && String(job.gc || "").trim())) return null;
   const open = rows.filter(_gcIsNewReq).sort((a, b) => _gcTsMs(b.createdAt) - _gcTsMs(a.createdAt));
   const done = rows.filter(r => !_gcIsNewReq(r)).sort((a, b) => _gcTsMs(b.handledAt || b.updatedAt) - _gcTsMs(a.handledAt || a.updatedAt));
   return (
-    <Section label={"From the GC" + (open.length ? " · " + open.length + " open" : "")} color={C.blue} defaultOpen={open.length > 0}>
+    <Section label={"GC requests" + (open.length ? " · " + open.length + " open" : "")} color={C.blue} defaultOpen={alwaysShow || open.length > 0 || hasAsks}>
+      {alwaysShow ? <div style={{ fontSize: 13, color: C.dim, marginBottom: 8 }}>Messages, items, dates, inspections and files from the builder's portal, plus marks they make on a FieldInk contractor link.</div> : null}
+      <GCAskBuilder job={job} identity={identity} onUpdateJob={onUpdateJob} canAsk={canAsk}/>
       {open.length ? open.map(r => <GCRequestCard key={r.id} req={r} job={job} identity={identity} users={users} onUpdateJob={onUpdateJob} />)
         : <div style={{ fontSize: 13.5, color: C.faint, marginBottom: 6 }}>Nothing open from the contractor.</div>}
       {done.length ? (
@@ -69466,11 +69571,13 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-08 · App SW version: v747
+**Last manifest update:** 2026-12-08 · App SW version: v748
 ---
 
 - **Clock in / out, TEST for Keegan only: clock on, start the job, pause for lunch, stop, clock off with a gap check, send the week to Justin; office view of every tester** · 'built 2026-12-08' · 'SW v747' · 'ClockInMyDay' · 'ClockInAdmin' · 'src/ClockIn.js' · 'functions/clockTest.js' · 'clockMine' · 'clockAdmin' · 'clockTestConfig' · Koy, 2026-12-07: *"need to basically mock the way guys clock into simpro"* (Josh wants the schedule and clock-in in one app); mock-up claude.ai/artifact/CwhQoa5vFxyCCiGQQZaTxD copied from Simpro Mobile's help guide; his answers: *"clock on and then start job"*, *"pause for lunch, tap to go back to work"*, *"no travel time"*, *"justin approves i beleive"*, Simpro for now and Josh's platform later; then *"the clock in and out should be tested by a couple of people before it's available ... Let's use Keegan as a test dummy."* **Who:** testers only, from 'clockTestConfig/main.testers' (default Keegan Wilkinson 'u_1773780761778'; phones may read that one doc, ids only); everyone else never calls the server. **Card (top of My Day):** Clock on; today's jobs from the Simpro schedule (this person's own rows, number and name) or another job number; the job's open cost centers read from Simpro (fully invoiced, Permit and Service left out; the booked one preselected); Shop, Store run, Training, Meeting; Pause for lunch / Back to work; Stop with a work note; Clock off asks about gaps of 5 min or more (Record all as, Don't clock off, Clock off anyway), Undo clock off; today's blocks, each with **Edit** (start, end, cost center; must stay inside his clock on and clock off and not overlap another block; Koy: *"they should be able to edit their job clock in times and blocks, but not the main clock in time or clock off time"*); This week with hours past 40 marked 1.5x and booked hours, Send week to Justin. **Office (My Day, admin access):** Clock-in test card, week by week: each tester's clock on/off, blocks, cost centers, notes, gaps, total, past 40, sent, Approve week; add or remove testers; **Edit** any clock on, clock off or block (times, cost center, delete) with an optional why, logged with who and when (Koy: *"is there a way for me to manually edit and fix his times?"*). **Storage:** 'clockTestDays/<uid>__<day>' and 'clockTestWeeks/<uid>__<monday>', server-only (catch-all deny); 'clockMine' checks the tester's own live PIN, 'clockAdmin' the office PIN (Koy or admin access). **Simpro is only read** (the week's schedule, a job's cost centers); nothing is written to Simpro, so testers keep clocking in there for payroll. Guide: myday.html "Clock in (test)". Test 'scripts/clock-test-test.js'. Deploy: hosting, rules, 'Deploy-functions: clockMine,clockAdmin'. **Why it won't lose data:** new server-only collections and one new read-only config doc; no job, user or Simpro write; the card shows only for testers.
-- **Builders report inspections on the GC portal: date, passed, or failed items with the report** · 'built, not deployed 2026-12-08' · 'SW v746' · 'GCInspectionBox' · 'inspectionRequestFrom' · '_gcApplyInspection' · gc_requests type 'inspection' · Koy, 2026-12-07: *"also they need an easy way to upload inspection dates, as well as put in failed items and attachments etc."* A job's Inspections part on the portal: pick Rough (4-way) or Final, then Inspection date (date picker), Passed (note and photo optional) or Failed (one failed item per line, plus photos or the PDF report). It files a gc_requests "inspection" (inspWhich, inspResult scheduled/pass/fail, inspItems ≤30) with the usual crew copy, "Sent, we'll confirm" marker and push to the job's foreman/lead + admins. Apply writes the job's OWN inspection fields, no second place: date → fourWayTargetDate / finalInspectionTargetDate (Accept date); Pass / Fail → inspResultPatch (logs the attempt like the button); Fail adds new open failed items (skips ones already open) and the files to roughInspectionReports / finalInspectionReports. Projection v8 adds rough/finish inspectionTarget so the builder sees the date on our side. Guides: gcportal.html, openitems.html, myday.html, the portal's How it works.
+- **GC Requests tab on every job, FieldInk contractor-link markups land there, builders see their own words with our reply, Safari tip on the portal** · 'built, not deployed 2026-12-08' · 'SW v748' · 'GC Requests' · 'gcRows' · 'markupRequestFrom' · 'requestEcho' · 'requestStatuses.said' · 'GCInstallCard' · Koy, 2026-12-08: *"I sent a test notification from Cooper Moon as the GC. Where does that go? ... a note or message should just go to the notes from GC"*, *"Yeah, I want it to go to the job under GC request or GC notes"*, *"their message should show what they said so they don't forget what they said when we respond"*, *"where it says 'Add to Home Screen,' make sure it says, 'If you're on an iPhone, it has to be Safari,' and make that pop out a little better"*. **Tab:** 'GC Requests' joins 'TABS' (after Questions) and 'COMM_TABS' (after RFIs), on every job; it shows 'GCInboxJobSection' (now labeled GC requests, always shown on the tab, with a one-line what's-here) and its badge is the open count from one 'useGcInbox' listener in JobDetail ('gcRows', passed down so the tab adds no second listener). Open Items keeps a button at the top ("N open from the GC · GC requests have their own tab now →"). My Day's From GCs job link and every GC request push ('gcPortalSubmit' notif gains 'jobId' + 'section: "GC Requests"') open that tab. **Markups:** 'fieldinkContractorNotice' now files a sitting as one 'gc_requests/fi_<sitting hash>' doc (type 'markup', no token or portalId; 'gcPortal.markupRequestFrom': builder label from the link's forName else GC / Designer, by = the name they typed, text = marks, changes, notes, plan and sheets) plus its 'gc_inbox' copy, in the same transaction as the rate doc; later posts in the sitting rewrite the text, a post after it was marked seen opens it again; no more claude_flags flag; push to Koy unchanged (rate limits unchanged) but opens GC Requests. Card: 'Marked up the plan · Live plan', Mark seen. **You said:** 'link.requestStatuses[id].said' (≤300, 'gcPortal.requestEcho': message text, Suggested <date>, Sent N files: names, Rough / Final inspection result and failed items) written on submit, on a superseded date, on gcInboxRespond and on gcPortalHandleRequest; the portal shows "You said: …" above "Homestead: <reply>" wherever a reply shows, and always under Your messages, which now also lists files and inspections they sent. No notice goes to a builder when we reply (none existed; email test mode stays on). **Safari:** the portal's Add to your home screen card has an accent band and border, a bigger title and a bold accent line "If you're on an iPhone, it has to be Safari." (not on Android's Install prompt); How it works step 1 says the same. Guides: new 'gcrequests.html'; 'openitems.html', 'myday.html', 'gcportal.html'. Gates: 'gcportal-test' (+11), 'fieldink-notice-test' (wiring now gc_requests, no flag). **Why it won't lose data:** no job field, loader or rules change; the tab only moves an existing section; the markup request is a new server-only doc and its crew copy (same shapes as portal requests); 'said' is a new key merged into existing link status entries (trim cap unchanged); old 'claude_flags' markup flags stay where they are.
+- **Ask a builder for plans or info, and builders upload plans, photos and files (any size) that reach the job and its Drive folder** · 'built, not deployed 2026-12-08' · 'SW v748' · 'GCAskBuilder' · 'GCUploadBox' · 'gcPortalUploadStart' · 'gcUploadToDrive' · '_driveUploadFromStorage' · job field 'gcAsks' · gc_requests type 'upload' · Koy, 2026-12-07: *"give us a way to request plans or something, and them a way to upload plans, photos etc that will sink to the app and drive folder. Some of the plants that we get are massive, so they need to be able to take large plants."* and *"request plans and a text box so we can type appliance spec, cabinets etc"*. Job → GC Requests: "+ Ask the builder for plans or info" (text box; the job's foreman/lead/junior foreman or the office) saves to job.gcAsks; "Take back" withdraws it. Projection v9 adds open 'asks' ({id,text,at}, no crew names); the portal shows each under Needs your input ("Homestead asked for: …") with an upload box, and every job gets a "Send us files" part. Uploads: photos/PDFs ≤20 MB go the portal's existing Storage path; anything bigger (or another type) goes in 8 MB pieces to a resumable Storage session gcPortalUploadStart opens (≤2 GB a file, ≤10 per send, path pinned to gc_uploads/{portalId}/, download token set up front). gcPortalSubmit type "upload" (≤10 files with sizes; itemId = the ask, only if still open). gcUploadToDrive (on create, 540 s / 1 GB) copies each file from Storage to Drive in 16 MB pieces: PDFs into _Plan Inbox/_From GC Portal with a note (builder, job number and name, what we asked for), which the plan intake watcher queues (via "gc") and the Routine files into MOST UPDATED, moving the version it replaces to ARCHIVE; other files into the job's Drive folder under "From <builder>". The crew card shows where each file went. Apply adds the files to the job's Plans list (planFiles) and marks the ask answered. Routine runbook: scripts/plan-routine/RUNBOOK.md (via "gc").
+- **Builders report inspections on the GC portal: date, passed, or failed items with the report** · 'shipped 2026-12-08' · 'SW v746' · 'GCInspectionBox' · 'inspectionRequestFrom' · '_gcApplyInspection' · gc_requests type 'inspection' · Koy, 2026-12-07: *"also they need an easy way to upload inspection dates, as well as put in failed items and attachments etc."* A job's Inspections part on the portal: pick Rough (4-way) or Final, then Inspection date (date picker), Passed (note and photo optional) or Failed (one failed item per line, plus photos or the PDF report). It files a gc_requests "inspection" (inspWhich, inspResult scheduled/pass/fail, inspItems ≤30) with the usual crew copy, "Sent, we'll confirm" marker and push to the job's foreman/lead + admins. Apply writes the job's OWN inspection fields, no second place: date → fourWayTargetDate / finalInspectionTargetDate (Accept date); Pass / Fail → inspResultPatch (logs the attempt like the button); Fail adds new open failed items (skips ones already open) and the files to roughInspectionReports / finalInspectionReports. Projection v8 adds rough/finish inspectionTarget so the builder sees the date on our side. Guides: gcportal.html, openitems.html, myday.html, the portal's How it works.
 - **Contractor portal: one link per builder, Delete that shows it worked, all live plans on the portal home page** · 'shipped 2026-12-08' · 'SW v745' · 'oldestCompanyLink' · 'duplicateCompanyLinks' · '_gcDuplicateLinks' · Koy, 2026-12-07: *"it shouldnt let me create duplicate contractor portals. like robison has multiple so does ebuilders etc."*, *"deleting jobs they dont dissapear, and there is no sign that it is deleting or completed deletings"* and *"I thnk all live link plans for the builder should show on the home page of their portal too for easy acess"*. Create returns the builder's existing active company link (the oldest) instead of making another, matched by GC name or by a Simpro customer another link already follows (replaces v744's 2-minute guard). The Contractors tab shows "N builders have more than one link" with "Delete the other N" per builder (keeps the oldest). Delete now reads Deleting…, the card drops out as soon as the server confirms, and a failure shows on that card. Why v744's Delete looked broken: the app update went live a few minutes before the delete function finished deploying, and errors showed only at the top of the page. GC portal home page: a Live plans panel lists each job (number and name) with its contractor live link plans (same list as the job cards). Guide: public/sops/gcportal.html.
 - **Contractor portal: one-tap create, no more "internal", revoke or delete** · 'shipped 2026-12-08' · 'SW v744' · 'gcPortalCreateLink' · 'gcPortalDeleteLink' · 'gcLightJobsSnap' · 'autoCustomerIdsFor' · Koy, 2026-12-07: *"can you simplify the creating of a contractor portal. it takes so long to load and it keeps saying internal when im trying to create one"* and *"should be able to both revoke and delete them as well."* Cause: every portal rebuild read the whole jobs collection (about 150 MB) inside a 60-second, 256 MB function, so Create ran out of time or memory and showed "internal" after the link was already saved, and a retry made a second link. Fix: rebuilds read only the few fields membership needs, then the member jobs' full docs; Create, Update, Revoke and Rebuild get 180s and 512 MB; a second Create of the same link within 2 minutes returns the one just made; a rebuild that fails after the link is saved returns the link with "jobs load in a minute" and the next heal fills it. Create is one tap (the "On your jobs" row, or type a name); contacts, color, logo, hidden and extra jobs moved to Edit. The builder's Simpro customer is attached on its own only when every name-matched job with a known customer is billed to a customer named like the builder (else nothing changes). Delete removes a revoked link for good (the button revokes first); deleting a builder's last company link also deletes its revoked per-super links; GC requests stay on the jobs. Guide: public/sops/gcportal.html "Creating one".
 - **GC portal's Live plan opens the GC's own contractor link, and a GC or designer marking up a plan sends Koy one grouped notice (phone alert + My Day)** · 'built, not deployed 2026-12-08' · 'SW v741' · 'fieldinkContractorNotice' · 'functions/fieldinkNotice.js' · 'fieldink_ext_notices' · 'kind: 'contractor'' · Koy, 2026-12-07 (FieldInk contractor links, mock-up first): *"I don't want crews, GCs and designers on the same live link."* His answers on the mock-up: they type their name and email once per phone; *"they should have a choice of all the colors, and they should also just have like their own layers"*; their marks *"should stay on their layer, and then I can turn their layer off if I need to"*; notices *"probably both"* (phone alert and My Day), one per sitting, not one per mark. FieldInk makes the link (field-ink 'shares/<id>' with 'kind: 'contractor'', 'role: 'gc' | 'designer'', 'forName', 'baseShareId', 'ccJobId', 'revoked', 'notify'); this ship is the Command Center half. **GC portal:** the live-plan listener keeps only the job's links with 'kind: 'contractor'' and 'role: 'gc'' (not revoked, office hide still honored), so crew links are no longer shown to GCs; the Live plan button (card Links row and job detail) opens '#/v/<id>' with no crew tag, because the contractor link signs them in itself; the line under it reads "mark up the plan here · updated 2h ago" (updated time from the crew share it views). No contractor link on a job = no Live plan button (Plans folder and Matterport stay); the Plans & docs count uses the same list. **Notices:** new HTTP function 'fieldinkContractorNotice' (POST, CORS *, JSON or a sendBeacon text body '{shareId, session, name, role, marks, changes, notes, pages}'). It reads the share from field-ink over the Firestore REST API (public read, nothing written there), needs 'kind: 'contractor'', not revoked, 'notify' not false and a 'ccJobId' that is a Command Center job, then writes one Needs you / My Day "From Claude" flag per sitting (key 'fi-ext-<share>-<session>', the same 'claude_flags' shape and id scheme as 'flag.post', built by 'claudeWork.planFlags'; routine "FieldInk contractor link", ask "done"), e.g. "Jordan Pratt (GC · Wasatch Builders) added 12 marks", detail with changes, notes and sheets. First post of a sitting also pushes Koy ('sendToName', bell inbox too, Plans & Links); later posts update the count with no push; a sitting Koy already marked done is not reopened. Per share: at most 6 pushes an hour and 1 per 3 minutes (flag still written), at most 12 new sittings an hour. No dollar figures. Guide: gcportal. Gate: 'scripts/fieldink-notice-test.js'. Deploy: 'Deploy-functions: fieldinkContractorNotice' plus hosting. **Why it won't lose data:** no job field, loader or rules change; the portal change is read-only (a filter on a listener it already had and a link with less in it); the function writes only new 'claude_flags/<flg_…>' docs (its own keys) and its own 'fieldink_ext_notices/<shareId>' rate docs, both server-only under the catch-all deny, inside one transaction; a later post rewrites only that sitting's flag; nothing is ever written to field-ink.
@@ -79825,8 +79932,11 @@ function _gcNeedsOf(j, link){
   const finish = finishAsk && !_gcReqOpen(finishSt);
   const mp = mpAsk && !_gcReqOpen(mpSt);
   const rtNeed = rtRows.filter(x => !_gcReqOpen(x.st));
-  return { finishAsk, finishSt, finish, mpAsk, mpSt, mp, rtRows, rtNeed, qMine, qOpen,
-    count: (finish ? 1 : 0) + (mp ? 1 : 0) + rtNeed.length + (qOpen ? 1 : 0) };
+  // v748: what we asked them for (plans, specs) — each wants an upload.
+  const askRows = (Array.isArray(j.asks) ? j.asks : []).filter(a => a && a.id).map(a => ({ a, st: _gcReqState(link, j.id, a.id, "upload") }));
+  const askNeed = askRows.filter(x => !_gcReqOpen(x.st));
+  return { finishAsk, finishSt, finish, mpAsk, mpSt, mp, rtRows, rtNeed, qMine, qOpen, askRows, askNeed,
+    count: (finish ? 1 : 0) + (mp ? 1 : 0) + rtNeed.length + (qOpen ? 1 : 0) + askNeed.length };
 }
 // Jobs finished more than 30 days ago fold into "Past jobs" (mirror completedAt, v737).
 const _gcIsPast = (j) => { const t = _gcParseMs(j && j.completedAt); return !isNaN(t) && (Date.now() - t) > 30*86400000; };
@@ -79949,7 +80059,7 @@ const _gcHomeName = (link) => {
 // Read-only: nothing here writes anywhere. Escape, the backdrop or Close shuts it.
 const GC_HOW_STEPS = [
   { t:"Add it to your phone", img:null, s:[
-    "iPhone: open the link in Safari, tap Share, then Add to Home Screen.",
+    "iPhone: it has to be Safari. Open the link in Safari, tap Share, then Add to Home Screen.",
     "Android: open it in Chrome, tap Install, or the ⋮ menu, then Add to Home screen.",
   ], tip:"home" },
   { t:"The front page", img:"tiles.jpg", s:[
@@ -79989,6 +80099,10 @@ const GC_HOW_STEPS = [
   { t:"Change orders", img:"cos.jpg", s:[
     "Shows how many are done, approved and waiting on your OK.",
     "We send each one by email. Reply to that email to approve.",
+  ]},
+  { t:"Send us files", img:null, s:[
+    "Open a job, then Send us files. Choose plans, photos or spec sheets and tap Send. Big plan sets are fine; keep the page open until it says Sent.",
+    "When we ask for something (appliance specs, cabinet plans), it shows in Needs your input with its own upload box.",
   ]},
   { t:"Inspections", img:null, s:[
     "Open a job, then Inspections. Pick Rough (4-way) or Final.",
@@ -80064,11 +80178,15 @@ function GCInstallCard({ P, accent, token, label }) {
         ? <span>Open your browser menu <b>⋮</b> and choose <b>Add to Home screen</b> — it works like an app, named <b>{name}</b>.</span>
         : <span>On your phone, open this link and add it to your home screen — it works like an app, named <b>{name}</b>.</span>;
   return (
-    <div style={{background:P.card,border:"1px solid "+accent+"55",borderRadius:11,padding:"11px 14px",margin:"14px 0 0",display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
-      <img src="/icon-192.png" alt="" style={{width:40,height:40,borderRadius:10,flexShrink:0}}/>
+    // v748 (Koy: "make sure it says, 'If you're on an iPhone, it has to be
+    // Safari,' and make that pop out a little better"): accent band, bigger
+    // title, the Safari line in bold accent.
+    <div style={{background:accent+"14",border:"2px solid "+accent,borderRadius:12,padding:"13px 15px",margin:"14px 0 0",display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+      <img src="/icon-192.png" alt="" style={{width:44,height:44,borderRadius:10,flexShrink:0}}/>
       <div style={{flex:1,minWidth:220}}>
-        <div style={{fontWeight:800,color:P.ink,fontSize:13.5}}>Add this to your home screen</div>
-        <div style={{fontSize:13,color:P.dim}}>{how}</div>
+        <div style={{fontWeight:800,color:P.ink,fontSize:16}}>Add this to your home screen</div>
+        {!promptEv ? <div style={{fontWeight:800,color:accent,fontSize:14.5,margin:"3px 0"}}>If you're on an iPhone, it has to be Safari.</div> : null}
+        <div style={{fontSize:13.5,color:P.ink}}>{how}</div>
       </div>
       <div style={{display:"flex",gap:8,alignItems:"center"}}>
         {promptEv ? <button onClick={install} style={_gcPrimaryBtn(P)}>Install</button> : null}
@@ -80456,6 +80574,115 @@ function GCSuperAssign({ P, link, jobId, onAssign }) {
   );
 }
 
+// v748: upload any size from the portal. ≤20 MB goes the proven way (the
+// portal's own Storage upload); bigger files go in 8 MB pieces to an upload
+// session gcPortalUploadStart opens, so a 500 MB plan set never passes through
+// a function. Then one gcPortalSubmit "upload" carries the files (≤10).
+const GC_SMALL_UPLOAD = 20 * 1024 * 1024;
+function _gcFmtSize(n) { const b = Number(n) || 0; return b >= 1073741824 ? (b/1073741824).toFixed(1)+" GB" : b >= 1048576 ? Math.round(b/1048576)+" MB" : Math.max(1, Math.round(b/1024))+" KB"; }
+async function _gcUploadOne(file, { token, portalId, jobId, onProgress }) {
+  // Small photos and PDFs keep the portal's proven path (its Storage rules allow those).
+  if (file.size <= GC_SMALL_UPLOAD && (/^image\//.test(file.type || "") || /\.pdf$/i.test(file.name || "") || file.type === "application/pdf")) {
+    const safe = String(file.name||"file").replace(/[^\w.\-]+/g,"_").slice(0,80);
+    const path = "gc_uploads/" + (portalId || "unknown") + "/" + Date.now().toString(36) + Math.random().toString(36).slice(2,8) + "_" + safe;
+    const fileRef = ref(storage, path);
+    await uploadBytes(fileRef, file, { contentType: file.type || "application/octet-stream" });
+    onProgress && onProgress(1);
+    return { name: file.name, url: await getDownloadURL(fileRef), size: file.size };
+  }
+  const r = await httpsCallable(functions, "gcPortalUploadStart")({ token, jobId, name: file.name, size: file.size, contentType: file.type || "",
+    origin: (typeof window !== "undefined" && window.location && window.location.origin) || "" });
+  const d = (r && r.data) || {};
+  if (!d.uploadUrl || !d.url) throw new Error("Couldn't start the upload");
+  const CH = 8 * 1024 * 1024, total = file.size;
+  for (let s0 = 0; s0 < total; s0 += CH) {
+    const e = Math.min(total, s0 + CH);
+    let ok = false, last = null;
+    for (let attempt = 0; attempt < 4 && !ok; attempt++) {
+      try {
+        const res = await fetch(d.uploadUrl, { method: "PUT", headers: { "Content-Range": "bytes " + s0 + "-" + (e - 1) + "/" + total }, body: file.slice(s0, e) });
+        if (res.status === 308 || res.ok) ok = true; else last = new Error("Upload stopped (" + res.status + ")");
+      } catch (err) { last = err; }
+      if (!ok) await new Promise(r2 => setTimeout(r2, 1500 * (attempt + 1)));
+    }
+    if (!ok) throw last || new Error("Upload stopped");
+    onProgress && onProgress(e / total);
+  }
+  return { name: d.name || file.name, url: d.url, size: file.size };
+}
+function GCUploadBox({ P, link, jobId, askId, label, onSubmit }) {
+  const [open, setOpen] = useState(false);
+  const [files, setFiles] = useState([]);
+  const [note, setNote] = useState("");
+  const [state, setState] = useState(null);   // null | sending | done | error
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const add = (list) => { setErr(""); setFiles(prev => {
+    const next = prev.slice();
+    Array.from(list || []).forEach(f => { if (next.length < 10 && f && f.size > 0) next.push(f); });
+    return next;
+  }); };
+  const big = files.filter(f => f.size > 2 * 1024 * 1024 * 1024);
+  const send = async () => {
+    if (!files.length || state === "sending" || big.length) return;
+    setState("sending"); setErr("");
+    const total = files.reduce((n, f) => n + f.size, 0) || 1;
+    let doneBytes = 0;
+    const attachments = [];
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        const base = doneBytes;
+        const show = (frac) => setMsg("Uploading " + (i + 1) + " of " + files.length + " · " + Math.min(99, Math.round(100 * (base + frac * f.size) / total)) + "%");
+        show(0);
+        // eslint-disable-next-line no-await-in-loop
+        attachments.push(await _gcUploadOne(f, { token: link && link.token, portalId: link && link.portalId, jobId, onProgress: show }));
+        doneBytes += f.size;
+      }
+      setMsg("Sending…");
+      await onSubmit({ type: "upload", itemId: askId || "", text: note.trim().slice(0, 2000), attachments });
+      setState("done"); setFiles([]); setNote(""); setMsg("");
+    } catch (e) {
+      setState("error"); setMsg("");
+      setErr("Couldn't finish sending" + (e && e.message ? " (" + String(e.message).slice(0, 80) + ")" : "") + ". Check your connection and tap Send again.");
+    }
+  };
+  if (state === "done") return (
+    <div style={{ fontSize:13, color:"#2C5C40", fontWeight:700, marginTop:6 }}>✓ Sent to Homestead. We'll confirm.
+      <button onClick={() => { setState(null); setOpen(true); }} style={{ ..._gcMiniBtn(P), marginLeft:8 }}>Send more</button></div>
+  );
+  if (!open) return <button onClick={() => setOpen(true)} style={{ ..._gcMiniBtn(P), marginTop:6 }}>{label || "Upload files"}</button>;
+  return (
+    <div style={{ marginTop:8 }}>
+      {files.length ? (
+        <div style={{ display:"flex", flexDirection:"column", gap:4, marginBottom:6 }}>
+          {files.map((f, i) => (
+            <div key={i} style={{ display:"flex", alignItems:"center", gap:8, fontSize:13, color:P.dim, border:"1px solid "+P.line, borderRadius:8, padding:"5px 9px", background:P.card }}>
+              <span style={{ flex:1, minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", color:P.ink }}>{f.name}</span>
+              <span>{_gcFmtSize(f.size)}</span>
+              <button disabled={state==="sending"} onClick={() => setFiles(prev => prev.filter((_, k) => k !== i))} title="Remove"
+                style={{ border:"none", background:"none", color:P.muted, cursor:"pointer", fontWeight:700, fontSize:15, padding:"0 2px" }}>×</button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <input value={note} onChange={e => setNote(e.target.value)} placeholder="Note (optional)" disabled={state==="sending"} style={_gcField(P)} />
+      <div style={{ display:"flex", gap:8, alignItems:"center", marginTop:6, flexWrap:"wrap" }}>
+        <label style={{ ..._gcMiniBtn(P), cursor: (files.length>=10||state==="sending")?"default":"pointer", opacity: (files.length>=10||state==="sending")?0.5:1 }}>
+          {files.length ? "Add more" : "Choose files"}
+          <input type="file" multiple disabled={files.length>=10||state==="sending"} style={{ display:"none" }} onChange={e => { add(e.target.files); e.target.value = ""; }}/>
+        </label>
+        <button disabled={!files.length || state==="sending" || !!big.length} onClick={send}
+          style={{ ..._gcPrimaryBtn(P), opacity: (!files.length || state==="sending" || big.length) ? 0.5 : 1 }}>{state==="sending" ? (msg || "Sending…") : "Send"}</button>
+        <button disabled={state==="sending"} onClick={() => { setOpen(false); setFiles([]); setNote(""); setErr(""); setState(null); }} style={{ ..._gcMiniBtn(P), opacity: state==="sending"?0.5:1 }}>Cancel</button>
+      </div>
+      {state==="sending" ? <div style={{ fontSize:12.5, color:P.muted, marginTop:4 }}>Keep this page open until it says Sent.</div> : null}
+      {big.length ? <div style={{ fontSize:13, color:P.urgent, marginTop:4 }}>{big.map(f => f.name).join(", ")}: over 2 GB. Send a link to it in a message instead.</div> : null}
+      {err ? <div style={{ fontSize:13, color:P.urgent, marginTop:4 }}>{err}</div> : null}
+    </div>
+  );
+}
+
 // v746 (Koy 2026-12-07: "they need an easy way to upload inspection dates, as
 // well as put in failed items and attachments etc."): the builder reports an
 // inspection on a job: rough (4-way) or final, then a date, Passed, or Failed
@@ -80557,8 +80784,16 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
   const nd = _gcNeedsOf(j, link); // v737: the one shared "what we need from you"
   // What happened to something they sent (v737): "Sent, we'll confirm" while it
   // waits on us, the confirm words once we act, and our reply when there is one.
-  const reqLine = (st, okWord) => (
+  // v748 (Koy: "their message should show what they said so they don't forget
+  // what they said when we respond"): their own words sit above our reply.
+  const saidLine = (said) => said ? (
+    <div style={{fontSize:13.5,color:P.ink,background:P.board,border:"1px solid "+P.line,borderRadius:8,padding:"6px 9px",margin:"3px 0",whiteSpace:"pre-wrap"}}>
+      <span style={{fontWeight:700,color:P.muted}}>You said: </span>{_gcTxt(said)}
+    </div>
+  ) : null;
+  const reqLine = (st, okWord, showSaid) => (
     <div style={{fontSize:13,fontWeight:700,color:st.status==="applied"?"#2C5C40":P.dim,margin:"4px 0"}}>
+      {showSaid || st.reply ? saidLine(st.said) : null}
       {st.status==="new" ? "Sent, we'll confirm." : st.status==="applied" ? (okWord||"Confirmed.") : "We looked at this."}
       {st.reply ? <span style={{display:"block",fontWeight:600,color:P.ink,marginTop:2}}>Homestead: {_gcTxt(st.reply)}</span> : null}
     </div>
@@ -80616,6 +80851,14 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
         {/* v746: the builder reports an inspection (date, passed, failed + report) */}
         {sec("inspections", "Inspections", <GCInspectionBox P={P} j={j} link={link} onSubmit={gcSubmit}/>)}
 
+        {/* v748: plans, photos, spec sheets from the builder — any size */}
+        {sec("files", "Send us files", (
+          <Fragment>
+            <div style={{fontSize:13.5,color:P.dim,marginBottom:4}}>Plans, revisions, appliance or cabinet specs, photos. Big plan sets are fine. They go straight to this job on our side.</div>
+            <GCUploadBox P={P} link={link} jobId={j.id} askId="" label="Upload files" onSubmit={gcSubmit}/>
+          </Fragment>
+        ))}
+
         {/* needs & scheduling — the card's action tags land HERE (mockup section).
             Finish-start planning + matterport date ride the same gc_requests date
             funnel as return trips; itemId is a plain anchor string the office
@@ -80627,7 +80870,7 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
           // pointers that open those sections (their send boxes stay there).
           // v737: counts come from _gcNeedsOf; anything already sent shows
           // "Sent, we'll confirm" instead of its ask and isn't counted.
-          if(!(nd.finishAsk || nd.mpAsk || nd.rtRows.length || nd.qOpen)) return null;
+          if(!(nd.finishAsk || nd.mpAsk || nd.rtRows.length || nd.qOpen || nd.askRows.length)) return null;
           const jump = (k, label) => <button onClick={()=>{ setOpenSecs(prev=>{ const nx={...prev,[k]:true}; try{ localStorage.setItem(_secKey, JSON.stringify(nx)); }catch(e){} return nx; }); setTimeout(()=>{ try{ const el=document.getElementById("gcsec-"+k); if(el) el.scrollIntoView({block:"center",behavior:"smooth"}); }catch(e){} },40); }} style={_gcPrimaryBtn(P)}>{label}</button>;
           const dateBox = (itemId, st, opts) => {
             // Waiting on us: no ask. Confirmed: the confirm words + a way to send
@@ -80646,6 +80889,18 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
           };
           return sec("needs", "Needs your input", (
             <Fragment>
+              {/* v748: what Homestead asked them for — upload right here */}
+              {nd.askRows.map(({a, st})=>(
+                <div key={"ask"+a.id} style={{padding:"6px 0 10px",borderBottom:"1px solid "+P.line}}>
+                  <div style={{fontSize:13.5,color:P.dim}}><b style={{color:P.ink}}>Homestead asked for:</b> {_gcTxt(a.text)}</div>
+                  {st && st.status==="new" ? reqLine(st) : (
+                    <Fragment>
+                      {st ? reqLine(st, "Got it, thanks.") : null}
+                      <GCUploadBox P={P} link={link} jobId={j.id} askId={a.id} label={st ? "Send more" : "Upload files"} onSubmit={gcSubmit}/>
+                    </Fragment>
+                  )}
+                </div>
+              ))}
               {nd.rtRows.map(({rt, st},i)=>(
                 <div key={"need-rt"+i} style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",padding:"6px 0",borderBottom:"1px solid "+P.line}}>
                   <span style={{flex:1,minWidth:160,fontSize:13.5,color:P.dim}}><b style={{color:P.ink}}>Return trip</b>{rt.scope?" — "+_gcTxt(rt.scope).slice(0,80):""}.{_gcReqOpen(st) ? "" : " Pick a day that works."}</span>
@@ -80840,15 +81095,15 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
         {/* v737: what came of their messages and added items — "Sent, we'll
             confirm" until the crew or office answers, then their reply. */}
         {(()=>{
-          const sent = _gcReqList(link, j.id, ["thread","punch"]).slice(0, 12);
+          const sent = _gcReqList(link, j.id, ["thread","punch","upload","inspection"]).slice(0, 12);   // v748: files + inspections too
           if (!sent.length) return null;
           const replied = sent.filter(e => e.reply).length;
           return sec("msgs", "Your messages", (
             <Fragment>
               {sent.map(e => (
                 <div key={e.id} style={{padding:"6px 0",borderBottom:"1px solid "+P.line}}>
-                  <div style={{fontSize:13,color:P.muted}}>{e.type==="punch" ? "Item you added" : "Message"}{e.at ? " · " + _gcShortDate(e.at) : ""}</div>
-                  {reqLine(e, e.type==="punch" ? "Added to our list." : "Read by our crew.")}
+                  <div style={{fontSize:13,color:P.muted}}>{e.type==="punch" ? "Item you added" : e.type==="upload" ? "Files you sent" : e.type==="inspection" ? "Inspection you reported" : "Message"}{e.at ? " · " + _gcShortDate(e.at) : ""}</div>
+                  {reqLine(e, e.type==="punch" ? "Added to our list." : e.type==="upload" ? "Got your files." : e.type==="inspection" ? "Got it, thanks." : "Read by our crew.", true)}
                 </div>
               ))}
             </Fragment>

@@ -968,7 +968,8 @@ module.exports = function makePlanIntake(deps) {
   // Mac writes into the live inbox). Never deletes: a PDF that is already filed, and
   // every note, moves to _From Texts/Done. processChat (below) fills _From Chat the
   // same way.
-  const DROP_FOLDERS = [{ name: "_From Texts", via: "text" }, { name: "_From Chat", via: "chat" }];
+  // v748: _From GC Portal = PDFs a builder sent on their portal (gcUploadToDrive writes the note).
+  const DROP_FOLDERS = [{ name: "_From Texts", via: "text" }, { name: "_From Chat", via: "chat" }, { name: "_From GC Portal", via: "gc" }];
   const DROP_NOTE_WAIT_MS = 6 * 3600 * 1000;      // a PDF whose note never arrived is queued anyway after this
   async function listDrop(drive, folderId) {
     const out = []; let pageToken;
