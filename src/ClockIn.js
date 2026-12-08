@@ -20,6 +20,48 @@ const hrs = (m) => (Math.round((m || 0) / 6) / 10).toFixed(1);
 const wd = (day) => { const [y, mo, d] = String(day).split("-").map(Number); return new Date(y, mo - 1, d).toLocaleDateString("en-US", { weekday: "short" }); };
 const md = (day) => { const [y, mo, d] = String(day).split("-").map(Number); return new Date(y, mo - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
 const clock12 = (hhmm) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || "")); if (!m) return ""; const h = +m[1]; return `${((h + 11) % 12) + 1}:${m[2]} ${h < 12 ? "AM" : "PM"}`; };
+const hhmm = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d); };
+const inp = { fontFamily: "inherit", fontSize: 16, minHeight: 44, borderRadius: 10, border: "1px solid #CDD3DB", padding: "0 10px", background: "#fff", color: "#1B1F24", width: "100%", boxSizing: "border-box" };
+
+// One block's (or one clock time's) editor. kind "block" | "clockOn" | "clockOff"; loadCcs(jobNo) → promise of cost centers.
+function BlockEditor({ kind, block, at, office, busy, onSave, onDelete, onCancel, loadCcs }) {
+  const [a, setA] = useState(kind === "block" ? hhmm(block.start) : hhmm(at));
+  const [z, setZ] = useState(kind === "block" && block.end ? hhmm(block.end) : "");
+  const [ccs, setCcs] = useState(null);
+  const [cc, setCc] = useState("");
+  const [why, setWhy] = useState("");
+  useEffect(() => {
+    if (kind !== "block" || block.kind !== "job" || !loadCcs) return;
+    let live = true;
+    loadCcs(block.jobNo).then(list => { if (!live) return; setCcs(list || []); const hit = (list || []).find(c => c.id === block.ccId) || (list || []).find(c => c.name === block.ccName); setCc(hit ? `${hit.sectionId}:${hit.id}` : ""); }, () => { if (live) setCcs([]); });
+    return () => { live = false; };
+  }, []);
+  const save = () => {
+    if (kind !== "block") return onSave({ time: a, why });
+    const c = ccs && ccs.find(x => `${x.sectionId}:${x.id}` === cc);
+    onSave({ start: a, ...(block.end ? { end: z } : {}), ...(c ? { ccId: c.id, ccSectionId: c.sectionId, ccName: c.name } : {}), why });
+  };
+  return (
+    <div style={{ border: `1px solid ${K.softLine}`, background: K.soft, borderRadius: 12, padding: 12, display: "grid", gap: 8, margin: "6px 0" }}>
+      {kind === "block" ? <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 8 }}>
+        <label style={{ display: "grid", gap: 4, fontSize: 13, color: K.dim }}>Start<input type="time" value={a} onChange={e => setA(e.target.value)} style={inp} /></label>
+        <label style={{ display: "grid", gap: 4, fontSize: 13, color: K.dim }}>End{block.end ? <input type="time" value={z} onChange={e => setZ(e.target.value)} style={inp} /> : <span style={{ ...inp, display: "flex", alignItems: "center", color: K.dim }}>Running</span>}</label>
+      </div> : <label style={{ display: "grid", gap: 4, fontSize: 13, color: K.dim }}>{kind === "clockOn" ? "Clock on" : "Clock off (empty = still clocked on)"}<input type="time" value={a} onChange={e => setA(e.target.value)} style={inp} /></label>}
+      {kind === "block" && block.kind === "job" ? <label style={{ display: "grid", gap: 4, fontSize: 13, color: K.dim }}>Cost center
+        {ccs === null ? <span style={{ fontSize: 14 }}>Getting cost centers…</span> : <select value={cc} onChange={e => setCc(e.target.value)} style={inp}>
+          <option value="">{block.ccName} (keep)</option>
+          {ccs.map(c => <option key={`${c.sectionId}:${c.id}`} value={`${c.sectionId}:${c.id}`}>{c.name}{c.sectionName && !/^\s*base\s*$/i.test(c.sectionName) ? ` (${c.sectionName})` : ""}</option>)}
+        </select>}</label> : null}
+      {office ? <label style={{ display: "grid", gap: 4, fontSize: 13, color: K.dim }}>Why (optional, saved with the change)<input value={why} onChange={e => setWhy(e.target.value)} style={inp} /></label> : null}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button type="button" style={{ ...btn(), minHeight: 44, fontSize: 14 }} onClick={onCancel}>Cancel</button>
+        {onDelete ? <button type="button" style={{ ...btn(), minHeight: 44, fontSize: 14, color: K.red }} disabled={busy} onClick={() => onDelete(why)}>Delete</button> : null}
+        <button type="button" style={{ ...btn("primary"), minHeight: 44, fontSize: 14, flex: 1 }} disabled={busy || (kind === "clockOn" && !a)} onClick={save}>{busy ? "Saving…" : "Save"}</button>
+      </div>
+    </div>
+  );
+}
+
 const jobNoOf = (j) => String((j && (j.simproNo || j.number || j.jobNumber)) || "").trim();
 const label = (b) => b.kind === "activity" ? b.activity : `${b.jobNo}${b.jobName ? ` · ${b.jobName}` : ""}`;
 
@@ -41,6 +83,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
   const [stopNote, setStopNote] = useState(null);
   const [gaps, setGaps] = useState(null);
   const [fill, setFill] = useState("");
+  const [editId, setEditId] = useState("");
   const [, tick] = useState(0);
   const nameOf = useMemo(() => { const m = {}; (jobs || []).forEach(j => { const n = jobNoOf(j); if (n && j.name && !m[n]) m[n] = j.name; }); return m; }, [jobs]);
 
@@ -67,7 +110,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
       if (d && d.gaps && d.gaps.length && !d.ok) { setGaps(d.gaps); return d; }
       if (!d || !d.ok) { setErr((d && d.err) || "That didn't save. Try again."); return d; }
       setSt(s => ({ ...(s || {}), today: d.today || (s && s.today), week: d.week || (s && s.week) }));
-      if (action !== "costCenters") { setPick(null); setStopNote(null); setGaps(null); setOther(""); }
+      if (action !== "costCenters") { setPick(null); setStopNote(null); setGaps(null); setOther(""); setEditId(""); }
       if (["stop", "clockOff", "undoClockOff", "deleteBlock"].includes(action)) load();
       return d;
     } catch (e) { setErr((e && e.message) || "That didn't save. Try again."); return null; }
@@ -179,6 +222,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
   }
 
   const done = (t.blocks || []).filter(b => !b.running);
+  const loadCcs = (jobNo) => call("clockMine", identity)({ action: "costCenters", jobNo }).then(r => (r && r.data && r.data.costCenters) || []);
   const w = st.week;
   return (
     <section style={card} aria-label="Clock in (test)">
@@ -186,11 +230,14 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
       {body}
       {err ? <div role="alert" style={{ color: K.red, fontSize: 14, marginTop: 8 }}>{err}</div> : null}
       {done.length ? <div style={{ marginTop: 12, borderTop: `1px solid ${K.line}` }}>
-        {done.map(b => <div key={b.id} style={{ display: "flex", gap: 10, alignItems: "baseline", padding: "8px 0", borderBottom: `1px solid ${K.line}`, fontSize: 14 }}>
+        {done.map(b => editId === b.id ? <BlockEditor key={b.id} kind="block" block={b} busy={!!busy} loadCcs={loadCcs} onCancel={() => setEditId("")}
+            onSave={(v) => act("editBlock", { id: b.id, ...v })} /> : <div key={b.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "6px 0", borderBottom: `1px solid ${K.line}`, fontSize: 14 }}>
           <span style={{ flex: "none", width: 118, whiteSpace: "nowrap", color: K.dim }}>{tm(b.start)} – {tm(b.end)}</span>
-          <span style={{ flex: 1, minWidth: 0 }}>{label(b)}{b.kind === "job" ? <span style={{ color: K.dim }}> · {b.ccName}</span> : null}{b.lunchMinutes ? <span style={{ color: K.dim }}> · {b.lunchMinutes}m lunch</span> : null}</span>
+          <span style={{ flex: 1, minWidth: 0 }}>{label(b)}{b.kind === "job" ? <span style={{ color: K.dim }}> · {b.ccName}</span> : null}{b.lunchMinutes ? <span style={{ color: K.dim }}> · {b.lunchMinutes}m lunch</span> : null}{b.edited ? <span style={{ color: K.dim }}> · edited{b.edited.office ? ` by ${b.edited.by}` : ""}</span> : null}</span>
           <b style={{ whiteSpace: "nowrap" }}>{hm(b.minutes)}</b>
+          <button type="button" aria-label={`Edit ${tm(b.start)} block`} style={{ border: "none", background: "none", color: K.blue, fontFamily: "inherit", fontSize: 14, fontWeight: 700, cursor: "pointer", minHeight: 40, padding: "0 4px" }} onClick={() => setEditId(b.id)}>Edit</button>
         </div>)}
+        <div style={{ fontSize: 12.5, color: K.dim, paddingTop: 6 }}>You can fix a job's times and cost center. Clock on and clock off can only be changed by the office.{t.officeEdited ? ` The office changed this day (${t.officeEdited.by}).` : ""}</div>
       </div> : null}
       {w ? <details style={{ marginTop: 10 }}>
         <summary style={{ cursor: "pointer", fontSize: 14, fontWeight: 700, minHeight: 32, display: "flex", alignItems: "center" }}>This week · {hrs(w.totalMinutes)} h{w.overtimeMinutes ? ` · ${hrs(w.overtimeMinutes)} h past 40 at 1.5x` : ""}</summary>
@@ -214,6 +261,7 @@ export function ClockInAdmin({ identity, call }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [add, setAdd] = useState("");
+  const [ed, setEd] = useState("");   // "<uid>|<day>|<clockOn|clockOff|blockId>"
   const go = async (payload) => {
     setBusy(true); setErr("");
     try { const r = await call("clockAdmin", identity)({ monday, ...payload }); const x = r && r.data; if (x && x.ok) { setD(x); setMonday(x.monday); } else setErr((x && x.err) || "Couldn't load."); }
@@ -223,6 +271,9 @@ export function ClockInAdmin({ identity, call }) {
   useEffect(() => { if (open && !d) go({ action: "list" }); }, [open]);
   const shift = (n) => { const [y, m, dd] = monday.split("-").map(Number); const t = new Date(Date.UTC(y, m - 1, dd + n * 7, 12)); const iso = t.toISOString().slice(0, 10); setMonday(iso); go({ action: "list", monday: iso }); };
   const team = (d && d.team) || [];
+  const loadCcs = (jobNo) => call("clockAdmin", identity)({ action: "costCenters", jobNo }).then(r => (r && r.data && r.data.costCenters) || []);
+  const edit = async (payload) => { await go(payload); setEd(""); };
+  const lnk = { border: "none", background: "none", color: K.blue, fontFamily: "inherit", fontSize: 13.5, fontWeight: 700, cursor: "pointer", minHeight: 36, padding: "0 4px" };
   return (
     <section style={card} aria-label="Clock-in test, office view">
       <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} style={{ all: "unset", cursor: "pointer", display: "flex", justifyContent: "space-between", width: "100%", minHeight: 32, alignItems: "center" }}>
@@ -243,13 +294,25 @@ export function ClockInAdmin({ identity, call }) {
               <b style={{ fontSize: 15 }}>{p.name}</b>
               <span style={{ fontSize: 14 }}><b>{hrs(p.week.totalMinutes)} h</b>{p.week.overtimeMinutes ? <span style={{ color: K.blue }}> · {hrs(p.week.overtimeMinutes)} h past 40 at 1.5x</span> : null}</span>
             </div>
-            {p.days.filter(x => x.clockOn).map(x => <div key={x.day} style={{ marginTop: 8 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 700 }}>{wd(x.day)} {md(x.day)} · on {tm(x.clockOn)}{x.clockOff ? `, off ${tm(x.clockOff)}` : ", still clocked on"} · {hm(x.workedMinutes)} on jobs{x.lunchMinutes ? `, ${x.lunchMinutes}m lunch` : ""}</div>
-              {x.blocks.map(b => <div key={b.id} style={{ fontSize: 13.5, color: K.ink, paddingLeft: 10 }}>
-                {tm(b.start)} – {b.end ? tm(b.end) : "now"} · {label(b)}{b.kind === "job" ? ` · ${b.ccName}` : ""} · {hm(b.minutes)}{b.filled ? " (filled at clock off)" : ""}{b.note ? <div style={{ color: K.dim, paddingLeft: 10 }}>{b.note}</div> : null}
+            {p.days.filter(x => x.clockOn).map(x => { const k = (w) => `${p.uid}|${x.day}|${w}`; return <div key={x.day} style={{ marginTop: 8 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 700 }}>{wd(x.day)} {md(x.day)} · {hm(x.workedMinutes)} on jobs{x.lunchMinutes ? `, ${x.lunchMinutes}m lunch` : ""}</div>
+              <div style={{ fontSize: 13.5, paddingLeft: 10, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+                On {tm(x.clockOn)}<button type="button" style={lnk} onClick={() => setEd(k("clockOn"))}>Edit</button>
+                · {x.clockOff ? `Off ${tm(x.clockOff)}` : "Still clocked on"}<button type="button" style={lnk} onClick={() => setEd(k("clockOff"))}>Edit</button>
+              </div>
+              {ed === k("clockOn") || ed === k("clockOff") ? <BlockEditor kind={ed.endsWith("clockOn") ? "clockOn" : "clockOff"} at={ed.endsWith("clockOn") ? x.clockOn : x.clockOff} office busy={busy} onCancel={() => setEd("")}
+                onSave={(v) => edit({ action: "setClock", person: p.uid, day: x.day, which: ed.endsWith("clockOn") ? "clockOn" : "clockOff", ...v })} /> : null}
+              {x.blocks.map(b => ed === k(b.id) ? <BlockEditor key={b.id} kind="block" block={b} office busy={busy} loadCcs={loadCcs} onCancel={() => setEd("")}
+                  onSave={(v) => edit({ action: "editBlock", person: p.uid, day: x.day, id: b.id, ...v })} onDelete={(why) => edit({ action: "deleteBlock", person: p.uid, day: x.day, id: b.id, why })} />
+                : <div key={b.id} style={{ fontSize: 13.5, color: K.ink, paddingLeft: 10 }}>
+                {tm(b.start)} – {b.end ? tm(b.end) : "now"} · {label(b)}{b.kind === "job" ? ` · ${b.ccName}` : ""} · {hm(b.minutes)}{b.filled ? " (filled at clock off)" : ""}{b.edited ? ` (edited by ${b.edited.by})` : ""}
+                <button type="button" style={lnk} onClick={() => setEd(k(b.id))}>Edit</button>
+                {b.note ? <div style={{ color: K.dim, paddingLeft: 10 }}>{b.note}</div> : null}
               </div>)}
+              {(x.log || []).length ? <details style={{ paddingLeft: 10, fontSize: 12.5, color: K.dim }}><summary style={{ cursor: "pointer" }}>Changes ({x.log.length})</summary>
+                {x.log.map((l, i) => <div key={i}>{tm(l.at)} · {l.by}: {l.what.replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, m => tm(m))}{l.note ? ` · "${l.note}"` : ""}</div>)}</details> : null}
               {x.gaps && x.gaps.length ? <div style={{ fontSize: 13, color: K.dim, paddingLeft: 10 }}>Not on anything: {x.gaps.map(g => `${tm(g.start)}–${tm(g.end)}`).join(", ")}</div> : null}
-            </div>)}
+            </div>; })}
             {!p.days.some(x => x.clockOn) ? <div style={{ fontSize: 13.5, color: K.dim, marginTop: 6 }}>No clock-ins this week.</div> : null}
             <div style={{ marginTop: 10, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               {p.week.approvedAt ? <span style={{ fontSize: 14, color: K.blue, fontWeight: 700 }}>Approved by {p.week.approvedBy}</span>

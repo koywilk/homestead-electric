@@ -75,7 +75,7 @@ function summary(doc, nowIso) {
   const clocked = Number.isFinite(on) ? Math.max(0, mins(on, off) - lunch) : 0;
   const r = running(d);
   const state = !d.clockOn ? "off" : d.clockOff ? "done" : r ? (pausedNow(r) ? "paused" : "working") : "on";
-  return { day: d.day || "", clockOn: d.clockOn || "", clockOff: d.clockOff || "", state, blocks, workedMinutes: worked, clockedMinutes: clocked, lunchMinutes: lunch,
+  return { day: d.day || "", clockOn: d.clockOn || "", clockOff: d.clockOff || "", state, blocks, log: (d.log || []).filter(x => x && x.by).slice(-20), officeEdited: d.officeEdited || null, workedMinutes: worked, clockedMinutes: clocked, lunchMinutes: lunch,
     gaps: d.clockOn ? gapsOf(d, d.clockOff ? ms(d.clockOff) : now) : [] };
 }
 
@@ -152,6 +152,8 @@ function apply(doc0, action, args, nowIso, newId) {
     case "undoClockOff":
       if (!doc.clockOff) return { refused: "You're not clocked off." };
       doc.clockOff = ""; log("undo clock off"); return { doc };
+    case "editBlock":
+      return editBlock(doc, a, nowIso, { admin: false, name: doc.name });
     case "deleteBlock": {
       const b = (doc.blocks || []).find(x => x.id === a.id);
       if (!b) return { refused: "That time block is gone." };
@@ -160,6 +162,76 @@ function apply(doc0, action, args, nowIso, newId) {
     default:
       return { refused: "Unknown action." };
   }
+}
+
+// "HH:MM" on a Denver day → ISO (handles summer time: tries both Mountain offsets, keeps the one that reads back right).
+function denverIso(day, hhmm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || "")); if (!isDay(day) || !m || +m[1] > 23 || +m[2] > 59) return "";
+  for (const off of [7, 6]) {
+    const [y, mo, d] = day.split("-").map(Number);
+    const t = new Date(Date.UTC(y, mo - 1, d, +m[1] + off, +m[2]));
+    const back = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(t);
+    if (back.replace(",", "") === `${day} ${pad(+m[1])}:${m[2]}`) return t.toISOString();
+  }
+  return "";
+}
+const overlapsOther = (doc, id, a, z) => (doc.blocks || []).some(b => b.id !== id && ms(b.start) < z && (b.end ? ms(b.end) : Infinity) > a);
+// Change one block's times and / or cost center. who: { admin, name }. A tester's block must stay inside his clock on and
+// clock off (or now) and not overlap another block; the office can put it anywhere on the day. Pauses outside the new
+// times are dropped. A running block only takes a new start.
+function editBlock(doc, a, nowIso, who) {
+  const b = (doc.blocks || []).find(x => x.id === a.id);
+  if (!b) return { refused: "That time block is gone." };
+  const day = doc.day;
+  const start = a.start ? denverIso(day, a.start) : b.start;
+  const end = !b.end ? "" : a.end ? denverIso(day, a.end) : b.end;
+  if (!start || (b.end && !end)) return { refused: "Use a time like 7:30 AM." };
+  if (!b.end && a.end) return { refused: "Stop the job first, then fix its end time." };
+  const A = ms(start), Z = end ? ms(end) : ms(nowIso);
+  if (!(Z > A)) return { refused: "The start has to be before the end." };
+  if (!who.admin) {
+    const on = ms(doc.clockOn), off = doc.clockOff ? ms(doc.clockOff) : ms(nowIso);
+    if (A < on || Z > off) return { refused: "Job times have to be inside your clock on and clock off. Ask the office to change those." };
+    if (overlapsOther(doc, b.id, A, Z)) return { refused: "That overlaps another job's time." };
+  }
+  const before = `${b.start}–${b.end || "now"} ${b.kind === "job" ? b.ccName : b.activity}`;
+  b.start = start; if (b.end) b.end = end;
+  b.pauses = (b.pauses || []).filter(p => ms(p.start) >= A && (!p.end || ms(p.end) <= Z));
+  if (a.ccName && b.kind === "job") { b.ccName = clean(a.ccName, 120); b.ccId = Number(a.ccId) || 0; b.ccSectionId = Number(a.ccSectionId) || 0; }
+  b.edited = { by: clean(who.name, 80), at: nowIso, ...(who.admin ? { office: true } : {}) };
+  doc.log = (doc.log || []).concat([{ at: nowIso, what: `edit block (was ${before})`, by: clean(who.name, 80), ...(a.why ? { note: cleanNote(a.why) } : {}) }]).slice(-200);
+  return { doc };
+}
+// The office only: move clock on or clock off. time "" clears clock off (clocked on again).
+function setClock(doc, a, nowIso, who) {
+  const which = a.which === "clockOff" ? "clockOff" : a.which === "clockOn" ? "clockOn" : "";
+  if (!which) return { refused: "Clock on or clock off?" };
+  const at = a.time ? denverIso(doc.day, a.time) : "";
+  if (a.time && !at) return { refused: "Use a time like 7:30 AM." };
+  if (which === "clockOn" && !at) return { refused: "Clock on needs a time." };
+  const on = which === "clockOn" ? at : doc.clockOn, off = which === "clockOff" ? at : doc.clockOff;
+  if (on && off && !(ms(off) > ms(on))) return { refused: "Clock on has to be before clock off." };
+  const was = doc[which] || "none";
+  doc[which] = at;
+  doc.log = (doc.log || []).concat([{ at: nowIso, what: `office set ${which === "clockOn" ? "clock on" : "clock off"} (was ${was})`, by: clean(who.name, 80), ...(a.why ? { note: cleanNote(a.why) } : {}) }]).slice(-200);
+  doc.officeEdited = { by: clean(who.name, 80), at: nowIso };
+  return { doc };
+}
+// The office's edits to a tester's day. actions: setClock, editBlock, deleteBlock.
+function applyOffice(doc0, action, args, nowIso, who) {
+  const doc = JSON.parse(JSON.stringify(doc0));
+  const a = args || {};
+  if (action === "setClock") return setClock(doc, a, nowIso, { ...who, admin: true });
+  if (action === "editBlock") { const r = editBlock(doc, a, nowIso, { ...who, admin: true }); if (r.doc) r.doc.officeEdited = { by: clean(who.name, 80), at: nowIso }; return r; }
+  if (action === "deleteBlock") {
+    const b = (doc.blocks || []).find(x => x.id === a.id);
+    if (!b) return { refused: "That time block is gone." };
+    doc.blocks = doc.blocks.filter(x => x.id !== a.id);
+    doc.log = (doc.log || []).concat([{ at: nowIso, what: `office deleted ${b.start}–${b.end || "now"}`, by: clean(who.name, 80), ...(a.why ? { note: cleanNote(a.why) } : {}) }]).slice(-200);
+    doc.officeEdited = { by: clean(who.name, 80), at: nowIso };
+    return { doc };
+  }
+  return { refused: "Unknown action." };
 }
 
 // A Simpro schedule row → what the phone lists for today (person's own rows only). rows: Simpro /schedules/ list rows.
@@ -204,4 +276,4 @@ function openCostCenters(sections) {
 }
 
 module.exports = { TZ, DEFAULT_TESTERS, ACTIVITIES, GAP_MIN, denverDay, addDays, mondayOf, weekDays, docId, weekId, okUid, testersOf, isTester,
-  blankDay, running, blockMinutes, gapsOf, summary, weekSummary, whatOf, apply, bookedFor, bookedHours, openCostCenters, isDay };
+  blankDay, running, blockMinutes, gapsOf, summary, weekSummary, whatOf, apply, applyOffice, editBlock, setClock, denverIso, bookedFor, bookedHours, openCostCenters, isDay };

@@ -123,6 +123,37 @@ t("cost center picker leaves out invoiced, permit and service", () => {
 });
 
 
+t("edits: crew fixes job blocks inside the day, only the office moves clock on / off", () => {
+  // Denver day 2026-12-08: 7:00 AM = 14:00Z
+  const d = run(CT.blankDay("u1", "Keegan Wilkinson", "2026-12-08"), [["14:00", "clockOn"], ["14:10", "start", job], ["20:00", "stop"], ["20:30", "start", { activity: "Shop" }], ["23:00", "stop"], ["23:30", "clockOff", { anyway: true }]]);
+  d.day = "2026-12-08";
+  const id = d.blocks[0].id;
+  const ok = CT.apply(d, "editBlock", { id, start: "07:00", end: "13:15", ccName: "Change Order #3 - Rough In", ccId: 20, ccSectionId: 2 }, at("23:40"), newId);
+  assert.ok(!ok.refused, ok.refused);
+  assert.strictEqual(ok.doc.blocks[0].start, "2026-12-08T14:00:00.000Z");
+  assert.strictEqual(ok.doc.blocks[0].end, "2026-12-08T20:15:00.000Z");
+  assert.strictEqual(ok.doc.blocks[0].ccName, "Change Order #3 - Rough In");
+  assert.ok(ok.doc.blocks[0].edited && !ok.doc.blocks[0].edited.office);
+  assert.ok(/before your clock on|inside your clock on/.test(CT.apply(d, "editBlock", { id, start: "06:30", end: "13:00" }, at("23:40"), newId).refused));   // before clock on
+  assert.ok(/overlaps/.test(CT.apply(d, "editBlock", { id, start: "07:00", end: "14:00" }, at("23:40"), newId).refused));   // runs into Shop at 1:30
+  assert.ok(/before the end/.test(CT.apply(d, "editBlock", { id, start: "12:00", end: "09:00" }, at("23:40"), newId).refused));
+  assert.ok(CT.apply(d, "setClock", { which: "clockOn", time: "06:00" }, at("23:40"), newId).refused);   // crew can't move clock on
+  const who = { name: "Koy Wilkinson" };
+  const on = CT.applyOffice(d, "setClock", { which: "clockOn", time: "06:30", why: "Forgot to clock on" }, at("23:40"), who);
+  assert.strictEqual(on.doc.clockOn, "2026-12-08T13:30:00.000Z");
+  assert.strictEqual(on.doc.log.slice(-1)[0].note, "Forgot to clock on");
+  assert.strictEqual(on.doc.officeEdited.by, "Koy Wilkinson");
+  assert.ok(CT.applyOffice(d, "setClock", { which: "clockOff", time: "06:00" }, at("23:40"), who).refused);   // off before on
+  const off = CT.applyOffice(d, "setClock", { which: "clockOff", time: "" }, at("23:40"), who);
+  assert.strictEqual(off.doc.clockOff, "");
+  const ob = CT.applyOffice(d, "editBlock", { id, start: "06:00", end: "13:00" }, at("23:40"), who);
+  assert.ok(!ob.refused && ob.doc.blocks[0].edited.office);                         // the office can go outside the clock times
+  const del = CT.applyOffice(d, "deleteBlock", { id, why: "duplicate" }, at("23:40"), who);
+  assert.strictEqual(del.doc.blocks.length, 1);
+  assert.strictEqual(CT.summary(on.doc, at("23:50")).log.length, 1);               // only edits with a name show as changes
+  assert.strictEqual(CT.denverIso("2026-07-08", "07:30"), "2026-07-08T13:30:00.000Z");   // summer time
+});
+
 // The callables, start to finish, with a fake Firestore, fake Simpro and fake PIN checks.
 async function apiChecks() {
   const store = new Map();
@@ -170,6 +201,14 @@ async function apiChecks() {
   const add = await api.clockAdmin({ uid: "koy", action: "setTesters", testers: ["u_1773780761778", "austin_schut", "nobody"] });
   assert.deepStrictEqual(add.testers, ["u_1773780761778", "austin_schut"]);
   assert.ok((await api.clockMine({ uid: "austin_schut", action: "get" })).tester);
+  const day = CT.denverDay(new Date());
+  const fixed = await api.clockAdmin({ uid: "koy", action: "setClock", person: "u_1773780761778", day, which: "clockOn", time: "06:45", why: "test" });
+  assert.ok(fixed.ok, fixed.err);
+  assert.ok(fixed.people[0].days.find(x => x.day === day).officeEdited);
+  assert.ok(!(await api.clockAdmin({ uid: "koy", action: "setClock", person: "u_1773780761778", day: "2026-01-01", which: "clockOn", time: "07:00" })).ok);   // no day there
+  await assert.rejects(() => api.clockAdmin({ uid: "u_1773780761778", action: "setClock", person: "u_1773780761778", day, which: "clockOn", time: "05:00" }), /office/);
+  const ccs = await api.clockAdmin({ uid: "koy", action: "costCenters", jobNo: "1443" });
+  assert.strictEqual(ccs.costCenters.length, 1);
   assert.ok(simproCalls.every(c => c.startsWith("GET ")), "Simpro is only read");
   n++;
 }

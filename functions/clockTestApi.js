@@ -29,6 +29,19 @@ module.exports = function clockTestApi(deps) {
     }
     return rows.filter(s => s && s.Date >= from && s.Date <= to);
   }
+  // A job's open cost centers from Simpro (read-only).
+  async function ccsOf(jobNo) {
+    const no = String(jobNo || "").trim();
+    if (!/^\d{1,8}$/.test(no)) throw fail("invalid-argument", "Bad job number.");
+    const sr = await simproReqWithRetry("GET", `/jobs/${no}/sections/?pageSize=250&columns=ID,Name,DisplayOrder`);
+    if (!sr.ok) return { ok: false, err: `Couldn't read job #${no}'s cost centers from Simpro.` };
+    const sections = Array.isArray(sr.data) ? sr.data : [];
+    for (const s of sections.slice(0, 20)) {
+      const cr = await simproReqWithRetry("GET", `/jobs/${no}/sections/${s.ID}/costCenters/?pageSize=250`);
+      s.ccs = Array.isArray(cr.data) ? cr.data : [];
+    }
+    return { ok: true, jobNo: no, costCenters: CT.openCostCenters(sections) };
+  }
   async function week(uid, monday, nowIso) {
     const days = CT.weekDays(monday);
     const snaps = await Promise.all(days.map(d => dayRef(uid, d).get()));
@@ -47,18 +60,7 @@ module.exports = function clockTestApi(deps) {
     const nowIso = new Date().toISOString();
     const today = CT.denverDay(new Date());
     const monday = CT.mondayOf(today);
-    if (action === "costCenters") {
-      const no = String((data && data.jobNo) || "").trim();
-      if (!/^\d{1,8}$/.test(no)) throw fail("invalid-argument", "Bad job number.");
-      const sr = await simproReqWithRetry("GET", `/jobs/${no}/sections/?pageSize=250&columns=ID,Name,DisplayOrder`);
-      if (!sr.ok) return { ok: false, err: `Couldn't read job #${no}'s cost centers from Simpro.` };
-      const sections = Array.isArray(sr.data) ? sr.data : [];
-      for (const s of sections.slice(0, 20)) {
-        const cr = await simproReqWithRetry("GET", `/jobs/${no}/sections/${s.ID}/costCenters/?pageSize=250`);
-        s.ccs = Array.isArray(cr.data) ? cr.data : [];
-      }
-      return { ok: true, jobNo: no, costCenters: CT.openCostCenters(sections) };
-    }
+    if (action === "costCenters") return ccsOf(data && data.jobNo);
     if (action === "sendWeek") {
       await weekRef(uid, monday).set({ uid, name: String(user.name || ""), monday, sentAt: nowIso, approvedAt: "", approvedBy: "" }, { merge: true });
       const w = await week(uid, monday, nowIso);
@@ -97,6 +99,22 @@ module.exports = function clockTestApi(deps) {
     const today = CT.denverDay(new Date());
     const monday = CT.isDay(data && data.monday) ? CT.mondayOf(data.monday) : CT.mondayOf(today);
     const users = await getUsers();
+    if (action === "costCenters") return ccsOf(data && data.jobNo);
+    if (["setClock", "editBlock", "deleteBlock"].includes(action)) {
+      const uid = String((data && data.person) || "");   // not data.uid: that is the caller (memberCallable)
+      const day = String((data && data.day) || "");
+      if (!CT.okUid(uid) || !CT.isDay(day)) throw fail("invalid-argument", "Bad person or day.");
+      const ref = dayRef(uid, day);
+      let err = "";
+      await db.runTransaction(async (tx) => {
+        const s = await tx.get(ref);
+        if (!s.exists) { err = "No clock-in that day."; return; }
+        const r = CT.applyOffice(s.data(), action, data, nowIso, { name: String(user.name || "") });
+        if (r.refused) { err = r.refused; return; }
+        tx.set(ref, { ...r.doc, updatedAt: nowIso });
+      });
+      if (err) return { ok: false, err };
+    }
     if (action === "setTesters") {
       const want = Array.isArray(data.testers) ? data.testers.map(String) : [];
       const ok = want.filter(id => CT.okUid(id) && users.some(u => u && u.id === id && u.active !== false));

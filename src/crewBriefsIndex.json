@@ -4,14 +4,14 @@
   "heads": [
    {
     "h": "NEW",
-    "first": "**Clock in, test run.** Keegan is testing clocking in and out right in the app: Clock on, tap your job, Start work, Pause for lunch, Stop, Clock off, then send the week to Justin. Only testers see it "
+    "first": "**Clock in, test run.** Keegan is testing clocking in and out right in the app: Clock on, tap your job, Start work, Pause for lunch, Stop, Clock off, then send the week to Justin. Testers can fix a jo"
    }
   ],
   "items": [
    {
     "h": "NEW",
     "t": "Clock in, test run",
-    "d": "Keegan is testing clocking in and out right in the app: Clock on, tap your job, Start work, Pause for lunch, Stop, Clock off, then send the week to Justin. Only testers see it on My Day, so most of yo"
+    "d": "Keegan is testing clocking in and out right in the app: Clock on, tap your job, Start work, Pause for lunch, Stop, Clock off, then send the week to Justin. Testers can fix a job's times with Edit; onl"
    }
   ]
  },
