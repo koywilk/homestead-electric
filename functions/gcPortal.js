@@ -541,16 +541,15 @@ function jobIdsViewFor(links, contactId) {
 // ~12 characters under an icon, so the result is cut there.
 const SHORT_NAME_FILLER = new Set(["build", "co", "company", "inc", "llc", "corp", "ltd", "group", "homes", "home", "construction", "contracting", "contractors", "the", "and", "&", "of"]);
 function portalShortName(link) {
+  // v737 (Koy 2026-12-07): the home-screen name must say who it's from —
+  // "Homestead × Robison", not "H×R". Company words minus filler, max 2.
+  // Phones may cut a long name under the icon; the icon itself is Homestead's.
   const base = String((link && link.kind === "super" && link.gc) ? link.gc : (link && link.label) || "").replace(/\s+—\s+.*$/, "");
   const words = stripHtml(base).split(/[\s\-_/,.]+/).map((w) => w.trim()).filter(Boolean);
-  let initials = words.filter((w) => !SHORT_NAME_FILLER.has(w.toLowerCase())).map((w) => w[0].toUpperCase()).filter((c) => /[A-Z0-9]/.test(c)).slice(0, 3).join("");
-  if (!initials) initials = words.slice(0, 2).map((w) => w[0].toUpperCase()).join("");
-  let out = "H×" + (initials || "GC");
-  if (link && link.kind === "super") {
-    const first = stripHtml(String(link.viewName || "")).trim().split(/\s+/)[0] || "";
-    if (first) out += " " + first;
-  }
-  return out.slice(0, 12).trim();
+  let keep = words.filter((w) => !SHORT_NAME_FILLER.has(w.toLowerCase())).slice(0, 2);
+  if (!keep.length) keep = words.slice(0, 2);
+  const gcName = keep.join(" ").slice(0, 24).trim();
+  return gcName ? "Homestead × " + gcName : "Homestead";
 }
 
 function portalManifestFor(link) {
