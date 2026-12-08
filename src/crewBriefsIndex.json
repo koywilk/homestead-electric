@@ -1,5 +1,21 @@
 [
  {
+  "v": 759,
+  "heads": [
+   {
+    "h": "CHANGED",
+    "first": "**Welcome email button says See how it works.** The builder and designer welcome emails now say See how it works, since it opens the portal's How it works tour, not a video. Designer emails' footer no"
+   }
+  ],
+  "items": [
+   {
+    "h": "CHANGED",
+    "t": "Welcome email button says See how it works",
+    "d": "The builder and designer welcome emails now say See how it works, since it opens the portal's How it works tour, not a video. Designer emails' footer now says design teams instead of builders."
+   }
+  ]
+ },
+ {
   "v": 758,
   "heads": [
    {
@@ -637,27 +653,6 @@
     "h": "REMOVED",
     "t": "The old crew calendar and the Crew Planner",
     "d": "The Forecast's Calendar and the Weekly Scramble show the new start calendar. Book crews in Simpro."
-   }
-  ]
- },
- {
-  "v": 725,
-  "heads": [],
-  "items": [
-   {
-    "h": "PUNCH LISTS",
-    "t": "Remove a level the job doesn't have",
-    "d": "On a house with no upstairs, the empty Upper Level now has a small Remove Upper Level link under it. Tap it and say yes, and it comes off that job's Rough, Finish and QC punch lists. Same for Main Lev"
-   },
-   {
-    "h": "PUNCH LISTS",
-    "t": "It only shows on an empty level",
-    "d": "If a level has any room, item, photo or question on it, there is no Remove link, so nothing can be lost."
-   },
-   {
-    "h": "PUNCH LISTS",
-    "t": "Bring it back",
-    "d": "Tap + Upper Level next to + Add Floor / Area at the bottom of the punch list."
    }
   ]
  }

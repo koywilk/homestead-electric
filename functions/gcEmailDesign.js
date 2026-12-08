@@ -99,11 +99,11 @@ function rowLine(html, accent) {
     '<td width="18" valign="top" style="padding:7px 0 0"><div style="width:8px;height:8px;border-radius:4px;background:' + accent + '"></div></td>' +
     '<td style="padding:4px 0 8px;' + FONT + ';font-size:15px;line-height:1.45;color:' + INK + '">' + html + "</td></tr></table>";
 }
-function footer(portalUrl, accent) {
+function footer(portalUrl, accent, design) {   // v759: design = a design team's email
   return '<tr><td style="padding:22px 24px 26px;border-top:1px solid ' + LINE + '">' +
     '<div style="' + FONT + ';font-size:13px;line-height:1.6;color:' + MUTED + '">' +
     "Questions? Reply to this email, or call or text <b style=\"color:" + INK + '">Koy Wilkinson</b> at <a href="tel:+18017093970" style="color:' + accent + ';font-weight:700;text-decoration:none">801-709-3970</a>.<br>' +
-    'This portal was built in-house by Homestead Electric for the builders we work with. To change who gets these emails, send us a message from <a href="' + esc(portalUrl) + '" style="color:' + accent + '">your portal</a>.' +
+    'This portal was built in-house by Homestead Electric for the ' + (design ? "design teams" : "builders") + ' we work with. To change who gets these emails, send us a message from <a href="' + esc(portalUrl) + '" style="color:' + accent + '">your portal</a>.' +
     "</div></td></tr>";
 }
 // The page around everything. preheader = the gray line inboxes show after the subject.
@@ -209,7 +209,7 @@ function welcomeEmail(brand, jobCount, portalUrl) {
       step(1, "Open your portal", "No password. The link is yours, so keep this email. The front page shows what needs you first.", tiles) +
       step(2, "Save it to your home screen", "It opens like an app. <b style=\"color:" + INK + "\">On an iPhone it has to be Safari:</b> tap Share, then Add to Home Screen. On Android, tap Install or the &#8942; menu.", homePic) +
       step(3, "Tap a job", "Progress, dates, inspections, our punch list, change orders and the live plan. Message the crew, send us files or pick a date right there.", jobPic)) +
-    '<tr><td style="padding:0 24px 10px" align="center">' + button(howUrl, "Watch the 1-minute guide  ›", NAVY, true) + "</td></tr>" +
+    '<tr><td style="padding:0 24px 10px" align="center">' + button(howUrl, "See how it works  ›", NAVY, true) + "</td></tr>" +
     section("You'll hear from us", rowLine("<b>Every weekday morning:</b> what's new and what needs you, with the link right on top.", a) +
       rowLine("<b>Right away:</b> new dates, inspection results and finished phases.", a)) +
     footer(portalUrl, a);
@@ -261,7 +261,7 @@ function designDailyEmail(brand, jobs, dg, portalUrl, dayIndex) {
     section("Needs you", needs) +
     section("Your projects", cards) +
     tipBlock(designTipFor(dayIndex), a, portalUrl) +
-    footer(portalUrl, a);
+    footer(portalUrl, a, true);
   return { subject: N.designSubject(b.label, dg), preheader: line2, html: shell(b, (dg.waitingCount ? big + " " + line1 + ". " : "") + line2, rows) };
 }
 function designWelcomeEmail(brand, jobCount, portalUrl) {
@@ -281,9 +281,9 @@ function designWelcomeEmail(brand, jobCount, portalUrl) {
       step(1, "Open it and say who you are", "No password. Type your name and email once on each phone, so our crew knows who they're talking to.", namePic) +
       step(2, "Save it to your home screen", "It opens like an app. <b style=\"color:" + INK + "\">On an iPhone it has to be Safari:</b> tap Share, then Add to Home Screen.", homePic) +
       step(3, "Answer questions, send plans", "Questions from our crew are at the top. Answer them right there, and send us updated plans any time, big sets too.", qPic)) +
-    '<tr><td style="padding:0 24px 10px" align="center">' + button(howUrl, "Watch the 1-minute guide  ›", NAVY, true) + "</td></tr>" +
+    '<tr><td style="padding:0 24px 10px" align="center">' + button(howUrl, "See how it works  ›", NAVY, true) + "</td></tr>" +
     section("You'll hear from us", rowLine("<b>Every weekday morning:</b> what's new and what needs you, with the link right on top.", a)) +
-    footer(portalUrl, a);
+    footer(portalUrl, a, true);
   const subject = b.label + " × Homestead Electric — your design portal";
   return { subject, preheader: "Our crew's questions and your projects, in one place.", html: shell(b, "Our crew's questions and your projects, in one place.", rows) };
 }

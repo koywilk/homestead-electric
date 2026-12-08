@@ -272,6 +272,8 @@ console.log("designed builder emails (v756):");
   t("design daily: simple status words", em.html.includes("Rough wiring: In progress") && em.html.includes("Finish: Waiting on a start date"));
   t("design daily: no brown/copper colours in the page", !/#(B8733|A0522D|8B4513|B87333)/i.test(em.html));
   const w = D.designWelcomeEmail(b, 1, "https://x/p/tok");
+  t("welcomes: the guide button says See how it works (no video, Koy 2026-12-08)", /See how it works/.test(w.html) && /See how it works/.test(D.welcomeEmail(b, 1, "https://x/p/tok").html) && !/1-minute/.test(w.html + D.welcomeEmail(b, 1, "https://x/p/tok").html));
+  t("design emails: footer says design teams; builder emails still say builders", /for the design teams we work with/.test(w.html + em.html) && !/for the builders we work with/.test(w.html + em.html) && /for the builders we work with/.test(D.welcomeEmail(b, 1, "https://x/p/tok").html));
   t("design welcome: name + email step, Safari, guide link", /name and email once/.test(w.html) && /it has to be Safari/.test(w.html) && w.html.includes("?how=1"));
 }
 
