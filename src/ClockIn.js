@@ -268,7 +268,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
       {done.length ? <div style={{ marginTop: 12, borderTop: `1px solid ${K.line}` }}>
         {done.map(b => editId === b.id ? <BlockEditor key={b.id} kind="block" block={b} jobs={jobs} busy={!!busy} loadCcs={loadCcs} onCancel={() => setEditId("")}
             onSave={(v) => act("editBlock", { id: b.id, ...v })} /> : <div key={b.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "6px 0", borderBottom: `1px solid ${K.line}`, fontSize: 14 }}>
-          <span style={{ flex: "none", width: 118, whiteSpace: "nowrap", color: K.dim }}>{tm(b.start)} – {tm(b.end)}</span>
+          <span style={{ flex: "none", width: 72, color: K.dim, lineHeight: 1.3 }}>{tm(b.start)}<br/>– {tm(b.end)}</span>
           <span style={{ flex: 1, minWidth: 0 }}>{label(b)}{b.kind === "job" ? <span style={{ color: K.dim }}> · {b.ccName}</span> : null}{b.lunchMinutes ? <span style={{ color: K.dim }}> · {b.lunchMinutes}m lunch</span> : null}{b.edited ? <span style={{ color: K.dim }}> · edited{b.edited.office ? ` by ${b.edited.by}` : ""}</span> : null}</span>
           <b style={{ whiteSpace: "nowrap" }}>{hm(b.minutes)}</b>
           <button type="button" aria-label={`Edit ${tm(b.start)} block`} style={{ border: "none", background: "none", color: K.blue, fontFamily: "inherit", fontSize: 14, fontWeight: 700, cursor: "pointer", minHeight: 40, padding: "0 4px" }} onClick={() => setEditId(b.id)}>Edit</button>

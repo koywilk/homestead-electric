@@ -42,7 +42,7 @@ const fakeCrew = (scene) => () => async (args) => {
 const LOG = [{ at: at("16:20", dayN(1)), by: "Office", what: "clock off 15:30 → 16:00", note: "forgot to clock off" }];
 const ADMIN = {
   ok: true, monday: mondayOf, testers: ["u_s1"], team: [{ id: "u_s1", name: "Sample Crew" }, { id: "u_s2", name: "Test Foreman" }, { id: "u_s3", name: "Demo Apprentice" }],
-  people: [{ uid: "u_s1", name: "Sample Crew", week: { ...WEEK, sentAt: at("16:10", dayN(3)) }, days: [
+  people: [{ uid: "u_s1", name: "Sample Crew", week: { totalMinutes: 1110, overtimeMinutes: 0, days: [], sentAt: at("16:10", dayN(1)) }, days: [
     { day: dayN(0), clockOn: at("06:55", dayN(0)), clockOff: at("17:05", dayN(0)), workedMinutes: 600, lunchMinutes: 0, blocks: [
       { id: "a1", kind: "job", start: at("07:00", dayN(0)), end: at("17:00", dayN(0)), jobNo: "1001", jobName: JOBS[0].name, ccId: 11, ccSectionId: 1, ccName: "Base Rough In", minutes: 600, note: "Pulled wire to the kitchen" }], log: [], gaps: [] },
     { day: dayN(1), clockOn: at("06:58", dayN(1)), clockOff: at("16:00", dayN(1)), workedMinutes: 510, lunchMinutes: 30, officeEdited: { by: "Office" }, blocks: [
