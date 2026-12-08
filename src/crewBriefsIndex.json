@@ -1,5 +1,21 @@
 [
  {
+  "v": 746,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**Builders can send inspections from their portal.** A builder can send a rough (4-way) or final inspection date, say it passed, or send what failed with the inspector's report. It shows on the job un"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "Builders can send inspections from their portal",
+    "d": "A builder can send a rough (4-way) or final inspection date, say it passed, or send what failed with the inspector's report. It shows on the job under Open Items, From the GC, and on My Day."
+   }
+  ]
+ },
+ {
   "v": 745,
   "heads": [
    {
@@ -611,22 +627,6 @@
     "h": "MEETINGS",
     "t": "New: past meetings are saved",
     "d": "Once a meeting is over, the app keeps a copy of the whole thing: every section, the list as it stood, what got checked off, photos and notes."
-   }
-  ]
- },
- {
-  "v": 712,
-  "heads": [],
-  "items": [
-   {
-    "h": "MEETINGS",
-    "t": "New: once a meeting is over, what you add goes on next week's meeting by itself",
-    "d": "The Lead Meeting counts as over at 7:00 AM Wednesday. Under the box it says where it goes, like \"Goes on next week · Wed 12/9\". Next week's items show under a Next week heading until the new week star"
-   },
-   {
-    "h": "MEETINGS",
-    "t": "New: Move to this week / Move to next week",
-    "d": "under an item you added, if it landed on the wrong week."
    }
   ]
  }

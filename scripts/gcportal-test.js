@@ -188,7 +188,7 @@ t("plans: only label/kind/url cross", Object.keys(v.plans[1]).sort().join(",") =
 t("plans: empty when the job has none", projectJobForPortal("x", { ...FIXTURE, planLink: "", planFiles: [] }).plans.length === 0);
 t("plans: http folder link dropped, missing fields safe", plansView({ planLink: "http://drive.google.com/x" }).length === 0 && plansView({}).length === 0);
 t("projection shape is stamped: PROJECTION_VERSION must be bumped when the top-level keys change",
-  PROJECTION_VERSION === 7 && Object.keys(v).sort().join(",") === "address,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
+  PROJECTION_VERSION === 8 && Object.keys(v).sort().join(",") === "address,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
   "keys=" + Object.keys(v).sort().join(",") + " version=" + PROJECTION_VERSION);
 t("hiddenPlanShares: string ids only, capped", (() => { const r = projectJobForPortal("x", { ...FIXTURE, hiddenPlanShares: ["s1", 7, null, "s2"] }).hiddenPlanShares; return r.length === 2 && r[0] === "s1" && projectJobForPortal("x", FIXTURE).hiddenPlanShares.length === 0; })());
 console.log("punch lists (v407):");
@@ -433,7 +433,7 @@ console.log("gc_inbox copy (v737):");
   const d = gcInboxDocFrom("req1", REQ);
   const dj = JSON.stringify(d);
   t("no token / portalId / gcKey anywhere", !dj.includes("TOKENSECRET") && !dj.includes("PORTALSECRET") && !("token" in d) && !("portalId" in d) && !("gcKey" in d));
-  t("keys are exactly the contract", Object.keys(d).sort().join(",") === "attachments,by,createdAt,date,dateIso,dateKind,fileName,fileUrl,gcLabel,handledAt,handledBy,id,itemId,jobId,jobName,reply,simproNo,status,text,timeNote,type,updatedAt", Object.keys(d).sort().join(","));
+  t("keys are exactly the contract", Object.keys(d).sort().join(",") === "attachments,by,createdAt,date,dateIso,dateKind,fileName,fileUrl,gcLabel,handledAt,handledBy,id,inspItems,inspResult,inspWhich,itemId,jobId,jobName,reply,simproNo,status,text,timeNote,type,updatedAt", Object.keys(d).sort().join(","));
   t("fields copied, defaults blank", d.id === "req1" && d.jobId === "1773092930059" && d.simproNo === "1107" && d.status === "new" && d.handledBy === "" && d.handledAt === "" && d.reply === "" && d.updatedAt === "2026-12-07T15:00:00.000Z");
   t("non-https file url / attachment dropped", d.fileUrl === "" && d.attachments.length === 1 && d.attachments[0].name === "a.pdf");
   t("handled copy keeps handled fields", (() => { const h = gcInboxDocFrom("r", { ...REQ, status: "applied", handledBy: "Keegan", handledAt: "2026-12-07T16:00:00.000Z", reply: "Works for us" }); return h.status === "applied" && h.handledBy === "Keegan" && h.reply === "Works for us"; })());
@@ -510,6 +510,23 @@ console.log("one-tap create: auto Simpro customer (v744):");
   t("auto: one job billed to someone else → attach none (keeps name match)", b.ids.length === 0 && b.blockedBy === 1);
   t("auto: no known customers → none", AC([{ simproNo: "1" }], map, "robison").ids.length === 0);
   t("auto: bad input safe", AC(null, null, "robison").ids.length === 0);
+}
+
+console.log("builder inspection reports (v746):");
+{
+  const { inspectionRequestFrom: IR, gcInboxDocFrom: IB } = require("../functions/gcPortal.js");
+  t("insp: needs rough or final", !IR({ inspResult: "pass" }).ok);
+  t("insp: scheduled needs a date", !IR({ inspWhich: "rough", inspResult: "scheduled" }).ok);
+  const sch = IR({ inspWhich: "rough", inspResult: "scheduled", dateIso: "2026-12-10" });
+  t("insp: scheduled ok, anchored", sch.ok && sch.fields.itemId === "insp_rough" && sch.fields.dateIso === "2026-12-10" && sch.fields.inspItems.length === 0);
+  const f = IR({ inspWhich: "final", inspResult: "fail", text: "1. GFCI missing in garage\n- <b>Bond</b> water heater\n\n  smoke det. hall  " });
+  t("insp: failed items, one per line, bullets and HTML stripped", f.ok && JSON.stringify(f.fields.inspItems) === JSON.stringify(["GFCI missing in garage", "Bond water heater", "smoke det. hall"]));
+  t("insp: fail with nothing → refused", !IR({ inspWhich: "final", inspResult: "fail", text: "  " }).ok);
+  t("insp: fail with only the report → ok", IR({ inspWhich: "final", inspResult: "fail", attachments: [{ name: "r.pdf", url: "https://x" }] }).ok);
+  t("insp: pass ok", IR({ inspWhich: "final", inspResult: "pass" }).ok);
+  const ib = IB("r1", { type: "inspection", inspWhich: "final", inspResult: "fail", inspItems: ["a", "b"], jobId: "1" });
+  t("insp: crew copy carries which/result/items", ib.inspWhich === "final" && ib.inspResult === "fail" && ib.inspItems.length === 2);
+  t("insp: crew copy drops junk values", IB("r2", { inspWhich: "x", inspResult: "y" }).inspWhich === "" && IB("r2", {}).inspItems.length === 0);
 }
 
 console.log("one link per builder (v745):");

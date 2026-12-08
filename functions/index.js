@@ -7588,8 +7588,13 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
 
   // JOB-scoped → gc_requests office queue. Verify the job is actually on THIS
   // portal (can't file requests against jobs they can't see).
-  const ALLOWED = ["date", "thread", "punch", "answer", "file", "rsvp"];
+  const ALLOWED = ["date", "thread", "punch", "answer", "file", "rsvp", "inspection"];   // v746: inspection
   if (ALLOWED.indexOf(type) === -1) throw new functions.https.HttpsError("invalid-argument", "bad type");
+  let insp = null;
+  if (type === "inspection") {
+    insp = gcPortal.inspectionRequestFrom(data);
+    if (!insp.ok) throw new functions.https.HttpsError("invalid-argument", insp.reason);
+  }
   const mirrorJob = await db.collection("gc_portal").doc(link.portalId).collection("jobs").doc(jobId).get();
   if (!mirrorJob.exists) throw new functions.https.HttpsError("permission-denied", "job not on this portal");
   const fileUrl = (typeof data.fileUrl === "string" && /^https:\/\//.test(data.fileUrl)) ? data.fileUrl.slice(0, 500) : "";
@@ -7628,6 +7633,7 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
     status: "new",
     createdAt: new Date().toISOString(),
   };
+  if (insp) Object.assign(req, insp.fields);   // v746: inspWhich, inspResult, inspItems, itemId, dateIso
   // Date requests: require a date, validate the anchor against the live mirror,
   // and dedupe open (status:"new") same (jobId, itemId, type) so cancel/reopen
   // on the portal can't pile the office inbox (v343 audit).
@@ -7694,7 +7700,9 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
   // on the job and an admin gets one push. Fire-and-forget, non-fatal.
   try {
     const verb = { date: "suggested a date", thread: "sent a message", punch: "added an item",
-      answer: "answered a question", file: "shared a file", rsvp: "replied" }[type] || "sent a request";
+      answer: "answered a question", file: "shared a file", rsvp: "replied",
+      inspection: req.inspWhich ? ("reported the " + (req.inspWhich === "final" ? "final" : "rough (4-way)") + " inspection " +
+        (req.inspResult === "scheduled" ? "set for " + (req.date || req.dateIso) : req.inspResult === "pass" ? "passed" : "failed")) : "sent an inspection" }[type] || "sent a request";
     const notif = {
       title: "📥 " + (req.gcLabel || "Contractor") + " — " + (req.simproNo ? "#" + req.simproNo + " " : "") + (req.jobName || "a job"),
       body: (req.by || "The contractor") + " " + verb + (req.text ? ": " + String(req.text).slice(0, 120) : ""),

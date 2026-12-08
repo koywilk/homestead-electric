@@ -64913,12 +64913,51 @@ function _gcFindQuestion(job, itemId) {
 }
 // What Apply does to the job, as { ok, patch, summary } or { ok:false, reason }.
 // patch null = nothing changes on the job (messages, files: "Mark seen").
+// v746: a builder's inspection report → the job's own inspection fields (the
+// same ones the Pass / Fail buttons, + Item and the report attacher use), so
+// there is no second place. Date → the 4-way / final target date only. Pass /
+// Fail → the result through inspResultPatch (logs the attempt like the button).
+// Fail adds their items as open failed items (skipping ones already on the
+// list) and their photos / PDFs to the inspection report.
+function _gcApplyInspection(job, r, who, now) {
+  const W = r.inspWhich === "final" ? "final" : r.inspWhich === "rough" ? "rough" : "";
+  if (!W) return { ok: false, reason: "No inspection is named on this. Dismiss it." };
+  const name = W === "final" ? "Final inspection" : "Rough (4-way) inspection";
+  const R = W === "final" ? "finalInspectionResult" : "roughInspectionResult";
+  const I = W === "final" ? "finalInspectionItems" : "roughInspectionItems";
+  const T = W === "final" ? "finalInspectionTargetDate" : "fourWayTargetDate";
+  const REP = W === "final" ? "finalInspectionReports" : "roughInspectionReports";
+  const photos = _gcPhotosOf(r);
+  const withReports = (patch) => photos.length ? { ...patch, [REP]: [...(Array.isArray(job[REP]) ? job[REP] : []), ...photos] } : patch;
+  if (r.inspResult === "scheduled") {
+    const mdy = _gcReqToMDY(r, now);
+    if (!mdy) return { ok: false, reason: "Couldn't read a date from \""+String(r.date||"")+"\". Set it on the job by hand, then Dismiss." };
+    return { ok: true, patch: withReports({ [T]: mdy }), summary: name + " date set to " + mdy };
+  }
+  if (r.inspResult === "pass") {
+    if (job[R] === "pass") return photos.length ? { ok: true, patch: withReports({}), summary: name + " already passed; their files added to the report" } : { ok: true, patch: null, summary: name + " already reads passed" };
+    return { ok: true, patch: withReports(inspResultPatch(job, W, "pass")), summary: name + " marked passed" };
+  }
+  if (r.inspResult === "fail") {
+    const have = Array.isArray(job[I]) ? job[I] : [];
+    const seen = new Set(have.filter(x => x && !x.done).map(x => String(x.text || "").trim().toLowerCase()));
+    const add = (Array.isArray(r.inspItems) ? r.inspItems : []).map(t => String(t || "").trim()).filter(t => t && !seen.has(t.toLowerCase()))
+      .map(t => ({ id: uid(), text: t, done: false, fromGC: true, addedBy: who || "" }));
+    const items = have.concat(add);
+    const n = add.length;
+    const itemsWord = n ? n + " failed item" + (n === 1 ? "" : "s") + " added" : "no new items";
+    if (job[R] === "fail") return { ok: true, patch: withReports(n ? { [I]: items } : {}), summary: name + " already reads failed; " + itemsWord };
+    return { ok: true, patch: withReports({ ...inspResultPatch({ ...job, [I]: items }, W, "fail"), [I]: items }), summary: name + " marked failed, " + itemsWord };
+  }
+  return { ok: false, reason: "Couldn't read this inspection report. Dismiss it." };
+}
 function _gcPlanApply(job, req, who) {
   const r = req || {};
-  const structural = r.type === "answer" || r.type === "punch" || r.type === "date";
+  const structural = r.type === "answer" || r.type === "punch" || r.type === "date" || r.type === "inspection";
   if (!structural) return { ok: true, patch: null, summary: "Marked seen" };
   if (!job) return { ok: false, reason: "This job isn't loaded here. Open the job to apply it, or Dismiss." };
   if (r.type === "date") return _gcApplyDatePatch(job, r, who, new Date());
+  if (r.type === "inspection") return _gcApplyInspection(job, r, who, new Date());
   const photos = _gcPhotosOf(r);
   if (r.type === "answer") {
     if (!r.itemId) return { ok: false, reason: "No question is attached to this answer. Add it by hand, then Dismiss." };
@@ -64967,6 +65006,11 @@ function _gcPreviewOf(job, req) {
     if (!job) return { warn: "Open the job to accept this date." };
     const res = _gcApplyDatePatch(job, r, "", new Date());
     return res.ok ? { text: "Accept → " + res.summary } : { warn: res.reason };
+  }
+  if (r.type === "inspection") {
+    if (!job) return { warn: "Open the job to apply this inspection." };
+    const res = _gcApplyInspection(job, r, "", new Date());
+    return res.ok ? { text: "Apply → " + res.summary } : { warn: res.reason };
   }
   if (r.type === "punch") {
     if (!job) return { warn: "Open the job to add this item." };
@@ -65023,12 +65067,13 @@ function useGcInbox(field, value) {
   }, [field, value]);
   return rows;
 }
-const GC_REQ_TYPE = { answer: "Answered a question", punch: "Added an item", date: "Asked for a date", thread: "Sent a message", file: "Shared a file", rsvp: "Replied" };
+const GC_REQ_TYPE = { answer: "Answered a question", punch: "Added an item", date: "Asked for a date", thread: "Sent a message", file: "Shared a file", rsvp: "Replied", inspection: "Inspection" };
 function _gcAnchorOf(r, job) {
   const id = String((r && r.itemId) || "");
   if (!id) return "";
   if (id === "finish_start") return "Finish start";
   if (id === "matterport") return "Matterport";
+  if (r.type === "inspection") return (r.inspWhich === "final" ? "Final" : "Rough (4-way)") + ": " + (r.inspResult === "scheduled" ? "date set" : r.inspResult === "pass" ? "passed" : r.inspResult === "fail" ? "failed" : "");
   if (r.type === "date") {
     const t = (Array.isArray(job && job.returnTrips) ? job.returnTrips : []).find(x => x && String(x.id) === id);
     return "Return trip" + (t && t.scope ? ": " + String(t.scope).slice(0, 60) : "");
@@ -65044,7 +65089,7 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
   const landedRef = useRef(false); // the answer is recorded on the server — never send it again from this card
   const isNew = _gcIsNewReq(r);
   const canAct = isNew && !landedRef.current && gcCanRespond(identity, job, users);
-  const structural = r.type === "answer" || r.type === "punch" || r.type === "date";
+  const structural = r.type === "answer" || r.type === "punch" || r.type === "date" || r.type === "inspection";
   const who = r.by ? (r.by + " · " + (r.gcLabel || "GC")) : ("GC — " + (r.gcLabel || ""));
   const prev = isNew ? _gcPreviewOf(job, r) : null;
   const q = r.type === "answer" && job ? _gcFindQuestion(job, r.itemId) : null;
@@ -65087,7 +65132,7 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
   };
   const btn = (primary) => ({ border: "1px solid " + (primary ? C.blue : C.border), background: primary ? C.blue : C.card, color: primary ? "#fff" : C.blue,
     borderRadius: 8, padding: "6px 12px", minHeight: 36, fontWeight: 700, fontSize: 13.5, cursor: busy ? "wait" : "pointer", fontFamily: "inherit", opacity: busy ? 0.6 : 1 });
-  const primaryLabel = r.type === "date" ? "Accept date" : structural ? "Apply to job" : "Mark seen";
+  const primaryLabel = r.type === "date" || (r.type === "inspection" && r.inspResult === "scheduled") ? "Accept date" : structural ? "Apply to job" : "Mark seen";
   const handledWord = r.status === "applied" ? (r.type === "date" ? "Accepted" : structural ? "Applied" : "Seen") : "Dismissed";
   return (
     <div style={{ background: C.card, border: "1px solid " + C.border, borderRadius: 10, padding: "10px 12px", marginBottom: 8, opacity: isNew ? 1 : 0.85 }}>
@@ -65102,7 +65147,12 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
       ) : null}
       {q && q.q && q.q.question ? <div style={{ fontSize: 13, color: C.dim, marginBottom: 4 }}>Question: {String(q.q.question)}</div> : null}
       {r.date ? <div style={{ fontSize: 14, color: C.text, marginBottom: 4 }}><b>Date:</b> {r.date}{r.timeNote && !String(r.date).includes(r.timeNote) ? " · " + r.timeNote : ""}</div> : null}
-      {r.text ? <div style={{ fontSize: 13.5, color: C.text, background: C.surface, border: "1px solid " + C.border, borderRadius: 8, padding: "7px 10px", marginBottom: 6, whiteSpace: "pre-wrap" }}>{r.text}</div> : null}
+      {r.type === "inspection" && Array.isArray(r.inspItems) && r.inspItems.length ? (
+        <div style={{ fontSize: 13.5, color: C.text, background: C.surface, border: "1px solid " + C.border, borderRadius: 8, padding: "7px 10px", marginBottom: 6 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: C.dim, letterSpacing: ".06em", marginBottom: 3 }}>FAILED ITEMS</div>
+          {r.inspItems.map((t, i) => <div key={i}>• {t}</div>)}
+        </div>
+      ) : r.text && !(r.type === "inspection" && r.inspResult === "fail") ? <div style={{ fontSize: 13.5, color: C.text, background: C.surface, border: "1px solid " + C.border, borderRadius: 8, padding: "7px 10px", marginBottom: 6, whiteSpace: "pre-wrap" }}>{r.text}</div> : null}
       {r.fileUrl ? <div style={{ marginBottom: 6 }}><a href={safeUrl(r.fileUrl)} target="_blank" rel="noopener noreferrer" style={{ color: C.blue, fontWeight: 700, fontSize: 13.5 }}>{r.fileName || "View file"} ↗</a></div> : null}
       {Array.isArray(r.attachments) && r.attachments.length ? (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 6, alignItems: "flex-start" }}>
@@ -69409,10 +69459,11 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-08 · App SW version: v745
+**Last manifest update:** 2026-12-08 · App SW version: v746
 ---
 
-- **Contractor portal: one link per builder, Delete that shows it worked, all live plans on the portal home page** · 'built, not deployed 2026-12-08' · 'SW v745' · 'oldestCompanyLink' · 'duplicateCompanyLinks' · '_gcDuplicateLinks' · Koy, 2026-12-07: *"it shouldnt let me create duplicate contractor portals. like robison has multiple so does ebuilders etc."*, *"deleting jobs they dont dissapear, and there is no sign that it is deleting or completed deletings"* and *"I thnk all live link plans for the builder should show on the home page of their portal too for easy acess"*. Create returns the builder's existing active company link (the oldest) instead of making another, matched by GC name or by a Simpro customer another link already follows (replaces v744's 2-minute guard). The Contractors tab shows "N builders have more than one link" with "Delete the other N" per builder (keeps the oldest). Delete now reads Deleting…, the card drops out as soon as the server confirms, and a failure shows on that card. Why v744's Delete looked broken: the app update went live a few minutes before the delete function finished deploying, and errors showed only at the top of the page. GC portal home page: a Live plans panel lists each job (number and name) with its contractor live link plans (same list as the job cards). Guide: public/sops/gcportal.html.
+- **Builders report inspections on the GC portal: date, passed, or failed items with the report** · 'built, not deployed 2026-12-08' · 'SW v746' · 'GCInspectionBox' · 'inspectionRequestFrom' · '_gcApplyInspection' · gc_requests type 'inspection' · Koy, 2026-12-07: *"also they need an easy way to upload inspection dates, as well as put in failed items and attachments etc."* A job's Inspections part on the portal: pick Rough (4-way) or Final, then Inspection date (date picker), Passed (note and photo optional) or Failed (one failed item per line, plus photos or the PDF report). It files a gc_requests "inspection" (inspWhich, inspResult scheduled/pass/fail, inspItems ≤30) with the usual crew copy, "Sent, we'll confirm" marker and push to the job's foreman/lead + admins. Apply writes the job's OWN inspection fields, no second place: date → fourWayTargetDate / finalInspectionTargetDate (Accept date); Pass / Fail → inspResultPatch (logs the attempt like the button); Fail adds new open failed items (skips ones already open) and the files to roughInspectionReports / finalInspectionReports. Projection v8 adds rough/finish inspectionTarget so the builder sees the date on our side. Guides: gcportal.html, openitems.html, myday.html, the portal's How it works.
+- **Contractor portal: one link per builder, Delete that shows it worked, all live plans on the portal home page** · 'shipped 2026-12-08' · 'SW v745' · 'oldestCompanyLink' · 'duplicateCompanyLinks' · '_gcDuplicateLinks' · Koy, 2026-12-07: *"it shouldnt let me create duplicate contractor portals. like robison has multiple so does ebuilders etc."*, *"deleting jobs they dont dissapear, and there is no sign that it is deleting or completed deletings"* and *"I thnk all live link plans for the builder should show on the home page of their portal too for easy acess"*. Create returns the builder's existing active company link (the oldest) instead of making another, matched by GC name or by a Simpro customer another link already follows (replaces v744's 2-minute guard). The Contractors tab shows "N builders have more than one link" with "Delete the other N" per builder (keeps the oldest). Delete now reads Deleting…, the card drops out as soon as the server confirms, and a failure shows on that card. Why v744's Delete looked broken: the app update went live a few minutes before the delete function finished deploying, and errors showed only at the top of the page. GC portal home page: a Live plans panel lists each job (number and name) with its contractor live link plans (same list as the job cards). Guide: public/sops/gcportal.html.
 - **Contractor portal: one-tap create, no more "internal", revoke or delete** · 'shipped 2026-12-08' · 'SW v744' · 'gcPortalCreateLink' · 'gcPortalDeleteLink' · 'gcLightJobsSnap' · 'autoCustomerIdsFor' · Koy, 2026-12-07: *"can you simplify the creating of a contractor portal. it takes so long to load and it keeps saying internal when im trying to create one"* and *"should be able to both revoke and delete them as well."* Cause: every portal rebuild read the whole jobs collection (about 150 MB) inside a 60-second, 256 MB function, so Create ran out of time or memory and showed "internal" after the link was already saved, and a retry made a second link. Fix: rebuilds read only the few fields membership needs, then the member jobs' full docs; Create, Update, Revoke and Rebuild get 180s and 512 MB; a second Create of the same link within 2 minutes returns the one just made; a rebuild that fails after the link is saved returns the link with "jobs load in a minute" and the next heal fills it. Create is one tap (the "On your jobs" row, or type a name); contacts, color, logo, hidden and extra jobs moved to Edit. The builder's Simpro customer is attached on its own only when every name-matched job with a known customer is billed to a customer named like the builder (else nothing changes). Delete removes a revoked link for good (the button revokes first); deleting a builder's last company link also deletes its revoked per-super links; GC requests stay on the jobs. Guide: public/sops/gcportal.html "Creating one".
 - **GC portal's Live plan opens the GC's own contractor link, and a GC or designer marking up a plan sends Koy one grouped notice (phone alert + My Day)** · 'built, not deployed 2026-12-08' · 'SW v741' · 'fieldinkContractorNotice' · 'functions/fieldinkNotice.js' · 'fieldink_ext_notices' · 'kind: 'contractor'' · Koy, 2026-12-07 (FieldInk contractor links, mock-up first): *"I don't want crews, GCs and designers on the same live link."* His answers on the mock-up: they type their name and email once per phone; *"they should have a choice of all the colors, and they should also just have like their own layers"*; their marks *"should stay on their layer, and then I can turn their layer off if I need to"*; notices *"probably both"* (phone alert and My Day), one per sitting, not one per mark. FieldInk makes the link (field-ink 'shares/<id>' with 'kind: 'contractor'', 'role: 'gc' | 'designer'', 'forName', 'baseShareId', 'ccJobId', 'revoked', 'notify'); this ship is the Command Center half. **GC portal:** the live-plan listener keeps only the job's links with 'kind: 'contractor'' and 'role: 'gc'' (not revoked, office hide still honored), so crew links are no longer shown to GCs; the Live plan button (card Links row and job detail) opens '#/v/<id>' with no crew tag, because the contractor link signs them in itself; the line under it reads "mark up the plan here · updated 2h ago" (updated time from the crew share it views). No contractor link on a job = no Live plan button (Plans folder and Matterport stay); the Plans & docs count uses the same list. **Notices:** new HTTP function 'fieldinkContractorNotice' (POST, CORS *, JSON or a sendBeacon text body '{shareId, session, name, role, marks, changes, notes, pages}'). It reads the share from field-ink over the Firestore REST API (public read, nothing written there), needs 'kind: 'contractor'', not revoked, 'notify' not false and a 'ccJobId' that is a Command Center job, then writes one Needs you / My Day "From Claude" flag per sitting (key 'fi-ext-<share>-<session>', the same 'claude_flags' shape and id scheme as 'flag.post', built by 'claudeWork.planFlags'; routine "FieldInk contractor link", ask "done"), e.g. "Jordan Pratt (GC · Wasatch Builders) added 12 marks", detail with changes, notes and sheets. First post of a sitting also pushes Koy ('sendToName', bell inbox too, Plans & Links); later posts update the count with no push; a sitting Koy already marked done is not reopened. Per share: at most 6 pushes an hour and 1 per 3 minutes (flag still written), at most 12 new sittings an hour. No dollar figures. Guide: gcportal. Gate: 'scripts/fieldink-notice-test.js'. Deploy: 'Deploy-functions: fieldinkContractorNotice' plus hosting. **Why it won't lose data:** no job field, loader or rules change; the portal change is read-only (a filter on a listener it already had and a link with less in it); the function writes only new 'claude_flags/<flg_…>' docs (its own keys) and its own 'fieldink_ext_notices/<shareId>' rate docs, both server-only under the catch-all deny, inside one transaction; a later post rewrites only that sitting's flag; nothing is ever written to field-ink.
 - **GC portal guide opens by itself the first time** · 'built, not deployed 2026-12-08' · 'SW v743' · 'gcportal_how_seen_v1' · Koy, 2026-12-08: *"Pop open first time"*. The How it works guide (v742) now opens by itself the first time a phone opens any GC portal link, once the link and its jobs have loaded (never over a revoked or loading page). Once per device across all portal links: 'localStorage gcportal_how_seen_v1' is stamped as it opens, so closing it ends the auto-open and the button and footer link stay the way back in. A deep link ('&job=', an alert tap) skips it so the job opens, and leaves the stamp unset. If localStorage throws, no auto-open. Guide: gcportal. **Why it won't lose data:** render-only; the only new storage is one per-device key; no Firestore read or write, no rules or data change.
@@ -79901,7 +79952,7 @@ const GC_HOW_STEPS = [
   ]},
   { t:"A job card", img:"card.jpg", s:[
     "The two bars show how far along rough and finish are.",
-    "The shaded buttons open in one tap: Live plan (once we share it with you), Plans folder, Matterport.",
+    "The shaded buttons open in one tap: Live plan (once we share it with you), Plans folder, Matterport. Every live plan is also listed under Live plans at the top of the page.",
     "Tap any chip, like Needs you or Punch, to open the job right there.",
   ]},
   { t:"Open a job", img:"job.jpg", narrow:true, s:[
@@ -79931,7 +79982,13 @@ const GC_HOW_STEPS = [
     "Shows how many are done, approved and waiting on your OK.",
     "We send each one by email. Reply to that email to approve.",
   ]},
+  { t:"Inspections", img:null, s:[
+    "Open a job, then Inspections. Pick Rough (4-way) or Final.",
+    "Inspection date: pick the day and send it. Passed or Failed: tell us how it went.",
+    "Failed: type one failed item per line and add the inspector's report as a photo or PDF.",
+  ]},
 ];
+
 function GCHowItWorks({ P, homeName, onClose }) {
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
@@ -80123,7 +80180,7 @@ const _gcPrimaryBtn = (P) => ({ border:"none", background:P.accent, color:"#fff"
 // free-text box — "Thursday" was ambiguous (which Thursday?) and gave the office
 // nothing schedulable. Composes a clean human string ("Thu 7/30 — any time that
 // day") which is what the server already stores in req.date, so no backend change.
-function GCSendBox({ P, label, placeholder, cta, multiline = true, onSend, doneText, link, allowFiles = false, dateMode = false, memoKey = "", appliedText = "" }) {
+function GCSendBox({ P, label, placeholder, cta, multiline = true, onSend, doneText, link, allowFiles = false, dateMode = false, memoKey = "", appliedText = "", allowEmpty = false }) {   // v746: allowEmpty = Send with nothing typed (e.g. "Passed")
   const [dateVal, setDateVal] = useState("");
   const [timeMode, setTimeMode] = useState("any"); // any | am | pm | at
   const [timeVal, setTimeVal] = useState("");
@@ -80240,7 +80297,7 @@ function GCSendBox({ P, label, placeholder, cta, multiline = true, onSend, doneT
   if (!open) return <button onClick={()=>setOpen(true)} style={{ ..._gcMiniBtn(P), marginTop:6 }}>{label}</button>;
   const send = async () => {
     const text = dateMode ? composedDate() : val.trim();
-    if (dateMode ? !text : (!text && !files.length)) return; // a photo alone is a valid answer
+    if (dateMode ? !text : (!text && !files.length && !allowEmpty)) return; // a photo alone is a valid answer
     setState("sending");
     try {
       // Upload attachments first (only now — not at pick time). Random id +
@@ -80304,7 +80361,7 @@ function GCSendBox({ P, label, placeholder, cta, multiline = true, onSend, doneT
         </div>
       ) : null}
       <div style={{ display:"flex", gap:8, alignItems:"center", marginTop:6, flexWrap:"wrap" }}>
-        {(() => { const blocked = state==="sending" || prepping>0 || (dateMode ? !dateVal : (!val.trim() && !files.length));
+        {(() => { const blocked = state==="sending" || prepping>0 || (dateMode ? !dateVal : (!val.trim() && !files.length && !allowEmpty));
           return (
             <button disabled={blocked} onClick={send} style={{ ..._gcPrimaryBtn(P), opacity: blocked?0.5:1 }}>
               {state==="sending" ? (sendMsg||"Sending…") : prepping>0 ? "Preparing photos…" : (cta||"Send")}
@@ -80388,6 +80445,64 @@ function GCSuperAssign({ P, link, jobId, onAssign }) {
         {state==="error" ? <span style={{fontSize:13,color:P.urgent}}>Couldn't save — check your connection and try again.</span> : null}
       </div>
     </div>
+  );
+}
+
+// v746 (Koy 2026-12-07: "they need an easy way to upload inspection dates, as
+// well as put in failed items and attachments etc."): the builder reports an
+// inspection on a job: rough (4-way) or final, then a date, Passed, or Failed
+// with one item per line and the inspector's report. It files a gc_requests
+// "inspection" the job's foreman / lead or the office applies to the job's own
+// inspection fields (_gcApplyInspection).
+function GCInspectionBox({ P, j, link, onSubmit }) {
+  const quick = !!j.quickJob;
+  const [which, setWhich] = useState(quick ? "final" : "rough");
+  const [what, setWhat] = useState("");   // "" | scheduled | pass | fail
+  const R = j.rough || {}, Fn = j.finish || {};
+  const cur = which === "final" ? Fn : R;
+  const memo = (k) => (link && link.token ? link.token + "|" + j.id + "|insp_" + which + "_" + k : "");
+  const pill = (on) => ({ ...(on ? _gcPrimaryBtn(P) : _gcMiniBtn(P)), padding: "6px 12px", fontSize: 13.5, minHeight: 36 });
+  return (
+    <Fragment>
+      {[["rough", R], ["final", Fn]].filter(([w]) => !quick || w === "final").map(([w, x]) => (
+        <div key={w} style={{ fontSize: 13.5, color: P.dim, marginBottom: 4 }}>
+          <b style={{ color: P.ink }}>{w === "final" ? "Final" : "Rough (4-way)"}</b>
+          {" — "}{x.inspection ? _gcInspWord(x.inspection) : "not inspected yet"}
+          {x.inspectionTarget ? <span> · date on our side: <b style={{ color: P.ink }}>{_gcShortDate(x.inspectionTarget) || _gcTxt(x.inspectionTarget)}</b></span> : null}
+        </div>
+      ))}
+      <div style={{ fontSize: 13.5, color: P.ink, fontWeight: 700, margin: "10px 0 6px" }}>Tell us about an inspection</div>
+      {!quick ? (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+          <button onClick={() => { setWhich("rough"); setWhat(""); }} style={pill(which === "rough")}>Rough (4-way)</button>
+          <button onClick={() => { setWhich("final"); setWhat(""); }} style={pill(which === "final")}>Final</button>
+        </div>
+      ) : null}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 4 }}>
+        <button onClick={() => setWhat("scheduled")} style={pill(what === "scheduled")}>Inspection date</button>
+        <button onClick={() => setWhat("pass")} style={pill(what === "pass")}>Passed</button>
+        <button onClick={() => setWhat("fail")} style={pill(what === "fail")}>Failed</button>
+      </div>
+      {what === "scheduled" ? (
+        <GCSendBox key={"s" + which} P={P} link={link} multiline={false} dateMode allowFiles memoKey={memo("date")}
+          label={(cur.inspectionTarget ? "Send a new " : "Send the ") + (which === "final" ? "final" : "4-way") + " inspection date"} cta="Send date"
+          doneText="✓ Inspection date sent to Homestead." appliedText="✓ Homestead put this date on the job."
+          onSend={(text, att, meta) => onSubmit({ type: "inspection", inspWhich: which, inspResult: "scheduled", date: text, ...(meta || {}), attachments: att })}/>
+      ) : what === "pass" ? (
+        <GCSendBox key={"p" + which} P={P} link={link} allowFiles allowEmpty memoKey={memo("pass")}
+          label={"Send: " + (which === "final" ? "final" : "4-way") + " inspection passed"} cta="Send: passed"
+          placeholder="Note (optional). Add a photo of the signed card if you have one."
+          doneText="✓ Sent to Homestead." appliedText="✓ Homestead marked it passed."
+          onSend={(text, att) => onSubmit({ type: "inspection", inspWhich: which, inspResult: "pass", text, attachments: att })}/>
+      ) : what === "fail" ? (
+        <GCSendBox key={"f" + which} P={P} link={link} allowFiles memoKey={memo("fail")}
+          label={"Send what failed on the " + (which === "final" ? "final" : "4-way")} cta="Send failed items"
+          placeholder={"One failed item per line, e.g.\nGFCI missing in garage\nBond the water heater"}
+          doneText="✓ Failed items sent to Homestead." appliedText="✓ Homestead added these to the job."
+          onSend={(text, att) => onSubmit({ type: "inspection", inspWhich: which, inspResult: "fail", text, attachments: att })}/>
+      ) : null}
+      {what === "fail" ? <div style={{ fontSize: 12.5, color: P.muted, marginTop: 4 }}>Add the inspector's report as a photo or PDF with "Add photo or file".</div> : null}
+    </Fragment>
   );
 }
 
@@ -80489,6 +80604,9 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
             {dates.map((d,i)=>line(<span>{d[0]}: <b style={{color:P.ink}}>{d[1]}</b></span>,"d"+i))}
           </Fragment>
         ), { open: true }); })()}
+
+        {/* v746: the builder reports an inspection (date, passed, failed + report) */}
+        {sec("inspections", "Inspections", <GCInspectionBox P={P} j={j} link={link} onSubmit={gcSubmit}/>)}
 
         {/* needs & scheduling — the card's action tags land HERE (mockup section).
             Finish-start planning + matterport date ride the same gc_requests date

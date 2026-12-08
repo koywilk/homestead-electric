@@ -53,7 +53,7 @@ function stripHtml(s) {
 // hiddenPlanShares added (SW v406); v4 = punch lists added (SW v407);
 // v5 = completedAt added, changeOrders {count,done,approved,awaiting,open},
 // qc items lose fixedBy, updatedAt = the job envelope's real last save (v737).
-const PROJECTION_VERSION = 7;   // v7 (SW v740): added floors read their real name (punch.extras label), never the raw key. // v6 (SW v739): foreman {name, phone}
+const PROJECTION_VERSION = 8;   // v8 (SW v746): rough/finish inspectionTarget (the 4-way and final dates). // v7 (SW v740): added floors read their real name (punch.extras label), never the raw key. // v6 (SW v739): foreman {name, phone}
 
 const cap = (arr, n) => (Array.isArray(arr) ? arr.slice(0, n) : []);
 const str = (v, max) => stripHtml(v).slice(0, max || 300);
@@ -392,6 +392,28 @@ function duplicateCompanyLinks(links) {
   return out.sort((a, b) => b.extras.length - a.extras.length || a.gcKey.localeCompare(b.gcKey));
 }
 
+// v746 (Koy 2026-12-07: "they need an easy way to upload inspection dates, as
+// well as put in failed items and attachments etc."): the builder's inspection
+// report from the portal, checked and shaped. which: rough (the 4-way) | final.
+// result: scheduled (needs a date) | pass | fail (one failed item per line of
+// text, or only attachments, e.g. the inspector's report). → { ok, fields } or
+// { ok:false, reason }.
+function inspectionRequestFrom(data) {
+  const d = data && typeof data === "object" ? data : {};
+  const which = String(d.inspWhich || "");
+  const result = String(d.inspResult || "");
+  if (["rough", "final"].indexOf(which) === -1) return { ok: false, reason: "pick rough or final" };
+  if (["scheduled", "pass", "fail"].indexOf(result) === -1) return { ok: false, reason: "pick scheduled, passed or failed" };
+  const dateIso = /^\d{4}-\d{2}-\d{2}$/.test(String(d.dateIso || "")) ? String(d.dateIso) : "";
+  if (result === "scheduled" && !dateIso) return { ok: false, reason: "date required" };
+  const items = result === "fail"
+    ? String(d.text || "").split(/\r?\n/).map((x) => stripHtml(x).replace(/^\s*[-*•\d.)]+\s*/, "").trim()).filter(Boolean).slice(0, 30).map((x) => x.slice(0, 300))
+    : [];
+  const hasFiles = Array.isArray(d.attachments) && d.attachments.length > 0;
+  if (result === "fail" && !items.length && !hasFiles) return { ok: false, reason: "add a failed item or the report" };
+  return { ok: true, fields: { inspWhich: which, inspResult: result, inspItems: items, itemId: "insp_" + which, dateIso } };
+}
+
 // ── GC requests → crew (v737) ────────────────────────────────────────────────
 // The crew-readable copy of a gc_requests doc (gc_inbox/{id}, client-readable).
 // EXPLICIT allowlist: never the link token or portalId (the token is the GC's
@@ -418,6 +440,10 @@ function gcInboxDocFrom(id, req) {
     timeNote: s(r.timeNote, 40),
     dateKind: s(r.dateKind, 20),
     itemId: s(r.itemId, 60),
+    // v746: a builder's inspection report (type "inspection")
+    inspWhich: ["rough", "final"].indexOf(r.inspWhich) !== -1 ? r.inspWhich : "",
+    inspResult: ["scheduled", "pass", "fail"].indexOf(r.inspResult) !== -1 ? r.inspResult : "",
+    inspItems: (Array.isArray(r.inspItems) ? r.inspItems : []).slice(0, 30).map((x) => s(x, 300)).filter(Boolean),
     fileName: s(r.fileName, 200),
     fileUrl: /^https:\/\//.test(String(r.fileUrl || "")) ? s(r.fileUrl, 500) : "",
     attachments: att,
@@ -811,6 +837,7 @@ function projectJobForPortal(jobId, job, opts) {
       scheduledEnd: str(job.roughScheduledEnd, 30),
       inspection: str(job.roughInspectionResult, 12),
       inspectionDate: str(job.roughInspectionDate, 30),
+      inspectionTarget: str(job.fourWayTargetDate, 30),   // v746: the 4-way date on our side
       punchOpen: punchOpenCount(job.roughPunch),
     },
     finish: {
@@ -821,6 +848,7 @@ function projectJobForPortal(jobId, job, opts) {
       scheduledEnd: str(job.finishScheduledEnd, 30),
       inspection: str(job.finalInspectionResult, 12),
       inspectionDate: str(job.finalInspectionDate, 30),
+      inspectionTarget: str(job.finalInspectionTargetDate, 30),   // v746
       punchOpen: punchOpenCount(job.finishPunch),
     },
     qc: {
@@ -864,6 +892,7 @@ module.exports = {
   customerNameMatchesGc,   // v744
   autoCustomerIdsFor,      // v744
   oldestCompanyLink,       // v745
+  inspectionRequestFrom,   // v746
   duplicateCompanyLinks,   // v745
   gcInboxDocFrom,
   trimRequestStatuses,
