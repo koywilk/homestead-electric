@@ -10,6 +10,7 @@ const db        = admin.firestore();
 const gcPortal  = require("./gcPortal.js");
 const { applyPunchTicks } = require("./punchTicks.js");   // v559: punch check-off slots overlaid before reading `done` // GC portal projection wall (08-Specs/GC Portal Link Spec.md)
 const gcNotify  = require("./gcNotify.js"); // GC portal email composition (Piece 5, same spec)
+const gcEmail   = require("./gcEmailDesign.js"); // v756: the designed builder emails
 const messaging = admin.messaging();
 
 // ─── App-caller gate (H8 hardening) ──────────────────────────
@@ -7524,6 +7525,8 @@ exports.gcPortalUpdateLink = functions.runWith({ timeoutSeconds: 180, memory: "5
   return { ok: true, welcome };
 });
 
+// v756: which portal tip today (one a day, same for every builder that day).
+function gcDayIndex() { return Math.floor(Date.now() / 86400000); }
 // v756 (Koy 2026-12-08: a one-time welcome email "when you turn a builder
 // on"): renders gcNotify.welcomeContent for each contact and sends it through
 // sendGcMail (so test mode reroutes it to the test inbox, subject marked).
@@ -7537,8 +7540,8 @@ async function gcSendWelcomes(link, contacts) {
     const js = await db.collection("gc_portal").doc(String(link.portalId)).collection("jobs").get();
     jobCount = js.docs.map((d) => d.data()).filter((j) => j && !gcNotify.isComplete(j)).length;
   } catch (e) {}
-  const w = gcNotify.welcomeContent(link.label, jobCount);
-  const html = gcNotify.renderGcEmail({ gcLabel: link.label, accent: link.accentColor, title: w.title, intro: w.intro, sectionsHtml: w.sectionsHtml, portalUrl: gcPortalUrl(cfg.origin, link.token) });
+  const w = gcEmail.welcomeEmail(gcEmail.brandFor(link, cfg.origin), jobCount, gcPortalUrl(cfg.origin, link.token));
+  const html = w.html;
   const out = { sent: 0, failed: 0, to: [], soakedTo: cfg.soakTo || null };
   const marks = {};
   for (const c of contacts.slice(0, 20)) {
@@ -8315,13 +8318,9 @@ exports.gcPortalSendTestMail = functions.https.onCall(async (data) => {
   const jobs = jobsSnap.docs.map((d) => d.data()).filter(Boolean);
   const pmeta = (await db.collection("gc_portal").doc(link.portalId).get()).data() || {};
   const dg = gcNotify.digestSections(jobs, { link, since: pmeta.lastDigestAt || "" });   // v755: same as the real digest
-  const html = gcNotify.renderGcEmail({
-    gcLabel: link.label, accent: link.accentColor,
-    title: "Today on your jobs — TEST SEND, ignore if unexpected",
-    intro: dg.hasContent ? dg.summary : "(This portal has no active jobs right now — this is just a rendering test.)",
-    sectionsHtml: dg.sectionsHtml, portalUrl: gcPortalUrl(cfg.origin, link.token),
-  });
-  const ok = await sendGcMail({ to, subject: "[TEST] " + (link.label ? link.label + " — " : "") + "your jobs tonight", html });
+  // v756: the real weekday email, designed, to this one address.
+  const em = gcEmail.dailyEmail(gcEmail.brandFor(link, cfg.origin), jobs, dg, gcPortalUrl(cfg.origin, link.token), gcDayIndex());
+  const ok = await sendGcMail({ to, subject: "[TEST] " + em.subject, html: em.html });
   if (!ok) throw new functions.https.HttpsError("internal", "Send failed — check gc_config/mail (key/from/domain auth) and the function logs.");
   // soakedTo tells the office where the mail ACTUALLY went (sendGcMail reroutes
   // every send while gc_config/mail.soakTo is set) — without it the UI says
@@ -8447,11 +8446,12 @@ async function gcEnqueueInstants(gcKey, jobId, triggers) {
   const sendAt = gcNotify.inQuietHours(gcLocalHour()) ? gcQuietSendAtIso() : new Date().toISOString();
   const ops = [];
   triggers.forEach((trig) => {
-    const { subject, sectionsHtml } = gcNotify.instantContent(trig.type, trig.payload);
+    const { subject } = gcNotify.instantContent(trig.type, trig.payload);
+    const words = gcEmail.alertWords(trig.type, trig.payload);   // v756: designed alert
     recipMap.forEach((link, addr) => {
       // Deep link straight to the job this alert is about (v357) — digests stay
       // on the board root (they span jobs), instants point at their one job.
-      const html = gcNotify.renderGcEmail({ gcLabel: link.label, accent: link.accentColor, title: subject, sectionsHtml, portalUrl: gcPortalUrl(cfg.origin, link.token) + (jobId ? "?job=" + encodeURIComponent(jobId) : "") }); // v410: /p/<token>?job=
+      const html = gcEmail.alertEmail(gcEmail.brandFor(link, cfg.origin), subject, words.headline, words.detail, gcPortalUrl(cfg.origin, link.token) + (jobId ? "?job=" + encodeURIComponent(jobId) : "")).html; // v410: /p/<token>?job=
       ops.push(db.collection("gc_notify_queue").add({ to: addr, subject, html, sendAt, tries: 0, createdAt: new Date().toISOString() }));
     });
   });
@@ -8506,8 +8506,10 @@ exports.gcPortalDailyDigest = functions.runWith({ timeoutSeconds: 300 }).pubsub 
         const jobs = r.jobIds === null ? allJobs : allJobs.filter((j) => r.jobIds.has(j.id));
         const dg = gcNotify.digestSections(jobs, { link: asLink, since: meta.lastDigestAt || "" });
         if (!dg.hasContent) continue;
-        const html = gcNotify.renderGcEmail({ gcLabel: rep.label, accent: rep.accentColor, title: "Today on your jobs", intro: dg.summary, sectionsHtml: dg.sectionsHtml, portalUrl: gcPortalUrl(cfg.origin, rep.token) });
-        const subject = gcNotify.digestSubject(rep.label, dg);   // v755: says why to open it
+        // v756: the designed email (logos, big number, job cards, tip of the day)
+        const em = gcEmail.dailyEmail(gcEmail.brandFor(rep, cfg.origin), jobs, dg, gcPortalUrl(cfg.origin, rep.token), gcDayIndex());
+        const html = em.html;
+        const subject = em.subject;
         if (await sendGcMail({ to: addr, subject, html })) { sent++; any = true; }
         else {
           // Review finding: a failed recipient was silently skipped — and once

@@ -151,8 +151,9 @@ function digestSections(jobs, opts) {
   }
 
   // (2) Needs you (same count as the portal's "Need your input")
-  const waiting = [], others = [];
+  const waiting = [], others = [], needByJob = {};
   active.forEach((j) => {
+    const before = waiting.length;
     const q = j.questions || {};
     (Array.isArray(q.byFor) ? q.byFor : []).forEach((g) => {
       if (!g || !g.openCount) return;
@@ -168,6 +169,7 @@ function digestSections(jobs, opts) {
     });
     const co = j.changeOrders || {};
     if (co.open) waiting.push(nm(j) + ": " + co.open + " change order" + (co.open !== 1 ? "s" : "") + " awaiting your OK");
+    if (waiting.length > before) needByJob[String(j.id)] = waiting.length - before;
   });
 
   // (3) Where each job stands, in the portal's words
@@ -193,7 +195,8 @@ function digestSections(jobs, opts) {
   const summary = active.length + " active job" + (active.length !== 1 ? "s" : "") +
     (waiting.length ? " · " + waiting.length + " item" + (waiting.length !== 1 ? "s" : "") + " waiting on you" : "") +
     (news.length ? " · " + news.length + " new" : "");
-  return { hasContent: !!(standRows || waitRows), sectionsHtml: sections, summary, waitingCount: waiting.length, activeCount: active.length, newCount: news.length };
+  return { hasContent: !!(standRows || waitRows), sectionsHtml: sections, summary, waitingCount: waiting.length, activeCount: active.length, newCount: news.length,
+    lists: { news: cap(news, 20), waiting: cap(waiting, 30), others: cap(others, 20), needByJob } };   // v756: for the designed email
 }
 // v755: a subject that gives a reason to open it.
 function digestSubject(label, dg) {

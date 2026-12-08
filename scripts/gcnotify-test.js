@@ -226,5 +226,30 @@ console.log("weekday email + welcome (v756):");
   t("welcome marks only on a real send (not test mode)", /if \(!cfg\.soakTo\) marks\["welcomed\."/.test(src));
 }
 
+console.log("designed builder emails (v756):");
+{
+  const D = require("../functions/gcEmailDesign.js");
+  const brand = D.brandFor({ label: "Robison Build Co", gcKey: "robison", accentColor: "#4A5D3A" }, "https://app.example.com");
+  t("bundled builder logo, absolute", brand.logoUrl === "https://app.example.com/gc-logo-robison.png" && brand.hsLogoUrl === "https://app.example.com/hs-logo-white.png");
+  t("non-blue accent falls back to Homestead blue", D.accentOf("#4A5D3A") === "#2F5BD9" && D.accentOf("#2E477D") === "#2E477D");
+  t("no logo → initials badge", D.initialsOf("Robison Build Co") === "R" && D.initialsOf("Wasatch Peak Homes") === "WP");
+  const jobs = [{ id: "J1", name: "Rose <b>", rough: { stage: "100%", status: "complete" }, finish: { stage: "20%", status: "inprogress" }, questions: { byFor: [{ who: "Jordan", openCount: 1 }] }, returnTrips: [], asks: [], changeOrders: { open: 0 } }];
+  const dg = N.digestSections(jobs, { link: { contacts: [{ name: "Jordan" }] } });
+  const d = D.dailyEmail(brand, jobs, dg, "https://x/p/tok", 3);
+  t("daily: both logos, × between", d.html.includes("gc-logo-robison.png") && d.html.includes("hs-logo-white.png") && d.html.includes("&times;"));
+  t("daily: big number + open button first", /1<\/div>/.test(d.html) && d.html.indexOf("Open your portal") < d.html.indexOf("Your jobs</div>"));
+  t("daily: job card escapes the name, deep-links the job", d.html.includes("Rose &lt;b&gt;") && d.html.includes("https://x/p/tok?job=J1"));
+  t("daily: a tip of the day, rotates", d.html.includes(D.tipFor(3).title) && D.tipFor(3).title !== D.tipFor(4).title);
+  t("daily: Koy's phone in the footer", d.html.includes("801-709-3970"));
+  t("daily: no green, yellow or brown in the colours", !/#(2C5C40|4A5D3A|B23A3A|[Ff][Ff][Cc]|8[Bb]4)/.test(d.html));
+  const w = D.welcomeEmail(brand, 3, "https://x/p/tok");
+  t("welcome: 3 steps, Safari, guide link", /How it works, in 3 steps/.test(w.html) && /it has to be Safari/.test(w.html) && w.html.includes("https://x/p/tok?how=1"));
+  const a = D.alertEmail(brand, "Rose — inspection passed ✓", D.alertWords("inspection", { jobName: "Rose", phase: "Rough", result: "pass" }).headline, "Rose", "https://x/p/tok?job=J1");
+  t("alert: headline + See the job", a.html.includes("Rough inspection passed") && a.html.includes("See the job"));
+  const fs = require("fs"), path = require("path");
+  const src = fs.readdirSync(path.join(__dirname, "../functions")).filter(f => /^ind.*\.js$/.test(f)).map(f => fs.readFileSync(path.join(__dirname, "../functions", f), "utf8")).join("\n");
+  t("digest, test send, welcome and alerts all use the design", (src.match(/gcEmail\.(dailyEmail|welcomeEmail|alertEmail)\(/g) || []).length >= 4);
+}
+
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");
 process.exit(failures ? 1 : 0);

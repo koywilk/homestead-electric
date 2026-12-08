@@ -17,6 +17,9 @@ export const TRAININGS_DEFAULT = [
   // v754: lives in the app (public/trainings), so anyone with the link can open it. builtin: shows even on a saved
   // list until someone removes it (then its id sits in the doc's removed list).
   { id: "t_clockin", title: "Clock in and out (test)", desc: "Clocking in and out in Command Center, for the crew and the office. In testing with Keegan only.", url: "/trainings/clock-in.html", who: "Crew and office", builtin: true },
+  // v756 (Koy 2026-12-08: "let's get that the mock-up ... into the training section of the dashboard. So I can show everybody later"):
+  // the builder emails as builders see them (welcome, weekday morning, an alert), sample data, drawn by the real email code.
+  { id: "t_builder_emails", title: "Builder portal emails", desc: "How the welcome, weekday morning and alert emails look to builders. Sample data.", url: "/trainings/builder-emails.html", who: "Admins", builtin: true },
 ];
 // Who sees each meeting (functions/meetingItems.js), for the "can they open it" line.
 export const MEETING_AUDIENCE = { lead: "foremen, leads and crew", foreman: "foremen", scramble: "admins", strategy: "admins" };

@@ -4,7 +4,7 @@
   "heads": [
    {
     "h": "NEW",
-    "first": "**Welcome email for builders.** On a contractor link card, Send welcome email sends the builder their portal link and how to save it to their phone. It also goes out on its own when you turn on email "
+    "first": "**New look for builder emails.** Builder emails now show our logo next to theirs, a big count of what needs them, a card for every job with progress bars, and a new portal tip each morning. Builder em"
    },
    {
     "h": "CHANGED",
@@ -14,8 +14,13 @@
   "items": [
    {
     "h": "NEW",
+    "t": "New look for builder emails",
+    "d": "Builder emails now show our logo next to theirs, a big count of what needs them, a card for every job with progress bars, and a new portal tip each morning. Builder email is still in test mode, so bui"
+   },
+   {
+    "h": "NEW",
     "t": "Welcome email for builders",
-    "d": "On a contractor link card, Send welcome email sends the builder their portal link and how to save it to their phone. It also goes out on its own when you turn on email for one of their contacts. Build"
+    "d": "On a contractor link card, Send welcome email sends the builder their portal link, how to save it to their phone, and a 3-step how-to. It also goes out on its own when you turn on email for one of the"
    },
    {
     "h": "CHANGED",
