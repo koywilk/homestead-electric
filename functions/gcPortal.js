@@ -53,7 +53,7 @@ function stripHtml(s) {
 // hiddenPlanShares added (SW v406); v4 = punch lists added (SW v407);
 // v5 = completedAt added, changeOrders {count,done,approved,awaiting,open},
 // qc items lose fixedBy, updatedAt = the job envelope's real last save (v737).
-const PROJECTION_VERSION = 8;   // v8 (SW v746): rough/finish inspectionTarget (the 4-way and final dates). // v7 (SW v740): added floors read their real name (punch.extras label), never the raw key. // v6 (SW v739): foreman {name, phone}
+const PROJECTION_VERSION = 9;   // v9 (SW v747): asks (what we asked the builder for). // v8 (SW v746): rough/finish inspectionTarget (the 4-way and final dates). // v7 (SW v740): added floors read their real name (punch.extras label), never the raw key. // v6 (SW v739): foreman {name, phone}
 
 const cap = (arr, n) => (Array.isArray(arr) ? arr.slice(0, n) : []);
 const str = (v, max) => stripHtml(v).slice(0, max || 300);
@@ -159,6 +159,37 @@ function flattenQuestions(q) {
     (Array.isArray(q[z]) ? q[z] : []).forEach((item) => { if (item && item.id) out.push(item); });
   });
   return out;
+}
+
+// v747 (Koy 2026-12-07: "give us a way to request plans ... and a text box so
+// we can type appliance spec, cabinets etc"): what we asked the builder for on
+// this job (job.gcAsks, written by the crew in the app). Open asks only, the
+// typed text and when; the portal shows each under Needs your input with an
+// upload box. [{ id, text, at }], newest first, ≤10.
+function asksView(job) {
+  return (Array.isArray(job && job.gcAsks) ? job.gcAsks : [])
+    .filter((a) => a && a.id && a.status !== "answered" && a.status !== "withdrawn" && String(a.text || "").trim())
+    .sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")))
+    .slice(0, 10)
+    .map((a) => ({ id: str(a.id, 40), text: str(a.text, 500), at: str(a.at, 40) }));
+}
+// v747: a builder's file name, made safe for a Storage path / Drive name.
+function safeUploadName(name) {
+  const n = String(name == null ? "" : name).replace(/[\u0000-\u001f]/g, "").replace(/[\\/]+/g, "-").trim();
+  return (n || "file").slice(0, 120);
+}
+function isPdfName(name, contentType) {
+  return /\.pdf$/i.test(String(name || "")) || /^application\/pdf$/i.test(String(contentType || ""));
+}
+// v747: an upload the portal may start. ≤2 GB a file (big plan sets), any type
+// but executables / scripts. → "" when fine, else the reason.
+const UPLOAD_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+function uploadRefusal(name, size) {
+  const n = Number(size);
+  if (!isFinite(n) || n <= 0) return "empty file";
+  if (n > UPLOAD_MAX_BYTES) return "over 2 GB";
+  if (/\.(exe|bat|cmd|com|scr|msi|js|vbs|ps1|sh|app|dmg|apk|jar|html?|svg)$/i.test(String(name || ""))) return "that kind of file can't be sent";
+  return "";
 }
 
 function questionsView(job) {
@@ -421,9 +452,9 @@ function inspectionRequestFrom(data) {
 function gcInboxDocFrom(id, req) {
   const r = req && typeof req === "object" ? req : {};
   const s = (v, n) => String(v == null ? "" : v).slice(0, n);
-  const att = (Array.isArray(r.attachments) ? r.attachments : []).slice(0, 6)
+  const att = (Array.isArray(r.attachments) ? r.attachments : []).slice(0, 10)   // v747: an upload carries up to 10
     .filter((a) => a && typeof a.url === "string" && /^https:\/\//.test(a.url))
-    .map((a) => ({ name: s(a.name, 120) || "file", url: s(a.url, 700) }));
+    .map((a) => ({ name: s(a.name, 120) || "file", url: s(a.url, 700), ...(Number(a.size) > 0 ? { size: Number(a.size) } : {}) }));
   const now = new Date().toISOString();
   const status = ["new", "applied", "dismissed"].indexOf(r.status) !== -1 ? r.status : "new";
   return {
@@ -865,6 +896,7 @@ function projectJobForPortal(jobId, job, opts) {
     hiddenPlanShares: cap((Array.isArray(job.hiddenPlanShares) ? job.hiddenPlanShares : []).filter((x) => typeof x === "string").map((x) => x.slice(0, 64)), 50),
     returnTrips: returnTripsView(job.returnTrips),
     questions: questionsView(job),
+    asks: asksView(job),   // v747: what we asked them for (open)
     changeOrders: changeOrderCounts(job.changeOrders),
   };
 }
@@ -893,6 +925,7 @@ module.exports = {
   autoCustomerIdsFor,      // v744
   oldestCompanyLink,       // v745
   inspectionRequestFrom,   // v746
+  asksView, safeUploadName, isPdfName, uploadRefusal, UPLOAD_MAX_BYTES,   // v747
   duplicateCompanyLinks,   // v745
   gcInboxDocFrom,
   trimRequestStatuses,

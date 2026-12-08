@@ -188,7 +188,7 @@ t("plans: only label/kind/url cross", Object.keys(v.plans[1]).sort().join(",") =
 t("plans: empty when the job has none", projectJobForPortal("x", { ...FIXTURE, planLink: "", planFiles: [] }).plans.length === 0);
 t("plans: http folder link dropped, missing fields safe", plansView({ planLink: "http://drive.google.com/x" }).length === 0 && plansView({}).length === 0);
 t("projection shape is stamped: PROJECTION_VERSION must be bumped when the top-level keys change",
-  PROJECTION_VERSION === 8 && Object.keys(v).sort().join(",") === "address,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
+  PROJECTION_VERSION === 9 && Object.keys(v).sort().join(",") === "address,asks,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
   "keys=" + Object.keys(v).sort().join(",") + " version=" + PROJECTION_VERSION);
 t("hiddenPlanShares: string ids only, capped", (() => { const r = projectJobForPortal("x", { ...FIXTURE, hiddenPlanShares: ["s1", 7, null, "s2"] }).hiddenPlanShares; return r.length === 2 && r[0] === "s1" && projectJobForPortal("x", FIXTURE).hiddenPlanShares.length === 0; })());
 console.log("punch lists (v407):");
@@ -510,6 +510,28 @@ console.log("one-tap create: auto Simpro customer (v744):");
   t("auto: one job billed to someone else → attach none (keeps name match)", b.ids.length === 0 && b.blockedBy === 1);
   t("auto: no known customers → none", AC([{ simproNo: "1" }], map, "robison").ids.length === 0);
   t("auto: bad input safe", AC(null, null, "robison").ids.length === 0);
+}
+
+console.log("plan requests and uploads (v747):");
+{
+  const { asksView: AV, uploadRefusal: UR, safeUploadName: SN, isPdfName: PDF, projectJobForPortal: PJ } = require("../functions/gcPortal.js");
+  const job = { gcAsks: [
+    { id: "a1", text: "Appliance specs", at: "2026-12-08T01:00:00Z", status: "open", by: "Koy Wilkinson" },
+    { id: "a2", text: "Cabinet plans", at: "2026-12-08T02:00:00Z" },
+    { id: "a3", text: "old", at: "2026-12-01T00:00:00Z", status: "answered" },
+    { id: "a4", text: "gone", status: "withdrawn" },
+    { id: "a5", text: "   " },
+  ] };
+  const av = AV(job);
+  t("asks: open only, newest first", av.map(a => a.id).join() === "a2,a1");
+  t("asks: no crew name leaves (only id/text/at)", av.every(a => Object.keys(a).sort().join() === "at,id,text"));
+  t("asks: on the projection", Array.isArray(PJ("j", { ...FIXTURE, gcAsks: job.gcAsks }).asks) && PJ("j", { ...FIXTURE, gcAsks: job.gcAsks }).asks.length === 2);
+  t("upload: a 600 MB plan set is fine", UR("Miller plans rev 4.pdf", 600 * 1024 * 1024) === "");
+  t("upload: over 2 GB refused", UR("big.pdf", 3 * 1024 * 1024 * 1024) !== "");
+  t("upload: empty refused", UR("a.pdf", 0) !== "");
+  t("upload: scripts/pages refused", UR("x.html", 10) !== "" && UR("x.exe", 10) !== "" && UR("x.svg", 10) !== "");
+  t("upload: name made safe", SN("../../etc/passwd") === "..-..-etc-passwd" && SN("") === "file");
+  t("pdf: by name or type", PDF("a.PDF", "") && PDF("scan", "application/pdf") && !PDF("a.jpg", "image/jpeg"));
 }
 
 console.log("builder inspection reports (v746):");

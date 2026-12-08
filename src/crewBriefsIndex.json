@@ -1,5 +1,26 @@
 [
  {
+  "v": 747,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**Ask a builder for plans or info.** On a job, Open Items, From the GC: tap + Ask the builder for plans or info and type what you need, like appliance specs or cabinet plans. It shows on their contrac"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "Ask a builder for plans or info",
+    "d": "On a job, Open Items, From the GC: tap + Ask the builder for plans or info and type what you need, like appliance specs or cabinet plans. It shows on their contractor portal with a box to upload."
+   },
+   {
+    "h": "NEW",
+    "t": "Builders can send us files",
+    "d": "Plans, photos and spec sheets, big plan sets included, from their portal. They show on the job as Sent files. Tap Apply to job to put them on the job's Plans. PDFs also go into the job's Drive folder "
+   }
+  ]
+ },
+ {
   "v": 746,
   "heads": [
    {
@@ -616,17 +637,6 @@
     "h": "DASHBOARD",
     "t": "New: Sort by",
     "d": "Under the search box, pick Foreman, Job number, Stage, Margin % (lowest first) or Hours vs bid (most over first). Margin and hours show under each job while picked."
-   }
-  ]
- },
- {
-  "v": 713,
-  "heads": [],
-  "items": [
-   {
-    "h": "MEETINGS",
-    "t": "New: past meetings are saved",
-    "d": "Once a meeting is over, the app keeps a copy of the whole thing: every section, the list as it stood, what got checked off, photos and notes."
    }
   ]
  }
