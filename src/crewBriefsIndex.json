@@ -1,5 +1,30 @@
 [
  {
+  "v": 756,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**Welcome email for builders.** On a contractor link card, Send welcome email sends the builder their portal link and how to save it to their phone. It also goes out on its own when you turn on email "
+   },
+   {
+    "h": "CHANGED",
+    "first": "**Builders get their update every weekday morning.** The builder email now goes out at 6:30 AM Monday to Friday, even on quiet days, instead of 8 PM only when something changed."
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "Welcome email for builders",
+    "d": "On a contractor link card, Send welcome email sends the builder their portal link and how to save it to their phone. It also goes out on its own when you turn on email for one of their contacts. Build"
+   },
+   {
+    "h": "CHANGED",
+    "t": "Builders get their update every weekday morning",
+    "d": "The builder email now goes out at 6:30 AM Monday to Friday, even on quiet days, instead of 8 PM only when something changed."
+   }
+  ]
+ },
+ {
   "v": 755,
   "heads": [
    {
@@ -614,62 +639,6 @@
     "h": "FIXES (OFFICE)",
     "t": "Upcoming shows who's booked in Simpro",
     "d": "Under the foreman on each Upcoming row, the line now says who Simpro has booked on that job and when (like \"Booked in Simpro Fri 12/4 · Daegan, Joel, Braden +1\"), then how many other days the foreman "
-   }
-  ]
- },
- {
-  "v": 722,
-  "heads": [],
-  "items": [
-   {
-    "h": "EVERYONE (RESIDENTIAL)",
-    "t": "GC request and notes on the job card",
-    "d": "Job Info, under the status update. When the GC asks for us, put in what they want, the date they want us there, and tap Ready or Not ready (Not ready asks what we're pushing back on). Add note and Tal"
-   },
-   {
-    "h": "OFFICE (DASHBOARD)",
-    "t": "Upcoming, reworked",
-    "d": "Dashboard, Jobs, under the jobs table. Every upcoming job and every job whose rough or finish hasn't started, closest start date at the top, with the contract size, who's running it and what Simpro ha"
-   },
-   {
-    "h": "OFFICE (DASHBOARD)",
-    "t": "Change a job's status from the dashboard",
-    "d": "Tap any job in the jobs table; Rough status and Finish status are at the top of its sheet (On Hold, Scheduled and the rest). Koy's request."
-   },
-   {
-    "h": "OFFICE (DASHBOARD)",
-    "t": "Return trips and quick jobs on Upcoming",
-    "d": "Every open return trip (no date yet, or a date that passed and it isn't done) and every quick job not started shows on the list, by date, with its own chip. Koy's request."
-   },
-   {
-    "h": "OFFICE (DASHBOARD)",
-    "t": "Dashboard button in Command Center",
-    "d": "Office only: a blue Dashboard button at the top right, next to the bell. Koy's request."
-   },
-   {
-    "h": "OFFICE (DASHBOARD)",
-    "t": "Job reports on the dashboard",
-    "d": "Tap a job and its reports (finish plans, foreman packets and the rest) are listed, newest first."
-   },
-   {
-    "h": "OFFICE (DASHBOARD)",
-    "t": "Pre-drywall scans are now called Matterport",
-    "d": "on the dashboard."
-   },
-   {
-    "h": "OFFICE (DASHBOARD)",
-    "t": "Add job from the dashboard",
-    "d": "+ Add job puts a new row on the Upcoming board in the app."
-   },
-   {
-    "h": "OFFICE (DASHBOARD)",
-    "t": "Simpro quote status",
-    "d": "Each quote shows Verbal win or Quote out from Simpro. Verbal wins that aren't on the Upcoming board, and quotes that turned into jobs or were lost, sit in two folds at the bottom."
-   },
-   {
-    "h": "OFFICE (DASHBOARD)",
-    "t": "Upcoming under each crew",
-    "d": "On the jobs table, a crew's header counts its upcoming and pending-sign jobs; open it to see them and tap one to open the same panel."
    }
   ]
  }

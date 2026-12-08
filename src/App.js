@@ -58006,7 +58006,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   // and the money-only tabs hide. The dashboard itself stays admin-only (canOpenDash).
   const odAdmin = getAccess(identity || {}) === "admin";
   // v737: contractor email health (settings/gcMailHealth, written by the nightly
-  // digest). A Needs-attention row when the last run is 30+ hours old or had
+  // digest). A Needs-attention row when the last run is 80+ hours old (v756: weekday mornings) or had
   // failed sends. Test mode (soak) on its own is not a warning.
   const [gcMail, setGcMail] = useState(null);
   useEffect(() => {
@@ -58019,7 +58019,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const lr = gcMail.lastRunAt;
     const last = lr && typeof lr.toMillis === "function" ? lr.toMillis() : _gcParseMs(lr);
     const failed = Number(gcMail.failed) || 0;
-    const stale = !isNaN(last) ? (Date.now() - last) > 30 * 3600000 : !!gcMail.lastStartAt;
+    const stale = !isNaN(last) ? (Date.now() - last) > 80 * 3600000 : !!gcMail.lastStartAt;   // v756: weekdays only, so Friday to Monday is 72 hours
     if (!stale && !failed) return null;
     return { when: !isNaN(last) ? new Date(last).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "never finished", failed };
   })();
@@ -65955,6 +65955,24 @@ function GCPortalManager({ jobs, identity, onCount }) {
     setBusy("");
   };
 
+  // v756: one-time welcome email to every contact with email on who hasn't had
+  // it. Test mode sends it to the test inbox instead (and doesn't count it).
+  const sendWelcome = async (l) => {
+    if (busy) return;
+    const on = (Array.isArray(l.contacts) ? l.contacts : []).filter(c => c && c.email !== false && /@/.test(String(c.emailAddr || "")));
+    if (!on.length) { setErr("No contact on " + (l.label || "this link") + " has email on. Turn email on for a contact first."); return; }
+    if (!window.confirm("Send the welcome email for " + (l.label || "this builder") + " to:\n" + on.map(c => (c.name || "") + " <" + c.emailAddr + ">").join("\n") + "\n\nWhile test mode is on it goes to the test inbox instead.")) return;
+    setBusy(l.token + "_welcome"); setErr("");
+    try {
+      const r = await gc("gcPortalSendWelcome", { token: l.token });
+      const d = (r && r.data) || {};
+      setTestSent(s => ({ ...s, [l.token]: d.none ? "Everyone with email on already got the welcome email." :
+        (d.soakedTo ? "Test mode is ON: " + d.sent + " welcome email" + (d.sent === 1 ? "" : "s") + " went to " + d.soakedTo + "." : "Welcome email sent to " + (d.to || []).join(", ") + ".") +
+        (d.failed ? " " + d.failed + " failed." : "") }));
+    } catch (e) { setErr(e.message || "Welcome email failed"); }
+    setBusy("");
+  };
+
   const B = { field:{border:"1px solid #CDD9EC",borderRadius:8,padding:"7px 10px",font:"13px system-ui",width:"100%",boxSizing:"border-box"},
     btn:{border:"1px solid #2E477D",background:"#2E477D",color:"#fff",borderRadius:8,padding:"7px 13px",fontWeight:700,fontSize:13.5,cursor:"pointer",fontFamily:"inherit"},
     gbtn:{border:"1px solid #CDD9EC",background:"transparent",color:"#2E477D",borderRadius:8,padding:"6px 11px",fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit"} };
@@ -66182,6 +66200,10 @@ function GCPortalManager({ jobs, identity, onCount }) {
                     <input value={testTo[l.token]||""} onChange={e=>setTestTo(s=>({...s,[l.token]:e.target.value}))} placeholder="your email — send a test digest" style={{...B.field,width:200}}/>
                     <button disabled={busy===l.token+"_test" || !(testTo[l.token]||"").trim()} onClick={()=>sendTest(l)} style={B.gbtn}>{busy===l.token+"_test"?"Sending…":"Send test digest"}</button>
                     {testSent[l.token] ? <span style={{fontSize:13,color:"#2C5C40"}}>{testSent[l.token]}</span> : null}
+                    {/* v756: the one-time welcome email (also sent on its own when a contact's email is switched on) */}
+                    {l.kind !== "super" ? (
+                      <button disabled={busy===l.token+"_welcome"} onClick={()=>sendWelcome(l)} style={B.gbtn}>{busy===l.token+"_welcome"?"Sending…":"Send welcome email"}</button>
+                    ) : null}
                   </div>
                 ) : null}
               </Fragment>
@@ -69662,9 +69684,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-08 · App SW version: v755
+**Last manifest update:** 2026-12-08 · App SW version: v756
 ---
 
+- **Builder email every weekday at 6:30 AM, even on quiet days, and a one-time welcome email** · 'built, not deployed 2026-12-08' · 'SW v756' · 'gcPortalDailyDigest' · 'gcPortalSendWelcome' · 'gcSendWelcomes' · 'welcomeContent' · 'welcomeTargets' · Koy, 2026-12-08 (voice): *"Yes"* to sending it every weekday around 6:30 AM even when nothing changed and a one-time welcome email when a builder is turned on (his goal: *"we want them to see the link every day, so they click on it and they use the portal"*). **Weekday email:** 'gcPortalDailyDigest' runs '30 6 * * 1-5' Denver (was 8 PM daily), 300 s timeout, no change-gate (a portal whose jobs are all complete still gets nothing), title "Today on your jobs", quiet-day subject "<builder> — your jobs today"; the company link (not a super link) names and links it. Dashboard "Contractor emails stopped" now waits 80 hours (Friday to Monday is 72). **Welcome:** 'gcNotify.welcomeContent' (what's on the portal, three setup steps incl. "On an iPhone it has to be Safari", active job count) sent by 'gcSendWelcomes' through 'sendGcMail' (test mode reroutes it). Sent on its own from 'gcPortalUpdateLink' to a contact just added with email on, switched on, or given a new address ('welcomeTargets'); and from the link card's **Send welcome email** button ('gcPortalSendWelcome', admin PIN, confirm lists who) to every contact with email on not yet welcomed. Super links send none. Only a real send marks 'link.welcomed.<contactId>', so test mode never uses up a builder's welcome. Mock-up of all three emails: https://claude.ai/artifact/JkubnD2p9Sv88sQ2xcEBPi. Guide 'gcportal.html'. Gate 'gcnotify-test' (+11). **Why it won't lose data:** new link field 'welcomed' (merge update, function-written); the digest reads the same docs; email test mode untouched.
 - **Builder emails as the daily reason to open the portal: new since your last email first, the portal's own Needs you count, plain words, a subject that says why, Safari tip and Koy's phone** · 'built, not deployed 2026-12-08' · 'SW v755' · 'digestSections' · 'digestSubject' · 'questionIsMine' · 'plainWord' · Koy, 2026-12-08 (voice): *"the email that is supposed to get sent with the GC portal ... do we need to [redo it] now?"* and *"this is kind of like a marketing ploy ... we want them to see the link every day, so they click on it and they use the portal"*. Review found: no welcome email exists; the nightly digest showed raw status codes ("inprogress"), counted designer / homeowner questions and items the builder already sent as theirs, never mentioned our replies or what we asked for, had a flat subject, and no phone. 'gcNotify.digestSections(jobs, {link, since})': **New since your last email** (jobs whose mirror 'updatedAt' is after the last digest, our replies from 'requestStatuses' with what they said, our new asks), **Needs you** (questions for the link's contacts / company only, return trips and asks not already sent, change orders awaiting their OK; same rule as the portal's '_gcNeedsOf'), **Waiting on others**, **Where your jobs stand** in the portal's words. 'digestSubject': "<builder> — N things need you" / "updates on your jobs today" / "your jobs tonight". 'renderGcEmail': top button "Open your portal →" with a Safari / Add to Home Screen line, footer adds Koy Wilkinson 801-709-3970. 'gcPortalDailyDigest' passes the builder's links merged (contacts + request statuses) and the portal's 'lastDigestAt'; the test send does the same. Cadence unchanged (8 PM, only when something changed); email test mode (soakTo) untouched. Guide 'gcportal.html'. Gate 'gcnotify-test' (+10). **Why it won't lose data:** email wording only; reads the same mirror and link docs; no write, rule or setting change.
 - **Trainings go on meetings, and a clock in / out training in the app** · 'built 2026-12-08' · 'SW v754' · 'OdTrainings' · 'MtgTrainingTabPicks' · 'mtgAddTraining' · 'public/trainings/clock-in.html' · 'meeting_items.link' · Koy, 2026-12-08: *"Now make it so I can add these trainings to meetings, and also I want to make one for clocking in and out in CC"*. **Trainings tab:** each training has **Add to a meeting**: the meetings the admin sees, each with the section it lands in (its Training section, else Notes; General on the Scramble), who sees that meeting and whether they can open the link; **Add** puts it on the meeting coming up; the row says which meetings it's on. Each training says whether anyone with the link can open it or it's a private claude.ai page (only Koy and whoever he shares it with). **Meetings:** a Training section (any meeting, or a section with Training in its name) gets **Pick from the Trainings tab** under the app-update picks (admins); an item that carries a training shows **Open the training ↗** and, for a private claude.ai page, a line saying so. **Server:** 'meetingsApi' add takes 'link' (plain https only, no user:password, 500 characters, admins only; saved on the item and on past-week copies). **Clock in and out (test):** a step by step training at '/trainings/clock-in.html' (crew: clock on, pick the job and cost center, lunch, stop, switch jobs, clock off and the gap check, fix a job block, the week and Send to Justin; office: the Clock-in test card, fixing a day with a why, Delete day, Approve week, testers), pictures of the real screens with sample data, marked as a test with Keegan only. It's a built-in training: it shows on the Trainings tab even on a saved list until someone removes it ('settings/trainings.removed'). Test 'scripts/meeting-items-test.js' (links). Guides 'meetings.html', 'dashboard.html'. **Deploy:** hosting and 'Deploy-functions: meetingsApi'. **Why it won't lose data:** one optional field on new meeting items; existing items, layouts and trainings are only read; the Trainings list gains a 'removed' list on its next save.
 - **FieldInk crew links know each person's jobs: Command Center sends who runs, leads or crews each job** · 'built 2026-12-08' · 'SW v753' · 'crewJobsByName' · 'publishCcCrewJobs' · 'cccrewjobs/index' · Koy, 2026-12-08: *"those are not all trevers jobs.... he should have section of just his jobs i thought"*, then *"Build it"*. When the jobs list and the team list are loaded, the app writes field-ink 'cccrewjobs/index' = '{ byName: { "<lower name>": [jobId] } }': a person's live jobs are the ones they run (foreman) or lead, plus their foreman's jobs when the Crew Board puts them under a foreman (same rule as My Day). Job ids and employee names only. Hash-gated, so an unchanged list writes nothing. FieldInk's /crew list (v842) puts these under **My jobs**. **Why it won't lose data:** one extra write to the separate field-ink project's new 'cccrewjobs' doc; no Command Center doc, field, loader or rule changes.

@@ -7508,13 +7508,68 @@ exports.gcPortalUpdateLink = functions.runWith({ timeoutSeconds: 180, memory: "5
   if (!Object.keys(patch).length) return { ok: true, noop: true };
   patch.updatedAt = new Date().toISOString();
   await ref.update(patch);
+  // v756: a contact just added with email on, or just switched on, gets the
+  // one-time welcome email (test mode sends it to the test inbox instead).
+  let welcome = null;
+  if (patch.contacts && snap.data().kind !== "super" && snap.data().revoked !== true) {
+    const targets = gcNotify.welcomeTargets(snap.data().contacts || [], patch.contacts, snap.data().welcomed);
+    if (targets.length) welcome = await gcSendWelcomes({ ...snap.data(), ...patch, token }, targets);
+  }
   // v407: an assignment change moves jobs on/off every per-super link of this GC
   if (supersPatch) await gcPortalSyncSuperViews(snap.data().gcKey);
   // membership change (include/exclude) → rebuild so the mirror reflects it now
   if (membershipChanged && snap.data().revoked !== true) {
     await gcPortalRebuildMirror({ ...snap.data(), ...patch });
   }
-  return { ok: true };
+  return { ok: true, welcome };
+});
+
+// v756 (Koy 2026-12-08: a one-time welcome email "when you turn a builder
+// on"): renders gcNotify.welcomeContent for each contact and sends it through
+// sendGcMail (so test mode reroutes it to the test inbox, subject marked).
+// Only a real send (test mode off) marks the contact welcomed on the link
+// (link.welcomed.<contactId> = ISO), so the builder still gets theirs once
+// email goes live. → { sent, failed, to: [addresses], soakedTo }.
+async function gcSendWelcomes(link, contacts) {
+  const cfg = await gcLoadMailConfig();
+  let jobCount = 0;
+  try {
+    const js = await db.collection("gc_portal").doc(String(link.portalId)).collection("jobs").get();
+    jobCount = js.docs.map((d) => d.data()).filter((j) => j && !gcNotify.isComplete(j)).length;
+  } catch (e) {}
+  const w = gcNotify.welcomeContent(link.label, jobCount);
+  const html = gcNotify.renderGcEmail({ gcLabel: link.label, accent: link.accentColor, title: w.title, intro: w.intro, sectionsHtml: w.sectionsHtml, portalUrl: gcPortalUrl(cfg.origin, link.token) });
+  const out = { sent: 0, failed: 0, to: [], soakedTo: cfg.soakTo || null };
+  const marks = {};
+  for (const c of contacts.slice(0, 20)) {
+    const addr = String(c.emailAddr || "").trim();
+    if (await sendGcMail({ to: addr, subject: w.subject, html })) {   // eslint-disable-line no-await-in-loop
+      out.sent++; out.to.push(addr);
+      if (!cfg.soakTo) marks["welcomed." + String(c.id)] = new Date().toISOString();
+    } else out.failed++;
+  }
+  if (Object.keys(marks).length) {
+    try { await db.collection("gc_links").doc(String(link.token)).update(marks); }
+    catch (e) { functions.logger.warn("[gcWelcome] mark failed", e.message); }
+  }
+  functions.logger.info("[gcWelcome]", { portal: link.portalId, sent: out.sent, failed: out.failed, soak: !!cfg.soakTo });
+  return out;
+}
+// Office: "Send welcome email" on a link card — every contact with email on
+// who hasn't had one yet (again:true → all of them). Admin PIN.
+exports.gcPortalSendWelcome = functions.https.onCall(async (data) => {
+  await requireAdmin(data);
+  const token = String(data.token || "");
+  const snap = await db.collection("gc_links").doc(token).get();
+  if (!snap.exists) throw new functions.https.HttpsError("not-found", "no such link");
+  const link = snap.data();
+  if (link.revoked === true) throw new functions.https.HttpsError("failed-precondition", "this link is off");
+  if (link.kind === "super") throw new functions.https.HttpsError("failed-precondition", "super links get no email; send it from the company link");
+  const cfg = await gcLoadMailConfig();
+  if (!cfg.key) throw new functions.https.HttpsError("failed-precondition", "Email isn't set up yet (gc_config/mail has no key).");
+  const targets = gcNotify.welcomeTargets(null, link.contacts || [], data.again === true ? {} : link.welcomed);
+  if (!targets.length) return { sent: 0, failed: 0, to: [], soakedTo: cfg.soakTo || null, none: true };
+  return gcSendWelcomes({ ...link, token }, targets);
 });
 
 exports.gcPortalBackfill = functions.runWith({ timeoutSeconds: 180, memory: "512MB" }).https.onCall(async (data) => {   // v744: rebuilds
@@ -8262,7 +8317,7 @@ exports.gcPortalSendTestMail = functions.https.onCall(async (data) => {
   const dg = gcNotify.digestSections(jobs, { link, since: pmeta.lastDigestAt || "" });   // v755: same as the real digest
   const html = gcNotify.renderGcEmail({
     gcLabel: link.label, accent: link.accentColor,
-    title: "Tonight's update — TEST SEND, ignore if unexpected",
+    title: "Today on your jobs — TEST SEND, ignore if unexpected",
     intro: dg.hasContent ? dg.summary : "(This portal has no active jobs right now — this is just a rendering test.)",
     sectionsHtml: dg.sectionsHtml, portalUrl: gcPortalUrl(cfg.origin, link.token),
   });
@@ -8403,10 +8458,13 @@ async function gcEnqueueInstants(gcKey, jobId, triggers) {
   await Promise.all(ops);
 }
 
-// 8 PM daily digest — ONE per contractor, per-recipient job scoping, only if the
-// mirror changed since the last digest (no-content / nothing-changed → no email).
-exports.gcPortalDailyDigest = functions.pubsub
-  .schedule("0 20 * * *").timeZone(TZ).onRun(async () => {
+// v756 (Koy 2026-12-08: "we want them to see the link every day, so they click
+// on it and they use the portal"): every WEEKDAY at 6:30 AM, ONE email per
+// contractor with per-recipient job scoping, sent even when nothing changed
+// (it leads with what's new when something did). Was 8 PM, change-gated.
+// No-content portals (every job complete) still get nothing.
+exports.gcPortalDailyDigest = functions.runWith({ timeoutSeconds: 300 }).pubsub   // v756: every portal sends now, at ~0.6 s a mail
+  .schedule("30 6 * * 1-5").timeZone(TZ).onRun(async () => {
     // v737: settings/gcMailHealth (client-readable, function-written) — the
     // dashboard warns "Contractor emails stopped" when lastRunAt goes stale or
     // failed > 0. lastStartAt now; the rest at the end (a crash mid-run leaves
@@ -8427,12 +8485,11 @@ exports.gcPortalDailyDigest = functions.pubsub
     for (const portalId of Object.keys(byPortal)) {
       portalsChecked++;
       const group = byPortal[portalId];
-      const rep = group[0];
+      const rep = group.find((l) => l.kind !== "super") || group[0];   // v756: the company link names and links the email
       const pdoc = await db.collection("gc_portal").doc(portalId).get();
       const meta = pdoc.data() || {};
-      // change-gate: skip if nothing on this portal changed since the last digest
-      // (bypassed during a soak so you reliably get every portal's digest nightly)
-      if (!cfg.soakTo && meta.updatedAt && meta.lastDigestAt && meta.updatedAt <= meta.lastDigestAt) continue;
+      // v756: no change-gate any more — a quiet day still gets the email (the
+      // link in their inbox every weekday is the point).
       const jobsSnap = await db.collection("gc_portal").doc(portalId).collection("jobs").get();
       const allJobs = jobsSnap.docs.map((d) => d.data()).filter(Boolean);
       if (!allJobs.length) continue;
@@ -8449,7 +8506,7 @@ exports.gcPortalDailyDigest = functions.pubsub
         const jobs = r.jobIds === null ? allJobs : allJobs.filter((j) => r.jobIds.has(j.id));
         const dg = gcNotify.digestSections(jobs, { link: asLink, since: meta.lastDigestAt || "" });
         if (!dg.hasContent) continue;
-        const html = gcNotify.renderGcEmail({ gcLabel: rep.label, accent: rep.accentColor, title: "Tonight’s update", intro: dg.summary, sectionsHtml: dg.sectionsHtml, portalUrl: gcPortalUrl(cfg.origin, rep.token) });
+        const html = gcNotify.renderGcEmail({ gcLabel: rep.label, accent: rep.accentColor, title: "Today on your jobs", intro: dg.summary, sectionsHtml: dg.sectionsHtml, portalUrl: gcPortalUrl(cfg.origin, rep.token) });
         const subject = gcNotify.digestSubject(rep.label, dg);   // v755: says why to open it
         if (await sendGcMail({ to: addr, subject, html })) { sent++; any = true; }
         else {

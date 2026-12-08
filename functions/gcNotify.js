@@ -201,7 +201,7 @@ function digestSubject(label, dg) {
   const d = dg || {};
   if (d.waitingCount) return pre + d.waitingCount + " thing" + (d.waitingCount === 1 ? " needs" : "s need") + " you";
   if (d.newCount) return pre + "updates on your jobs today";
-  return pre + "your jobs tonight";
+  return pre + "your jobs today";   // v756: weekday morning send
 }
 
 function isComplete(j) {
@@ -210,6 +210,50 @@ function isComplete(j) {
   const fc = F.status === "complete" || F.stage === "100%";
   if (j.quickJob) return rc || j.quickJobStatus === "complete" || j.quickJobStatus === "invoice";
   return rc && fc;
+}
+
+// v756 (Koy 2026-12-08: "a one-time welcome email when you turn a builder on"):
+// the first email a builder gets. What the portal is for, how to save it to the
+// phone (Safari on an iPhone) and what they can do there. → { subject, title,
+// intro, sectionsHtml }. jobCount: active jobs on their portal.
+function welcomeContent(label, jobCount) {
+  const n = Number(jobCount) || 0;
+  const what = [
+    "Every job we're wiring for you, with rough and finish progress and the next dates.",
+    "Inspections, our punch list, change orders waiting on your OK and questions for you.",
+    "The live electrical plan, plans folder and 3D walkthrough for each job.",
+    "Send us plans, photos, dates, inspection results or a message, right from the job.",
+  ].map((t) => row(esc(t))).join("");
+  const steps = [
+    "<b style=\"color:#232936\">1. Open your portal</b> with the button above. No password, the link is yours.",
+    "<b style=\"color:#232936\">2. Save it to your home screen.</b> On an iPhone it has to be Safari: tap Share, then Add to Home Screen. On Android, tap Install or the ⋮ menu.",
+    "<b style=\"color:#232936\">3. Tap How it works</b> on the portal for a quick picture guide.",
+  ].map((t) => row(t)).join("");
+  return {
+    subject: (label ? String(label).slice(0, 60) + " — " : "") + "your Homestead Electric portal",
+    title: "Your jobs, all in one place",
+    intro: "We built this portal so you can see where every Homestead Electric job stands, any time" +
+      (n ? " (" + n + " active job" + (n === 1 ? "" : "s") + " on it now)" : "") + ". You'll also get a short update each weekday morning.",
+    sectionsHtml: block("What's on it", what) + block("Get set up in a minute", steps),
+  };
+}
+
+// v756: who gets the welcome email. Contacts whose email is on, with a real
+// address, never welcomed before. prev = the contacts before an edit (null =
+// the office's Send welcome button: every such contact). An edit only welcomes
+// a contact that was just added with email on, or just switched on.
+const WELCOME_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function welcomeTargets(prev, next, welcomed) {
+  const w = welcomed && typeof welcomed === "object" ? welcomed : {};
+  const before = new Map((Array.isArray(prev) ? prev : []).filter((c) => c && c.id).map((c) => [String(c.id), c]));
+  return (Array.isArray(next) ? next : []).filter((c) => {
+    if (!c || !c.id || c.email === false) return false;
+    if (!WELCOME_EMAIL_RE.test(String(c.emailAddr || "").trim())) return false;
+    if (w[String(c.id)]) return false;
+    if (prev === null) return true;
+    const was = before.get(String(c.id));
+    return !was || was.email === false || String(was.emailAddr || "").trim().toLowerCase() !== String(c.emailAddr || "").trim().toLowerCase();
+  });
 }
 
 // ── INSTANT triggers ──────────────────────────────────────────────────────────
@@ -398,6 +442,8 @@ module.exports = {
   newAttempts,
   digestSections,
   digestSubject,   // v755
+  welcomeContent,   // v756
+  welcomeTargets,
   questionIsMine,
   plainWord,
   instantContent,

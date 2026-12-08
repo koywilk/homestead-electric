@@ -205,5 +205,26 @@ console.log("digest as the builder's daily reason to open the portal (v755):");
   t("email: open-portal button first", html.indexOf("Open your portal") < html.indexOf("Where your jobs stand"));
 }
 
+console.log("weekday email + welcome (v756):");
+{
+  const a = { id: "c1", name: "Jordan", emailAddr: "j@b.com" }, off = { id: "c2", name: "Sam", emailAddr: "s@b.com", email: false };
+  const on2 = { ...off, email: true }, bad = { id: "c3", name: "X", emailAddr: "nope" };
+  t("button: every contact with email on and a real address", N.welcomeTargets(null, [a, off, bad], {}).map(c => c.id).join() === "c1");
+  t("button: already welcomed are skipped", N.welcomeTargets(null, [a], { c1: "2026-12-08" }).length === 0);
+  t("edit: switched on → welcomed", N.welcomeTargets([a, off], [a, on2], {}).map(c => c.id).join() === "c2");
+  t("edit: new contact with email on → welcomed", N.welcomeTargets([], [a], {}).map(c => c.id).join() === "c1");
+  t("edit: unchanged contact → not again", N.welcomeTargets([a], [a], {}).length === 0);
+  t("edit: changed address → welcomed at the new one", N.welcomeTargets([a], [{ ...a, emailAddr: "new@b.com" }], {}).length === 1);
+  const w = N.welcomeContent("Robison Build Co", 2);
+  t("welcome: subject + Safari step + job count", w.subject === "Robison Build Co — your Homestead Electric portal" && /it has to be Safari/.test(w.sectionsHtml) && /2 active jobs/.test(w.intro));
+  t("weekday subject on a quiet day", N.digestSubject("R", { waitingCount: 0, newCount: 0 }) === "R — your jobs today");
+  const fs = require("fs"), path = require("path");
+  const src = fs.readdirSync(path.join(__dirname, "../functions")).filter(f => /^ind.*\.js$/.test(f)).map(f => fs.readFileSync(path.join(__dirname, "../functions", f), "utf8")).join("\n");
+  const dig = src.slice(src.indexOf("exports.gcPortalDailyDigest"), src.indexOf("exports.gcPortalDailyDigest") + 4000);
+  t("digest runs weekdays 6:30 AM", /schedule\("30 6 \* \* 1-5"\)/.test(dig));
+  t("digest has no change-gate", !/meta\.updatedAt <= meta\.lastDigestAt/.test(dig));
+  t("welcome marks only on a real send (not test mode)", /if \(!cfg\.soakTo\) marks\["welcomed\."/.test(src));
+}
+
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");
 process.exit(failures ? 1 : 0);
