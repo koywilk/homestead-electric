@@ -69414,10 +69414,11 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-08 · App SW version: v741
+**Last manifest update:** 2026-12-08 · App SW version: v742
 ---
 
 - **GC portal's Live plan opens the GC's own contractor link, and a GC or designer marking up a plan sends Koy one grouped notice (phone alert + My Day)** · 'built, not deployed 2026-12-08' · 'SW v741' · 'fieldinkContractorNotice' · 'functions/fieldinkNotice.js' · 'fieldink_ext_notices' · 'kind: 'contractor'' · Koy, 2026-12-07 (FieldInk contractor links, mock-up first): *"I don't want crews, GCs and designers on the same live link."* His answers on the mock-up: they type their name and email once per phone; *"they should have a choice of all the colors, and they should also just have like their own layers"*; their marks *"should stay on their layer, and then I can turn their layer off if I need to"*; notices *"probably both"* (phone alert and My Day), one per sitting, not one per mark. FieldInk makes the link (field-ink 'shares/<id>' with 'kind: 'contractor'', 'role: 'gc' | 'designer'', 'forName', 'baseShareId', 'ccJobId', 'revoked', 'notify'); this ship is the Command Center half. **GC portal:** the live-plan listener keeps only the job's links with 'kind: 'contractor'' and 'role: 'gc'' (not revoked, office hide still honored), so crew links are no longer shown to GCs; the Live plan button (card Links row and job detail) opens '#/v/<id>' with no crew tag, because the contractor link signs them in itself; the line under it reads "mark up the plan here · updated 2h ago" (updated time from the crew share it views). No contractor link on a job = no Live plan button (Plans folder and Matterport stay); the Plans & docs count uses the same list. **Notices:** new HTTP function 'fieldinkContractorNotice' (POST, CORS *, JSON or a sendBeacon text body '{shareId, session, name, role, marks, changes, notes, pages}'). It reads the share from field-ink over the Firestore REST API (public read, nothing written there), needs 'kind: 'contractor'', not revoked, 'notify' not false and a 'ccJobId' that is a Command Center job, then writes one Needs you / My Day "From Claude" flag per sitting (key 'fi-ext-<share>-<session>', the same 'claude_flags' shape and id scheme as 'flag.post', built by 'claudeWork.planFlags'; routine "FieldInk contractor link", ask "done"), e.g. "Jordan Pratt (GC · Wasatch Builders) added 12 marks", detail with changes, notes and sheets. First post of a sitting also pushes Koy ('sendToName', bell inbox too, Plans & Links); later posts update the count with no push; a sitting Koy already marked done is not reopened. Per share: at most 6 pushes an hour and 1 per 3 minutes (flag still written), at most 12 new sittings an hour. No dollar figures. Guide: gcportal. Gate: 'scripts/fieldink-notice-test.js'. Deploy: 'Deploy-functions: fieldinkContractorNotice' plus hosting. **Why it won't lose data:** no job field, loader or rules change; the portal change is read-only (a filter on a listener it already had and a link with less in it); the function writes only new 'claude_flags/<flg_…>' docs (its own keys) and its own 'fieldink_ext_notices/<shareId>' rate docs, both server-only under the catch-all deny, inside one transaction; a later post rewrites only that sitting's flag; nothing is ever written to field-ink.
+- **GC portal "How it works" guide** · 'shipped 2026-12-08' · 'SW v742' · 'GCHowItWorks' · 'GC_HOW_STEPS' · 'public/gcguide/' · Koy, 2026-12-07 (app-building): *"Build it into both"* (the portal and the contractor live link). A **How it works** button under the home-screen card, and a "How this portal works" link in the footer, open a read-only guide on the portal itself: 9 short steps (add to phone with the GC's real home-screen name, front page boxes, a job card, open a job, suggest a date, answer questions, punch list, message the crew, change orders) with real portal pictures, job names, addresses and people blurred so any builder can see them. Escape, the backdrop or Close shuts it. Guide: gcportal. **Why it won't lose data:** render-only; no read or write, no rules or data change; pictures are static files.
 - **GC portal: added floor names, honest home-screen name, Completed only when punch is clear** · 'shipped 2026-12-08' · 'SW v740' · 'punchExtraLabels' · '_gcHomeName' · '_gcPunchOpen' · Koy, 2026-12-07 (voice, app-building), from the portal tutorial review: *"I want those three things built."* **(1)** Added punch floors read their real name from 'punch.extras[{key,label}]' ("Exterior"), never the raw key ('extra_exterior_1792441868924'); a key with no label drops 'extra_' and the timestamp (projection v7, mirrors heal on the bump). **(2)** The "Add this to your home screen" card names the icon exactly as the phone does, "Homestead × Robison" ('_gcHomeName' mirrors 'portalShortName'), instead of the link label. **(3)** A job is "Completed & closed" (and can fold into Past jobs) only when no rough or finish punch item is open; one with an open item stays with the active jobs. Guide: gcportal. Gate: gcportal-test (+3). **Why it won't lose data:** render and projection only; no job field, rule or loader change; the mirror is derived and rebuilds itself on the version bump.
 - **GC portal ready for contractors: jobs matched by Simpro customer, plain words, GC requests on the job page and My Day** · 'shipped 2026-12-07' · 'SW v739' · 'gcInboxRespond' · 'gc_inbox' · 'gcPortalRefreshCustomers' · 'simproCustomerIds' · '_gcNeedsOf' · 'GCRequestCard' · Koy, 2026-12-07 (voice, app-building), after a full review (https://claude.ai/artifact/NH1JS7dwSnBtmV7Y8auHc6): *"I just want it to be like actually usable and functioning correctly so that I can start using it with contractors."* Decided item by item. **Matching:** a link lists Simpro customers ('simproCustomerIds'); a job joins when its Simpro job's customer is on the list (function-only map 'gc_config/customerMap', built weekdays 6:40 by 'gcPortalCustomerMapDaily' from Simpro '/jobs/{no}', never writes jobs); jobs with no Simpro number or links with no customers still match by name; include/exclude unchanged. Office picks customers on each link card (Simpro customers editor, suggested from today's name matches). **Portal (projection v5):** real last-change date (envelope 'updated_at', hash ignores it), change orders as done / approved / waiting on your OK (unsent and internal ones hidden), no crew names on the QC walk, 'completedAt' folds jobs into Past jobs 30 days after finishing, plain words for every status code, "We're waiting on" replaces "Waiting on you", one needs count (no double return trips), other parties' questions stay visible as "Waiting on <who>" but aren't counted as the GC's (Koy: GCs see them to chase answers), "Sent, we'll confirm" / "Confirmed" / "Homestead: <reply>" from 'link.requestStatuses', Back and Escape close a job, 320px phones fit, one-tap Links row on each job card and detail (Live plan, Plans folder, Matterport; '_gcQuickLinks'), our foreman on each job (name + phone from the Simpro employee record, projection v6 'foreman'; card chip and job detail), Koy's name and phone in the contact line, home-screen name reads "Homestead × <GC>" (was H×R; Homestead longhorn icon),  YYYY-MM-DD dates read local, blue accent presets only, one "Built by Homestead Electric." line. **Requests:** the Contractors tab inbox is retired. Each request lands in 'gc_inbox' (crew-readable copy, no token) and shows on the job's Open Items tab ("From the GC") and My Day ("From GCs"). Everyone can read; only that job's foreman / lead and admins / managers get Accept, Reply, Dismiss ('gcInboxRespond', live PIN). Accepting a date sets the date only, never a status: finish projected start, Matterport date, or a return trip's 'gcRequestedDate' (trip not marked scheduled; GC sees "Date requested"). Push goes to the job's foreman, lead and admins. **Email:** 'settings/gcMailHealth' written by the 8 PM digest; the dashboard warns when it hasn't run in 30 hours or a send failed. Test mode (soak) untouched: nothing goes to contractors. Guides: gcportal, openitems, myday. Gates: gcportal-test, gcnotify-test. **Why it won't lose data:** no job field is renamed or removed; job writes are only the same per-field patches the old inbox made, minus every status write; new server writes go to new docs ('gc_config/customerMap', 'gc_inbox', 'settings/gcMailHealth') and link fields; the mirror is derived and rebuilds itself on the version bump.
 - **Dashboard Jobs: return trips with the other jobs, and each job's status update** · 'in-flight 2026-12-08' · 'SW v738' · 'upcomingModel.statusOf' · 'startCal tripsNoDate' · 'up-grp' · Koy, 2026-12-07: *"Where do return trips and stuff show up on the job tab of the dashboard that shows when they need to be scheduled"*, *"return trips need to be visible with all the other jobs because return trips are something that needs to be scheduled too. like a little job"*, then *"i think we need the status up date easily visible from this page"* and *"go ahead and deploy those two"* (mock-up claude.ai/artifact/7ZBUs3cp2pijCjBikdYs6z). **Upcoming list** (/dashboard › Jobs, under the jobs table): rows keep their date order inside four headed groups, **Date passed**, **Started, on hold**, **Coming up**, **Needs a date**. Return trip rows get a **Return trip N** tag and a light blue band; their Foreman column shows the person on the trip itself or **Nobody assigned** (the job's foreman still decides which crew filter shows the trip; trips no longer count as "No foreman" jobs). The last column is now **Status update**: the job card's status update ('statusUpdate', with 'statusUpdateAt' and 'statusUpdateBy'), or on an Upcoming board row with none, its notes and last follow-up (marked board note); a trip shows its material or "No material on the trip yet". Last touched and the GC check pills stay under it. **Start calendar** (Jobs › Calendar, Weekly Scramble and Forecast folds, strategy meeting): a return trip with a date is a one-day outlined bar with an **RT** badge on that day (a Fri/Sat/Sun trip sits on the next Monday, its own date in the detail); tapping it shows the trip's work, date and who Simpro has booked that day or who it's assigned to. A trip whose date passed joins the passed list ("N return trips past their date, not done"); trips with no date or only a schedule-by date are counted under the calendar. Tests: scripts/start-cal-test.js (trip cases), scripts/upcoming-model-test.js. Guide dashboard.html. **Why it won't lose data:** display only: reads fields the job card and board already save; no write, loader, rule or function changed.
@@ -79195,6 +79196,7 @@ function GCPortalPage({ token, deepJobId }) {
     };
   }, [gcJobIsOpen]);
   const [pastOpen, setPastOpen] = useState(false); // v737: "Past jobs (N)" fold
+  const [howOpen, setHowOpen] = useState(false);   // v742: "How it works" guide
   const [superFilter, setSuperFilter] = useState(null);
   // Live FieldInk plans per job (v406 — Koy: "I would like the live link plans
   // built into these as well"). Same source as the office's LIVE PLANS —
@@ -79499,6 +79501,12 @@ function GCPortalPage({ token, deepJobId }) {
       {/* v409: install as their own app */}
       <GCInstallCard P={P} accent={accent} token={token} label={_gcHomeName(link)}/>
 
+      {/* v742 (Koy 2026-12-07): "How it works" guide inside the portal */}
+      <div style={{display:"flex",justifyContent:"flex-end",margin:"12px 0 -4px"}}>
+        <button onClick={()=>setHowOpen(true)} style={{..._gcMiniBtn(P),display:"inline-flex",alignItems:"center",gap:6,minHeight:36}}>
+          <span aria-hidden="true" style={{width:18,height:18,borderRadius:"50%",border:"1.5px solid currentColor",display:"inline-grid",placeItems:"center",fontSize:11,fontWeight:800}}>?</span>How it works</button>
+      </div>
+
       {/* v407: whose slice this is (per-super link) */}
       {isSuper ? (
         <div style={{margin:"14px 0 -6px",display:"flex",alignItems:"baseline",gap:10,flexWrap:"wrap"}}>
@@ -79577,8 +79585,10 @@ function GCPortalPage({ token, deepJobId }) {
       <div style={{marginTop:18,padding:"14px 4px",borderTop:"1px solid "+P.line,fontSize:13,color:P.muted}}>
         <b style={{color:P.ink}}>Built by Homestead Electric.</b>
         <div style={{marginTop:6}}>{_gcContactLine(P)}</div>
+        <button onClick={()=>setHowOpen(true)} style={{marginTop:8,border:"none",background:"none",padding:0,color:P.accent,fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit",textDecoration:"underline"}}>How this portal works</button>
       </div>
 
+      {howOpen ? <GCHowItWorks P={P} homeName={_gcHomeName(link)} onClose={()=>setHowOpen(false)}/> : null}
       {detail ? <GCPortalDetail key={detail.id+"|"+(openSec||"")} job={detail} link={link} P={P} livePlans={livePlans[detail.id] || []} initialSection={openSec} onClose={()=>{ setOpenId(null); setOpenSec(null); }}/> : null}
     </Fragment>
   );
@@ -79827,6 +79837,88 @@ const _gcHomeName = (link) => {
   const n = keep.join(" ").slice(0,24).trim();
   return n ? "Homestead × " + n : "Homestead";
 };
+
+// v742 (Koy 2026-12-07: "Build it into both") — the portal's own "How it
+// works" guide: short steps with real portal pictures (public/gcguide/,
+// job names, addresses and people blurred so any builder can see them).
+// Read-only: nothing here writes anywhere. Escape, the backdrop or Close shuts it.
+const GC_HOW_STEPS = [
+  { t:"Add it to your phone", img:null, s:[
+    "iPhone: open the link in Safari, tap Share, then Add to Home Screen.",
+    "Android: open it in Chrome, tap Install, or the ⋮ menu, then Add to Home screen.",
+  ], tip:"home" },
+  { t:"The front page", img:"tiles.jpg", s:[
+    "Need your input: questions and dates only you can answer. Start here.",
+    "We're waiting on: our punch items on hold for something else, like flooring or a mirror.",
+    "Completed & closed: done, with nothing left on our punch list.",
+    "Tap a super's name under the boxes to see only their jobs.",
+  ]},
+  { t:"A job card", img:"card.jpg", s:[
+    "The two bars show how far along rough and finish are.",
+    "The shaded buttons open in one tap: Live plan (once we share it with you), Plans folder, Matterport.",
+    "Tap any chip, like Needs you or Punch, to open the job right there.",
+  ]},
+  { t:"Open a job", img:"job.jpg", narrow:true, s:[
+    "Our foreman's name and phone are at the top. Tap the number to call.",
+    "Every part is folded with its count. Tap a line to open it.",
+    "Close, Escape or your phone's back button takes you back to all jobs.",
+  ]},
+  { t:"Suggest a start date", img:"date.jpg", s:[
+    "In Needs your input, tap Plan finish, suggest a start (same for a Matterport scan or a return trip).",
+    "Pick the day and a time, then tap Send date.",
+    "It reads Sent, we'll confirm. Once we lock it in, it reads Confirmed.",
+  ]},
+  { t:"Answer our questions", img:"questions.jpg", s:[
+    "Questions for you sit under For you. Tap Answer this, type, then Send answer.",
+    "Add a photo or file if it helps.",
+    "Questions for your designer or homeowner show who they're waiting on, so you know who to chase.",
+  ]},
+  { t:"Our punch list", img:"punch.jpg", s:[
+    "What's left on our side, room by room.",
+    "The Waiting box shows items on hold and what each is waiting on.",
+  ]},
+  { t:"Message the crew or add an item", img:"message.jpg", s:[
+    "The two buttons at the bottom of every job go straight to its foreman, lead and our office.",
+    "Message the crew: a question, heads-up or note. + Add an item: something to come back for or fix.",
+  ]},
+  { t:"Change orders", img:"cos.jpg", s:[
+    "Shows how many are done, approved and waiting on your OK.",
+    "We send each one by email. Reply to that email to approve.",
+  ]},
+];
+function GCHowItWorks({ P, homeName, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div onClick={e=>{ if(e.target===e.currentTarget) onClose(); }} role="dialog" aria-modal="true" aria-label="How this portal works"
+      style={{position:"fixed",inset:0,zIndex:70,background:"rgba(20,24,33,.6)",display:"flex",alignItems:"flex-start",justifyContent:"center",padding:"4vh 12px",overflowY:"auto"}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:P.board,borderRadius:14,maxWidth:620,width:"100%",boxShadow:"0 22px 60px rgba(0,0,0,.5)",padding:"18px 18px 22px",display:"flex",flexDirection:"column",gap:14,marginBottom:"6vh"}}>
+        <div style={{display:"flex",alignItems:"center",gap:10}}>
+          <h3 style={{fontSize:19,color:P.ink,margin:0,flex:1}}>How this portal works</h3>
+          <button onClick={onClose} style={{border:"1px solid "+P.line,background:P.card,color:P.dim,borderRadius:8,fontSize:14,fontWeight:700,padding:"6px 12px",cursor:"pointer",fontFamily:"inherit"}}>✕ Close</button>
+        </div>
+        <div style={{fontSize:14,color:P.dim,marginTop:-6}}>One link for every job we're doing for you. It updates on its own as our crew works.</div>
+        {GC_HOW_STEPS.map((st,i)=>(
+          <div key={i} style={{background:P.card,border:"1px solid "+P.line,borderRadius:12,padding:"14px 14px 12px",display:"flex",flexDirection:"column",gap:8}}>
+            <div style={{display:"flex",alignItems:"baseline",gap:9}}>
+              <span style={{width:24,height:24,borderRadius:"50%",background:"#2563C9",color:"#fff",fontSize:12.5,fontWeight:800,display:"inline-grid",placeItems:"center",flexShrink:0}}>{i+1}</span>
+              <b style={{fontSize:16,color:P.ink}}>{st.t}</b>
+            </div>
+            <ul style={{margin:"0 0 0 4px",padding:"0 0 0 18px",display:"flex",flexDirection:"column",gap:4,fontSize:14.5,color:P.ink,lineHeight:1.45}}>
+              {st.s.map((x,k)=><li key={k}>{x}</li>)}
+            </ul>
+            {st.tip==="home" ? <div style={{fontSize:14,color:P.dim}}>The icon is the Homestead longhorn, named <b style={{color:P.ink}}>{_gcTxt(homeName)}</b>.</div> : null}
+            {st.img ? <img src={"/gcguide/"+st.img} alt="" loading="lazy" style={{display:"block",width:"100%",maxWidth:st.narrow?300:520,height:"auto",borderRadius:10,border:"1px solid "+P.line,margin:"2px auto 0"}}/> : null}
+          </div>
+        ))}
+        <div style={{fontSize:13.5,color:P.dim}}>Pictures are from a real portal with names blurred. Need help? {_gcContactLine(P)}</div>
+      </div>
+    </div>
+  );
+}
 
 // "Add this to your home screen" card (v409). Android: a real Install button
 // via beforeinstallprompt. iPhone: the two-step instruction with the share
