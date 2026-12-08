@@ -1,5 +1,35 @@
 [
  {
+  "v": 740,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**GCs and designers get their own live plan link.** Koy's call: crews, GCs and designers are no longer on the same live link. A GC or designer opens their own link, types their name and email once on "
+   },
+   {
+    "h": "CHANGED",
+    "first": "**GC portal Live plan button.** It now opens the GC's own contractor link, not our crew link. A job with no GC link yet shows no Live plan button (the Plans folder and Matterport buttons stay). Our cr"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "GCs and designers get their own live plan link",
+    "d": "Koy's call: crews, GCs and designers are no longer on the same live link. A GC or designer opens their own link, types their name and email once on their phone, and marks up the plan on their own laye"
+   },
+   {
+    "h": "NEW",
+    "t": "One notice when a GC or designer marks up a plan",
+    "d": "Koy gets one phone alert and one My Day item per sitting, like \"Jordan Pratt (GC) added 12 marks\", not one for every mark. More marks in the same sitting just update the count."
+   },
+   {
+    "h": "CHANGED",
+    "t": "GC portal Live plan button",
+    "d": "It now opens the GC's own contractor link, not our crew link. A job with no GC link yet shows no Live plan button (the Plans folder and Matterport buttons stay). Our crew links work the same as before"
+   }
+  ]
+ },
+ {
   "v": 739,
   "heads": [
    {
@@ -554,17 +584,6 @@
     "h": "SHARE LINKS (QUESTIONS, PUNCH, JOB NOTES)",
     "t": "Fixed: a good share link could show \"not available\" on someone's phone",
     "d": "A GC super opened a questions link and got \"This questions form is not available.\" even though the link was fine. Now the page checks with the server before it ever says that. If the phone has bad sig"
-   }
-  ]
- },
- {
-  "v": 705,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (HOME RUNS)",
-    "t": "Import appliances is safe to press again",
-    "d": "When the appliance sheet gets new rows, press Import appliances again: it adds only the new ones and never a second copy of a home run that's already there. That keeps copies off the FieldInk plan too"
    }
   ]
  }

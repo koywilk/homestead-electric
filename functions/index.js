@@ -7124,6 +7124,85 @@ exports.gcPortalHtml = functions.https.onRequest(async (req, res) => {
   }
 });
 
+// v740 — FieldInk contractor link notices (Koy 2026-12-07: "probably both").
+// A GC or designer marking up a FieldInk contractor link (field-ink
+// shares/<id>, kind:'contractor') gets Koy ONE notice per sitting: a phone
+// alert on the sitting's first post and a Needs you / My Day "From Claude"
+// flag (claude_flags, the flag.post shape) whose count later posts update
+// silently. Public, CORS *, POST only; the FieldInk client may use
+// navigator.sendBeacon (text/plain JSON). The share is checked server-side by
+// reading it from field-ink over the Firestore REST API (that collection is
+// public-read by design; nothing is ever written to field-ink). Pure half:
+// functions/fieldinkNotice.js (gate: scripts/fieldink-notice-test.js).
+// Writes only claude_flags/<flg_…> and fieldink_ext_notices/<shareId> (the
+// per-share rate state: ≤6 pushes an hour, ≤1 per 3 minutes, ≤12 new sittings
+// an hour). Both collections are server-only (catch-all deny in the rules).
+const _fiNotice = require("./fieldinkNotice.js");
+const FIELDINK_REST_KEY = "AIzaSyBOMWFvxcoy-M8Nd14tD-oKeJGFy-7YzNo"; // field-ink's public web apiKey (ships in both apps' bundles)
+exports.fieldinkContractorNotice = functions.https.onRequest(async (req, res) => {
+  res.set("Access-Control-Allow-Origin", "*");
+  res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.set("Access-Control-Allow-Headers", "Content-Type");
+  res.set("Access-Control-Max-Age", "3600");
+  res.set("Cache-Control", "no-store");
+  if (req.method === "OPTIONS") { res.status(204).send(""); return; }
+  if (req.method !== "POST") { res.status(405).json({ ok: false, error: "POST only" }); return; }
+  try {
+    const parsed = _fiNotice.parseBody(req.body, req.rawBody);
+    if (parsed.error) { res.status(400).json({ ok: false, error: parsed.error }); return; }
+    const chk = _fiNotice.checkBody(parsed.body);
+    if (chk.error) { res.status(400).json({ ok: false, error: chk.error }); return; }
+    const v = chk.v;
+
+    // The share, from field-ink (public read, no auth).
+    const url = "https://firestore.googleapis.com/v1/projects/field-ink/databases/(default)/documents/shares/"
+      + encodeURIComponent(v.shareId) + "?key=" + FIELDINK_REST_KEY;
+    let shareRes;
+    try { shareRes = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(8000) }); }
+    catch (e) { functions.logger.warn("[fieldinkContractorNotice] share read failed", e && e.message); res.status(200).json({ ok: false, why: "try again later" }); return; }
+    if (shareRes.status === 404) { res.status(200).json({ ok: false, why: "not found" }); return; }
+    if (!shareRes.ok) { functions.logger.warn("[fieldinkContractorNotice] share read status", shareRes.status); res.status(200).json({ ok: false, why: "try again later" }); return; }
+    const sc = _fiNotice.checkShare(_fiNotice.decodeDoc(await shareRes.json()));
+    if (!sc.ok) { res.status(200).json({ ok: false, why: sc.why }); return; }
+    const share = sc.share;
+
+    const jobSnap = await db.collection("jobs").doc(share.ccJobId).get();
+    const raw = jobSnap.exists ? jobSnap.data() : null;
+    const job = raw && raw.data && typeof raw.data === "object" ? raw.data : null;
+    if (!job) { res.status(200).json({ ok: false, why: "no job" }); return; }
+
+    const flagRef = db.collection("claude_flags").doc(_fiNotice.flagIdFor(v.shareId, v.session));
+    const rateRef = db.collection("fieldink_ext_notices").doc(v.shareId);
+    const out = await db.runTransaction(async (tx) => {
+      const [flagSnap, rateSnap] = await tx.getAll(flagRef, rateRef);
+      const prior = flagSnap.exists ? flagSnap.data() : null;
+      const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
+      const rd = _fiNotice.rateDecision(rateSnap.exists ? rateSnap.data() : null, nowMs, !prior);
+      if (!rd.allowSitting) return { why: "busy" };
+      const n = _fiNotice.buildNotice(v, share, job, prior, nowIso);
+      if (n.why) return { why: n.why };
+      if (n.flag.id !== flagRef.id) return { why: "bad flag" };
+      tx.set(flagRef, n.flag.doc, { merge: n.flag.patch });
+      if (!prior) tx.set(rateRef, { ...rd.next, shareId: v.shareId, updatedAt: nowIso });
+      return { push: rd.push && n.first, notice: n };
+    });
+    if (out.why) { res.status(200).json({ ok: false, why: out.why }); return; }
+
+    let pushed = false;
+    if (out.push) {
+      try {
+        await sendToName("Koy", { title: out.notice.push.title, body: out.notice.push.body, jobId: share.ccJobId, section: "Plans & Links" });
+        pushed = true;
+      } catch (e) { functions.logger.warn("[fieldinkContractorNotice] push failed", e && e.message); }
+    }
+    functions.logger.info("[fieldinkContractorNotice]", { share: v.shareId.slice(0, 8), result: out.notice.result, marks: v.marks, pushed });
+    res.status(200).json({ ok: true, pushed });
+  } catch (e) {
+    functions.logger.error("[fieldinkContractorNotice]", e && e.message);
+    res.status(500).json({ ok: false, error: "try again later" });
+  }
+});
+
 exports.gcPortalSetRevoked = functions.https.onCall(async (data) => {
   await requireAdmin(data);
   const token = String(data.token || "");
