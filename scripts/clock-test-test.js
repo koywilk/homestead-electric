@@ -1,0 +1,176 @@
+// scripts/clock-test-test.js — the clock in / out test (v747): functions/clockTest.js.
+// Run: node scripts/clock-test-test.js (in prebuild).
+"use strict";
+const assert = require("assert");
+const CT = require("../functions/clockTest.js");
+
+let n = 0;
+const t = (name, fn) => { fn(); n++; };
+let ids = 0; const newId = () => "b" + (++ids);
+const at = (hhmm) => `2026-12-08T${hhmm}:00.000Z`;   // UTC; only differences matter here
+const run = (doc, steps) => steps.reduce((d, [time, action, args]) => { const r = CT.apply(d, action, args, at(time), newId); assert.ok(!r.refused, `${action} at ${time}: ${r.refused}`); return r.doc; }, doc);
+const job = { jobNo: "1443", jobName: "Koplin Residence - Mapleton", ccId: 11, ccSectionId: 2, ccName: "Rough In" };
+
+t("days and weeks", () => {
+  assert.strictEqual(CT.mondayOf("2026-12-08"), "2026-12-07");
+  assert.strictEqual(CT.mondayOf("2026-12-07"), "2026-12-07");
+  assert.strictEqual(CT.mondayOf("2026-12-13"), "2026-12-07");
+  assert.deepStrictEqual(CT.weekDays("2026-12-07").slice(-1), ["2026-12-13"]);
+  assert.strictEqual(CT.addDays("2026-12-31", 1), "2027-01-01");
+  assert.strictEqual(CT.denverDay(new Date("2026-12-08T06:30:00Z")), "2026-12-07");   // 11:30 PM in Denver
+});
+
+t("testers: Keegan by default, config replaces it", () => {
+  assert.ok(CT.isTester(null, "u_1773780761778"));
+  assert.ok(!CT.isTester(null, "koy"));
+  assert.ok(CT.isTester({ testers: ["koy"] }, "koy"));
+  assert.ok(!CT.isTester({ testers: ["koy"] }, "u_1773780761778"));
+});
+
+t("clock on, start, lunch pause, back to work, stop, clock off", () => {
+  const d = run(CT.blankDay("u1", "Keegan Wilkinson", "2026-12-08"), [
+    ["14:00", "clockOn"], ["14:02", "start", job], ["19:00", "pause"], ["19:30", "resume"], ["22:00", "stop", { note: "Pulled home runs" }], ["22:00", "clockOff"]]);
+  const s = CT.summary(d, at("23:00"));
+  assert.strictEqual(s.state, "done");
+  assert.strictEqual(s.blocks.length, 1);
+  assert.strictEqual(s.blocks[0].minutes, 8 * 60 - 2 - 30);    // 7h 28m
+  assert.strictEqual(s.lunchMinutes, 30);
+  assert.strictEqual(s.workedMinutes, 448);
+  assert.strictEqual(s.clockedMinutes, 8 * 60 - 30);
+  assert.deepStrictEqual(s.gaps, []);                             // 2 minutes is under the gap line
+  assert.strictEqual(d.blocks[0].note, "Pulled home runs");
+});
+
+t("running and paused states", () => {
+  let d = run(CT.blankDay("u1", "K", "2026-12-08"), [["14:00", "clockOn"]]);
+  assert.strictEqual(CT.summary(d, at("14:01")).state, "on");
+  d = run(d, [["14:05", "start", job]]);
+  assert.strictEqual(CT.summary(d, at("15:05")).state, "working");
+  assert.strictEqual(CT.summary(d, at("15:05")).workedMinutes, 60);
+  d = run(d, [["15:05", "pause"]]);
+  const s = CT.summary(d, at("15:35"));
+  assert.strictEqual(s.state, "paused");
+  assert.strictEqual(s.workedMinutes, 60);                         // paused time doesn't count
+});
+
+t("refusals", () => {
+  const blank = CT.blankDay("u1", "K", "2026-12-08");
+  assert.ok(CT.apply(blank, "start", job, at("14:00"), newId).refused);           // clock on first
+  const on = run(blank, [["14:00", "clockOn"]]);
+  assert.ok(CT.apply(on, "clockOn", {}, at("14:01"), newId).refused);
+  assert.ok(CT.apply(on, "start", { jobNo: "1443" }, at("14:01"), newId).refused); // no cost center
+  assert.ok(CT.apply(on, "start", { activity: "Nap" }, at("14:01"), newId).refused);
+  const w = run(on, [["14:01", "start", job]]);
+  assert.ok(CT.apply(w, "start", job, at("14:02"), newId).refused);               // stop the first one
+  assert.ok(CT.apply(w, "resume", {}, at("14:02"), newId).refused);
+});
+
+t("clock off asks about gaps; fill or anyway; undo", () => {
+  const d = run(CT.blankDay("u1", "K", "2026-12-08"), [["14:00", "clockOn"], ["14:00", "start", job], ["21:00", "stop"], ["21:15", "start", { activity: "Shop" }], ["23:00", "stop"]]);
+  const ask = CT.apply(d, "clockOff", {}, at("23:04"), newId);
+  assert.strictEqual(ask.refused, "gaps");
+  assert.strictEqual(ask.gaps.length, 1);                            // 21:00-21:15; the 4 minutes at the end are under the line
+  assert.strictEqual(ask.gaps[0].minutes, 15);
+  const filled = CT.apply(d, "clockOff", { fill: { activity: "Shop" } }, at("23:04"), newId).doc;
+  assert.strictEqual(filled.blocks.length, 3);
+  assert.ok(filled.blocks[1].filled);
+  assert.deepStrictEqual(CT.summary(filled, at("23:30")).gaps, []);
+  const anyway = CT.apply(d, "clockOff", { anyway: true }, at("23:04"), newId).doc;
+  assert.strictEqual(anyway.blocks.length, 2);
+  assert.ok(anyway.clockOff);
+  const undone = CT.apply(anyway, "undoClockOff", {}, at("23:10"), newId).doc;
+  assert.strictEqual(undone.clockOff, "");
+});
+
+t("clock off stops a running job first", () => {
+  const d = run(CT.blankDay("u1", "K", "2026-12-08"), [["14:00", "clockOn"], ["14:00", "start", job], ["15:00", "pause"], ["23:00", "clockOff"]]);
+  assert.ok(d.blocks[0].end);
+  assert.ok(d.blocks[0].pauses.every(p => p.end));
+});
+
+t("week total and time past 40", () => {
+  const mk = (mins) => { const d = CT.blankDay("u1", "K", "x"); d.clockOn = at("14:00"); d.clockOff = at("23:59"); d.blocks = [{ id: "a", kind: "job", start: at("14:00"), end: new Date(Date.parse(at("14:00")) + mins * 60000).toISOString(), pauses: [] }]; return d; };
+  const w = CT.weekSummary("2026-12-07", { "2026-12-07": mk(600), "2026-12-08": mk(576), "2026-12-09": mk(630), "2026-12-10": mk(624) }, at("23:59"), { sentAt: "x" });
+  assert.strictEqual(w.totalMinutes, 2430);
+  assert.strictEqual(w.overtimeMinutes, 30);
+  assert.strictEqual(w.sentAt, "x");
+});
+
+t("today's bookings from Simpro rows, his own only", () => {
+  const rows = [
+    { Type: "job", Date: "2026-12-08", Reference: "1443-17551", Staff: { Name: "Keegan Wilkinson" }, Blocks: [{ StartTime: "07:00", EndTime: "12:00", Hrs: 5 }, { StartTime: "12:30", EndTime: "15:00", Hrs: 2.5 }] },
+    { Type: "job", Date: "2026-12-08", Reference: "1481-200", Staff: { Name: "Keegan Wilkinson" }, Blocks: [{ StartTime: "15:00", EndTime: "17:00", Hrs: 2 }] },
+    { Type: "job", Date: "2026-12-08", Reference: "1443-17551", Staff: { Name: "Austin Schut" }, Blocks: [{ StartTime: "07:00", EndTime: "17:00", Hrs: 10 }] },
+    { Type: "job", Date: "2026-12-09", Reference: "1443-17551", Staff: { Name: "Keegan Wilkinson" }, Blocks: [{ StartTime: "07:00", EndTime: "17:00", Hrs: 10 }] },
+    { Type: "activity", Date: "2026-12-08", Staff: { Name: "Keegan Wilkinson" }, Blocks: [{ StartTime: "06:00", EndTime: "07:00", Hrs: 1 }] },
+  ];
+  const b = CT.bookedFor(rows, "Keegan Wilkinson", "2026-12-08");
+  assert.deepStrictEqual(b.map(x => [x.jobNo, x.start, x.end, x.hours]), [["1443", "07:00", "15:00", 7.5], ["1481", "15:00", "17:00", 2]]);
+  const h = CT.bookedHours(rows, "Keegan Wilkinson");
+  assert.strictEqual(h["2026-12-08"], 10.5);
+  assert.strictEqual(h["2026-12-09"], 10);
+});
+
+t("cost center picker leaves out invoiced, permit and service", () => {
+  const sections = [{ ID: 1, Name: "Base", ccs: [
+    { ID: 10, Name: "Rough In", CostCenter: { Name: "Rough In" }, Claimed: { ToDate: { Percent: 40 } } },
+    { ID: 11, Name: "Finish", CostCenter: { Name: "Finish" } },
+    { ID: 12, Name: "Permit", CostCenter: { Name: "Permit" } },
+    { ID: 13, Name: "Temp Power", CostCenter: { Name: "Residential (Service)" } },
+    { ID: 14, Name: "Old Rough", CostCenter: { Name: "Rough In" }, Claimed: { ToDate: { Percent: 100 } } }] },
+    { ID: 2, Name: "Change Order #3", ccs: [{ ID: 20, Name: "Change Order #3 - Rough In", CostCenter: { Name: "Change Order" } }] }];
+  assert.deepStrictEqual(CT.openCostCenters(sections).map(c => c.id), [10, 11, 20]);
+});
+
+
+// The callables, start to finish, with a fake Firestore, fake Simpro and fake PIN checks.
+async function apiChecks() {
+  const store = new Map();
+  const ref = (col, id) => ({ key: `${col}/${id}`,
+    get: async () => ({ exists: store.has(`${col}/${id}`), data: () => JSON.parse(JSON.stringify(store.get(`${col}/${id}`))) }),
+    set: async (v, o) => { store.set(`${col}/${id}`, o && o.merge ? { ...(store.get(`${col}/${id}`) || {}), ...v } : v); } });
+  const db = { collection: (col) => ({ doc: (id) => ref(col, id) }),
+    runTransaction: async (fn) => fn({ get: (r) => r.get(), set: (r, v) => r.set(v) }) };
+  class HttpsError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
+  const functions = { https: { onCall: (f) => f, HttpsError }, logger: { warn() {} } };
+  const users = [{ id: "u_1773780761778", name: "Keegan Wilkinson", access: "manager" }, { id: "koy", name: "Koy Wilkinson", role: "admin" }, { id: "austin_schut", name: "Austin Schut", access: "standard" }];
+  const who = (d) => users.find(u => u.id === d.uid || u.name === d.by);
+  const simproCalls = [];
+  const simproReqWithRetry = async (method, path) => {
+    simproCalls.push(method + " " + path);
+    if (/^\/schedules\//.test(path)) return { ok: true, data: [{ Type: "job", Date: CT.denverDay(new Date()), Reference: "1443-10", Staff: { Name: "Keegan Wilkinson" }, Blocks: [{ StartTime: "07:00", EndTime: "17:00", Hrs: 10 }] }] };
+    if (/sections\/\?/.test(path)) return { ok: true, data: [{ ID: 1, Name: "Base" }] };
+    if (/costCenters/.test(path)) return { ok: true, data: [{ ID: 10, Name: "Rough In", CostCenter: { Name: "Rough In" } }] };
+    return { ok: false, status: 404 };
+  };
+  const api = require("../functions/clockTestApi.js")({ functions, db, requireMember: async (d) => who(d), requireAdmin: async (d) => who(d), getUsers: async () => users,
+    simproReqWithRetry, gcAdminAccessOf: (u) => u.access || (u.role === "admin" ? "admin" : "limited") });
+  const K = { uid: "u_1773780761778" };
+  assert.deepStrictEqual(await api.clockMine({ uid: "austin_schut", action: "get" }), { ok: true, tester: false });
+  const g = await api.clockMine({ ...K, action: "get" });
+  assert.ok(g.tester && g.today.state === "off");
+  assert.strictEqual(g.booked.length, 1);
+  assert.strictEqual(g.booked[0].jobNo, "1443");
+  assert.ok((await api.clockMine({ ...K, action: "clockOn" })).ok);
+  const cc = await api.clockMine({ ...K, action: "costCenters", jobNo: "1443" });
+  assert.deepStrictEqual(cc.costCenters.map(c => c.name), ["Rough In"]);
+  const st = await api.clockMine({ ...K, action: "start", jobNo: "1443", jobName: "Koplin", ccId: 10, ccSectionId: 1, ccName: "Rough In" });
+  assert.ok(st.ok && st.today.state === "working");
+  assert.ok((await api.clockMine({ ...K, action: "pause" })).today.state === "paused");
+  const twice = await api.clockMine({ ...K, action: "clockOn" });
+  assert.ok(!twice.ok && /already/.test(twice.err));
+  assert.ok((await api.clockMine({ ...K, action: "sendWeek" })).week.sentAt);
+  await assert.rejects(() => api.clockAdmin({ uid: "u_1773780761778", action: "list" }), /office/);   // Keegan is a manager, not office
+  const a = await api.clockAdmin({ uid: "koy", action: "list" });
+  assert.strictEqual(a.people.length, 1);
+  assert.strictEqual(a.people[0].name, "Keegan Wilkinson");
+  assert.ok(a.people[0].days.some(d => d.clockOn));
+  const ap = await api.clockAdmin({ uid: "koy", action: "approve", person: "u_1773780761778" });
+  assert.ok(ap.ok && ap.people[0].week.approvedBy === "Koy Wilkinson");
+  const add = await api.clockAdmin({ uid: "koy", action: "setTesters", testers: ["u_1773780761778", "austin_schut", "nobody"] });
+  assert.deepStrictEqual(add.testers, ["u_1773780761778", "austin_schut"]);
+  assert.ok((await api.clockMine({ uid: "austin_schut", action: "get" })).tester);
+  assert.ok(simproCalls.every(c => c.startsWith("GET ")), "Simpro is only read");
+  n++;
+}
+apiChecks().then(() => console.log(`clock-test-test: ${n} checks passed`), (e) => { console.error(e); process.exit(1); });

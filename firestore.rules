@@ -475,6 +475,14 @@ service cloud.firestore {
     match /yearReview/{id} {
       allow read, write: if false;
     }
+    // Clock in / out TEST (v747): the phone reads only who the testers are (ids, no times), so
+    // nobody else even loads the card. Each tester's days and weeks (clockTestDays,
+    // clockTestWeeks) stay server-only through the catch-all: clockMine (his own live PIN) and
+    // clockAdmin (office PIN) read and write them.
+    match /clockTestConfig/{id} {
+      allow get: if true;
+      allow list, write: if false;
+    }
 
     // ── EVERYTHING ELSE ───────────────────────────────────────────────────────
     // Deny all access to any other collection by default.

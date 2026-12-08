@@ -9903,3 +9903,10 @@ exports.yearReviewAll = functions.runWith({ timeoutSeconds: 300, memory: "1GB" }
   const live = await yrLiveOf(year);
   return { ..._yr.forAdmin(doc), live: !!live, liveAt: live ? live.at || "" : "", liveBy: live ? live.by || "" : "" };
 });
+
+// ─── Clock in / out, TEST ONLY (SW v747, Koy 2026-12-08) ─────────────────────
+// Keegan first ("Let's use Keegan as a test dummy"). Callables live in functions/clockTestApi.js,
+// pure logic in functions/clockTest.js (scripts/clock-test-test.js). Simpro is only read.
+const _clockTestApi = require("./clockTestApi.js")({ functions, db, requireMember, requireAdmin, getUsers, simproReqWithRetry, gcAdminAccessOf });
+exports.clockMine = _clockTestApi.clockMine;
+exports.clockAdmin = _clockTestApi.clockAdmin;
