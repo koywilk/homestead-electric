@@ -232,6 +232,17 @@ function safeUploadName(name) {
 function isPdfName(name, contentType) {
   return /\.pdf$/i.test(String(name || "")) || /^application\/pdf$/i.test(String(contentType || ""));
 }
+// v750 (Koy: "plans uploaded by GC in a folder called 'GC uploads'"): the
+// folder inside the job's Drive folder, and the Drive name of one file (a
+// PDF keeps / gains .pdf; jobPrefix "#1402 Cougar Moon" goes in front when the
+// file waits in the top-level _GC uploads folder because the job has none).
+const GC_UPLOADS_FOLDER = "GC uploads";
+function gcUploadDriveName(name, contentType, jobPrefix) {
+  let n = safeUploadName(name);
+  if (/^application\/pdf$/i.test(String(contentType || "")) && !/\.pdf$/i.test(n)) n += ".pdf";
+  const pre = String(jobPrefix || "").replace(/[\\/]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 80);
+  return (pre ? pre + " - " + n : n).slice(0, 200);
+}
 // v749: an upload the portal may start. ≤2 GB a file (big plan sets), any type
 // but executables / scripts. → "" when fine, else the reason.
 const UPLOAD_MAX_BYTES = 2 * 1024 * 1024 * 1024;
@@ -978,6 +989,7 @@ module.exports = {
   inspectionRequestFrom,   // v746
   asksView, safeUploadName, isPdfName, uploadRefusal, UPLOAD_MAX_BYTES,   // v749
   requestEcho, markupRequestFrom,   // v749
+  GC_UPLOADS_FOLDER, gcUploadDriveName,   // v750
   duplicateCompanyLinks,   // v745
   gcInboxDocFrom,
   trimRequestStatuses,

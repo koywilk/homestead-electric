@@ -113,6 +113,9 @@ Tolbert appliance package" is a lead, not proof: the rule for "sure" still appli
 like a link that couldn't be fetched (below the `link` is the Drive file).
 
 ### `email_pdf` with `via: "gc"` (a PDF a builder sent on their GC portal, 2026-12-08)
+Since v750 (Koy: "plans uploaded by GC in a folder called 'GC uploads'"), builder files go
+straight into the job's Drive folder under "GC uploads" and are sorted by hand, so new ones
+never reach the queue. Only a PDF sent while v749 was live (Dec 8) can still show up here.
 Handle it like a texted PDF. `from` is the builder's company plus "portal" (and the person
 who sent it), "(gc)" at the end. `subject` starts with the job number and name it was sent
 on, e.g. "#1438 Miller Residence — sent on the GC portal — we asked for: appliance specs".

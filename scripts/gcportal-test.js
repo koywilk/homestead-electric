@@ -590,5 +590,19 @@ console.log("you said + markups (v749):");
   t("markup: crew copy keeps it", IB("fi_x", m).type === "markup" && IB("fi_x", m).text === m.text);
 }
 
+console.log("GC uploads folder (v750):");
+{
+  const G = require("../functions/gcPortal.js");
+  t("folder is named GC uploads", G.GC_UPLOADS_FOLDER === "GC uploads");
+  t("drive name: plain file keeps its name", G.gcUploadDriveName("Kitchen.jpg", "image/jpeg", "") === "Kitchen.jpg");
+  t("drive name: pdf content gains .pdf", G.gcUploadDriveName("E-sheets", "application/pdf", "") === "E-sheets.pdf");
+  t("drive name: no job folder → job number in front", G.gcUploadDriveName("plans.pdf", "application/pdf", "#1402 Cougar/Moon") === "#1402 Cougar-Moon - plans.pdf");
+  const fs = require("fs");
+  const src = fs.readdirSync(require("path").join(__dirname, "../functions")).filter(f => /^ind.*\.js$/.test(f)).map(f => fs.readFileSync(require("path").join(__dirname, "../functions", f), "utf8")).join("\n");
+  const fn = src.slice(src.indexOf("exports.gcUploadToDrive"), src.indexOf("exports.gcPortalSubmit"));
+  t("gcUploadToDrive: every file to the GC uploads folder", /childFolder\(jobFolder, gcPortal\.GC_UPLOADS_FOLDER\)/.test(fn));
+  t("gcUploadToDrive: no plan intake drop any more", !/_Plan Inbox|_From GC Portal/.test(fn));
+}
+
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");
 process.exit(failures ? 1 : 0);

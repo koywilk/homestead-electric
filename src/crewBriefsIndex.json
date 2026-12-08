@@ -1,5 +1,21 @@
 [
  {
+  "v": 750,
+  "heads": [
+   {
+    "h": "CHANGED",
+    "first": "**Builder files go to a GC uploads folder.** Plans, photos and files a builder sends from their portal now land in a \"GC uploads\" folder inside the job's Drive folder, to be sorted from there. Nothing"
+   }
+  ],
+  "items": [
+   {
+    "h": "CHANGED",
+    "t": "Builder files go to a GC uploads folder",
+    "d": "Plans, photos and files a builder sends from their portal now land in a \"GC uploads\" folder inside the job's Drive folder, to be sorted from there. Nothing goes into MOST UPDATED on its own anymore. T"
+   }
+  ]
+ },
+ {
   "v": 749,
   "heads": [
    {
@@ -635,17 +651,6 @@
     "h": "MY DAY (KOY)",
     "t": "New: Claude flagged this too",
     "d": "When Claude flags something that's already a task on My Day, it isn't listed twice. The task gets a small blue pill instead."
-   }
-  ]
- },
- {
-  "v": 716,
-  "heads": [],
-  "items": [
-   {
-    "h": "MEETINGS (OFFICE)",
-    "t": "New: QCs to schedule on the Friday Strategy",
-    "d": "It fills itself Thursday night with every job whose rough or finish QC walk is due and not booked yet, with the foreman and how long it's been waiting, longest first."
    }
   ]
  }

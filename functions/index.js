@@ -7600,14 +7600,12 @@ exports.gcPortalUploadStart = functions.https.onCall(async (data) => {
   return { uploadUrl, url, path, name };
 });
 
-// v749: a builder's files reach the job's Drive folder on their own, through
-// the plan intake that is already there (no second filing system):
-//   · a PDF goes to _Plan Inbox/_From GC Portal with a note (builder, job
-//     number and name, what we asked for, their note). The watcher queues it
-//     like a texted plan and the Routine files it into the job's MOST UPDATED,
-//     moving the version it replaces into ARCHIVE.
-//   · anything else (photos, spec sheets that aren't PDF) goes straight into
-//     the job's Drive folder under "From <builder>".
+// v750 (Koy 2026-12-08: "i just want plans uploaded by GC in a folder called
+// 'GC uploads' or something, and then they can be sorted from there"): every
+// file a builder sends, PDFs included, goes into the job's Drive folder under
+// "GC uploads". Nothing goes through plan intake or MOST UPDATED; the office
+// sorts from that folder. A job with no Drive folder yet: the files wait in a
+// top-level "_GC uploads" folder, named with the job number and name.
 // Results land on the request (driveSync) for the crew card. Never throws.
 exports.gcUploadToDrive = functions.runWith({ timeoutSeconds: 540, memory: "1GB" })
   .firestore.document("gc_requests/{id}").onCreate(async (snap) => {
@@ -7620,24 +7618,17 @@ exports.gcUploadToDrive = functions.runWith({ timeoutSeconds: 540, memory: "1GB"
       let job = {};
       try { const js = await db.collection("jobs").doc(String(req.jobId)).get(); job = js.exists ? ((js.data() || {}).data || {}) : {}; } catch (e) {}
       const jobFolder = String(job.driveFolderId || "").trim();
-      const label = (req.simproNo ? "#" + req.simproNo + " " : "") + (req.jobName || job.name || "");
-      const ask = (Array.isArray(job.gcAsks) ? job.gcAsks : []).find((a) => a && req.itemId && String(a.id) === String(req.itemId));
-      let dropId = "", sideId = "";
-      const dropFolder = async () => {
-        if (dropId) return dropId;
-        const inbox = (await _driveListChildren(drive, JOBS_PARENT_FOLDER_ID)).find((f) => f.mimeType === "application/vnd.google-apps.folder" && f.name === "_Plan Inbox");
-        if (!inbox) throw new Error("no _Plan Inbox folder");
-        const kids = await _driveListChildren(drive, inbox.id);
-        const hit = kids.find((f) => f.mimeType === "application/vnd.google-apps.folder" && f.name === "_From GC Portal");
-        dropId = hit ? hit.id : (await drive.files.create({ requestBody: { name: "_From GC Portal", mimeType: "application/vnd.google-apps.folder", parents: [inbox.id] }, fields: "id", supportsAllDrives: true })).data.id;
-        return dropId;
+      const label = ((req.simproNo ? "#" + req.simproNo + " " : "") + (req.jobName || job.name || "")).trim();
+      const FOLDER = "application/vnd.google-apps.folder";
+      const childFolder = async (parent, nm) => {
+        const hit = (await _driveListChildren(drive, parent)).find((f) => f.mimeType === FOLDER && f.name === nm);
+        return hit ? hit.id : (await drive.files.create({ requestBody: { name: nm, mimeType: FOLDER, parents: [parent] }, fields: "id", supportsAllDrives: true })).data.id;
       };
-      const sideFolder = async () => {
-        if (sideId) return sideId;
-        const nm = ("From " + String(req.gcLabel || "builder")).replace(/[\\/]/g, "-").slice(0, 80);
-        const hit = (await _driveListChildren(drive, jobFolder)).find((f) => f.mimeType === "application/vnd.google-apps.folder" && f.name === nm);
-        sideId = hit ? hit.id : (await drive.files.create({ requestBody: { name: nm, mimeType: "application/vnd.google-apps.folder", parents: [jobFolder] }, fields: "id", supportsAllDrives: true })).data.id;
-        return sideId;
+      let targetId = "";
+      const target = async () => {
+        if (targetId) return targetId;
+        targetId = jobFolder ? await childFolder(jobFolder, gcPortal.GC_UPLOADS_FOLDER) : await childFolder(JOBS_PARENT_FOLDER_ID, "_" + gcPortal.GC_UPLOADS_FOLDER);
+        return targetId;
       };
       for (const a of req.attachments.slice(0, 10)) {
         const m = String(a.url || "").match(/\/o\/([^?]+)/);
@@ -7649,27 +7640,10 @@ exports.gcUploadToDrive = functions.runWith({ timeoutSeconds: 540, memory: "1GB"
           const [meta] = await file.getMetadata();   // eslint-disable-line no-await-in-loop
           const size = Number(meta.size) || 0;
           const mime = meta.contentType || "application/octet-stream";
-          const name = gcPortal.safeUploadName(a.name);
-          if (gcPortal.isPdfName(name, mime)) {
-            const parent = await dropFolder();   // eslint-disable-line no-await-in-loop
-            const fileName = /\.pdf$/i.test(name) ? name : name + ".pdf";
-            const id = await _driveUploadFromStorage(auth, { name: fileName, mime: "application/pdf", parentId: parent, file, size });   // eslint-disable-line no-await-in-loop
-            const note = {
-              filename: fileName,
-              from: String(req.gcLabel || "Builder") + " portal" + (req.by ? " (" + String(req.by).slice(0, 60) + ")" : ""),
-              conversation: (label + " — sent on the GC portal" + (ask ? " — we asked for: " + String(ask.text || "").slice(0, 200) : "")).slice(0, 300),
-              date: new Date().toLocaleDateString("en-CA", { timeZone: TZ }),
-              texts: req.text ? [{ who: req.by || req.gcLabel || "Builder", text: String(req.text).slice(0, 1000) }] : [],
-            };
-            await _driveUploadResumable(auth, { name: fileName + ".json", mime: "application/json", parentId: parent, buffer: Buffer.from(JSON.stringify(note)) });   // eslint-disable-line no-await-in-loop
-            out.push({ name, status: "plan_inbox", driveId: id });
-          } else if (jobFolder) {
-            const parent = await sideFolder();   // eslint-disable-line no-await-in-loop
-            const id = await _driveUploadFromStorage(auth, { name, mime, parentId: parent, file, size });   // eslint-disable-line no-await-in-loop
-            out.push({ name, status: "job_folder", driveId: id, folderId: parent });
-          } else {
-            out.push({ name, status: "skipped", why: "the job has no Drive folder" });
-          }
+          const name = gcPortal.gcUploadDriveName(a.name, mime, jobFolder ? "" : label);
+          const parent = await target();   // eslint-disable-line no-await-in-loop
+          const id = await _driveUploadFromStorage(auth, { name, mime: gcPortal.isPdfName(name, mime) ? "application/pdf" : mime, parentId: parent, file, size });   // eslint-disable-line no-await-in-loop
+          out.push({ name, status: jobFolder ? "gc_uploads" : "gc_uploads_nojob", driveId: id, folderId: parent });
         } catch (e) {
           functions.logger.warn("[gcUploadToDrive] file failed", { name: a.name, message: e.message });
           out.push({ name: a.name, status: "failed", why: String(e.message || "").slice(0, 160) });
