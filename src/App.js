@@ -589,6 +589,50 @@ async function publishCcJobsIndex(jobs) {
   } catch (e) { _ccDenied(e); console.warn("[fieldink] job index publish failed:", e?.message); }
 }
 
+// v753 ★CREW MY JOBS★ (Koy 2026-12-08: "those are not all trevers jobs.... he should have
+// section of just his jobs", then "Build it"). Who is on which job, by NAME, for FieldInk's
+// /crew list: a person's jobs are the live jobs they run (foreman) or lead, plus their
+// foreman's jobs when the Crew Board puts them under a foreman (foremanId) — the same rule
+// My Day uses. Published to field-ink cccrewjobs/index as { byName: { "<lower name>": [jobId] } }
+// (job ids and employee names only — no client names, addresses or money). Pure; the
+// publisher below waits for both the jobs and the team list, and is hash-gated like the job index.
+function crewJobsByName(jobs, users) {
+  const lc = (x) => String(x == null ? "" : x).trim().toLowerCase();
+  const people = (users || []).filter(u => u && u.active !== false && String(u.name || "").trim());
+  const out = {};
+  const add = (name, id) => { const k = lc(name); if (!k || k === "unassigned") return; (out[k] = out[k] || new Set()).add(id); };
+  (jobs || []).forEach(j => {
+    if (!j || j.id == null || j.deleted || j.archived || j.archivedAt || j.type === "quote") return;
+    const id = String(j.id);
+    if (j.foreman) add(j.foreman, id);
+    if (j.lead) add(j.lead, id);
+    const fm = j.foreman ? people.find(u => sameName(u.name, j.foreman)) : null;
+    if (fm) people.filter(u => u.foremanId === fm.id && u.id !== fm.id).forEach(u => add(u.name, id));
+  });
+  const byName = {};
+  Object.keys(out).sort().forEach(k => { byName[k] = [...out[k]].sort(); });
+  return byName;
+}
+let _crewJobsUsers = null, _crewJobsJobs = null, _crewJobsLastHash = "";
+async function publishCcCrewJobs() {
+  try {
+    if (!_crewJobsUsers || !_crewJobsJobs) return;
+    const byName = crewJobsByName(_crewJobsJobs, _crewJobsUsers);
+    const hash = JSON.stringify(byName);
+    let cached = ""; try { cached = localStorage.getItem("he_cccrewjobs_hash") || "" } catch {}
+    if (hash === _crewJobsLastHash || hash === cached) { _crewJobsLastHash = hash; return; }
+    const user = await ensureFieldinkAuth();
+    if (!user) return;
+    await setDoc(doc(fieldinkDb, "cccrewjobs", "index"), { byName, at: serverTimestamp() });
+    _crewJobsLastHash = hash;
+    try { localStorage.setItem("he_cccrewjobs_hash", hash) } catch {}
+  } catch (e) {
+    // No _ccDenied here: until Koy pastes the FieldInk rules that open cccrewjobs, this write is
+    // EXPECTED to be refused, and a refusal must not kick an org rejoin on every load.
+    console.warn("[fieldink] crew jobs publish failed (needs the FieldInk rules with cccrewjobs):", e?.message);
+  }
+}
+
 // ── FieldInk HOMERUNS publish (office → field) ───────────────────────────────
 // Publish the job's HOME-RUN LIST (built early, during rough) to field-ink at
 // cchomeruns/<jobId>, so FieldInk shows a "From Command Center" list Koy can draw
@@ -69579,9 +69623,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-08 · App SW version: v752
+**Last manifest update:** 2026-12-08 · App SW version: v753
 ---
 
+- **FieldInk crew links know each person's jobs: Command Center sends who runs, leads or crews each job** · 'built 2026-12-08' · 'SW v753' · 'crewJobsByName' · 'publishCcCrewJobs' · 'cccrewjobs/index' · Koy, 2026-12-08: *"those are not all trevers jobs.... he should have section of just his jobs i thought"*, then *"Build it"*. When the jobs list and the team list are loaded, the app writes field-ink 'cccrewjobs/index' = '{ byName: { "<lower name>": [jobId] } }': a person's live jobs are the ones they run (foreman) or lead, plus their foreman's jobs when the Crew Board puts them under a foreman (same rule as My Day). Job ids and employee names only. Hash-gated, so an unchanged list writes nothing. FieldInk's /crew list (v842) puts these under **My jobs**. **Why it won't lose data:** one extra write to the separate field-ink project's new 'cccrewjobs' doc; no Command Center doc, field, loader or rule changes.
 - **Dashboard Trainings tab: every training in one list, admins add or remove** · 'built 2026-12-08' · 'SW v752' · 'TrainingsTab' · 'src/Trainings.js' · 'settings/trainings' · Koy, 2026-12-08: *"make a new trainings tab i think."* A Trainings section in the dashboard sidebar (admins; hidden from foremen like Claude and Sheets): each training's name, one line on what it's for, who it's for, and its link (opens in a new tab). Starts with six: Builder training, Contractor live link tutorial, GC portal tutorial, Crew markup guide, Admin dashboard tutorial, Foreman dashboard tutorial (claude.ai pages, which open only for whoever Koy shares them with). **+ Add training** (name, line, who, https link) and **Remove** (asks once) save to 'settings/trainings' { list, updated_at, updatedBy }, so new trainings need no update; until the first save the six show. A search box appears past six. Guide dashboard.html. Deploy: hosting ('Deploy-functions: none'). **Why it won't lose data:** one new settings doc; no job, user or function change.
 - **My Day's From Claude section folds, and starts folded** · 'built 2026-12-08' · 'SW v751' · 'MyDayFromClaude' · 'mdc-tog' · Koy, 2026-12-08 (voice): *"can you make it so the Claude section of [My Day] folds and starts folding?"* The header (From Claude, the count, "N jobs · tap to open") is one button that opens and closes the cards; it starts closed every time My Day opens (not remembered). Answering, Show more and the My Day tab count work as before. Guide myday.html. Deploy: hosting only ('Deploy-functions: none'). **Why it won't lose data:** display only; no read, write or rules change.
 - **Clock-in test: office deletes a whole accidental day, job list with search by name or number, change a block's job** · 'built 2026-12-08' · 'SW v748' · 'JobPicker' · 'ClearDay' · 'clearDay' · Koy, 2026-12-08: *"I do need a way to delete time entries from people in case they're just complete accidents, and then I need not search by job number. I need to be able to search by either pulling up a list of all the jobs or searching by job name, not just job number, for the crews clocking in and for me"*. **Picking a job** (tester's card and every block editor): a search box (job name or number, any words) over a scrolling list of every job in the app (number · name, newest number first; archived ones only when searched), with today's Simpro bookings on top, and a typed number not in the app still pickable. **Change job** in the block editor (crew and office): pick another job, then its cost center from Simpro. **Office Delete day** on the Clock-in test card: clears that day's clock on, clock off and every block, asks first, optional why, kept in the day's change log with who and when (the tester can clock on again that day). Delete on a single block was already there. Test 'scripts/clock-test-test.js'. Guide myday.html. Deploy: hosting + 'Deploy-functions: clockMine,clockAdmin'. **Why it won't lose data:** only the test's own server-only day docs change; a deleted day keeps its log; no job, user or Simpro write.
@@ -81964,6 +82009,7 @@ function App() {
       // Delayed off the load like publishCcJobsIndex so anon auth + the org
       // join have settled first, and so it never competes with UI work.
       if (cleaned.length) setTimeout(() => backfillCrewRoster(cleaned), 8000);
+      if (cleaned.length) { _crewJobsUsers = cleaned; setTimeout(() => publishCcCrewJobs(), 9000); }   // v753: FieldInk /crew My jobs
       setUsersLoad("ok");
     }).catch(()=>{ setUsersLoad("error"); }); };
     loadUsersRef.current = loadUsers;
@@ -82534,6 +82580,7 @@ function App() {
           // unchanged job list writes nothing). Delayed off the snapshot so it
           // never competes with the UI work above.
           setTimeout(() => publishCcJobsIndex(loaded), 8000);
+          _crewJobsJobs = loaded; setTimeout(() => publishCcCrewJobs(), 9000);   // v753: who's on which job, for FieldInk's /crew My jobs
 
           // Auto-advance: one-time — if rough complete and finish has no status for 60+ days,
           // set finish to "waiting_date". (It used to feed the "Get Finish Start Date"

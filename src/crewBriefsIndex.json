@@ -1,5 +1,16 @@
 [
  {
+  "v": 753,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE ONLY",
+    "t": "FieldInk now knows who is on each job",
+    "d": "Command Center sends FieldInk the jobs each person runs, leads or crews on (from the job's foreman and lead, and the Crew Board). FieldInk uses it to put each person's own jobs first on their FieldInk"
+   }
+  ]
+ },
+ {
   "v": 752,
   "heads": [
    {
@@ -654,10 +665,5 @@
     "d": "That local copy was never complete. Use Download Backup instead."
    }
   ]
- },
- {
-  "v": 719,
-  "heads": [],
-  "items": []
  }
 ]
