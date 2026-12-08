@@ -385,7 +385,8 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
     // v723 (Koy, Dec 4: quotes "dont seem to have the correct status such as won verbally"): before the first
     // Simpro read nothing is known, so a row says so instead of "Quote out"; after a read, a row whose number Simpro
     // doesn't have (or a row with no number) says it wasn't found. Verbal win / Quote out come only from Simpro.
-    const read = !!(pull && pull.board);
+    // v760: a number added after the last pull (not in its boardNos) hasn't been read yet, so it says so, not "Not found".
+    const read = !!(pull && pull.board) && !(no && Array.isArray(P.boardNos) && !P.boardNos.map(String).includes(no));
     let kind = b && b.kind === "job" ? "signed" : q ? q.kind : !read ? "unread" : "nomatch";
     let convertedJob = null, archNote = "";
     const oc = quoteOutcome(q);
@@ -410,7 +411,8 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
     const start = toDate(u.projectedStart);
     rows.push({
       key: "u" + u.id, src: "board", isQuote: kind !== "signed", u, j: null, no: convertedJob ? String(convertedJob.id) : no, fromQuote: convertedJob ? no : "",
-      name: convertedJob && convertedJob.name ? convertedJob.name : rowTitle(u.name), gc: u.customer || (q && q.gc) || "",
+      // v760: a row typed as just a number ("#2609", Cox) takes its name from Simpro once it's read.
+      name: convertedJob && convertedJob.name ? convertedJob.name : (/^#?\s*\d{3,6}\s*$/.test(String(u.name || "").trim()) && ((q && q.name) || (sj && sj.name))) || rowTitle(u.name), gc: u.customer || (q && q.gc) || "",
       kind, simproStatus: archNote || (q ? q.status : sj ? sj.status : ""), archNote, convert: convertedJob ? { jobNo: String(convertedJob.id), jobName: convertedJob.name || "", quoteNo: no } : null, phase: "rough", statusVal: "", start, confirmed: !!(u.startConfirmed && start),
       hrsLeft: hrs, total: total == null ? null : total, foreman: String(u.foreman || "").trim(), notes: u.notes || "",
       gcRequest: u.gcRequest || null, gcLog: Array.isArray(u.gcLog) ? u.gcLog : [], last: lastTouched(u), gcLast: gcTouched(u), status: statusOf(u, { board: true }),
