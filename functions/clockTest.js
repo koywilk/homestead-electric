@@ -197,6 +197,11 @@ function editBlock(doc, a, nowIso, who) {
   const before = `${b.start}–${b.end || "now"} ${b.kind === "job" ? b.ccName : b.activity}`;
   b.start = start; if (b.end) b.end = end;
   b.pauses = (b.pauses || []).filter(p => ms(p.start) >= A && (!p.end || ms(p.end) <= Z));
+  if (a.jobNo && b.kind === "job" && String(a.jobNo) !== String(b.jobNo)) {
+    if (!/^\d{1,8}$/.test(String(a.jobNo))) return { refused: "Pick a job." };
+    if (!a.ccName) return { refused: "Pick a cost center for the new job." };
+    b.jobNo = clean(a.jobNo, 12); b.jobName = clean(a.jobName, 120);
+  }
   if (a.ccName && b.kind === "job") { b.ccName = clean(a.ccName, 120); b.ccId = Number(a.ccId) || 0; b.ccSectionId = Number(a.ccSectionId) || 0; }
   b.edited = { by: clean(who.name, 80), at: nowIso, ...(who.admin ? { office: true } : {}) };
   doc.log = (doc.log || []).concat([{ at: nowIso, what: `edit block (was ${before})`, by: clean(who.name, 80), ...(a.why ? { note: cleanNote(a.why) } : {}) }]).slice(-200);
@@ -229,6 +234,13 @@ function applyOffice(doc0, action, args, nowIso, who) {
     doc.blocks = doc.blocks.filter(x => x.id !== a.id);
     doc.log = (doc.log || []).concat([{ at: nowIso, what: `office deleted ${b.start}–${b.end || "now"}`, by: clean(who.name, 80), ...(a.why ? { note: cleanNote(a.why) } : {}) }]).slice(-200);
     doc.officeEdited = { by: clean(who.name, 80), at: nowIso };
+    return { doc };
+  }
+  if (action === "clearDay") {   // Koy: "a way to delete time entries from people in case they're just complete accidents"
+    const n = (doc.blocks || []).length;
+    doc.log = (doc.log || []).concat([{ at: nowIso, what: `office deleted the day (clock on ${doc.clockOn || "none"}, clock off ${doc.clockOff || "none"}, ${n} block${n === 1 ? "" : "s"})`, by: clean(who.name, 80), ...(a.why ? { note: cleanNote(a.why) } : {}) }]).slice(-200);
+    doc.clockOn = ""; doc.clockOff = ""; doc.blocks = [];
+    doc.officeEdited = { by: clean(who.name, 80), at: nowIso, cleared: true };
     return { doc };
   }
   return { refused: "Unknown action." };

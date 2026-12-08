@@ -1,5 +1,21 @@
 [
  {
+  "v": 748,
+  "heads": [
+   {
+    "h": "CHANGED",
+    "first": "**Clock in test: find your job by name.** Picking a job now shows today's booked jobs on top, then every job, with a search box for the job name or number. Only testers see Clock in."
+   }
+  ],
+  "items": [
+   {
+    "h": "CHANGED",
+    "t": "Clock in test: find your job by name",
+    "d": "Picking a job now shows today's booked jobs on top, then every job, with a search box for the job name or number. Only testers see Clock in."
+   }
+  ]
+ },
+ {
   "v": 747,
   "heads": [
    {
@@ -616,22 +632,6 @@
     "h": "FIXES",
     "t": "Shop pick list: a line listed twice now ticks on its own",
     "d": "A PO with the same line more than once (like three \"118ft 10-2 cut\" lines) used to tick all of them at once. Each one is its own tap now. Ticks you already made still show the same."
-   }
-  ]
- },
- {
-  "v": 714,
-  "heads": [],
-  "items": [
-   {
-    "h": "DASHBOARD",
-    "t": "New: the Jobs table is sorted by the closest date",
-    "d": "The job with the soonest start, inspection or return trip is at the top. Jobs with no date sit at the bottom."
-   },
-   {
-    "h": "DASHBOARD",
-    "t": "New: Sort by",
-    "d": "Under the search box, pick Foreman, Job number, Stage, Margin % (lowest first) or Hours vs bid (most over first). Margin and hours show under each job while picked."
    }
   ]
  }

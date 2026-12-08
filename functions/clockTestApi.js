@@ -100,7 +100,7 @@ module.exports = function clockTestApi(deps) {
     const monday = CT.isDay(data && data.monday) ? CT.mondayOf(data.monday) : CT.mondayOf(today);
     const users = await getUsers();
     if (action === "costCenters") return ccsOf(data && data.jobNo);
-    if (["setClock", "editBlock", "deleteBlock"].includes(action)) {
+    if (["setClock", "editBlock", "deleteBlock", "clearDay"].includes(action)) {
       const uid = String((data && data.person) || "");   // not data.uid: that is the caller (memberCallable)
       const day = String((data && data.day) || "");
       if (!CT.okUid(uid) || !CT.isDay(day)) throw fail("invalid-argument", "Bad person or day.");

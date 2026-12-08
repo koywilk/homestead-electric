@@ -154,6 +154,21 @@ t("edits: crew fixes job blocks inside the day, only the office moves clock on /
   assert.strictEqual(CT.denverIso("2026-07-08", "07:30"), "2026-07-08T13:30:00.000Z");   // summer time
 });
 
+t("office deletes a whole day; a block can move to another job", () => {
+  const d = run(CT.blankDay("u1", "K", "2026-12-08"), [["14:00", "clockOn"], ["14:10", "start", job], ["20:00", "stop"], ["23:30", "clockOff", { anyway: true }]]);
+  d.day = "2026-12-08";
+  const who = { name: "Koy Wilkinson" };
+  const c = CT.applyOffice(d, "clearDay", { why: "tapped by accident" }, at("23:40"), who).doc;
+  assert.strictEqual(c.clockOn, ""); assert.strictEqual(c.clockOff, ""); assert.strictEqual(c.blocks.length, 0);
+  assert.ok(c.officeEdited.cleared);
+  assert.ok(/deleted the day/.test(c.log.slice(-1)[0].what) && c.log.slice(-1)[0].note === "tapped by accident");
+  assert.strictEqual(CT.summary(c, at("23:50")).state, "off");
+  const id = d.blocks[0].id;
+  assert.ok(/cost center/.test(CT.apply(d, "editBlock", { id, jobNo: "1481" }, at("23:40"), newId).refused));
+  const mv = CT.apply(d, "editBlock", { id, jobNo: "1481", jobName: "Tuhaye Lot 10", ccName: "Rough In", ccId: 5 }, at("23:40"), newId);
+  assert.strictEqual(mv.doc.blocks[0].jobNo, "1481"); assert.strictEqual(mv.doc.blocks[0].jobName, "Tuhaye Lot 10");
+});
+
 // The callables, start to finish, with a fake Firestore, fake Simpro and fake PIN checks.
 async function apiChecks() {
   const store = new Map();
@@ -207,6 +222,8 @@ async function apiChecks() {
   assert.ok(fixed.people[0].days.find(x => x.day === day).officeEdited);
   assert.ok(!(await api.clockAdmin({ uid: "koy", action: "setClock", person: "u_1773780761778", day: "2026-01-01", which: "clockOn", time: "07:00" })).ok);   // no day there
   await assert.rejects(() => api.clockAdmin({ uid: "u_1773780761778", action: "setClock", person: "u_1773780761778", day, which: "clockOn", time: "05:00" }), /office/);
+  const cleared = await api.clockAdmin({ uid: "koy", action: "clearDay", person: "u_1773780761778", day, why: "accident" });
+  assert.ok(cleared.ok && cleared.people[0].days.find(x => x.day === day).officeEdited.cleared);
   const ccs = await api.clockAdmin({ uid: "koy", action: "costCenters", jobNo: "1443" });
   assert.strictEqual(ccs.costCenters.length, 1);
   assert.ok(simproCalls.every(c => c.startsWith("GET ")), "Simpro is only read");

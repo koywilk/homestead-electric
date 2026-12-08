@@ -24,22 +24,26 @@ const hhmm = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : new Intl
 const inp = { fontFamily: "inherit", fontSize: 16, minHeight: 44, borderRadius: 10, border: "1px solid #CDD3DB", padding: "0 10px", background: "#fff", color: "#1B1F24", width: "100%", boxSizing: "border-box" };
 
 // One block's (or one clock time's) editor. kind "block" | "clockOn" | "clockOff"; loadCcs(jobNo) → promise of cost centers.
-function BlockEditor({ kind, block, at, office, busy, onSave, onDelete, onCancel, loadCcs }) {
+function BlockEditor({ kind, block, at, office, busy, onSave, onDelete, onCancel, loadCcs, jobs = [] }) {
   const [a, setA] = useState(kind === "block" ? hhmm(block.start) : hhmm(at));
   const [z, setZ] = useState(kind === "block" && block.end ? hhmm(block.end) : "");
   const [ccs, setCcs] = useState(null);
   const [cc, setCc] = useState("");
   const [why, setWhy] = useState("");
+  const [job, setJob] = useState(kind === "block" ? { no: block.jobNo, name: block.jobName || "" } : null);
+  const [pickJob, setPickJob] = useState(false);
+  const moved = !!(job && block && job.no !== block.jobNo);
   useEffect(() => {
-    if (kind !== "block" || block.kind !== "job" || !loadCcs) return;
+    if (kind !== "block" || block.kind !== "job" || !loadCcs || !job) return;
     let live = true;
-    loadCcs(block.jobNo).then(list => { if (!live) return; setCcs(list || []); const hit = (list || []).find(c => c.id === block.ccId) || (list || []).find(c => c.name === block.ccName); setCc(hit ? `${hit.sectionId}:${hit.id}` : ""); }, () => { if (live) setCcs([]); });
+    setCcs(null);
+    loadCcs(job.no).then(list => { if (!live) return; setCcs(list || []); const hit = moved ? ((list || []).length === 1 ? list[0] : null) : ((list || []).find(c => c.id === block.ccId) || (list || []).find(c => c.name === block.ccName)); setCc(hit ? `${hit.sectionId}:${hit.id}` : ""); }, () => { if (live) setCcs([]); });
     return () => { live = false; };
-  }, []);
+  }, [job && job.no]);
   const save = () => {
     if (kind !== "block") return onSave({ time: a, why });
     const c = ccs && ccs.find(x => `${x.sectionId}:${x.id}` === cc);
-    onSave({ start: a, ...(block.end ? { end: z } : {}), ...(c ? { ccId: c.id, ccSectionId: c.sectionId, ccName: c.name } : {}), why });
+    onSave({ start: a, ...(block.end ? { end: z } : {}), ...(moved ? { jobNo: job.no, jobName: job.name } : {}), ...(c ? { ccId: c.id, ccSectionId: c.sectionId, ccName: c.name } : {}), why });
   };
   return (
     <div style={{ border: `1px solid ${K.softLine}`, background: K.soft, borderRadius: 12, padding: 12, display: "grid", gap: 8, margin: "6px 0" }}>
@@ -47,16 +51,57 @@ function BlockEditor({ kind, block, at, office, busy, onSave, onDelete, onCancel
         <label style={{ display: "grid", gap: 4, fontSize: 13, color: K.dim }}>Start<input type="time" value={a} onChange={e => setA(e.target.value)} style={inp} /></label>
         <label style={{ display: "grid", gap: 4, fontSize: 13, color: K.dim }}>End{block.end ? <input type="time" value={z} onChange={e => setZ(e.target.value)} style={inp} /> : <span style={{ ...inp, display: "flex", alignItems: "center", color: K.dim }}>Running</span>}</label>
       </div> : <label style={{ display: "grid", gap: 4, fontSize: 13, color: K.dim }}>{kind === "clockOn" ? "Clock on" : "Clock off (empty = still clocked on)"}<input type="time" value={a} onChange={e => setA(e.target.value)} style={inp} /></label>}
+      {kind === "block" && block.kind === "job" ? <div style={{ display: "grid", gap: 4, fontSize: 13, color: K.dim }}>Job
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}><b style={{ flex: 1, minWidth: 0, fontSize: 15, color: K.ink }}>{job.no}{job.name ? ` · ${job.name}` : ""}</b>
+          <button type="button" style={{ ...btn(), minHeight: 40, fontSize: 13.5 }} onClick={() => setPickJob(v => !v)}>{pickJob ? "Close" : "Change job"}</button></div>
+        {pickJob ? <JobPicker jobs={jobs} busy={busy} onPick={(no, name) => { setJob({ no, name }); setPickJob(false); }} /> : null}
+      </div> : null}
       {kind === "block" && block.kind === "job" ? <label style={{ display: "grid", gap: 4, fontSize: 13, color: K.dim }}>Cost center
         {ccs === null ? <span style={{ fontSize: 14 }}>Getting cost centers…</span> : <select value={cc} onChange={e => setCc(e.target.value)} style={inp}>
-          <option value="">{block.ccName} (keep)</option>
+          <option value="">{moved ? "Pick one" : `${block.ccName} (keep)`}</option>
           {ccs.map(c => <option key={`${c.sectionId}:${c.id}`} value={`${c.sectionId}:${c.id}`}>{c.name}{c.sectionName && !/^\s*base\s*$/i.test(c.sectionName) ? ` (${c.sectionName})` : ""}</option>)}
         </select>}</label> : null}
       {office ? <label style={{ display: "grid", gap: 4, fontSize: 13, color: K.dim }}>Why (optional, saved with the change)<input value={why} onChange={e => setWhy(e.target.value)} style={inp} /></label> : null}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button type="button" style={{ ...btn(), minHeight: 44, fontSize: 14 }} onClick={onCancel}>Cancel</button>
         {onDelete ? <button type="button" style={{ ...btn(), minHeight: 44, fontSize: 14, color: K.red }} disabled={busy} onClick={() => onDelete(why)}>Delete</button> : null}
-        <button type="button" style={{ ...btn("primary"), minHeight: 44, fontSize: 14, flex: 1 }} disabled={busy || (kind === "clockOn" && !a)} onClick={save}>{busy ? "Saving…" : "Save"}</button>
+        <button type="button" style={{ ...btn("primary"), minHeight: 44, fontSize: 14, flex: 1 }} disabled={busy || (kind === "clockOn" && !a) || (moved && !cc)} onClick={save}>{busy ? "Saving…" : "Save"}</button>
+      </div>
+    </div>
+  );
+}
+
+// Every job, number and name, with a search box (Koy: "search by either pulling up a list of all the jobs or searching by
+// job name, not just job number"). top = today's scheduled jobs, listed first. onPick(jobNo, jobName).
+function JobPicker({ jobs = [], top = [], onPick, busy }) {
+  const [q, setQ] = useState("");
+  const all = useMemo(() => {
+    const seen = new Set(), out = [];
+    (jobs || []).forEach(j => { const n = jobNoOf(j); if (!n || seen.has(n) || j.type === "quote" || j.deleted) return; seen.add(n); out.push({ no: n, name: String(j.name || ""), archived: !!(j.archived || j.archivedAt) }); });
+    return out.sort((a, b) => (a.archived - b.archived) || (Number(b.no) - Number(a.no)));
+  }, [jobs]);
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = all.filter(j => words.every(w => j.no.includes(w) || j.name.toLowerCase().includes(w)));
+  const topNos = new Set((top || []).map(t => String(t.no)));
+  const list = words.length ? hits : hits.filter(j => !topNos.has(j.no) && !j.archived);
+  const typedNo = /^\d{1,8}$/.test(q.trim()) && !all.some(j => j.no === q.trim()) ? q.trim() : "";
+  const row = (j, extra) => <button key={j.no + (extra ? "t" : "")} type="button" disabled={busy} onClick={() => onPick(j.no, j.name)}
+    style={{ display: "flex", gap: 10, alignItems: "center", width: "100%", textAlign: "left", background: "#fff", border: "none", borderBottom: `1px solid ${K.line}`, padding: "10px 12px", minHeight: 48, cursor: "pointer", fontFamily: "inherit", color: K.ink, fontSize: 15 }}>
+    {extra ? <span style={{ width: 70, flex: "none", fontWeight: 800, color: K.navy, fontSize: 14, lineHeight: 1.2 }}>{extra}</span> : null}
+    <span style={{ flex: 1, minWidth: 0 }}><b>{j.no}</b>{j.name ? ` · ${j.name}` : ""}{j.archived ? <span style={{ color: K.dim }}> · archived</span> : null}</span>
+    <span style={{ color: K.blue, fontWeight: 700, fontSize: 13 }}>Pick ›</span></button>;
+  return (
+    <div style={{ display: "grid", gap: 8 }}>
+      <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search job name or number" aria-label="Search job name or number" style={inp} />
+      <div style={{ border: `1px solid ${K.line}`, borderRadius: 12, overflow: "hidden" }}>
+        {!words.length && (top || []).length ? <div style={{ background: K.bg, fontSize: 12.5, fontWeight: 700, color: K.dim, padding: "6px 12px" }}>Booked for you today</div> : null}
+        {!words.length ? (top || []).map(t => row({ no: String(t.no), name: t.name || "" }, t.when)) : null}
+        <div style={{ background: K.bg, fontSize: 12.5, fontWeight: 700, color: K.dim, padding: "6px 12px" }}>{words.length ? `${hits.length} job${hits.length === 1 ? "" : "s"} found` : "All jobs"}</div>
+        <div style={{ maxHeight: 280, overflowY: "auto" }}>
+          {list.slice(0, 200).map(j => row(j))}
+          {typedNo ? row({ no: typedNo, name: "" }) : null}
+          {!list.length && !typedNo ? <div style={{ padding: "10px 12px", fontSize: 14, color: K.dim }}>No job matches. Try part of the name, or the number.</div> : null}
+        </div>
       </div>
     </div>
   );
@@ -79,7 +124,6 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [pick, setPick] = useState(null);      // { jobNo, jobName, ccs: null|[...], ccKey }
-  const [other, setOther] = useState("");
   const [stopNote, setStopNote] = useState(null);
   const [gaps, setGaps] = useState(null);
   const [fill, setFill] = useState("");
@@ -110,7 +154,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
       if (d && d.gaps && d.gaps.length && !d.ok) { setGaps(d.gaps); return d; }
       if (!d || !d.ok) { setErr((d && d.err) || "That didn't save. Try again."); return d; }
       setSt(s => ({ ...(s || {}), today: d.today || (s && s.today), week: d.week || (s && s.week) }));
-      if (action !== "costCenters") { setPick(null); setStopNote(null); setGaps(null); setOther(""); setEditId(""); }
+      if (action !== "costCenters") { setPick(null); setStopNote(null); setGaps(null); setEditId(""); }
       if (["stop", "clockOff", "undoClockOff", "deleteBlock"].includes(action)) load();
       return d;
     } catch (e) { setErr((e && e.message) || "That didn't save. Try again."); return null; }
@@ -187,18 +231,10 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
     body = <div style={{ display: "grid", gap: 10 }}>
       <div style={{ fontSize: 14, color: K.blue, fontWeight: 700 }}>Clocked on at {tm(t.clockOn)}. Pick your job.</div>
       {pick ? pickBody : <>
-        {st.booked == null ? <span style={{ fontSize: 13.5, color: K.dim }}>Couldn't read today's schedule from Simpro. Type the job number below.</span>
-          : !booked.length ? <span style={{ fontSize: 13.5, color: K.dim }}>Nothing booked for you in Simpro today. Type the job number below.</span> : null}
-        {booked.map(b => <button key={`${b.jobNo}-${b.ccId}`} type="button" onClick={() => choose(b.jobNo, nameOf[b.jobNo] || "", b.ccId)} disabled={!!busy}
-          style={{ display: "flex", gap: 12, alignItems: "center", textAlign: "left", background: "#fff", border: `1px solid ${K.line}`, borderRadius: 12, padding: "10px 12px", cursor: "pointer", fontFamily: "inherit", color: K.ink }}>
-          <span style={{ width: 70, flex: "none", fontWeight: 800, color: K.navy, fontSize: 15, lineHeight: 1.2 }}>{clock12(b.start)}<br /><span style={{ fontSize: 12, fontWeight: 500, color: K.dim }}>to {clock12(b.end)}</span></span>
-          <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 15 }}>{b.jobNo}{nameOf[b.jobNo] ? ` · ${nameOf[b.jobNo]}` : ""}</b><br /><span style={{ fontSize: 13, color: K.blue, fontWeight: 700 }}>Start work ›</span></span>
-        </button>)}
-        <div style={{ display: "flex", gap: 8 }}>
-          <input value={other} onChange={e => setOther(e.target.value.replace(/\D/g, "").slice(0, 8))} inputMode="numeric" placeholder="Other job number" aria-label="Other job number"
-            style={{ flex: 1, minWidth: 0, fontFamily: "inherit", fontSize: 16, minHeight: 46, borderRadius: 10, border: "1px solid #CDD3DB", padding: "0 10px" }} />
-          <button type="button" style={btn("blue")} disabled={!other || !!busy} onClick={() => choose(other, nameOf[other] || "", 0)}>Pick</button>
-        </div>
+        {st.booked == null ? <span style={{ fontSize: 13.5, color: K.dim }}>Couldn't read today's schedule from Simpro. Find your job below.</span>
+          : !booked.length ? <span style={{ fontSize: 13.5, color: K.dim }}>Nothing booked for you in Simpro today. Find your job below.</span> : null}
+        <JobPicker jobs={jobs} busy={!!busy} top={booked.map(b => ({ no: b.jobNo, name: nameOf[b.jobNo] || "", when: `${clock12(b.start)}`, ccId: b.ccId }))}
+          onPick={(no, name) => { const b = booked.find(x => x.jobNo === no); choose(no, name || nameOf[no] || "", b ? b.ccId : 0); }} />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 8 }}>
           {(st.activities || ["Shop", "Store run", "Training", "Meeting"]).map(a => <button key={a} type="button" style={{ ...btn(), minHeight: 44, fontSize: 14, background: K.bg }} disabled={!!busy} onClick={() => act("start", { activity: a })}>{a}</button>)}
         </div>
@@ -230,7 +266,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
       {body}
       {err ? <div role="alert" style={{ color: K.red, fontSize: 14, marginTop: 8 }}>{err}</div> : null}
       {done.length ? <div style={{ marginTop: 12, borderTop: `1px solid ${K.line}` }}>
-        {done.map(b => editId === b.id ? <BlockEditor key={b.id} kind="block" block={b} busy={!!busy} loadCcs={loadCcs} onCancel={() => setEditId("")}
+        {done.map(b => editId === b.id ? <BlockEditor key={b.id} kind="block" block={b} jobs={jobs} busy={!!busy} loadCcs={loadCcs} onCancel={() => setEditId("")}
             onSave={(v) => act("editBlock", { id: b.id, ...v })} /> : <div key={b.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "6px 0", borderBottom: `1px solid ${K.line}`, fontSize: 14 }}>
           <span style={{ flex: "none", width: 118, whiteSpace: "nowrap", color: K.dim }}>{tm(b.start)} – {tm(b.end)}</span>
           <span style={{ flex: 1, minWidth: 0 }}>{label(b)}{b.kind === "job" ? <span style={{ color: K.dim }}> · {b.ccName}</span> : null}{b.lunchMinutes ? <span style={{ color: K.dim }}> · {b.lunchMinutes}m lunch</span> : null}{b.edited ? <span style={{ color: K.dim }}> · edited{b.edited.office ? ` by ${b.edited.by}` : ""}</span> : null}</span>
@@ -253,8 +289,18 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
   );
 }
 
+function ClearDay({ busy, onCancel, onClear }) {
+  const [why, setWhy] = useState("");
+  return <div style={{ border: `1px solid ${K.line}`, background: "#FBE9E8", borderRadius: 12, padding: 12, display: "grid", gap: 8, margin: "6px 0" }}>
+    <b style={{ fontSize: 14 }}>Delete this whole day? Clock on, clock off and every job come off. The change log stays.</b>
+    <label style={{ display: "grid", gap: 4, fontSize: 13, color: K.dim }}>Why (optional)<input value={why} onChange={e => setWhy(e.target.value)} style={inp} /></label>
+    <div style={{ display: "flex", gap: 8 }}><button type="button" style={{ ...btn(), minHeight: 44, fontSize: 14 }} onClick={onCancel}>Cancel</button>
+      <button type="button" style={{ ...btn("primary"), background: K.red, minHeight: 44, fontSize: 14, flex: 1 }} disabled={busy} onClick={() => onClear(why)}>{busy ? "Deleting…" : "Delete day"}</button></div>
+  </div>;
+}
+
 // ── The office's view (Koy, Justin) ──────────────────────────────────────────
-export function ClockInAdmin({ identity, call }) {
+export function ClockInAdmin({ identity, call, jobs = [] }) {
   const [open, setOpen] = useState(false);
   const [d, setD] = useState(null);
   const [monday, setMonday] = useState("");
@@ -294,15 +340,17 @@ export function ClockInAdmin({ identity, call }) {
               <b style={{ fontSize: 15 }}>{p.name}</b>
               <span style={{ fontSize: 14 }}><b>{hrs(p.week.totalMinutes)} h</b>{p.week.overtimeMinutes ? <span style={{ color: K.blue }}> · {hrs(p.week.overtimeMinutes)} h past 40 at 1.5x</span> : null}</span>
             </div>
-            {p.days.filter(x => x.clockOn).map(x => { const k = (w) => `${p.uid}|${x.day}|${w}`; return <div key={x.day} style={{ marginTop: 8 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 700 }}>{wd(x.day)} {md(x.day)} · {hm(x.workedMinutes)} on jobs{x.lunchMinutes ? `, ${x.lunchMinutes}m lunch` : ""}</div>
+            {p.days.filter(x => x.clockOn || (x.officeEdited && x.officeEdited.cleared) || (x.blocks || []).length).map(x => { const k = (w) => `${p.uid}|${x.day}|${w}`; return <div key={x.day} style={{ marginTop: 8 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 700, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>{wd(x.day)} {md(x.day)} · {x.clockOn || x.blocks.length ? `${hm(x.workedMinutes)} on jobs${x.lunchMinutes ? `, ${x.lunchMinutes}m lunch` : ""}` : `deleted by ${x.officeEdited.by}`}
+                {x.clockOn || x.blocks.length ? <button type="button" style={{ ...lnk, color: K.red }} onClick={() => setEd(ed === k("clear") ? "" : k("clear"))}>Delete day</button> : null}</div>
+              {ed === k("clear") ? <ClearDay busy={busy} onCancel={() => setEd("")} onClear={(why) => edit({ action: "clearDay", person: p.uid, day: x.day, why })} /> : null}
               <div style={{ fontSize: 13.5, paddingLeft: 10, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
                 On {tm(x.clockOn)}<button type="button" style={lnk} onClick={() => setEd(k("clockOn"))}>Edit</button>
                 · {x.clockOff ? `Off ${tm(x.clockOff)}` : "Still clocked on"}<button type="button" style={lnk} onClick={() => setEd(k("clockOff"))}>Edit</button>
               </div>
               {ed === k("clockOn") || ed === k("clockOff") ? <BlockEditor kind={ed.endsWith("clockOn") ? "clockOn" : "clockOff"} at={ed.endsWith("clockOn") ? x.clockOn : x.clockOff} office busy={busy} onCancel={() => setEd("")}
                 onSave={(v) => edit({ action: "setClock", person: p.uid, day: x.day, which: ed.endsWith("clockOn") ? "clockOn" : "clockOff", ...v })} /> : null}
-              {x.blocks.map(b => ed === k(b.id) ? <BlockEditor key={b.id} kind="block" block={b} office busy={busy} loadCcs={loadCcs} onCancel={() => setEd("")}
+              {x.blocks.map(b => ed === k(b.id) ? <BlockEditor key={b.id} kind="block" block={b} jobs={jobs} office busy={busy} loadCcs={loadCcs} onCancel={() => setEd("")}
                   onSave={(v) => edit({ action: "editBlock", person: p.uid, day: x.day, id: b.id, ...v })} onDelete={(why) => edit({ action: "deleteBlock", person: p.uid, day: x.day, id: b.id, why })} />
                 : <div key={b.id} style={{ fontSize: 13.5, color: K.ink, paddingLeft: 10 }}>
                 {tm(b.start)} – {b.end ? tm(b.end) : "now"} · {label(b)}{b.kind === "job" ? ` · ${b.ccName}` : ""} · {hm(b.minutes)}{b.filled ? " (filled at clock off)" : ""}{b.edited ? ` (edited by ${b.edited.by})` : ""}
