@@ -1,0 +1,30 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Builder emails mock-up</title>
+<meta name="claude:search" content="A mock-up of the three emails a builder gets from the Homestead Electric contractor portal: the welcome email, the weekday morning update and an instant alert. Each is shown inside a phone-sized frame with its inbox line above it, using sample job data.">
+<style>
+/* VOICE: plain, like a phone inbox. IDEA: three phones side by side, each opened to one email.
+   PICTURE: the emails themselves. COLOUR and TYPE: white ground, Homestead blue #3B5BA5, Inter.
+   LAYOUT: title, one line, then three phone frames that wrap on narrow screens. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f9,#111418);--ink:light-dark(#1b2330,#e9edf3);--mut:light-dark(#5e6670,#9aa3ae);--card:light-dark(#fff,#1b2027);--line:light-dark(#e1e5ea,#2a313a);--blue:#3B5BA5}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(4vw,14px)}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.08;margin:0 0 8px;text-wrap:balance}
+.sub{color:var(--mut);margin:0 0 6px;max-width:70ch}
+.note{font-size:13px;color:var(--mut);margin:0 0 22px}
+.row{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.phone{width:min(390px,100%);background:#0d1014;border-radius:42px;padding:12px;box-shadow:0 18px 40px rgba(10,20,40,.18)}
+.scr{background:#fff;border-radius:32px;overflow:hidden}
+.when{font-size:13px;font-weight:700;color:var(--blue);margin:0 0 8px}
+.inbox{padding:14px 16px 10px;border-bottom:1px solid #e6e9ee;font-family:system-ui,-apple-system,sans-serif;color:#1b2330}
+.from{display:flex;justify-content:space-between;font-weight:700;font-size:15px}.from span{font-weight:400;color:#8a93a3;font-size:13px}
+.subj{font-size:14.5px;font-weight:600;margin-top:2px}.prev{font-size:13px;color:#6b7380;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+iframe{display:block;width:100%;height:820px;border:0;background:#f2f3f6}
+.col{width:min(390px,100%)}
+</style></head><body>
+<div class="band">
+<h1>What builders will see in their inbox</h1>
+<p class="sub">Redesigned: Homestead &times; builder logos on top, the one number that matters with a big Open your portal button, every job as a card with progress bars, a new portal tip each morning, and a 3-step how-to in the welcome email. Built from the real email code, so this is what builders will get.</p>
+<p class="note">Sample data: Robison Build Co with three made-up jobs. Nothing here was sent. Scroll inside each phone.</p>
+<div class="row"><div class="col"><p class="when">Once, when you turn email on for a builder</p><div class="phone"><div class="scr"><div class="inbox"><div class="from">Homestead Electric <span>6:30 AM</span></div><div class="subj">Robison Build Co × Homestead Electric — your job portal</div><div class="prev">Every job we're wiring for you, live, in one place.</div></div><iframe src="welcome.html" title="Robison Build Co × Homestead Electric — your job portal" loading="lazy"></iframe></div></div></div><div class="col"><p class="when">Every weekday morning, about 6:30</p><div class="phone"><div class="scr"><div class="inbox"><div class="from">Homestead Electric <span>6:30 AM</span></div><div class="subj">Robison Build Co — 3 things need you</div><div class="prev">3 jobs moving with Homestead Electric · 3 new since your last email</div></div><iframe src="daily.html" title="Robison Build Co — 3 things need you" loading="lazy"></iframe></div></div></div><div class="col"><p class="when">Right away, when something happens on a job</p><div class="phone"><div class="scr"><div class="inbox"><div class="from">Homestead Electric <span>6:30 AM</span></div><div class="subj">Rose Residence - Lot 12 — inspection passed ✓</div><div class="prev">Rough inspection passed ✓</div></div><iframe src="instant.html" title="Rose Residence - Lot 12 — inspection passed ✓" loading="lazy"></iframe></div></div></div></div></div></body></html>
