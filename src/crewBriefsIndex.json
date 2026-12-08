@@ -1,5 +1,21 @@
 [
  {
+  "v": 742,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**\"How it works\" on the GC portal.** GCs now have a How it works button on their portal (and a link at the bottom). It opens a short picture guide: adding it to their phone, the front page boxes, a jo"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "\"How it works\" on the GC portal",
+    "d": "GCs now have a How it works button on their portal (and a link at the bottom). It opens a short picture guide: adding it to their phone, the front page boxes, a job card, suggesting a date, answering "
+   }
+  ]
+ },
+ {
   "v": 741,
   "heads": [
    {
@@ -578,17 +594,6 @@
     "h": "PHONES",
     "t": "Fixed: the blue + Meeting button was covering things on phones",
     "d": "It sat on top of notes while you typed and over the bottom of lists. Now it hides while you type and while you scroll down, and comes back when you scroll up a little or stop typing."
-   }
-  ]
- },
- {
-  "v": 707,
-  "heads": [],
-  "items": [
-   {
-    "h": "SHARE LINKS (QUESTIONS, PUNCH, JOB NOTES)",
-    "t": "Fixed: a good share link could show \"not available\" on someone's phone",
-    "d": "A GC super opened a questions link and got \"This questions form is not available.\" even though the link was fine. Now the page checks with the server before it ever says that. If the phone has bad sig"
    }
   ]
  }
