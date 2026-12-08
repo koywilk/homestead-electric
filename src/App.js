@@ -69393,7 +69393,7 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 **Last manifest update:** 2026-12-07 · App SW version: v737
 ---
 
-- **GC portal ready for contractors: jobs matched by Simpro customer, plain words, GC requests on the job page and My Day** · 'in-flight 2026-12-07' · 'SW v737' · 'gcInboxRespond' · 'gc_inbox' · 'gcPortalRefreshCustomers' · 'simproCustomerIds' · '_gcNeedsOf' · 'GCRequestCard' · Koy, 2026-12-07 (voice, app-building), after a full review (https://claude.ai/artifact/NH1JS7dwSnBtmV7Y8auHc6): *"I just want it to be like actually usable and functioning correctly so that I can start using it with contractors."* Decided item by item. **Matching:** a link lists Simpro customers ('simproCustomerIds'); a job joins when its Simpro job's customer is on the list (function-only map 'gc_config/customerMap', built weekdays 6:40 by 'gcPortalCustomerMapDaily' from Simpro '/jobs/{no}', never writes jobs); jobs with no Simpro number or links with no customers still match by name; include/exclude unchanged. Office picks customers on each link card (Simpro customers editor, suggested from today's name matches). **Portal (projection v5):** real last-change date (envelope 'updated_at', hash ignores it), change orders as done / approved / waiting on your OK (unsent and internal ones hidden), no crew names on the QC walk, 'completedAt' folds jobs into Past jobs 30 days after finishing, plain words for every status code, "We're waiting on" replaces "Waiting on you", one needs count (no double return trips), other parties' questions stay visible as "Waiting on <who>" but aren't counted as the GC's (Koy: GCs see them to chase answers), "Sent, we'll confirm" / "Confirmed" / "Homestead: <reply>" from 'link.requestStatuses', Back and Escape close a job, 320px phones fit, YYYY-MM-DD dates read local, blue accent presets only, one "Built by Homestead Electric." line. **Requests:** the Contractors tab inbox is retired. Each request lands in 'gc_inbox' (crew-readable copy, no token) and shows on the job's Open Items tab ("From the GC") and My Day ("From GCs"). Everyone can read; only that job's foreman / lead and admins / managers get Accept, Reply, Dismiss ('gcInboxRespond', live PIN). Accepting a date sets the date only, never a status: finish projected start, Matterport date, or a return trip's 'gcRequestedDate' (trip not marked scheduled; GC sees "Date requested"). Push goes to the job's foreman, lead and admins. **Email:** 'settings/gcMailHealth' written by the 8 PM digest; the dashboard warns when it hasn't run in 30 hours or a send failed. Test mode (soak) untouched: nothing goes to contractors. Guides: gcportal, openitems, myday. Gates: gcportal-test, gcnotify-test. **Why it won't lose data:** no job field is renamed or removed; job writes are only the same per-field patches the old inbox made, minus every status write; new server writes go to new docs ('gc_config/customerMap', 'gc_inbox', 'settings/gcMailHealth') and link fields; the mirror is derived and rebuilds itself on the version bump.
+- **GC portal ready for contractors: jobs matched by Simpro customer, plain words, GC requests on the job page and My Day** · 'in-flight 2026-12-07' · 'SW v737' · 'gcInboxRespond' · 'gc_inbox' · 'gcPortalRefreshCustomers' · 'simproCustomerIds' · '_gcNeedsOf' · 'GCRequestCard' · Koy, 2026-12-07 (voice, app-building), after a full review (https://claude.ai/artifact/NH1JS7dwSnBtmV7Y8auHc6): *"I just want it to be like actually usable and functioning correctly so that I can start using it with contractors."* Decided item by item. **Matching:** a link lists Simpro customers ('simproCustomerIds'); a job joins when its Simpro job's customer is on the list (function-only map 'gc_config/customerMap', built weekdays 6:40 by 'gcPortalCustomerMapDaily' from Simpro '/jobs/{no}', never writes jobs); jobs with no Simpro number or links with no customers still match by name; include/exclude unchanged. Office picks customers on each link card (Simpro customers editor, suggested from today's name matches). **Portal (projection v5):** real last-change date (envelope 'updated_at', hash ignores it), change orders as done / approved / waiting on your OK (unsent and internal ones hidden), no crew names on the QC walk, 'completedAt' folds jobs into Past jobs 30 days after finishing, plain words for every status code, "We're waiting on" replaces "Waiting on you", one needs count (no double return trips), other parties' questions stay visible as "Waiting on <who>" but aren't counted as the GC's (Koy: GCs see them to chase answers), "Sent, we'll confirm" / "Confirmed" / "Homestead: <reply>" from 'link.requestStatuses', Back and Escape close a job, 320px phones fit, one-tap Links row on each job card and detail (Live plan, Plans folder, Matterport; '_gcQuickLinks'), home-screen name reads "Homestead × <GC>" (was H×R; Homestead longhorn icon),  YYYY-MM-DD dates read local, blue accent presets only, one "Built by Homestead Electric." line. **Requests:** the Contractors tab inbox is retired. Each request lands in 'gc_inbox' (crew-readable copy, no token) and shows on the job's Open Items tab ("From the GC") and My Day ("From GCs"). Everyone can read; only that job's foreman / lead and admins / managers get Accept, Reply, Dismiss ('gcInboxRespond', live PIN). Accepting a date sets the date only, never a status: finish projected start, Matterport date, or a return trip's 'gcRequestedDate' (trip not marked scheduled; GC sees "Date requested"). Push goes to the job's foreman, lead and admins. **Email:** 'settings/gcMailHealth' written by the 8 PM digest; the dashboard warns when it hasn't run in 30 hours or a send failed. Test mode (soak) untouched: nothing goes to contractors. Guides: gcportal, openitems, myday. Gates: gcportal-test, gcnotify-test. **Why it won't lose data:** no job field is renamed or removed; job writes are only the same per-field patches the old inbox made, minus every status write; new server writes go to new docs ('gc_config/customerMap', 'gc_inbox', 'settings/gcMailHealth') and link fields; the mirror is derived and rebuilds itself on the version bump.
 
 - **FieldInk rooms: only real rooms land by themselves** · 'in-flight 2026-12-07' · 'SW v736' · 'ccRoomGeneric' · 'zoned' · Koy, 2026-12-07 (1484 Perkes Residence - Springville, right after v735): *"why are things like ice maker and clothes steamer getting pulled into the room names? Those aren't on the room list at all"* and *"all the rooms (001007, etc.) got pulled into the Command Center rooms"*. v735 auto-added every ticked offer, which included generic names (ROOM 10, "1", QTY 2) and old FieldInk room codes named after a note beside their loads (Clothes steamer, Ice maker in garage). Now ccRoomsAutoPatch adds only offers whose ccrooms record says 'zoned: true' (a room drawn in FieldInk's Rooms tool carries the name; FieldInk v832 sends it) and whose name is not generic (CC_ROOM_GENERIC_RE: room n, a bare number, QTY n). Generic names also start unticked on the FieldInk rooms sheet. A doc from an older FieldInk build (no zoned) adds nothing by itself. Why it can't lose data: it only narrows what the v735 auto-add appends; nothing is removed or renamed.
 
@@ -79418,6 +79418,7 @@ function GCPortalPage({ token, deepJobId }) {
             {bar("FINISH", j.finish&&j.finish.stage, P.muted)}
           </div>
         ) : null}
+        <GCQuickLinks P={{...P, accent}} links={_gcQuickLinks(j, livePlans[j.id], link)}/>
         {chips.length ? (
           <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
             {chips.map((c,i)=>(
@@ -79701,6 +79702,35 @@ function _gcMpNeedsDate(j){
   return links.length === 0;
 }
 // Modal-scope progress bar (GCPortalDetail can't reach GCPortalPage's bar()).
+// v737 (Koy 2026-12-07: "where's all their links from us?"): the job's links
+// from us — live FieldInk plans (minus office-hidden shares), the plans folder,
+// Matterport walkthroughs — as one-tap buttons on the card and job detail.
+function _gcQuickLinks(j, livePlans, link){
+  const out = [];
+  try {
+    const hidden = new Set(Array.isArray(j && j.hiddenPlanShares) ? j.hiddenPlanShares : []);
+    const lp = (Array.isArray(livePlans) ? livePlans : []).filter(p => p && p.id && !hidden.has(p.id));
+    const gcTag = "?crew=" + encodeURIComponent(("gc:" + String(link && link.gcKey || "gc")).slice(0, 120)) + "&crewName=" + encodeURIComponent(String(link && link.label || "Contractor").slice(0, 60));
+    lp.forEach(p => out.push({ key: "lp" + p.id, label: lp.length > 1 ? "Live plan · " + _gcTxt(p.name).slice(0, 24) : "Live plan", url: safeUrl(FIELDINK_VIEWER_BASE + p.id + gcTag) }));
+    const folder = (Array.isArray(j && j.plans) ? j.plans : []).find(p => p && p.kind === "link" && p.url);
+    if (folder) out.push({ key: "pf", label: "Plans folder", url: safeUrl(folder.url) });
+    const mp = ((j && j.matterport && j.matterport.links) || []).filter(m => m && m.url);
+    mp.forEach((m, i) => out.push({ key: "mp" + i, label: mp.length > 1 ? "Matterport · " + _gcTxt(m.label).slice(0, 20) : "Matterport", url: safeUrl(m.url) }));
+  } catch(e) {}
+  return out.filter(l => l.url).slice(0, 6);
+}
+function GCQuickLinks({ P, links }){
+  if (!links || !links.length) return null;
+  return (
+    <div style={{display:"flex",gap:6,flexWrap:"wrap"}} onClick={e=>e.stopPropagation()}>
+      {links.map(l => (
+        <a key={l.key} href={l.url} target="_blank" rel="noopener noreferrer"
+          style={{fontSize:13,fontWeight:700,borderRadius:8,padding:"6px 10px",minHeight:32,boxSizing:"border-box",display:"inline-flex",alignItems:"center",
+            background:P.accent+"14",border:"1px solid "+P.accent+"55",color:P.accent,textDecoration:"none"}}>{l.label} ↗</a>
+      ))}
+    </div>
+  );
+}
 function _gcBar(P, label, pct, col){
   return (
     <div style={{display:"flex",alignItems:"center",gap:9}}>
@@ -80249,6 +80279,7 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
             {pl.map((p,i)=><span key={"p"+i} style={{fontSize:13,fontWeight:600,borderRadius:8,padding:"4px 10px",border:"1px solid "+P.line,color:P.dim,background:P.card}}>{p}</span>)}
           </div>
         ) : null; })()}
+        <GCQuickLinks P={P} links={_gcQuickLinks(j, livePlans, link)}/>
 
         {/* status (parent objects guarded — always present today, but never crash if a mirror doc ever drifts) */}
         {(() => { const R = j.rough||{}, Fn = j.finish||{}; return sec("status", "Where it stands", (
