@@ -1,5 +1,21 @@
 [
  {
+  "v": 743,
+  "heads": [
+   {
+    "h": "CHANGED",
+    "first": "**The GC portal guide opens by itself the first time.** When a GC opens their portal on a phone for the first time, the How it works guide pops up on its own. After they close it, it stays closed and "
+   }
+  ],
+  "items": [
+   {
+    "h": "CHANGED",
+    "t": "The GC portal guide opens by itself the first time",
+    "d": "When a GC opens their portal on a phone for the first time, the How it works guide pops up on its own. After they close it, it stays closed and the How it works button brings it back."
+   }
+  ]
+ },
+ {
   "v": 742,
   "heads": [
    {
@@ -583,17 +599,6 @@
     "h": "DASHBOARD",
     "t": "New: Upcoming jobs follow their foreman",
     "d": "Once a foreman is picked on an Upcoming job, it shows when you filter the dashboard to him, on his foreman card, and in an Upcoming group on his My jobs in My Day."
-   }
-  ]
- },
- {
-  "v": 709,
-  "heads": [],
-  "items": [
-   {
-    "h": "PHONES",
-    "t": "Fixed: the blue + Meeting button was covering things on phones",
-    "d": "It sat on top of notes while you typed and over the bottom of lists. Now it hides while you type and while you scroll down, and comes back when you scroll up a little or stop typing."
    }
   ]
  }
