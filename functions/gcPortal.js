@@ -53,7 +53,8 @@ function stripHtml(s) {
 // hiddenPlanShares added (SW v406); v4 = punch lists added (SW v407);
 // v5 = completedAt added, changeOrders {count,done,approved,awaiting,open},
 // qc items lose fixedBy, updatedAt = the job envelope's real last save (v737).
-const PROJECTION_VERSION = 9;   // v9 (SW v749): asks (what we asked the builder for). // v8 (SW v746): rough/finish inspectionTarget (the 4-way and final dates). // v7 (SW v740): added floors read their real name (punch.extras label), never the raw key. // v6 (SW v739): foreman {name, phone}
+const PROJECTION_VERSION = 10;   // v10 (SW v757): design-team portals (audience "designer": slim view, their questions, asks "to: designer"); builder asks skip "to: designer".
+// was: 9;   // v9 (SW v749): asks (what we asked the builder for). // v8 (SW v746): rough/finish inspectionTarget (the 4-way and final dates). // v7 (SW v740): added floors read their real name (punch.extras label), never the raw key. // v6 (SW v739): foreman {name, phone}
 
 const cap = (arr, n) => (Array.isArray(arr) ? arr.slice(0, n) : []);
 const str = (v, max) => stripHtml(v).slice(0, max || 300);
@@ -166,9 +167,13 @@ function flattenQuestions(q) {
 // this job (job.gcAsks, written by the crew in the app). Open asks only, the
 // typed text and when; the portal shows each under Needs your input with an
 // upload box. [{ id, text, at }], newest first, ≤10.
-function asksView(job) {
+// v757: an ask carries `to` ("designer" for the design team; none or
+// "builder" for the builder). Each portal sees only its own.
+function asksView(job, audience) {
+  const forDesign = audience === "designer";
   return (Array.isArray(job && job.gcAsks) ? job.gcAsks : [])
     .filter((a) => a && a.id && a.status !== "answered" && a.status !== "withdrawn" && String(a.text || "").trim())
+    .filter((a) => (a.to === "designer") === forDesign)
     .sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")))
     .slice(0, 10)
     .map((a) => ({ id: str(a.id, 40), text: str(a.text, 500), at: str(a.at, 40) }));
@@ -254,7 +259,23 @@ function uploadRefusal(name, size) {
   return "";
 }
 
-function questionsView(job) {
+// v757 (Koy 2026-12-08, design portal: "I think they should like see their
+// questions"): a question is the design team's when its "for" says designer
+// (Designer / Designers / Interior designer / Design) or names the team or one
+// of its people (full or first name). names null = any named "for" (used only
+// for the save-time publish gate, never written to a mirror).
+const DESIGNER_WORDS = new Set(["designer", "designers", "interior designer", "interior designers", "design", "design team", "the designer"]);
+function questionIsForDesigner(who, names) {
+  const n = (x) => String(x || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const first = (x) => n(x).split(" ")[0];
+  const w = n(who);
+  if (!w) return false;
+  if (DESIGNER_WORDS.has(w)) return true;
+  if (!Array.isArray(names)) return true;
+  return names.some((nm) => { const full = n(nm); return !!full && (w === full || w === first(full) || first(w) === full); });
+}
+function questionsView(job, opts) {
+  const forDesign = !!(opts && opts.audience === "designer");
   const all = flattenQuestions(job.roughQuestions).concat(flattenQuestions(job.finishQuestions));
   const byId = {};
   all.forEach((q) => { byId[q.id] = q; });
@@ -270,14 +291,14 @@ function questionsView(job) {
   shares.forEach((sh) => (Array.isArray(sh && sh.ids) ? sh.ids : []).forEach((i) => explicitIds.add(i)));
   const isShared = (q) => explicitIds.has(q.id) || shareNames.has(String(q.for || "").trim().toLowerCase());
 
-  const shared = all.filter(isShared);
+  const shared = forDesign ? all.filter((q) => questionIsForDesigner(q.for, opts.designerNames)) : all.filter(isShared);
   const open = shared.filter((q) => !q.done);
   const byFor = {};
   open.forEach((q) => {
     const who = str(q.for, 40) || "Shared";
     (byFor[who] = byFor[who] || []).push({ id: String(q.id), text: str(q.question, 200) });
   });
-  const links = cap(shares, 12).map((sh) => {
+  const links = forDesign ? [] : cap(shares, 12).map((sh) => {
     const ids = Array.isArray(sh && sh.ids) ? sh.ids : [];
     const known = ids.filter((i) => byId[i]);
     const answered = known.filter((i) => byId[i].done).length;
@@ -911,6 +932,29 @@ function projectJobForPortal(jobId, job, opts) {
   if (!job || typeof job !== "object") return null;
   if (job.archived === true || job.deleted === true) return null;
   const updatedAt = opts && opts.updatedAt != null ? isoOf(opts.updatedAt) : isoOf(job.updated_at);
+  // v757: a design team's portal gets a slim view: where the job stands in
+  // plain words, plans, its own questions and what we asked it for. No punch,
+  // inspections, return trips, change orders or Matterport.
+  if (opts && opts.audience === "designer") {
+    return {
+      id: String(jobId),
+      audience: "designer",
+      name: str(job.name, 80),
+      address: str(job.address, 120),
+      simproNo: str(job.simproNo, 20),
+      updatedAt: str(updatedAt, 40),
+      completedAt: completedAtOf(job),
+      foreman: foremanView(job, opts && opts.phoneBook),
+      quickJob: !!job.quickJobStatus,
+      quickJobStatus: str(job.quickJobStatus, 20),
+      rough: { stage: str(job.roughStage, 10), status: str(job.roughStatus, 20), projectedStart: str(job.roughProjectedStart, 30) },
+      finish: { stage: str(job.finishStage, 10), status: str(job.finishStatus, 20), projectedStart: str(job.finishProjectedStart, 30) },
+      plans: plansView(job),
+      hiddenPlanShares: cap((Array.isArray(job.hiddenPlanShares) ? job.hiddenPlanShares : []).filter((x) => typeof x === "string").map((x) => x.slice(0, 64)), 50),
+      questions: questionsView(job, { audience: "designer", designerNames: opts.designerNames }),
+      asks: asksView(job, "designer"),
+    };
+  }
   return {
     id: String(jobId),
     name: str(job.name, 80),
@@ -958,12 +1002,29 @@ function projectJobForPortal(jobId, job, opts) {
     hiddenPlanShares: cap((Array.isArray(job.hiddenPlanShares) ? job.hiddenPlanShares : []).filter((x) => typeof x === "string").map((x) => x.slice(0, 64)), 50),
     returnTrips: returnTripsView(job.returnTrips),
     questions: questionsView(job),
-    asks: asksView(job),   // v749: what we asked them for (open)
+    asks: asksView(job, "builder"),   // v749: what we asked them for (open)
     changeOrders: changeOrderCounts(job.changeOrders),
   };
 }
 
+// v757: a design team's portal key. Never equals a job's GC name (the prefix),
+// so its jobs come only from the ones the office links to it (jobIdsInclude).
+const DESIGN_KEY_PREFIX = "design:";
+function designKeyOf(label) { const k = gcKeyOf(label); return k ? DESIGN_KEY_PREFIX + k : ""; }
+function isDesignKey(k) { return String(k || "").indexOf(DESIGN_KEY_PREFIX) === 0; }
+// Who a design portal's questions are for: the team name and its people.
+function designerNamesOf(links) {
+  const out = [];
+  (Array.isArray(links) ? links : []).forEach((l) => {
+    if (!l) return;
+    [l.label, l.gc].forEach((x) => { if (x) out.push(String(x)); });
+    (Array.isArray(l.contacts) ? l.contacts : []).forEach((c) => { if (c && c.name) out.push(String(c.name)); });
+  });
+  return [...new Set(out)].slice(0, 60);
+}
+
 module.exports = {
+  designKeyOf, isDesignKey, designerNamesOf, questionIsForDesigner, DESIGN_KEY_PREFIX,   // v757
   PROJECTION_VERSION,
   gcKeyOf,
   stripHtml,

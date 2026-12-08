@@ -205,5 +205,75 @@ console.log("digest as the builder's daily reason to open the portal (v755):");
   t("email: open-portal button first", html.indexOf("Open your portal") < html.indexOf("Where your jobs stand"));
 }
 
+console.log("weekday email + welcome (v756):");
+{
+  const a = { id: "c1", name: "Jordan", emailAddr: "j@b.com" }, off = { id: "c2", name: "Sam", emailAddr: "s@b.com", email: false };
+  const on2 = { ...off, email: true }, bad = { id: "c3", name: "X", emailAddr: "nope" };
+  t("button: every contact with email on and a real address", N.welcomeTargets(null, [a, off, bad], {}).map(c => c.id).join() === "c1");
+  t("button: already welcomed are skipped", N.welcomeTargets(null, [a], { c1: "2026-12-08" }).length === 0);
+  t("edit: switched on → welcomed", N.welcomeTargets([a, off], [a, on2], {}).map(c => c.id).join() === "c2");
+  t("edit: new contact with email on → welcomed", N.welcomeTargets([], [a], {}).map(c => c.id).join() === "c1");
+  t("edit: unchanged contact → not again", N.welcomeTargets([a], [a], {}).length === 0);
+  t("edit: changed address → welcomed at the new one", N.welcomeTargets([a], [{ ...a, emailAddr: "new@b.com" }], {}).length === 1);
+  const w = N.welcomeContent("Robison Build Co", 2);
+  t("welcome: subject + Safari step + job count", w.subject === "Robison Build Co — your Homestead Electric portal" && /it has to be Safari/.test(w.sectionsHtml) && /2 active jobs/.test(w.intro));
+  t("weekday subject on a quiet day", N.digestSubject("R", { waitingCount: 0, newCount: 0 }) === "R — your jobs today");
+  const fs = require("fs"), path = require("path");
+  const src = fs.readdirSync(path.join(__dirname, "../functions")).filter(f => /^ind.*\.js$/.test(f)).map(f => fs.readFileSync(path.join(__dirname, "../functions", f), "utf8")).join("\n");
+  const dig = src.slice(src.indexOf("exports.gcPortalDailyDigest"), src.indexOf("exports.gcPortalDailyDigest") + 4000);
+  t("digest runs weekdays 6:30 AM", /schedule\("30 6 \* \* 1-5"\)/.test(dig));
+  t("digest has no change-gate", !/meta\.updatedAt <= meta\.lastDigestAt/.test(dig));
+  t("welcome marks only on a real send (not test mode)", /if \(!cfg\.soakTo\) marks\["welcomed\."/.test(src));
+}
+
+console.log("designed builder emails (v756):");
+{
+  const D = require("../functions/gcEmailDesign.js");
+  const brand = D.brandFor({ label: "Robison Build Co", gcKey: "robison", accentColor: "#4A5D3A" }, "https://app.example.com");
+  t("bundled builder logo, absolute", brand.logoUrl === "https://app.example.com/gc-logo-robison.png" && brand.hsLogoUrl === "https://app.example.com/hs-logo-white.png");
+  t("non-blue accent falls back to Homestead blue", D.accentOf("#4A5D3A") === "#2F5BD9" && D.accentOf("#2E477D") === "#2E477D");
+  t("no logo → initials badge", D.initialsOf("Robison Build Co") === "R" && D.initialsOf("Wasatch Peak Homes") === "WP");
+  const jobs = [{ id: "J1", name: "Rose <b>", rough: { stage: "100%", status: "complete" }, finish: { stage: "20%", status: "inprogress" }, questions: { byFor: [{ who: "Jordan", openCount: 1 }] }, returnTrips: [], asks: [], changeOrders: { open: 0 } }];
+  const dg = N.digestSections(jobs, { link: { contacts: [{ name: "Jordan" }] } });
+  const d = D.dailyEmail(brand, jobs, dg, "https://x/p/tok", 3);
+  t("daily: both logos, × between", d.html.includes("gc-logo-robison.png") && d.html.includes("hs-logo-white.png") && d.html.includes("&times;"));
+  t("daily: big number + open button first", /1<\/div>/.test(d.html) && d.html.indexOf("Open your portal") < d.html.indexOf("Your jobs</div>"));
+  t("daily: job card escapes the name, deep-links the job", d.html.includes("Rose &lt;b&gt;") && d.html.includes("https://x/p/tok?job=J1"));
+  t("daily: a tip of the day, rotates", d.html.includes(D.tipFor(3).title) && D.tipFor(3).title !== D.tipFor(4).title);
+  t("daily: Koy's phone in the footer", d.html.includes("801-709-3970"));
+  t("daily: no green, yellow or brown in the colours", !/#(2C5C40|4A5D3A|B23A3A|[Ff][Ff][Cc]|8[Bb]4)/.test(d.html));
+  const w = D.welcomeEmail(brand, 3, "https://x/p/tok");
+  t("welcome: 3 steps, Safari, guide link", /How it works, in 3 steps/.test(w.html) && /it has to be Safari/.test(w.html) && w.html.includes("https://x/p/tok?how=1"));
+  const a = D.alertEmail(brand, "Rose — inspection passed ✓", D.alertWords("inspection", { jobName: "Rose", phase: "Rough", result: "pass" }).headline, "Rose", "https://x/p/tok?job=J1");
+  t("alert: headline + See the job", a.html.includes("Rough inspection passed") && a.html.includes("See the job"));
+  const fs = require("fs"), path = require("path");
+  const src = fs.readdirSync(path.join(__dirname, "../functions")).filter(f => /^ind.*\.js$/.test(f)).map(f => fs.readFileSync(path.join(__dirname, "../functions", f), "utf8")).join("\n");
+  t("digest, test send, welcome and alerts all use the design", (src.match(/gcEmail\.(dailyEmail|welcomeEmail|alertEmail)\(/g) || []).length >= 4);
+}
+
+// v757: design team emails (CopperHAUS)
+{
+  const D = require("../functions/gcEmailDesign.js");
+  const link = { label: "CopperHAUS", gcKey: "design:copperhaus", audience: "designer", requestStatuses: {} };
+  const jobs = [
+    { id: "J1", name: "1443 Koplin", address: "1443 Koplin Dr", rough: { status: "inprogress" }, finish: { status: "waiting_date" },
+      questions: { byFor: [{ who: "CopperHAUS", openCount: 2 }] }, asks: [{ id: "a1", text: "kitchen elevations", at: "2026-12-08T10:00:00Z" }], updatedAt: "2026-12-08T11:00:00Z" },
+    { id: "J2", name: "Done job", rough: { status: "complete" }, finish: { status: "complete" } },
+  ];
+  const dg = N.designDigestSections(jobs, { link, since: "2026-12-07T00:00:00Z" });
+  t("design digest: questions + the ask count as needs you", dg.waitingCount === 2 && dg.lists.waiting[0].includes("2 questions for you"));
+  t("design digest: completed projects left out", dg.activeCount === 1);
+  t("design digest: an ask already sent drops off", N.designDigestSections(jobs, { link: { ...link, requestStatuses: { r1: { jobId: "J1", itemId: "a1", status: "new" } } } }).waitingCount === 1);
+  const b = D.brandFor(link, "https://site.example");
+  t("design brand: bundled CopperHAUS logo + projects kicker", b.logoUrl === "https://site.example/gc-logo-copperhaus.png" && /projects/.test(b.kicker));
+  const em = D.designDailyEmail(b, jobs, dg, "https://x/p/tok", 1);
+  t("design daily: subject has the count", em.subject === "CopperHAUS — 2 things need you");
+  t("design daily: no % bars, no inspections", !/ROUGH<\/td>|%<\/td>|inspection/i.test(em.html));
+  t("design daily: simple status words", em.html.includes("Rough wiring: In progress") && em.html.includes("Finish: Waiting on a start date"));
+  t("design daily: no brown/copper colours in the page", !/#(B8733|A0522D|8B4513|B87333)/i.test(em.html));
+  const w = D.designWelcomeEmail(b, 1, "https://x/p/tok");
+  t("design welcome: name + email step, Safari, guide link", /name and email once/.test(w.html) && /it has to be Safari/.test(w.html) && w.html.includes("?how=1"));
+}
+
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");
 process.exit(failures ? 1 : 0);

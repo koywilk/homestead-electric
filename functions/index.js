@@ -10,6 +10,7 @@ const db        = admin.firestore();
 const gcPortal  = require("./gcPortal.js");
 const { applyPunchTicks } = require("./punchTicks.js");   // v559: punch check-off slots overlaid before reading `done` // GC portal projection wall (08-Specs/GC Portal Link Spec.md)
 const gcNotify  = require("./gcNotify.js"); // GC portal email composition (Piece 5, same spec)
+const gcEmail   = require("./gcEmailDesign.js"); // v756: the designed builder emails
 const messaging = admin.messaging();
 
 // ─── App-caller gate (H8 hardening) ──────────────────────────
@@ -1659,9 +1660,14 @@ exports.onJobUpdate = functions.firestore
       // matched portals, so it also counts as a change.
       const gcViewAfter  = gcPortal.projectJobForPortal(jobId, after, { updatedAt: _rawA.updated_at });
       const gcViewBefore = gcPortal.projectJobForPortal(jobId, before, { updatedAt: _rawB.updated_at });
+      // v757: design-team portals see questions the builder view doesn't (any
+      // named "for") and asks "to: designer" — gate on that view too.
+      const dzAfter  = gcViewAfter  ? gcPortal.projectJobForPortal(jobId, after,  { updatedAt: _rawA.updated_at, audience: "designer", designerNames: null }) : null;
+      const dzBefore = gcViewBefore ? gcPortal.projectJobForPortal(jobId, before, { updatedAt: _rawB.updated_at, audience: "designer", designerNames: null }) : null;
       const gcChanged = gcBeforeKey !== gcAfterKey ||
         gcPortal.simproNoKey(before.simproNo) !== gcPortal.simproNoKey(after.simproNo) ||
-        gcPortal.publishHashOf(gcViewAfter || {}) !== gcPortal.publishHashOf(gcViewBefore || {});
+        gcPortal.publishHashOf(gcViewAfter || {}) !== gcPortal.publishHashOf(gcViewBefore || {}) ||
+        gcPortal.publishHashOf(dzAfter || {}) !== gcPortal.publishHashOf(dzBefore || {});
       if (gcChanged) {
         tasks.push((async () => {
           // v737: the job's Simpro customer id (cached map) — customer-matched
@@ -1692,7 +1698,11 @@ exports.onJobUpdate = functions.firestore
             seen.add(m.portalId);
             const pref = db.collection("gc_portal").doc(m.portalId);
             if (gcViewAfter && gcPortal.jobBelongsToLink(jobId, after, m, custId)) {
-              await pref.collection("jobs").doc(jobId).set(gcViewOut);
+              // v757: a design team's mirror gets the designer view
+              const out = m.audience === "designer"
+                ? gcPortal.projectJobForPortal(jobId, after, { updatedAt: _rawA.updated_at, phoneBook, audience: "designer", designerNames: m.designerNames })
+                : gcViewOut;
+              await pref.collection("jobs").doc(jobId).set(out);
             } else {
               await pref.collection("jobs").doc(jobId).delete().catch(() => {});
             }
@@ -1770,6 +1780,7 @@ exports.onJobUpdate = functions.firestore
           }
           const keys = await gcPortalGcKeysForJob(jobId, after, gcPortal.customerIdFor(after, custMap));
           for (const k of keys) {
+            if (gcPortal.isDesignKey(k)) continue;   // v757: design teams get no builder alerts (inspections, dates)
             await gcEnqueueInstants(k, jobId, triggers) // eslint-disable-line no-await-in-loop
               .catch(e => functions.logger.warn("[gcNotify] instant enqueue error (non-fatal)", { gcKey: k, message: e.message }));
           }
@@ -6723,6 +6734,8 @@ async function gcPortalGcMembership(gcKey) {
   if (ls.empty) return null;
   const inc = new Set(), exc = new Set(), cust = new Set();
   let portalId = null;
+  let audience = "";
+  const activeLinks = [];
   ls.docs.forEach((d) => {
     const l = d.data();
     // v407: per-super child links carry no membership of their own — they show
@@ -6735,11 +6748,18 @@ async function gcPortalGcMembership(gcKey) {
     if (l.revoked === true) return;
     // portalId + force-includes come from ACTIVE links only.
     if (!portalId) portalId = l.portalId;
+    if (l.audience === "designer") audience = "designer";   // v757: a design team's portal
+    activeLinks.push(l);
     (Array.isArray(l.jobIdsInclude) ? l.jobIdsInclude : []).forEach((x) => inc.add(x));
     // v737: Simpro customer ids union across the GC's ACTIVE links (like includes).
     (Array.isArray(l.simproCustomerIds) ? l.simproCustomerIds : []).forEach((x) => { if (x) cust.add(String(x)); });
   });
   if (!portalId) return null; // no active link → no mirror (matches teardown)
+  // v757: a design team's mirror is projected for the designer (slim view,
+  // questions for the team or its people), and never follows Simpro customers.
+  if (audience === "designer" || gcPortal.isDesignKey(gcKey)) {
+    return { gcKey, portalId, audience: "designer", designerNames: gcPortal.designerNamesOf(activeLinks), jobIdsInclude: [...inc], jobIdsExclude: [...exc], simproCustomerIds: [] };
+  }
   return { gcKey, portalId, jobIdsInclude: [...inc], jobIdsExclude: [...exc], simproCustomerIds: [...cust] };
 }
 
@@ -6951,7 +6971,7 @@ async function gcPortalRebuildMirror(link, jobsSnap) {
       // Re-check on the full doc (a save may have landed between the reads).
       if (!job || !gcPortal.jobBelongsToLink(d.id, job, m, gcPortal.customerIdFor(job, custMap))) return;
       // v737: updatedAt = the envelope's real last save (top-level updated_at)
-      const view = gcPortal.projectJobForPortal(d.id, job, { updatedAt: raw.updated_at, phoneBook });
+      const view = gcPortal.projectJobForPortal(d.id, job, { updatedAt: raw.updated_at, phoneBook, audience: m.audience, designerNames: m.designerNames });   // v757
       if (view) wanted[d.id] = view;
     });
   }
@@ -6961,7 +6981,7 @@ async function gcPortalRebuildMirror(link, jobsSnap) {
   existing.docs.forEach((d) => { if (!wanted[d.id]) ops.push({ ref: d.ref, op: "delete" }); });
   Object.keys(wanted).forEach((id) => ops.push({ ref: pref.collection("jobs").doc(id), op: "set", data: wanted[id] }));
   await gcPortalCommitChunked(ops);
-  await pref.set({ gcKey: m.gcKey || link.gcKey, updatedAt: new Date().toISOString(), projectionVersion: gcPortal.PROJECTION_VERSION }, { merge: true });
+  await pref.set({ gcKey: m.gcKey || link.gcKey, audience: m.audience || "", updatedAt: new Date().toISOString(), projectionVersion: gcPortal.PROJECTION_VERSION }, { merge: true });
   return Object.keys(wanted).length;
 }
 
@@ -7055,12 +7075,16 @@ function normalizeGcContacts(arr) {
 exports.gcPortalCreateLink = functions.runWith({ timeoutSeconds: 180, memory: "512MB" }).https.onCall(async (data) => {
   await requireAdmin(data);
   const label = String(data.label || "").trim();
-  const gcRaw = String(data.gc || "").trim();
-  const gcKey = gcPortal.gcKeyOf(gcRaw);
+  // v757: a design team (CopperHAUS etc.). Its key never matches a job's builder,
+  // so its jobs come only from "+ Link a job" (jobIdsInclude) and it follows no
+  // Simpro customer.
+  const isDesign = data.audience === "designer";
+  const gcRaw = isDesign ? label : String(data.gc || "").trim();
+  const gcKey = isDesign ? gcPortal.designKeyOf(label) : gcPortal.gcKeyOf(gcRaw);
   if (!label || !gcKey) {
     throw new functions.https.HttpsError("invalid-argument", "label and gc are required");
   }
-  let custIds = data.simproCustomerIds == null ? [] : gcPortal.cleanCustomerIds(data.simproCustomerIds);
+  let custIds = isDesign || data.simproCustomerIds == null ? [] : gcPortal.cleanCustomerIds(data.simproCustomerIds);
   if (!custIds) throw new functions.https.HttpsError("invalid-argument", "simproCustomerIds: up to 10 Simpro customer numbers (digits only)");
   // one mirror per GC: reuse the portalId of any existing active link
   const prior = await db.collection("gc_links")
@@ -7079,7 +7103,7 @@ exports.gcPortalCreateLink = functions.runWith({ timeoutSeconds: 180, memory: "5
   const portalId = prior.empty ? gcPortal.makeToken() : (prior.docs[0].data().portalId || gcPortal.makeToken());
   // Auto-attach the builder's Simpro customer (only when the office sent none).
   let customerNames = {};
-  if (data.simproCustomerIds == null && data.autoCustomers !== false) {
+  if (!isDesign && data.simproCustomerIds == null && data.autoCustomers !== false) {
     try {
       const light = await gcLightJobsSnap();
       const matchedJobs = light.docs.map((d) => (d.data() || {}).data || {})
@@ -7131,6 +7155,7 @@ exports.gcPortalCreateLink = functions.runWith({ timeoutSeconds: 180, memory: "5
     createdAt: new Date().toISOString(),
     createdBy: String(data.by || ""),
   };
+  if (isDesign) doc.audience = "designer";   // v757
   await db.collection("gc_links").doc(token).set(doc);
   const customers = custIds.map((id) => ({ id, name: customerNames[id] || "" }));
   let jobCount = null;
@@ -7498,7 +7523,8 @@ exports.gcPortalUpdateLink = functions.runWith({ timeoutSeconds: 180, memory: "5
   if (Array.isArray(data.jobIdsInclude)) { patch.jobIdsInclude = cleanIds(data.jobIdsInclude); membershipChanged = true; }
   if (Array.isArray(data.jobIdsExclude)) { patch.jobIdsExclude = cleanIds(data.jobIdsExclude); membershipChanged = true; }
   // v737: Simpro customer ids — full replace, validated (≤10, digits only).
-  if (data.simproCustomerIds !== undefined && data.simproCustomerIds !== null) {
+  const isDesignLink = snap.data().audience === "designer";   // v757: design teams follow no Simpro customer
+  if (!isDesignLink && data.simproCustomerIds !== undefined && data.simproCustomerIds !== null) {
     const ids = gcPortal.cleanCustomerIds(data.simproCustomerIds);
     if (!ids) throw new functions.https.HttpsError("invalid-argument", "simproCustomerIds: up to 10 Simpro customer numbers (digits only)");
     if (snap.data().kind === "super") throw new functions.https.HttpsError("failed-precondition", "per-super links follow their company link's customers");
@@ -7508,13 +7534,75 @@ exports.gcPortalUpdateLink = functions.runWith({ timeoutSeconds: 180, memory: "5
   if (!Object.keys(patch).length) return { ok: true, noop: true };
   patch.updatedAt = new Date().toISOString();
   await ref.update(patch);
+  // v756: a contact just added with email on, or just switched on, gets the
+  // one-time welcome email (test mode sends it to the test inbox instead).
+  let welcome = null;
+  if (patch.contacts && snap.data().kind !== "super" && snap.data().revoked !== true) {
+    const targets = gcNotify.welcomeTargets(snap.data().contacts || [], patch.contacts, snap.data().welcomed);
+    if (targets.length) welcome = await gcSendWelcomes({ ...snap.data(), ...patch, token }, targets);
+  }
   // v407: an assignment change moves jobs on/off every per-super link of this GC
   if (supersPatch) await gcPortalSyncSuperViews(snap.data().gcKey);
+  // v757: a design team's questions follow its people's names → a new person
+  // or a renamed team rebuilds its mirror too.
+  if (isDesignLink && (patch.contacts || patch.label)) membershipChanged = true;
   // membership change (include/exclude) → rebuild so the mirror reflects it now
   if (membershipChanged && snap.data().revoked !== true) {
     await gcPortalRebuildMirror({ ...snap.data(), ...patch });
   }
-  return { ok: true };
+  return { ok: true, welcome };
+});
+
+// v756: which portal tip today (one a day, same for every builder that day).
+function gcDayIndex() { return Math.floor(Date.now() / 86400000); }
+// v756 (Koy 2026-12-08: a one-time welcome email "when you turn a builder
+// on"): renders gcNotify.welcomeContent for each contact and sends it through
+// sendGcMail (so test mode reroutes it to the test inbox, subject marked).
+// Only a real send (test mode off) marks the contact welcomed on the link
+// (link.welcomed.<contactId> = ISO), so the builder still gets theirs once
+// email goes live. → { sent, failed, to: [addresses], soakedTo }.
+async function gcSendWelcomes(link, contacts) {
+  const cfg = await gcLoadMailConfig();
+  let jobCount = 0;
+  try {
+    const js = await db.collection("gc_portal").doc(String(link.portalId)).collection("jobs").get();
+    jobCount = js.docs.map((d) => d.data()).filter((j) => j && !gcNotify.isComplete(j)).length;
+  } catch (e) {}
+  const w = link.audience === "designer"   // v757: design team's own welcome
+    ? gcEmail.designWelcomeEmail(gcEmail.brandFor(link, cfg.origin), jobCount, gcPortalUrl(cfg.origin, link.token))
+    : gcEmail.welcomeEmail(gcEmail.brandFor(link, cfg.origin), jobCount, gcPortalUrl(cfg.origin, link.token));
+  const html = w.html;
+  const out = { sent: 0, failed: 0, to: [], soakedTo: cfg.soakTo || null };
+  const marks = {};
+  for (const c of contacts.slice(0, 20)) {
+    const addr = String(c.emailAddr || "").trim();
+    if (await sendGcMail({ to: addr, subject: w.subject, html })) {   // eslint-disable-line no-await-in-loop
+      out.sent++; out.to.push(addr);
+      if (!cfg.soakTo) marks["welcomed." + String(c.id)] = new Date().toISOString();
+    } else out.failed++;
+  }
+  if (Object.keys(marks).length) {
+    try { await db.collection("gc_links").doc(String(link.token)).update(marks); }
+    catch (e) { functions.logger.warn("[gcWelcome] mark failed", e.message); }
+  }
+  functions.logger.info("[gcWelcome]", { portal: link.portalId, sent: out.sent, failed: out.failed, soak: !!cfg.soakTo });
+  return out;
+}
+// Office: "Send welcome email" on a link card — every contact with email on
+// who hasn't had one yet (again:true → all of them). Admin PIN.
+exports.gcPortalSendWelcome = functions.https.onCall(async (data) => {
+  await requireAdmin(data);
+  const token = String(data.token || "");
+  const snap = await db.collection("gc_links").doc(token).get();
+  if (!snap.exists) throw new functions.https.HttpsError("not-found", "no such link");
+  const link = snap.data();
+  if (link.revoked === true) throw new functions.https.HttpsError("failed-precondition", "this link is off");
+  if (link.kind === "super") throw new functions.https.HttpsError("failed-precondition", "super links get no email; send it from the company link");
+  const cfg = await gcLoadMailConfig();
+  if (!cfg.key) throw new functions.https.HttpsError("failed-precondition", "Email isn't set up yet (gc_config/mail has no key).");
+  const targets = gcNotify.welcomeTargets(null, link.contacts || [], data.again === true ? {} : link.welcomed);
+  if (!targets.length) return { sent: 0, failed: 0, to: [], soakedTo: cfg.soakTo || null, none: true };
+  return gcSendWelcomes({ ...link, token }, targets);
 });
 
 exports.gcPortalBackfill = functions.runWith({ timeoutSeconds: 180, memory: "512MB" }).https.onCall(async (data) => {   // v744: rebuilds
@@ -7670,6 +7758,24 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
   const type = String(data.type || "");
   const jobId = String(data.jobId || "");
   const clip = (s, n) => gcPortal.stripHtml(String(s == null ? "" : s)).slice(0, n || 2000);
+  const isDesignLink = link.audience === "designer";
+
+  // v757 (Koy 2026-12-08: "the designers, when they open their link, they'll put
+  // their email in too and their name, so we know who it is"): the design portal
+  // asks for name + email once per phone and sends this "hello"; we keep a
+  // who-opened log (gc_opens), shown on the link card in the Contractors tab.
+  if (type === "hello") {
+    const name = clip(data.by, 60).trim();
+    const email = clip(data.email, 120).trim().toLowerCase();
+    if (!name) throw new functions.https.HttpsError("invalid-argument", "name required");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new functions.https.HttpsError("invalid-argument", "email required");
+    await db.collection("gc_opens").add({
+      token, portalId: link.portalId, gcKey: link.gcKey, gcLabel: clip(link.label, 80),
+      audience: isDesignLink ? "designer" : "builder",
+      name, email, first: data.first === true, at: new Date().toISOString(),
+    });
+    return { ok: true };
+  }
 
   // LINK self-service — applied immediately (the GC owns which of their own
   // team runs a given job). `supers` is a list of CONTACT IDS, not names
@@ -7678,7 +7784,8 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
     // v407: a per-super link shows one person's slice — it must not be able to
     // rewrite who runs a job (that's the company link's or the office's call).
     if (link.kind === "super") throw new functions.https.HttpsError("permission-denied", "super links can't change assignments");
-    const supers = Array.isArray(data.supers) ? data.supers.map((s) => clip(s, 40)).filter(Boolean).slice(0, 6) : [];
+    if (isDesignLink) throw new functions.https.HttpsError("permission-denied", "design team links can't change assignments");   // v757
+    const supers =Array.isArray(data.supers) ? data.supers.map((s) => clip(s, 40)).filter(Boolean).slice(0, 6) : [];
     // jobId becomes a Firestore FIELD PATH key (supersByJob.<jobId>), so verify
     // it's a real job on THIS portal before writing — prevents arbitrary/oversized
     // keys bloating the link doc (review finding). Doc ids are short numeric strings.
@@ -7723,6 +7830,8 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
   // portal (can't file requests against jobs they can't see).
   const ALLOWED = ["date", "thread", "punch", "answer", "file", "rsvp", "inspection", "upload"];   // v746: inspection · v749: upload
   if (ALLOWED.indexOf(type) === -1) throw new functions.https.HttpsError("invalid-argument", "bad type");
+  // v757: a design team answers questions, sends notes and plans; it can't move dates or inspections.
+  if (isDesignLink && ["thread", "answer", "file", "upload"].indexOf(type) === -1) throw new functions.https.HttpsError("permission-denied", "not on a design team link");
   let insp = null;
   if (type === "inspection") {
     insp = gcPortal.inspectionRequestFrom(data);
@@ -7760,6 +7869,8 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
     type, jobId, jobName: clip(mirror.name, 80),
     simproNo: clip(mirror.simproNo, 20),   // v737: crew copy shows the job by number AND name
     by: clip(data.by, 60),
+    byEmail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email || "")) ? clip(data.email, 120).toLowerCase() : "",   // v757: who sent it (design portal)
+    audience: isDesignLink ? "designer" : "",   // v757
     text: clip(data.text, 4000),
     date: clip(data.date, 40),
     // v397: machine-readable date + time preference from the portal's picker,
@@ -8129,9 +8240,29 @@ exports.gcPortalListLinks = functions.runWith({ timeoutSeconds: 120 }).https.onC
       suggestedByToken[l.token] = [...ids].slice(0, 20);
     });
   } catch (e) { functions.logger.warn("[gcPortal] customer list failed (non-fatal)", e.message); }
+  // v757: who opened each design team link (name + email, newest first). One
+  // equality query per active design link (no composite index), sorted here.
+  const openersByToken = {};
+  await Promise.all(snap.docs.map((d) => d.data()).filter((l) => l.audience === "designer" && l.revoked !== true).slice(0, 40).map(async (l) => {
+    try {
+      const os = await db.collection("gc_opens").where("token", "==", l.token).limit(300).get();
+      const seen = new Map();
+      os.docs.map((x) => x.data()).sort((a, b) => String(b.at).localeCompare(String(a.at))).forEach((o) => {
+        const k = String(o.email || o.name || "").toLowerCase();
+        if (!k) return;
+        const cur = seen.get(k);
+        if (cur) { cur.count++; return; }
+        seen.set(k, { name: String(o.name || ""), email: String(o.email || ""), lastAt: String(o.at || ""), count: 1 });
+      });
+      openersByToken[l.token] = [...seen.values()].slice(0, 25);
+    } catch (e) { openersByToken[l.token] = []; }
+  }));
   return { lastDigestByPortal, mailHealth, soakLive, customers, links: snap.docs.map((d) => {
     const l = d.data();
     return {
+      audience: l.audience === "designer" ? "designer" : "builder",   // v757
+      openers: openersByToken[l.token] || [],                         // v757: who opened a design link
+      welcomed: (l.welcomed && typeof l.welcomed === "object") ? l.welcomed : {},
       // v737: Simpro customer matching
       simproCustomerIds: Array.isArray(l.simproCustomerIds) ? l.simproCustomerIds.map(String) : [],
       suggestedCustomerIds: suggestedByToken[l.token] || [],
@@ -8259,14 +8390,15 @@ exports.gcPortalSendTestMail = functions.https.onCall(async (data) => {
   const jobsSnap = await db.collection("gc_portal").doc(link.portalId).collection("jobs").get();
   const jobs = jobsSnap.docs.map((d) => d.data()).filter(Boolean);
   const pmeta = (await db.collection("gc_portal").doc(link.portalId).get()).data() || {};
-  const dg = gcNotify.digestSections(jobs, { link, since: pmeta.lastDigestAt || "" });   // v755: same as the real digest
-  const html = gcNotify.renderGcEmail({
-    gcLabel: link.label, accent: link.accentColor,
-    title: "Tonight's update — TEST SEND, ignore if unexpected",
-    intro: dg.hasContent ? dg.summary : "(This portal has no active jobs right now — this is just a rendering test.)",
-    sectionsHtml: dg.sectionsHtml, portalUrl: gcPortalUrl(cfg.origin, link.token),
-  });
-  const ok = await sendGcMail({ to, subject: "[TEST] " + (link.label ? link.label + " — " : "") + "your jobs tonight", html });
+  const isDesign = link.audience === "designer";   // v757
+  const dg = isDesign
+    ? gcNotify.designDigestSections(jobs, { link, since: pmeta.lastDigestAt || "" })
+    : gcNotify.digestSections(jobs, { link, since: pmeta.lastDigestAt || "" });   // v755: same as the real digest
+  // v756: the real weekday email, designed, to this one address.
+  const em = isDesign
+    ? gcEmail.designDailyEmail(gcEmail.brandFor(link, cfg.origin), jobs, dg, gcPortalUrl(cfg.origin, link.token), gcDayIndex())
+    : gcEmail.dailyEmail(gcEmail.brandFor(link, cfg.origin), jobs, dg, gcPortalUrl(cfg.origin, link.token), gcDayIndex());
+  const ok = await sendGcMail({ to, subject: "[TEST] " + em.subject, html: em.html });
   if (!ok) throw new functions.https.HttpsError("internal", "Send failed — check gc_config/mail (key/from/domain auth) and the function logs.");
   // soakedTo tells the office where the mail ACTUALLY went (sendGcMail reroutes
   // every send while gc_config/mail.soakTo is set) — without it the UI says
@@ -8392,21 +8524,25 @@ async function gcEnqueueInstants(gcKey, jobId, triggers) {
   const sendAt = gcNotify.inQuietHours(gcLocalHour()) ? gcQuietSendAtIso() : new Date().toISOString();
   const ops = [];
   triggers.forEach((trig) => {
-    const { subject, sectionsHtml } = gcNotify.instantContent(trig.type, trig.payload);
+    const { subject } = gcNotify.instantContent(trig.type, trig.payload);
+    const words = gcEmail.alertWords(trig.type, trig.payload);   // v756: designed alert
     recipMap.forEach((link, addr) => {
       // Deep link straight to the job this alert is about (v357) — digests stay
       // on the board root (they span jobs), instants point at their one job.
-      const html = gcNotify.renderGcEmail({ gcLabel: link.label, accent: link.accentColor, title: subject, sectionsHtml, portalUrl: gcPortalUrl(cfg.origin, link.token) + (jobId ? "?job=" + encodeURIComponent(jobId) : "") }); // v410: /p/<token>?job=
+      const html = gcEmail.alertEmail(gcEmail.brandFor(link, cfg.origin), subject, words.headline, words.detail, gcPortalUrl(cfg.origin, link.token) + (jobId ? "?job=" + encodeURIComponent(jobId) : "")).html; // v410: /p/<token>?job=
       ops.push(db.collection("gc_notify_queue").add({ to: addr, subject, html, sendAt, tries: 0, createdAt: new Date().toISOString() }));
     });
   });
   await Promise.all(ops);
 }
 
-// 8 PM daily digest — ONE per contractor, per-recipient job scoping, only if the
-// mirror changed since the last digest (no-content / nothing-changed → no email).
-exports.gcPortalDailyDigest = functions.pubsub
-  .schedule("0 20 * * *").timeZone(TZ).onRun(async () => {
+// v756 (Koy 2026-12-08: "we want them to see the link every day, so they click
+// on it and they use the portal"): every WEEKDAY at 6:30 AM, ONE email per
+// contractor with per-recipient job scoping, sent even when nothing changed
+// (it leads with what's new when something did). Was 8 PM, change-gated.
+// No-content portals (every job complete) still get nothing.
+exports.gcPortalDailyDigest = functions.runWith({ timeoutSeconds: 300 }).pubsub   // v756: every portal sends now, at ~0.6 s a mail
+  .schedule("30 6 * * 1-5").timeZone(TZ).onRun(async () => {
     // v737: settings/gcMailHealth (client-readable, function-written) — the
     // dashboard warns "Contractor emails stopped" when lastRunAt goes stale or
     // failed > 0. lastStartAt now; the rest at the end (a crash mid-run leaves
@@ -8427,12 +8563,11 @@ exports.gcPortalDailyDigest = functions.pubsub
     for (const portalId of Object.keys(byPortal)) {
       portalsChecked++;
       const group = byPortal[portalId];
-      const rep = group[0];
+      const rep = group.find((l) => l.kind !== "super") || group[0];   // v756: the company link names and links the email
       const pdoc = await db.collection("gc_portal").doc(portalId).get();
       const meta = pdoc.data() || {};
-      // change-gate: skip if nothing on this portal changed since the last digest
-      // (bypassed during a soak so you reliably get every portal's digest nightly)
-      if (!cfg.soakTo && meta.updatedAt && meta.lastDigestAt && meta.updatedAt <= meta.lastDigestAt) continue;
+      // v756: no change-gate any more — a quiet day still gets the email (the
+      // link in their inbox every weekday is the point).
       const jobsSnap = await db.collection("gc_portal").doc(portalId).collection("jobs").get();
       const allJobs = jobsSnap.docs.map((d) => d.data()).filter(Boolean);
       if (!allJobs.length) continue;
@@ -8447,10 +8582,17 @@ exports.gcPortalDailyDigest = functions.pubsub
         requestStatuses: Object.assign({}, ...group.map((l) => (l.requestStatuses && typeof l.requestStatuses === "object" ? l.requestStatuses : {}))) };
       for (const [addr, r] of recipients) {
         const jobs = r.jobIds === null ? allJobs : allJobs.filter((j) => r.jobIds.has(j.id));
-        const dg = gcNotify.digestSections(jobs, { link: asLink, since: meta.lastDigestAt || "" });
+        const isDesign = rep.audience === "designer";   // v757: a design team gets its own email
+        const dg = isDesign
+          ? gcNotify.designDigestSections(jobs, { link: asLink, since: meta.lastDigestAt || "" })
+          : gcNotify.digestSections(jobs, { link: asLink, since: meta.lastDigestAt || "" });
         if (!dg.hasContent) continue;
-        const html = gcNotify.renderGcEmail({ gcLabel: rep.label, accent: rep.accentColor, title: "Tonight’s update", intro: dg.summary, sectionsHtml: dg.sectionsHtml, portalUrl: gcPortalUrl(cfg.origin, rep.token) });
-        const subject = gcNotify.digestSubject(rep.label, dg);   // v755: says why to open it
+        // v756: the designed email (logos, big number, job cards, tip of the day)
+        const em = isDesign
+          ? gcEmail.designDailyEmail(gcEmail.brandFor(rep, cfg.origin), jobs, dg, gcPortalUrl(cfg.origin, rep.token), gcDayIndex())
+          : gcEmail.dailyEmail(gcEmail.brandFor(rep, cfg.origin), jobs, dg, gcPortalUrl(cfg.origin, rep.token), gcDayIndex());
+        const html = em.html;
+        const subject = em.subject;
         if (await sendGcMail({ to: addr, subject, html })) { sent++; any = true; }
         else {
           // Review finding: a failed recipient was silently skipped — and once
@@ -8709,9 +8851,23 @@ exports.meetingSnapshots = functions
     for (const kind of _mi.KINDS) {
       const ymd = _mi.lastHeld(kind, nowMs);
       const have = await db.collection("meeting_snapshots").doc(`${kind}_${ymd}`).get();
-      if (have.exists) continue;
-      try { await saveMeetingSnapshot(kind, ymd, nowIso, false); console.log("[meetingSnapshots] saved", kind, ymd); }
-      catch (e) { console.error("[meetingSnapshots]", kind, ymd, e && e.message); }
+      let copied = have.exists;
+      if (!copied) {
+        try { await saveMeetingSnapshot(kind, ymd, nowIso, false); copied = true; console.log("[meetingSnapshots] saved", kind, ymd); }
+        catch (e) { console.error("[meetingSnapshots]", kind, ymd, e && e.message); }
+      }
+      // This week only: once the meeting's copy is saved, its oneWeek items come off (the copy keeps them).
+      if (!copied) continue;
+      try {
+        const ow = await db.collection("meeting_items").where("oneWeek", "==", true).where("status", "==", "open").limit(200).get();
+        const ids = _mi.oneWeekExpired(ow.docs.map(d => ({ ...d.data(), id: d.id })), kind, ymd);
+        if (ids.length) {
+          const batch = db.batch();
+          ids.forEach(id => batch.update(db.collection("meeting_items").doc(id), { status: "removed", removedBy: _mi.ONE_WEEK_BY, removedAt: nowIso, updatedAt: nowIso }));
+          await batch.commit();
+          console.log("[meetingSnapshots] this week only, taken off", kind, ymd, ids.length);
+        }
+      } catch (e) { console.error("[meetingSnapshots] this week only", kind, ymd, e && e.message); }
     }
     return null;
   });

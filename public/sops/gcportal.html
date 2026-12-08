@@ -101,14 +101,34 @@
     <div class="num">·</div>
     <div class="body">
       <h3>Ask for plans or info, and get their files</h3>
-      <p>On the job, the GC Requests tab → <b>+ Ask the builder for plans or info</b>.
-      Type what you need (appliance specs, cabinet plans). It shows on their portal under
+      <p>On the job, the GC Requests tab → <b>+ Ask the builder or designer for plans or info</b>.
+      Pick <b>For: Builder</b> or <b>For: Designer</b>, then type what you need (appliance specs, cabinet plans, an updated lighting plan).
+      A designer ask shows only on the design team's portal. It shows on their portal under
       Needs your input with an upload box; <b>Take back</b> removes it. Builders can also send
       files any time from <b>Send us files</b> on a job, big plan sets included. Their files come
       back as <b>Sent files</b>: <b>Apply to job</b> adds them to the job's Plans and marks your ask
       answered. Drive happens on its own: every file, plans included, goes into a <b>GC uploads</b> folder
       inside the job's Drive folder, to be sorted from there (nothing goes into MOST UPDATED on its own).
       The card shows where each file went.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">·</div>
+    <div class="body">
+      <h3>Design teams (CopperHAUS and others)</h3>
+      <p>Under the builder box, <b>Add a design team</b>: type the team's name and tap <b>Add design team</b>.
+      Its card opens for Edit: add their people one row at a time (name, role, email, phone) and pick jobs with
+      <b>+ Link a job</b> (a design team only sees the jobs you link). Save, then <b>Copy link</b> and send it to them.
+      The card says <b>DESIGN TEAM</b>.</p>
+      <p>Their portal shows our crew's questions for them (a question whose <b>For</b> is the team or one of its
+      people), the plans we asked for with an upload box, a <b>New since your last visit</b> list, and simple status
+      on each job (Rough wiring: In progress, Finish: Waiting on a start date). No percentages, inspections,
+      punch lists or change orders. They can answer questions, send plans of any size and message the crew.
+      Everything they send lands on the job's GC Requests tab like a builder's.</p>
+      <p>The first time they open it on a phone, they type their <b>name and email</b>. The card's
+      <b>Who opened it</b> list shows each person, their email and when they last opened it. Their weekday
+      email and welcome email follow the same test mode as the builder emails.</p>
     </div>
   </div>
 
@@ -363,18 +383,22 @@
     </div>
     <div class="row">
       <p class="q">The dashboard says "Contractor emails stopped".</p>
-      <p class="a">The nightly contractor email run hasn't finished in 30+ hours, or its
+      <p class="a">The weekday contractor email run hasn't finished in 80+ hours, or its
       last run had failed sends. Test mode alone isn't a warning. Check the
       gcPortalDailyDigest function logs.</p>
     </div>
     <div class="row">
-      <p class="q">What does the nightly email to a builder say?</p>
-      <p class="a">At 8 PM, when something changed on their jobs: a button to open the portal (with a line on
+      <p class="q">What emails does a builder get?</p>
+      <p class="a"><b>A welcome email</b>, once: it goes out on its own when you add a contact with email on, or switch a
+      contact's email on, and <b>Send welcome email</b> on the link card sends it to anyone with email on who hasn't had
+      it. It says what the portal is for and how to save it to their phone (Safari on an iPhone).
+      <b>A weekday morning email</b> at 6:30, every weekday, even on a quiet day, so the link is in their inbox daily. Every email has our logo next to theirs on top (set their logo on the link card; without one they get an initials badge), a big count of what needs them, a card per job with progress bars and a portal tip of the day. It has a button to open the portal (with a line on
       saving it to the home screen, Safari on an iPhone), then <b>New since your last email</b> (jobs that
       changed, our replies with what they said, what we asked for), <b>Needs you</b> (the same count as the
       portal), <b>Waiting on others</b> and where each job stands in plain words. The subject says why to open
-      it, like "2 things need you". It ends with Koy's name, phone and email. It only reaches the builder once
-      email is turned on for them; until then it goes to the test inbox.</p>
+      it, like "2 things need you". It ends with Koy's name, phone and email. Plus instant alerts for a new date,
+      an inspection result, a finished phase, a return trip set or the 3D walkthrough. While test mode is on,
+      every one of these goes to the test inbox instead.</p>
     </div>
   </div>
 

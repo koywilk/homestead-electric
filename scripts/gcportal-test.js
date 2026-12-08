@@ -5,6 +5,7 @@ const {
   PROJECTION_VERSION, gcKeyOf, stripHtml, hashOf, makeToken, makeSlug, makeContactId, cleanLogoUrl, cleanSupersPatch, plansView, punchView, jobIdsViewFor, portalManifestFor, portalShortName, portalHtmlFor, projectJobForPortal, jobBelongsToLink,
   publishHashOf, simproNoKey, customerIdFor, customerFromSimproJob, customerMapTodo, cleanCustomerIds, gcInboxDocFrom, trimRequestStatuses, canRespondToGcRequest, gcRequestCrewNames, changeOrderCounts, completedAtOf, ymdOf, isoOf,
 } = require("../functions/gcPortal.js");
+const GP = require("../functions/gcPortal.js");
 
 let failures = 0;
 function t(name, cond, detail) {
@@ -188,7 +189,7 @@ t("plans: only label/kind/url cross", Object.keys(v.plans[1]).sort().join(",") =
 t("plans: empty when the job has none", projectJobForPortal("x", { ...FIXTURE, planLink: "", planFiles: [] }).plans.length === 0);
 t("plans: http folder link dropped, missing fields safe", plansView({ planLink: "http://drive.google.com/x" }).length === 0 && plansView({}).length === 0);
 t("projection shape is stamped: PROJECTION_VERSION must be bumped when the top-level keys change",
-  PROJECTION_VERSION === 9 && Object.keys(v).sort().join(",") === "address,asks,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
+  PROJECTION_VERSION === 10 && Object.keys(v).sort().join(",") === "address,asks,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
   "keys=" + Object.keys(v).sort().join(",") + " version=" + PROJECTION_VERSION);
 t("hiddenPlanShares: string ids only, capped", (() => { const r = projectJobForPortal("x", { ...FIXTURE, hiddenPlanShares: ["s1", 7, null, "s2"] }).hiddenPlanShares; return r.length === 2 && r[0] === "s1" && projectJobForPortal("x", FIXTURE).hiddenPlanShares.length === 0; })());
 console.log("punch lists (v407):");
@@ -602,6 +603,46 @@ console.log("GC uploads folder (v750):");
   const fn = src.slice(src.indexOf("exports.gcUploadToDrive"), src.indexOf("exports.gcPortalSubmit"));
   t("gcUploadToDrive: every file to the GC uploads folder", /childFolder\(jobFolder, gcPortal\.GC_UPLOADS_FOLDER\)/.test(fn));
   t("gcUploadToDrive: no plan intake drop any more", !/_Plan Inbox|_From GC Portal/.test(fn));
+}
+
+console.log("design-team portals (v757):");
+{
+  const DJ = { ...FIXTURE,
+    roughQuestions: { main: [
+      { id: "d1", question: "Bar outlet height?", for: "Designer", done: false },
+      { id: "d2", question: "Sconces centered?", for: "Avery Lane", done: false },
+      { id: "d3", question: "Panel location?", for: "Robison", done: false },
+      { id: "d4", question: "Old one", for: "designer", done: true, answer: "36in" },
+      { id: "d5", question: "No for", done: false },
+    ] },
+    finishQuestions: {},
+    questionShares: [],
+    gcAsks: [
+      { id: "a1", text: "Updated lighting plan", at: "2026-12-08T10:00:00Z", status: "open", to: "designer" },
+      { id: "a2", text: "Appliance specs", at: "2026-12-08T09:00:00Z", status: "open" },
+      { id: "a3", text: "Cabinet elevations", at: "2026-12-07T09:00:00Z", status: "answered", to: "designer" },
+    ],
+  };
+  const dv = projectJobForPortal("j1", DJ, { audience: "designer", designerNames: ["CopperHAUS", "Avery Lane"] });
+  const gv = projectJobForPortal("j1", DJ, {});
+  t("design view: slim keys only (no punch, inspections, trips, COs, matterport, qc)",
+    Object.keys(dv).sort().join(",") === "address,asks,audience,completedAt,finish,foreman,hiddenPlanShares,id,name,plans,questions,quickJob,quickJobStatus,rough,simproNo,updatedAt",
+    Object.keys(dv).sort().join(","));
+  t("design view: phases carry stage/status/projectedStart only", Object.keys(dv.rough).sort().join(",") === "projectedStart,stage,status" && !("inspection" in dv.finish));
+  const dq = (dv.questions.byFor || []).flatMap((g) => g.items.map((x) => x.id)).sort().join(",");
+  t("design view: questions for Designer or the team's people, open only", dq === "d1,d2", dq);
+  t("design view: no share-link stats", Array.isArray(dv.questions.links) && dv.questions.links.length === 0);
+  t("design view: only asks to the designer, open", dv.asks.map((a) => a.id).join(",") === "a1", JSON.stringify(dv.asks));
+  t("builder view: asks to the designer stay off the builder portal", gv.asks.map((a) => a.id).join(",") === "a2", JSON.stringify(gv.asks));
+  t("builder view: designer questions not shared stay off", (gv.questions.byFor || []).length === 0, JSON.stringify(gv.questions));
+  const sup = projectJobForPortal("j1", DJ, { audience: "designer", designerNames: null });
+  t("gate (names null): any named for counts", (sup.questions.byFor || []).flatMap((g) => g.items).length === 3);
+  t("designKeyOf: prefixed, never a GC name", GP.designKeyOf(" CopperHAUS ") === "design:copperhaus" && GP.isDesignKey("design:copperhaus") && !GP.isDesignKey("copperhaus") && GP.designKeyOf("") === "");
+  t("design link: a job's GC name never matches it", jobBelongsToLink("j1", { gc: "CopperHAUS" }, { gcKey: "design:copperhaus" }) === false);
+  t("design link: jobs come from include", jobBelongsToLink("j9", { gc: "Robison" }, { gcKey: "design:copperhaus", jobIdsInclude: ["j9"] }) === true);
+  t("designerNamesOf: label + contacts, deduped", GP.designerNamesOf([{ label: "CopperHAUS", gc: "CopperHAUS", contacts: [{ name: "Avery Lane" }, { name: "" }] }]).join("|") === "CopperHAUS|Avery Lane");
+  t("questionIsForDesigner: first name matches", GP.questionIsForDesigner("Avery", ["Avery Lane"]) && !GP.questionIsForDesigner("Keegan", ["Avery Lane"]) && !GP.questionIsForDesigner("", null));
+  t("portalShortName: design team", portalShortName({ label: "CopperHAUS" }) === "Homestead × CopperHAUS", portalShortName({ label: "CopperHAUS" }));
 }
 
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");

@@ -58006,7 +58006,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   // and the money-only tabs hide. The dashboard itself stays admin-only (canOpenDash).
   const odAdmin = getAccess(identity || {}) === "admin";
   // v737: contractor email health (settings/gcMailHealth, written by the nightly
-  // digest). A Needs-attention row when the last run is 30+ hours old or had
+  // digest). A Needs-attention row when the last run is 80+ hours old (v756: weekday mornings) or had
   // failed sends. Test mode (soak) on its own is not a warning.
   const [gcMail, setGcMail] = useState(null);
   useEffect(() => {
@@ -58019,7 +58019,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const lr = gcMail.lastRunAt;
     const last = lr && typeof lr.toMillis === "function" ? lr.toMillis() : _gcParseMs(lr);
     const failed = Number(gcMail.failed) || 0;
-    const stale = !isNaN(last) ? (Date.now() - last) > 30 * 3600000 : !!gcMail.lastStartAt;
+    const stale = !isNaN(last) ? (Date.now() - last) > 80 * 3600000 : !!gcMail.lastStartAt;   // v756: weekdays only, so Friday to Monday is 72 hours
     if (!stale && !failed) return null;
     return { when: !isNaN(last) ? new Date(last).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "never finished", failed };
   })();
@@ -65353,6 +65353,7 @@ function GCAskBuilder({ job, identity, onUpdateJob, canAsk }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [to, setTo] = useState("builder");   // v757: ask the builder or the design team (their design portal)
   const asks = (Array.isArray(job && job.gcAsks) ? job.gcAsks : []).filter(a => a && a.status !== "answered" && a.status !== "withdrawn");
   const save = async (next, msg) => {
     setBusy(true);
@@ -65363,9 +65364,9 @@ function GCAskBuilder({ job, identity, onUpdateJob, canAsk }) {
   const send = async () => {
     const t = text.trim().slice(0, 500);
     if (!t || busy) return;
-    const next = [...(Array.isArray(job.gcAsks) ? job.gcAsks : []), { id: uid(), text: t, by: (identity && identity.name) || "", at: new Date().toISOString(), status: "open" }];
-    await save(next, "Asked. It shows on their portal under Needs your input.");
-    setText(""); setOpen(false);
+    const next = [...(Array.isArray(job.gcAsks) ? job.gcAsks : []), { id: uid(), text: t, by: (identity && identity.name) || "", at: new Date().toISOString(), status: "open", ...(to === "designer" ? { to: "designer" } : {}) }];
+    await save(next, to === "designer" ? "Asked. It shows on the design team's portal under Needs you." : "Asked. It shows on their portal under Needs your input.");
+    setText(""); setOpen(false); setTo("builder");
   };
   const withdraw = (a) => save((job.gcAsks || []).map(x => x && x.id === a.id ? { ...x, status: "withdrawn", withdrawnAt: new Date().toISOString() } : x), "Taken off their portal");
   const btn = (primary) => ({ border: "1px solid " + (primary ? C.blue : C.border), background: primary ? C.blue : C.card, color: primary ? "#fff" : C.blue,
@@ -65374,22 +65375,27 @@ function GCAskBuilder({ job, identity, onUpdateJob, canAsk }) {
     <div style={{ marginBottom: 10 }}>
       {asks.map(a => (
         <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", background: C.surface, border: "1px solid " + C.border, borderRadius: 8, padding: "7px 10px", marginBottom: 6 }}>
-          <span style={{ flex: "1 1 200px", fontSize: 13.5, color: C.text }}><b>Asked the builder:</b> {a.text}<span style={{ color: C.faint }}>{a.by ? " · " + a.by : ""}{a.at ? " · " + _gcAgo(a.at) : ""}</span></span>
+          <span style={{ flex: "1 1 200px", fontSize: 13.5, color: C.text }}><b>{a.to === "designer" ? "Asked the designer:" : "Asked the builder:"}</b> {a.text}<span style={{ color: C.faint }}>{a.by ? " · " + a.by : ""}{a.at ? " · " + _gcAgo(a.at) : ""}</span></span>
           {canAsk ? <button disabled={busy} onClick={() => withdraw(a)} style={{ ...btn(false), minHeight: 30, padding: "3px 9px", fontSize: 12.5 }}>Take back</button> : null}
         </div>
       ))}
       {canAsk ? (open ? (
         <div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 13, color: C.dim, fontWeight: 700 }}>For:</span>
+            <button onClick={() => setTo("builder")} style={{ ...btn(to === "builder"), minHeight: 30, padding: "3px 10px", fontSize: 12.5 }}>Builder</button>
+            <button onClick={() => setTo("designer")} style={{ ...btn(to === "designer"), minHeight: 30, padding: "3px 10px", fontSize: 12.5 }}>Designer</button>
+          </div>
           <textarea value={text} onChange={e => setText(e.target.value.slice(0, 500))} rows={2} autoFocus
-            placeholder="What do you need from the builder? e.g. appliance specs, cabinet plans, updated lighting plan"
+            placeholder={to === "designer" ? "What do you need from the designer? e.g. updated lighting plan, elevations, fixture specs" : "What do you need from the builder? e.g. appliance specs, cabinet plans, updated lighting plan"}
             style={{ width: "100%", boxSizing: "border-box", border: "1px solid " + C.border, borderRadius: 8, padding: "8px 10px", fontSize: 14, fontFamily: "inherit", marginBottom: 6, resize: "vertical" }} />
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button disabled={busy || !text.trim()} onClick={send} style={{ ...btn(true), opacity: (busy || !text.trim()) ? 0.5 : 1 }}>{busy ? "Saving…" : "Ask the builder"}</button>
+            <button disabled={busy || !text.trim()} onClick={send} style={{ ...btn(true), opacity: (busy || !text.trim()) ? 0.5 : 1 }}>{busy ? "Saving…" : to === "designer" ? "Ask the designer" : "Ask the builder"}</button>
             <button disabled={busy} onClick={() => { setOpen(false); setText(""); }} style={btn(false)}>Cancel</button>
           </div>
-          <div style={{ fontSize: 12.5, color: C.faint, marginTop: 4 }}>It shows on their contractor portal, if they have one, with a box to upload files.</div>
+          <div style={{ fontSize: 12.5, color: C.faint, marginTop: 4 }}>{to === "designer" ? "It shows on the design team's portal, if this job is linked to one, with a box to upload files." : "It shows on their contractor portal, if they have one, with a box to upload files."}</div>
         </div>
-      ) : <button onClick={() => setOpen(true)} style={btn(false)}>+ Ask the builder for plans or info</button>) : null}
+      ) : <button onClick={() => setOpen(true)} style={btn(false)}>+ Ask the builder or designer for plans or info</button>) : null}
     </div>
   );
 }
@@ -65454,7 +65460,7 @@ function GCInboxMyDay({ identity, users, jobs, onUpdateJob, onOpenJob }) {
 // the per-link "Edit" form, so adding/removing contacts (P0-1) works the same
 // way in both places. Owns its own draft-input state; reports changes upward
 // via onChange(nextContactsArray).
-function GCContactEditor({ contacts, onChange }) {
+function GCContactEditor({ contacts, onChange, defaultRole }) {   // v757: defaultRole ("Designer" on a design team)
   const [draft, setDraft] = useState({ name:"", role:"", emailAddr:"", phone:"" });
   // Independent verification pass (Fable) flagged that remove+re-add was the
   // ONLY way to fix a contact's name/email — which mints a NEW id server-side
@@ -65505,10 +65511,10 @@ function GCContactEditor({ contacts, onChange }) {
       ))}
       <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:4}}>
         <input value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})} placeholder="Name" style={{...B.field,width:110}}/>
-        <input value={draft.role} onChange={e=>setDraft({...draft,role:e.target.value})} placeholder="Role" style={{...B.field,width:90}}/>
+        <input value={draft.role} onChange={e=>setDraft({...draft,role:e.target.value})} placeholder={defaultRole ? "Role (" + defaultRole + ")" : "Role"} style={{...B.field,width:110}}/>
         <input value={draft.emailAddr} onChange={e=>setDraft({...draft,emailAddr:e.target.value})} placeholder="Email (for updates)" style={{...B.field,width:170}}/>
         <input value={draft.phone} onChange={e=>setDraft({...draft,phone:e.target.value})} placeholder="Phone" style={{...B.field,width:120}}/>
-        <button onClick={()=>{ if(draft.name.trim()){ onChange([...(contacts||[]),{name:draft.name.trim(),role:draft.role.trim()||"Super",emailAddr:draft.emailAddr.trim(),phone:draft.phone.trim(),email:true,text:true}]); setDraft({name:"",role:"",emailAddr:"",phone:""}); } }} style={B.gbtn}>+ Add</button>
+        <button onClick={()=>{ if(draft.name.trim()){ onChange([...(contacts||[]),{name:draft.name.trim(),role:draft.role.trim()||defaultRole||"Super",emailAddr:draft.emailAddr.trim(),phone:draft.phone.trim(),email:true,text:true}]); setDraft({name:"",role:"",emailAddr:"",phone:""}); } }} style={B.gbtn}>+ Add</button>
       </div>
       <div style={{fontSize:12.5,color:C.faint,marginTop:3}}>Email is where their daily 8 PM update + instant alerts go — use the per-contact "email on/off" to stage who receives them (turn people on one at a time as you hand the link over). Phone is for texts (coming soon).</div>
     </Fragment>
@@ -65786,6 +65792,24 @@ function GCPortalManager({ jobs, identity, onCount }) {
     }
     setBusy("");
   };
+  // v757 (Koy 2026-12-08: "I could add Copper House as the design team, and
+  // then I can add easily names and numbers and emails of design team members"):
+  // one tap makes the team's portal, then its Edit opens to add people and link jobs.
+  const [designName, setDesignName] = useState("");
+  const createDesign = async () => {
+    const name = designName.trim();
+    if (!name || busy) return;
+    setBusy("design:" + _gcKeyOf(name)); setErr(""); setCreated(null);
+    try {
+      const r = await gc("gcPortalCreateLink", { audience: "designer", label: name, gc: name, contacts: [], accentColor: "#2E477D", logoUrl: "",
+        jobIdsExclude: [], jobIdsInclude: [], by: identity?.name || "" });
+      setCreated({ ...(r.data||{}), label: (r.data && r.data.existing && r.data.label) || name, design: true });
+      setDesignName("");
+      const fresh = await gc("gcPortalListLinks", {}).then(x => x.data.links || []).catch(() => null);
+      if (fresh) { setLinks(fresh); const l = fresh.find(x => x.token === (r.data && r.data.token)); if (l && !l.revoked) startEdit(l); }
+    } catch (e) { setErr((e && e.message) || "Couldn't add the design team"); refresh(); }
+    setBusy("");
+  };
   const call = async (name, payload, token) => {
     setBusy(token||name); setErr("");
     try { await gc(name, payload); await refresh(); }
@@ -65955,6 +65979,24 @@ function GCPortalManager({ jobs, identity, onCount }) {
     setBusy("");
   };
 
+  // v756: one-time welcome email to every contact with email on who hasn't had
+  // it. Test mode sends it to the test inbox instead (and doesn't count it).
+  const sendWelcome = async (l) => {
+    if (busy) return;
+    const on = (Array.isArray(l.contacts) ? l.contacts : []).filter(c => c && c.email !== false && /@/.test(String(c.emailAddr || "")));
+    if (!on.length) { setErr("No contact on " + (l.label || "this link") + " has email on. Turn email on for a contact first."); return; }
+    if (!window.confirm("Send the welcome email for " + (l.label || "this builder") + " to:\n" + on.map(c => (c.name || "") + " <" + c.emailAddr + ">").join("\n") + "\n\nWhile test mode is on it goes to the test inbox instead.")) return;
+    setBusy(l.token + "_welcome"); setErr("");
+    try {
+      const r = await gc("gcPortalSendWelcome", { token: l.token });
+      const d = (r && r.data) || {};
+      setTestSent(s => ({ ...s, [l.token]: d.none ? "Everyone with email on already got the welcome email." :
+        (d.soakedTo ? "Test mode is ON: " + d.sent + " welcome email" + (d.sent === 1 ? "" : "s") + " went to " + d.soakedTo + "." : "Welcome email sent to " + (d.to || []).join(", ") + ".") +
+        (d.failed ? " " + d.failed + " failed." : "") }));
+    } catch (e) { setErr(e.message || "Welcome email failed"); }
+    setBusy("");
+  };
+
   const B = { field:{border:"1px solid #CDD9EC",borderRadius:8,padding:"7px 10px",font:"13px system-ui",width:"100%",boxSizing:"border-box"},
     btn:{border:"1px solid #2E477D",background:"#2E477D",color:"#fff",borderRadius:8,padding:"7px 13px",fontWeight:700,fontSize:13.5,cursor:"pointer",fontFamily:"inherit"},
     gbtn:{border:"1px solid #CDD9EC",background:"transparent",color:"#2E477D",borderRadius:8,padding:"6px 11px",fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit"} };
@@ -65999,7 +66041,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
       {created ? (
         <div style={{background:"#EAEEF6",border:"1px solid #CDD9EC",borderRadius:10,padding:"10px 12px",marginBottom:12,fontSize:13.5,color:"#2E477D"}}>
           <div style={{fontWeight:700,color:"#1B1F24",marginBottom:4}}>
-            {(created.label||"Portal") + (created.existing ? " already has a portal. Here's its link" : created.reused ? " was already made a moment ago" : " portal is ready")}
+            {(created.label||"Portal") + (created.existing ? " already has a portal. Here's its link" : created.reused ? " was already made a moment ago" : created.design ? " design portal is ready. Add their people and link jobs below" : " portal is ready")}
             {created.jobCount != null ? " · " + created.jobCount + " job" + (created.jobCount!==1?"s":"") : created.pending ? " · jobs load in a minute" : ""}
           </div>
           {Array.isArray(created.customers) && created.customers.length ? (
@@ -66066,6 +66108,17 @@ function GCPortalManager({ jobs, identity, onCount }) {
         ) : null}
       </div>
 
+      {/* v757: design teams (CopperHAUS etc.). Their jobs come from "+ Link a job" on Edit. */}
+      <div style={{background:"#fff",border:"1px solid #E1E4E9",borderRadius:10,padding:12,marginBottom:14}}>
+        <div style={{fontWeight:700,marginBottom:3,color:"#1B1F24"}}>Add a design team</div>
+        <div style={{fontSize:13,color:"#5E6670",marginBottom:8}}>Their portal shows our crew's questions for them, the plans we ask for, and simple status on the jobs you link. Then add their people one row at a time.</div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+          <input value={designName} onChange={e=>setDesignName(e.target.value)} onKeyDown={e=>{ if (e.key==="Enter") createDesign(); }}
+            placeholder="Design team name, e.g. CopperHAUS" style={{...B.field,flex:"1 1 240px",marginBottom:0}}/>
+          <button onClick={createDesign} disabled={!designName.trim()||!!busy} style={{...B.btn,opacity:(!designName.trim()||busy)?0.5:1}}>{busy==="design:"+_gcKeyOf(designName)?"Adding…":"Add design team"}</button>
+        </div>
+      </div>
+
       {/* v745: builders with more than one link → keep the oldest, delete the rest */}
       {(() => {
         const groups = _gcDuplicateLinks(links||[]);
@@ -66102,6 +66155,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
           <div key={l.token} style={{background:"#fff",border:"1px solid #E1E4E9",borderRadius:10,padding:"10px 12px",marginBottom:8,opacity:(l.revoked||deleting[l.token]==="busy")?0.6:1}}>
             <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
               <b style={{color:"#1B1F24"}}>{l.label}</b>
+              {l.audience === "designer" ? <span style={{fontSize:12,fontWeight:800,color:"#2E477D",background:"#E9EEF8",borderRadius:99,padding:"1px 8px"}}>DESIGN TEAM</span> : null}
               <span style={{fontSize:13,color:C.faint}}>{count} job{count!==1?"s":""}</span>
               {l.revoked ? <span style={{fontSize:12.5,fontWeight:700,color:"#8A2A2A",background:"#FBE9E9",borderRadius:99,padding:"1px 8px"}}>REVOKED</span> : <span style={{fontSize:12.5,fontWeight:700,color:"#2C5C40",background:"#ECF2EE",borderRadius:99,padding:"1px 8px"}}>ACTIVE</span>}
               <span style={{marginLeft:"auto",display:"flex",gap:6,flexWrap:"wrap"}}>
@@ -66133,17 +66187,29 @@ function GCPortalManager({ jobs, identity, onCount }) {
             {!isEditing ? (
               <Fragment>
                 {/* v737: match this portal by Simpro customer, not just the GC name */}
-                {!l.revoked ? <GCCustomerEditor link={l} customers={custList} busy={busy===l.token+"_cust"} onSave={(ids)=>saveCustomers(l, ids)}/> : null}
+                {!l.revoked && l.audience !== "designer" ? <GCCustomerEditor link={l} customers={custList} busy={busy===l.token+"_cust"} onSave={(ids)=>saveCustomers(l, ids)}/> : null}
+                {/* v757: who opened a design team's link (name + email they typed, once per phone) */}
+                {l.audience === "designer" && !l.revoked ? (
+                  <div style={{marginTop:8,paddingTop:8,borderTop:"1px solid #F0F2F5",fontSize:13}}>
+                    <div style={{fontWeight:600,color:"#1B1F24",marginBottom:3}}>Who opened it {(l.openers||[]).length ? "("+(l.openers||[]).length+")" : ""}</div>
+                    {(l.openers||[]).length ? (l.openers||[]).map((o,i)=>(
+                      <div key={i} style={{color:"#5E6670"}}>{o.name}{o.email?" · "+o.email:""} · {o.lastAt?_gcAgo(o.lastAt):""}{o.count>1?" · "+o.count+" days":""}</div>
+                    )) : <div style={{color:C.faint}}>No one yet. They type their name and email the first time they open it.</div>}
+                    {count ? <div style={{marginTop:6,color:"#5E6670"}}>Jobs: {linkJobs.slice(0,6).map(j=>(j.simproNo?"#"+j.simproNo+" ":"")+(j.name||"")).join(" · ")}{count>6?" · +"+(count-6)+" more":""}</div>
+                      : <div style={{marginTop:6,color:C.faint}}>No jobs linked yet. Tap Edit, then + Link a job.</div>}
+                  </div>
+                ) : null}
                 {/* P0-7: contacts + per-job super assignments, previously invisible */}
                 <div style={{marginTop:8,paddingTop:8,borderTop:"1px solid #F0F2F5",fontSize:13}}>
                   <div style={{fontWeight:600,color:"#1B1F24",marginBottom:3}}>Contacts {l.contacts&&l.contacts.length?"("+l.contacts.length+")":""}</div>
                   {(l.contacts||[]).length ? (l.contacts||[]).map((c,i)=>{
+                    const isDesignTeam = l.audience === "designer";
                     const kid = kids.find(k=>k.viewContactId===c.id && !k.revoked);
                     const kb = l.token+"_super_"+c.id;
                     return (
                       <div key={c.id||i} style={{color:"#5E6670",display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
                         <span>{c.name}{c.role?" · "+c.role:""}{c.emailAddr?" · "+c.emailAddr:""}{c.phone?" · "+c.phone:""}{c.email===false?" · (no email)":""}</span>
-                        {!l.revoked && c.id ? (kid
+                        {!l.revoked && c.id && !isDesignTeam ? (kid
                           ? <span style={{fontSize:12.5,fontWeight:700,color:"#2E477D",background:"#E9EEF8",borderRadius:99,padding:"1px 7px"}}>has own link</span>
                           : <button disabled={busy===kb} onClick={()=>makeSuperLink(l,c)} style={{...B.gbtn,padding:"2px 9px",fontSize:13}}>{busy===kb?"…":"Their own link"}</button>) : null}
                       </div>
@@ -66172,8 +66238,10 @@ function GCPortalManager({ jobs, identity, onCount }) {
                     </div>
                   ) : null}
                   {/* v405: per-job supers are SET here, not just listed — what the office picks is what the portal shows */}
+                  {l.audience !== "designer" ? (<Fragment>
                   <div style={{fontWeight:600,color:"#1B1F24",margin:"8px 0 4px"}}>Their super on each job <span style={{fontWeight:400,color:C.faint}}>— what you set here is what their portal shows</span></div>
                   <GCOfficeSuperAssign link={l} jobs={linkJobs} allJobs={jobs} busy={busy===l.token+"_super"} onSave={(jobId, ids)=>saveSupers(l, jobId, ids)}/>
+                  </Fragment>) : null}
                 </div>
 
                 {/* P0-3: send a real test digest before any contractor sees one */}
@@ -66182,6 +66250,10 @@ function GCPortalManager({ jobs, identity, onCount }) {
                     <input value={testTo[l.token]||""} onChange={e=>setTestTo(s=>({...s,[l.token]:e.target.value}))} placeholder="your email — send a test digest" style={{...B.field,width:200}}/>
                     <button disabled={busy===l.token+"_test" || !(testTo[l.token]||"").trim()} onClick={()=>sendTest(l)} style={B.gbtn}>{busy===l.token+"_test"?"Sending…":"Send test digest"}</button>
                     {testSent[l.token] ? <span style={{fontSize:13,color:"#2C5C40"}}>{testSent[l.token]}</span> : null}
+                    {/* v756: the one-time welcome email (also sent on its own when a contact's email is switched on) */}
+                    {l.kind !== "super" ? (
+                      <button disabled={busy===l.token+"_welcome"} onClick={()=>sendWelcome(l)} style={B.gbtn}>{busy===l.token+"_welcome"?"Sending…":"Send welcome email"}</button>
+                    ) : null}
                   </div>
                 ) : null}
               </Fragment>
@@ -66193,13 +66265,13 @@ function GCPortalManager({ jobs, identity, onCount }) {
                 </div>
 
                 <div style={{display:"flex",alignItems:"center",gap:8,margin:"0 0 4px",flexWrap:"wrap"}}>
-                  <span style={{fontWeight:600,fontSize:13.5,color:"#1B1F24"}}>Contacts</span>
-                  <button disabled={pullingKey==="edit:"+l.token} onClick={()=>pullIntoEdit(l)}
+                  <span style={{fontWeight:600,fontSize:13.5,color:"#1B1F24"}}>{l.audience === "designer" ? "People on the team" : "Contacts"}</span>
+                  {l.audience !== "designer" ? <button disabled={pullingKey==="edit:"+l.token} onClick={()=>pullIntoEdit(l)}
                     style={{...B.gbtn,padding:"3px 9px",fontSize:13,opacity:pullingKey==="edit:"+l.token?0.5:1}}>
                     {pullingKey==="edit:"+l.token?"Pulling…":"+ Pull contacts from Simpro"}
-                  </button>
+                  </button> : null}
                 </div>
-                <GCContactEditor contacts={editDraft.contacts} onChange={(next)=>setEditDraft({...editDraft,contacts:next})}/>
+                <GCContactEditor contacts={editDraft.contacts} onChange={(next)=>setEditDraft({...editDraft,contacts:next})} defaultRole={l.audience === "designer" ? "Designer" : undefined}/>
 
                 <div style={{margin:"10px 0 4px",fontWeight:600,fontSize:13.5,color:"#1B1F24"}}>Jobs on this link</div>
                 <div style={{maxHeight:150,overflowY:"auto",display:"flex",flexDirection:"column",gap:3,marginBottom:8}}>
@@ -66213,7 +66285,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
                       <span>{j.name}{j.address?" · "+j.address:""}</span>
                     </label>
                   ))}
-                  {!editMatched(l).length ? <div style={{color:C.faint,fontSize:13}}>No jobs currently match this GC.</div> : null}
+                  {!editMatched(l).length && l.audience !== "designer" ? <div style={{color:C.faint,fontSize:13}}>No jobs currently match this GC.</div> : null}
                   {/* Force-include picker (jobIdsInclude — same mechanism as the
                       create form): pull a job filed under a different GC spelling
                       onto this portal; save triggers a mirror rebuild server-side. */}
@@ -66226,7 +66298,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
                     ); })}
                     <select value="" onChange={e=>{ const v=e.target.value; if(v){ const n=new Set(editDraft.jobIdsInclude||[]); n.add(v); setEditDraft({...editDraft, jobIdsInclude:n}); } }}
                       style={{border:"1px solid #CDD9EC",borderRadius:8,padding:"6px 9px",fontSize:13,color:"#2E477D",background:"#fff",fontFamily:"inherit",maxWidth:"100%"}}>
-                      <option value="">+ include a job filed under a different GC spelling…</option>
+                      <option value="">{l.audience === "designer" ? "+ Link a job" : "+ include a job filed under a different GC spelling…"}</option>
                       {activeJobs.slice().sort((a,b)=>String(a.gc||"").localeCompare(String(b.gc||""))||String(a.name||"").localeCompare(String(b.name||""))).filter(j=>!editMatched(l).some(m=>m.id===j.id) && !(editDraft.jobIdsInclude||new Set()).has(j.id)).map(j=>(
                         <option key={j.id} value={j.id}>{j.gc?j.gc+" — ":""}{j.name}</option>
                       ))}
@@ -69662,9 +69734,11 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-08 · App SW version: v755
+**Last manifest update:** 2026-12-08 · App SW version: v757
 ---
 
+- **Design team portals (CopperHAUS and others): their questions, the plans we ask for, simple job status, a name and email once per phone, and their own weekday email** · 'shipped 2026-12-08' · 'SW v757' · 'DesignPortalHome' · 'designKeyOf' · 'questionsView audience:designer' · 'asksView' · 'designDigestSections' · 'designDailyEmail' · 'designWelcomeEmail' · 'gc_opens' · Koy, 2026-12-08 (voice): *"a design branch of that portal, a design portal"*, *"they should like see their questions, and be able to upload updated plans. We should be able to request plans from them"*, *"it just needs to be super simple to add ... I could add Copper House as the design team, and then I can add easily names and numbers and emails of design team members"*, and *"the designers, when they open their link, they'll put their email in too and their name, so we know who it is"*. **Office:** Contractors tab → **Add a design team** (name → one tap; its Edit opens: people one row at a time with role Designer, **+ Link a job**, color, logo). The card shows DESIGN TEAM, **Who opened it** (name, email, when, from 'gc_opens') and its jobs; no Simpro customers, supers or super links. **Server:** a design link ('audience:"designer"') gets key 'design:<name>' ('gcPortal.designKeyOf'), which never matches a job's builder, so its jobs come only from 'jobIdsInclude'; 'gcPortalGcMembership' returns 'audience' + 'designerNames' (team name and its people); the mirror holds the slim designer view ('projectJobForPortal' audience designer: name, address, plain rough/finish status and start dates, plans, its own questions, asks 'to:"designer"'; no punch, inspections, return trips, change orders, Matterport). Questions go to the design portal when their For is a designer word (designer, design team...) or the team or one of its people ('questionIsForDesigner'). PROJECTION_VERSION 10 (mirrors self-heal). 'onJobUpdate' also gates on the designer view; design keys get no builder instant alerts. 'gcPortalSubmit': new 'hello' (name + valid email → 'gc_opens', function-only), design links take thread, answer, file and upload only (no assign, dates or inspections); every request carries 'byEmail' and 'audience'. **Ask the designer:** the GC Requests tab's ask box has For: Builder / Designer ('gcAsks[].to'). **Portal:** 'DesignPortalHome' (same Homestead × team header, blue): the name + email screen once per phone (a 'hello' each day it's opened), Hi <name> / Not you?, tiles (projects, need you, new since last visit), New since your last visit, Needs you (answer box per question, upload box per ask), Your projects (status words, live plan = the job's FieldInk designer link, Send us plans any size, Message our crew), home screen card, How it works ('?how=1'). **Emails:** 'designDailyEmail' (weekday 6:30 AM with the builders', "Your projects with Homestead Electric", count of what needs them, project cards with status words, design tip of the day) and 'designWelcomeEmail' (3 steps incl. the name + email step); CopperHAUS logo bundled ('/gc-logo-copperhaus.png'). Same test mode as builder email. Also in this release: the Scramble "this week only" items come off after their meeting ('meetingSnapshots'). Guide 'gcportal.html'. Gates 'gcportal-test' (design block), 'gcnotify-test' (+9). **Why it won't lose data:** new link field 'audience' and new function-only collection 'gc_opens'; existing builder links and mirrors keep the builder view (no 'audience'); 'gcAsks' items gain an optional 'to'; no job field, loader or rules change.
+- **Builder email every weekday at 6:30 AM, even on quiet days, and a one-time welcome email** · 'shipped 2026-12-08' · 'SW v756' · 'gcPortalDailyDigest' · 'gcPortalSendWelcome' · 'gcSendWelcomes' · 'welcomeContent' · 'welcomeTargets' · Koy, 2026-12-08 (voice): *"Yes"* to sending it every weekday around 6:30 AM even when nothing changed and a one-time welcome email when a builder is turned on (his goal: *"we want them to see the link every day, so they click on it and they use the portal"*). **Weekday email:** 'gcPortalDailyDigest' runs '30 6 * * 1-5' Denver (was 8 PM daily), 300 s timeout, no change-gate (a portal whose jobs are all complete still gets nothing), title "Today on your jobs", quiet-day subject "<builder> — your jobs today"; the company link (not a super link) names and links it. Dashboard "Contractor emails stopped" now waits 80 hours (Friday to Monday is 72). **Welcome:** 'gcNotify.welcomeContent' (what's on the portal, three setup steps incl. "On an iPhone it has to be Safari", active job count) sent by 'gcSendWelcomes' through 'sendGcMail' (test mode reroutes it). Sent on its own from 'gcPortalUpdateLink' to a contact just added with email on, switched on, or given a new address ('welcomeTargets'); and from the link card's **Send welcome email** button ('gcPortalSendWelcome', admin PIN, confirm lists who) to every contact with email on not yet welcomed. Super links send none. Only a real send marks 'link.welcomed.<contactId>', so test mode never uses up a builder's welcome. **The look** (Koy 2026-12-08: *"I really, really want it to be very engaging and eye-catching. I want our logo in there, like Homestead Times Robison"*, then *"let's make that the new email"*): new pure module 'functions/gcEmailDesign.js' draws every builder email: navy header with the Homestead logo × the builder's logo (the link's 'logoUrl', a bundled one by builder, else an initials badge; 'brandFor'), a big number hero ("3 things need you today" or "All set") over a full-width Open your portal button and the Safari line, New since your last email, Needs you, a card per job with Rough / Finish progress bars and chips (deep link to the job), Waiting on others, a **portal tip of the day** (7 tips, one a day, each with a small HTML drawing of that part of the portal), a second button and the footer with Koy's phone. Welcome: hero, **How it works in 3 steps** with drawings, **Watch the 1-minute guide** (opens the portal's How it works: new '?how=1' on the portal), and what they'll hear from us. Alerts ('alertWords'): the same header with a headline and See the job. Email-safe: tables, inline styles, hosted logos, blue only (a non-blue link accent falls back to Homestead blue). The test send, weekday email, welcome and instant alerts all use it; the old 'renderGcEmail' stays for nothing else. Checked on a phone-width browser. **Trainings tab:** built-in training **Builder portal emails** ('/trainings/builder-emails.html', for admins, sample data from the real email code). Mock-up: https://claude.ai/artifact/JkubnD2p9Sv88sQ2xcEBPi. Guide 'gcportal.html'. Gate 'gcnotify-test' (+11). **Why it won't lose data:** new link field 'welcomed' (merge update, function-written); the digest reads the same docs; email test mode untouched.
 - **Builder emails as the daily reason to open the portal: new since your last email first, the portal's own Needs you count, plain words, a subject that says why, Safari tip and Koy's phone** · 'built, not deployed 2026-12-08' · 'SW v755' · 'digestSections' · 'digestSubject' · 'questionIsMine' · 'plainWord' · Koy, 2026-12-08 (voice): *"the email that is supposed to get sent with the GC portal ... do we need to [redo it] now?"* and *"this is kind of like a marketing ploy ... we want them to see the link every day, so they click on it and they use the portal"*. Review found: no welcome email exists; the nightly digest showed raw status codes ("inprogress"), counted designer / homeowner questions and items the builder already sent as theirs, never mentioned our replies or what we asked for, had a flat subject, and no phone. 'gcNotify.digestSections(jobs, {link, since})': **New since your last email** (jobs whose mirror 'updatedAt' is after the last digest, our replies from 'requestStatuses' with what they said, our new asks), **Needs you** (questions for the link's contacts / company only, return trips and asks not already sent, change orders awaiting their OK; same rule as the portal's '_gcNeedsOf'), **Waiting on others**, **Where your jobs stand** in the portal's words. 'digestSubject': "<builder> — N things need you" / "updates on your jobs today" / "your jobs tonight". 'renderGcEmail': top button "Open your portal →" with a Safari / Add to Home Screen line, footer adds Koy Wilkinson 801-709-3970. 'gcPortalDailyDigest' passes the builder's links merged (contacts + request statuses) and the portal's 'lastDigestAt'; the test send does the same. Cadence unchanged (8 PM, only when something changed); email test mode (soakTo) untouched. Guide 'gcportal.html'. Gate 'gcnotify-test' (+10). **Why it won't lose data:** email wording only; reads the same mirror and link docs; no write, rule or setting change.
 - **Trainings go on meetings, and a clock in / out training in the app** · 'built 2026-12-08' · 'SW v754' · 'OdTrainings' · 'MtgTrainingTabPicks' · 'mtgAddTraining' · 'public/trainings/clock-in.html' · 'meeting_items.link' · Koy, 2026-12-08: *"Now make it so I can add these trainings to meetings, and also I want to make one for clocking in and out in CC"*. **Trainings tab:** each training has **Add to a meeting**: the meetings the admin sees, each with the section it lands in (its Training section, else Notes; General on the Scramble), who sees that meeting and whether they can open the link; **Add** puts it on the meeting coming up; the row says which meetings it's on. Each training says whether anyone with the link can open it or it's a private claude.ai page (only Koy and whoever he shares it with). **Meetings:** a Training section (any meeting, or a section with Training in its name) gets **Pick from the Trainings tab** under the app-update picks (admins); an item that carries a training shows **Open the training ↗** and, for a private claude.ai page, a line saying so. **Server:** 'meetingsApi' add takes 'link' (plain https only, no user:password, 500 characters, admins only; saved on the item and on past-week copies). **Clock in and out (test):** a step by step training at '/trainings/clock-in.html' (crew: clock on, pick the job and cost center, lunch, stop, switch jobs, clock off and the gap check, fix a job block, the week and Send to Justin; office: the Clock-in test card, fixing a day with a why, Delete day, Approve week, testers), pictures of the real screens with sample data, marked as a test with Keegan only. It's a built-in training: it shows on the Trainings tab even on a saved list until someone removes it ('settings/trainings.removed'). Test 'scripts/meeting-items-test.js' (links). Guides 'meetings.html', 'dashboard.html'. **Deploy:** hosting and 'Deploy-functions: meetingsApi'. **Why it won't lose data:** one optional field on new meeting items; existing items, layouts and trainings are only read; the Trainings list gains a 'removed' list on its next save.
 - **FieldInk crew links know each person's jobs: Command Center sends who runs, leads or crews each job** · 'built 2026-12-08' · 'SW v753' · 'crewJobsByName' · 'publishCcCrewJobs' · 'cccrewjobs/index' · Koy, 2026-12-08: *"those are not all trevers jobs.... he should have section of just his jobs i thought"*, then *"Build it"*. When the jobs list and the team list are loaded, the app writes field-ink 'cccrewjobs/index' = '{ byName: { "<lower name>": [jobId] } }': a person's live jobs are the ones they run (foreman) or lead, plus their foreman's jobs when the Crew Board puts them under a foreman (same rule as My Day). Job ids and employee names only. Hash-gated, so an unchanged list writes nothing. FieldInk's /crew list (v842) puts these under **My jobs**. **Why it won't lose data:** one extra write to the separate field-ink project's new 'cccrewjobs' doc; no Command Center doc, field, loader or rule changes.
@@ -79409,7 +79483,8 @@ const _gcContactLine = (P, prefix) => (
     {HOMESTEAD_CONTACT.phone ? (<Fragment> · <a href={"tel:"+HOMESTEAD_CONTACT.phone.replace(/[^\d+]/g,"")} style={{color:(P&&P.ink)||"#1B1F24",fontWeight:700,textDecoration:"underline"}}>{HOMESTEAD_CONTACT.phone}</a></Fragment>) : null}
   </span>
 );
-const GC_LOGOS = { "robison": "/gc-logo-robison.png", "robison build co": "/gc-logo-robison.png" };
+const GC_LOGOS = { "robison": "/gc-logo-robison.png", "robison build co": "/gc-logo-robison.png",
+  "design:copperhaus": "/gc-logo-copperhaus.png", "design:copperhaus design": "/gc-logo-copperhaus.png", "copperhaus": "/gc-logo-copperhaus.png", "copperhaus design": "/gc-logo-copperhaus.png" };   // v757
 const _gcNorm = (s) => String(s || "").toLowerCase().replace(/\s+/g," ").trim().replace(/[.\s]+$/,"");
 const gcLogoCandidatesFor = (link) => {
   if (!link) return [];
@@ -79419,6 +79494,214 @@ const gcLogoCandidatesFor = (link) => {
   if (builtin && builtin !== link.logoUrl) out.push(builtin);
   return out;
 };
+// ── v757: the design team's portal (CopperHAUS etc.) ─────────────────────────
+// Koy 2026-12-08: "they should like see their questions, and be able to upload
+// updated plans. We should be able to request plans from them", plus a "new
+// since last time" feed, simple job status (no %s, no inspections) and the home
+// screen tip. And: "the designers, when they open their link, they'll put their
+// email in too and their name, so we know who it is" → a name + email gate once
+// per phone, and a who-opened log ("hello" → gc_opens, shown on the link card).
+// The mirror for a design link is the slim designer view (gcPortal.js).
+const _DP_ME_KEY = "designportal_me_v1";
+function _dpReadMe() {
+  try { const m = JSON.parse(localStorage.getItem(_DP_ME_KEY) || "null"); return (m && m.name && m.email) ? m : null; } catch (e) { return null; }
+}
+const _DP_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function _dpStatusLine(j) {
+  const R = j.rough || {}, F = j.finish || {};
+  const word = (s) => ({ complete:"Done", inprogress:"In progress", waiting_date:"Waiting on a start date", date_confirmed:"Start date set",
+    scheduled:"Scheduled", waiting:"On hold", needs:"Being scheduled" }[String(s||"")] || "");
+  const bits = [];
+  if (word(R.status)) bits.push("Rough wiring: " + word(R.status));
+  if (!j.quickJob && word(F.status)) bits.push("Finish: " + word(F.status));
+  const start = (F.status === "date_confirmed" || F.status === "scheduled") && F.projectedStart ? _gcShortDate(F.projectedStart)
+    : (R.status === "date_confirmed" || R.status === "scheduled") && R.projectedStart ? _gcShortDate(R.projectedStart) : "";
+  return { text: bits.join(" · ") || "Getting started", start };
+}
+function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans, deepJobId }) {
+  const [me, setMe] = useState(() => _dpReadMe());
+  const [nm, setNm] = useState(""); const [em, setEm] = useState("");
+  const [gateErr, setGateErr] = useState(""); const [gateBusy, setGateBusy] = useState(false);
+  const [howOpen, setHowOpen] = useState(() => { try { return new URLSearchParams(window.location.search).get("how") === "1"; } catch (e) { return false; } });
+  const [openJob, setOpenJob] = useState(deepJobId ? String(deepJobId) : null);
+  const label = _gcTxt(link.label || "Your team");
+  // "New since your last visit": the previous visit's time, read once, then this visit is stamped.
+  const visitKey = "designportal_seen_" + token;
+  const [since] = useState(() => { try { return localStorage.getItem(visitKey) || ""; } catch (e) { return ""; } });
+  useEffect(() => { if (!me) return; try { localStorage.setItem(visitKey, new Date().toISOString()); } catch (e) {} }, [me, visitKey]);
+  // Who opened it: one "hello" per phone per day (and the first one when they sign in).
+  useEffect(() => {
+    if (!me) return;
+    const dayKey = "designportal_hello_" + token;
+    const today = new Date().toISOString().slice(0, 10);
+    try { if (localStorage.getItem(dayKey) === today) return; } catch (e) {}
+    httpsCallable(functions, "gcPortalSubmit")({ token, type: "hello", by: me.name, email: me.email, first: false })
+      .then(() => { try { localStorage.setItem(dayKey, today); } catch (e) {} }).catch(() => {});
+  }, [me, token]);
+  const submit = (jobId, payload) => httpsCallable(functions, "gcPortalSubmit")({ token, jobId, by: me ? me.name : "", email: me ? me.email : "", ...payload });
+
+  const header = (
+    <div style={{ background:"#0E2240", borderRadius:"0 0 18px 18px", padding:"22px 16px 18px", textAlign:"center", margin:"0 -16px 16px" }}>
+      <div style={{ display:"inline-flex", alignItems:"center", gap:14, flexWrap:"wrap", justifyContent:"center" }}>
+        <img src="/hs-logo-white.png" alt="Homestead Electric" style={{ height:44, width:"auto", display:"block" }}/>
+        <span style={{ fontSize:26, fontWeight:300, color:"#8FA6CC" }}>×</span>
+        <span style={{ display:"inline-flex", alignItems:"center", gap:9 }}>
+          {gcLogo ? <img src={gcLogo} alt="" onError={() => onLogoError(gcLogo)} style={{ height:44, width:"auto", maxWidth:120, display:"block" }}/> : null}
+          <span style={{ fontSize:19, fontWeight:800, color:"#fff" }}>{label}</span>
+        </span>
+      </div>
+      <div style={{ fontSize:12, letterSpacing:".14em", textTransform:"uppercase", color:"#8FA6CC", marginTop:12 }}>Your projects with Homestead Electric</div>
+    </div>
+  );
+  const card = (kids, extra) => <div style={{ background:P.card, border:"1px solid "+P.line, borderRadius:14, padding:"14px 16px", marginBottom:10, ...(extra||{}) }}>{kids}</div>;
+  const secTitle = (t, n) => <div style={{ fontSize:12, letterSpacing:".12em", textTransform:"uppercase", fontWeight:800, color:P.muted, margin:"20px 0 10px" }}>{t}{n != null ? " · " + n : ""}</div>;
+  const wrap = (kids) => (
+    <div style={{ minHeight:"100vh", background:P.board, font:"14px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif", color:P.ink }}>
+      <div style={{ maxWidth:760, margin:"0 auto", padding:"0 16px 60px" }}>{kids}</div>
+    </div>
+  );
+
+  // ── once per phone: who are you? ────────────────────────────────────────────
+  if (!me) {
+    const go = async () => {
+      const name = nm.trim().slice(0, 60), email = em.trim().slice(0, 120);
+      if (!name) { setGateErr("Type your name."); return; }
+      if (!_DP_EMAIL_RE.test(email)) { setGateErr("Type your email."); return; }
+      setGateBusy(true); setGateErr("");
+      try { await httpsCallable(functions, "gcPortalSubmit")({ token, type: "hello", by: name, email, first: true }); }
+      catch (e) { setGateBusy(false); setGateErr("Couldn't reach Homestead. Check your connection and try again."); return; }
+      const m = { name, email };
+      try { localStorage.setItem(_DP_ME_KEY, JSON.stringify(m)); localStorage.setItem("designportal_hello_" + token, new Date().toISOString().slice(0, 10)); } catch (e) {}
+      setGateBusy(false); setMe(m);
+    };
+    return wrap(<Fragment>
+      {header}
+      {card(<Fragment>
+        <div style={{ fontSize:22, fontWeight:800, color:P.ink }}>Welcome</div>
+        <div style={{ fontSize:14.5, color:P.dim, margin:"4px 0 14px" }}>Type your name and email once on this phone, so our crew knows who they're talking to.</div>
+        <label style={{ fontSize:12.5, fontWeight:700, color:P.muted }}>Your name</label>
+        <input value={nm} onChange={e => setNm(e.target.value)} autoComplete="name" placeholder="First and last name" style={{ ..._gcField(P), fontSize:16, margin:"3px 0 10px" }}/>
+        <label style={{ fontSize:12.5, fontWeight:700, color:P.muted }}>Your email</label>
+        <input value={em} onChange={e => setEm(e.target.value)} type="email" autoComplete="email" inputMode="email" placeholder="you@company.com" style={{ ..._gcField(P), fontSize:16, margin:"3px 0 12px" }}
+          onKeyDown={e => { if (e.key === "Enter") go(); }}/>
+        {gateErr ? <div style={{ fontSize:13, color:P.urgent, marginBottom:8 }}>{gateErr}</div> : null}
+        <button disabled={gateBusy} onClick={go} style={{ ..._gcPrimaryBtn(P), width:"100%", padding:"12px 14px", fontSize:16, opacity: gateBusy ? 0.6 : 1 }}>{gateBusy ? "One moment…" : "Open my portal"}</button>
+      </Fragment>, { marginTop:6 })}
+      <div style={{ fontSize:13, color:P.muted, textAlign:"center", marginTop:14 }}>{_gcContactLine(P, "")}</div>
+    </Fragment>);
+  }
+
+  // ── the portal ──────────────────────────────────────────────────────────────
+  const rs = (link.requestStatuses && typeof link.requestStatuses === "object") ? link.requestStatuses : {};
+  const sentOn = (jobId, itemId) => Object.keys(rs).some(k => { const e = rs[k] || {}; return String(e.jobId||"") === String(jobId) && String(e.itemId||"") === String(itemId) && (e.status === "new" || e.status === "applied"); });
+  const isDone = (j) => { const R = j.rough||{}, F = j.finish||{}; const rc = R.status==="complete", fc = F.status==="complete";
+    return j.quickJob ? (rc || j.quickJobStatus==="complete" || j.quickJobStatus==="invoice") : (rc && fc); };
+  const actives = (jobs || []).filter(j => j && !isDone(j)).sort((a, b) => String(a.name||"").localeCompare(String(b.name||"")));
+  const dones = (jobs || []).filter(j => j && isDone(j));
+  const needs = [];
+  actives.forEach(j => {
+    const q = j.questions || {};
+    (Array.isArray(q.byFor) ? q.byFor : []).forEach(g => (Array.isArray(g.items) ? g.items : []).forEach(it => { if (!sentOn(j.id, it.id)) needs.push({ kind:"q", j, it }); }));
+    (Array.isArray(j.asks) ? j.asks : []).forEach(a => { if (a && a.text && !sentOn(j.id, a.id)) needs.push({ kind:"ask", j, a }); });
+  });
+  const news = [];
+  if (since) {
+    actives.forEach(j => { if (j.updatedAt && String(j.updatedAt) > since) news.push({ key:"u"+j.id, text: <span><b>{_gcTxt(j.name)}</b> has updates</span>, jobId: j.id }); });
+    Object.keys(rs).map(k => ({ k, ...(rs[k]||{}) })).filter(e => e.reply && String(e.respondedAt||"") > since).slice(0, 8).forEach(e => {
+      const j = (jobs||[]).find(x => String(x.id) === String(e.jobId));
+      news.push({ key:"r"+e.k, text: <span>We replied{j ? <Fragment> on <b>{_gcTxt(j.name)}</b></Fragment> : null}: "{_gcTxt(String(e.reply).slice(0,160))}"</span>, jobId: e.jobId });
+    });
+    actives.forEach(j => (Array.isArray(j.asks) ? j.asks : []).forEach(a => { if (a && String(a.at||"") > since) news.push({ key:"a"+a.id, text: <span>We asked for something on <b>{_gcTxt(j.name)}</b></span>, jobId: j.id }); }));
+  }
+  const tile = (v, l) => (
+    <div style={{ flex:1, minWidth:0, background:P.card, border:"1px solid "+P.line, borderRadius:12, padding:"10px 12px" }}>
+      <div style={{ fontSize:26, fontWeight:900, color:P.ink, lineHeight:1.1 }}>{v}</div>
+      <div style={{ fontSize:11, fontWeight:800, letterSpacing:".06em", textTransform:"uppercase", color:P.muted }}>{l}</div>
+    </div>
+  );
+  const first = String(me.name).split(" ")[0];
+  const projCard = (j) => {
+    const st = _dpStatusLine(j);
+    const open = openJob === String(j.id);
+    const myNeeds = needs.filter(n => n.j === j).length;
+    return (
+      <div key={j.id} style={{ background:P.card, border:"1px solid "+(open ? P.accent+"88" : P.line), borderRadius:14, padding:"14px 16px", marginBottom:10 }}>
+        <div onClick={() => setOpenJob(open ? null : String(j.id))} style={{ cursor:"pointer" }}>
+          <div style={{ display:"flex", alignItems:"baseline", gap:8 }}>
+            <div style={{ flex:1, fontSize:16, fontWeight:800, color:P.ink }}>{_gcTxt(j.name)}</div>
+            {myNeeds ? <span style={{ fontSize:12, fontWeight:800, color:"#fff", background:P.accent, borderRadius:999, padding:"2px 9px" }}>{myNeeds} need{myNeeds===1?"s":""} you</span> : null}
+            <span style={{ color:P.accent, fontWeight:800 }}>{open ? "▾" : "›"}</span>
+          </div>
+          {j.address ? <div style={{ fontSize:13, color:P.muted }}>{_gcTxt(j.address)}</div> : null}
+          <div style={{ fontSize:13.5, color:P.dim, marginTop:4 }}>{st.text}{st.start ? " · starts " + st.start : ""}</div>
+        </div>
+        <div style={{ marginTop:8 }}><GCQuickLinks P={P} links={_gcQuickLinks(j, livePlans[j.id], link)}/></div>
+        {open ? (
+          <div style={{ marginTop:10, borderTop:"1px solid "+P.line, paddingTop:10 }}>
+            <div style={{ fontSize:13.5, fontWeight:800, color:P.ink }}>Send us updated plans</div>
+            <div style={{ fontSize:12.5, color:P.muted }}>Any size. They go straight into this project's folder.</div>
+            <GCUploadBox P={P} link={{ ...link, token }} jobId={j.id} label="Send us plans" onSubmit={(p) => submit(j.id, p)}/>
+            <div style={{ height:10 }}/>
+            <GCSendBox P={P} link={{ ...link, token }} label="Message our crew" cta="Send" allowFiles memoKey={token + "|" + j.id + "|dp_thread"}
+              placeholder="A note for our crew on this project" doneText="✓ Sent to Homestead."
+              onSend={(text, att) => submit(j.id, { type: "thread", text, attachments: att })}/>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+  return wrap(<Fragment>
+    {header}
+    <div style={{ display:"flex", alignItems:"baseline", gap:8, marginBottom:10 }}>
+      <div style={{ flex:1, fontSize:20, fontWeight:800 }}>Hi {_gcTxt(first)}</div>
+      <button onClick={() => { try { localStorage.removeItem(_DP_ME_KEY); localStorage.removeItem("designportal_hello_" + token); } catch (e) {} setMe(null); setNm(""); setEm(""); }}
+        style={{ border:"none", background:"none", color:P.muted, fontSize:12.5, textDecoration:"underline", cursor:"pointer" }}>Not {_gcTxt(first)}?</button>
+      <button onClick={() => setHowOpen(v => !v)} style={_gcMiniBtn(P)}>How it works</button>
+    </div>
+    {howOpen ? card(<Fragment>
+      {[["1", "Questions for you are at the top", "Type your answer and send it. It goes to our crew on that project right away."],
+        ["2", "Send us plans, any size", "Open a project and tap Send us plans. They land in the project's folder."],
+        ["3", "When we ask for plans", "It shows under Needs you with an upload box right there."]].map(([n, t, d]) => (
+        <div key={n} style={{ display:"flex", gap:10, marginBottom:10 }}>
+          <div style={{ width:28, height:28, borderRadius:14, background:P.accent, color:"#fff", fontWeight:900, display:"flex", alignItems:"center", justifyContent:"center", flex:"none" }}>{n}</div>
+          <div><div style={{ fontWeight:800, color:P.ink }}>{t}</div><div style={{ fontSize:13.5, color:P.dim }}>{d}</div></div>
+        </div>))}
+      <button onClick={() => setHowOpen(false)} style={_gcMiniBtn(P)}>Got it</button>
+    </Fragment>) : null}
+    <div style={{ display:"flex", gap:8 }}>
+      {tile(actives.length, actives.length === 1 ? "Project" : "Projects")}
+      {tile(needs.length, "Need you")}
+      {tile(news.length, "New since last visit")}
+    </div>
+    <GCInstallCard P={P} accent={P.accent} token={token} label={label}/>
+    {news.length ? <Fragment>{secTitle("New since your last visit")}
+      {card(news.slice(0, 20).map(n => (
+        <div key={n.key} onClick={() => n.jobId && setOpenJob(String(n.jobId))} style={{ fontSize:14, color:P.ink, padding:"4px 0", cursor: n.jobId ? "pointer" : "default" }}>• {n.text}</div>)))}
+    </Fragment> : null}
+    {secTitle("Needs you", needs.length)}
+    {needs.length ? needs.slice(0, 40).map(n => n.kind === "q" ? (
+      <Fragment key={"q" + n.j.id + n.it.id}>{card(<Fragment>
+        <div style={{ fontSize:12, fontWeight:800, color:P.muted, textTransform:"uppercase", letterSpacing:".06em" }}>{_gcTxt(n.j.name)} · question</div>
+        <div style={{ fontSize:15.5, fontWeight:700, color:P.ink, margin:"3px 0 2px" }}>{_gcTxt(n.it.text)}</div>
+        <GCSendBox P={P} link={{ ...link, token }} label="Answer" cta="Send answer" allowFiles memoKey={token + "|" + n.j.id + "|" + n.it.id}
+          placeholder="Your answer" doneText="✓ Answer sent to our crew." appliedText="✓ Our crew has your answer."
+          onSend={(text, att) => submit(n.j.id, { type: "answer", itemId: n.it.id, text, attachments: att })}/>
+      </Fragment>)}</Fragment>
+    ) : (
+      <Fragment key={"a" + n.j.id + n.a.id}>{card(<Fragment>
+        <div style={{ fontSize:12, fontWeight:800, color:P.muted, textTransform:"uppercase", letterSpacing:".06em" }}>{_gcTxt(n.j.name)} · we asked for</div>
+        <div style={{ fontSize:15.5, fontWeight:700, color:P.ink, margin:"3px 0 2px" }}>{_gcTxt(n.a.text)}</div>
+        <GCUploadBox P={P} link={{ ...link, token }} jobId={n.j.id} askId={n.a.id} label="Upload it" onSubmit={(p) => submit(n.j.id, p)}/>
+      </Fragment>)}</Fragment>
+    )) : card(<div style={{ fontSize:14.5, color:P.dim }}>Nothing needs you right now.</div>)}
+    {secTitle("Your projects", actives.length)}
+    {actives.length ? actives.map(projCard) : card(<div style={{ fontSize:14.5, color:P.dim }}>No active projects yet. We'll add them here as they start.</div>)}
+    {dones.length ? <Fragment>{secTitle("Finished", dones.length)}{dones.slice(0, 30).map(projCard)}</Fragment> : null}
+    <div style={{ fontSize:13, color:P.muted, textAlign:"center", marginTop:22, lineHeight:1.6 }}>
+      {_gcContactLine(P, "Questions?")}<br/>Built in-house by Homestead Electric for the teams we work with.
+    </div>
+  </Fragment>);
+}
 function GCPortalPage({ token, deepJobId }) {
   const [link, setLink] = useState(undefined); // undefined=loading · null=inactive/missing · obj=live
   const [jobs, setJobs] = useState(null);       // null=loading · []=empty
@@ -79478,7 +79761,12 @@ function GCPortalPage({ token, deepJobId }) {
   // means NO auto-open rather than one that never retires.
   const howAutoRef = useRef(false);
   useEffect(() => {
-    if (howAutoRef.current || !link || !Array.isArray(jobs) || deepJobId) return;
+    if (howAutoRef.current || !link || !Array.isArray(jobs)) return;
+    // v756: the welcome email's "Watch the 1-minute guide" opens it with ?how=1.
+    let askedHow = false;
+    try { askedHow = new URLSearchParams(window.location.search).get("how") === "1"; } catch (e) {}
+    if (askedHow) { howAutoRef.current = true; setHowOpen(true); return; }
+    if (deepJobId) return;
     howAutoRef.current = true;
     try {
       if (window.localStorage.getItem("gcportal_how_seen_v1")) return;
@@ -79500,6 +79788,7 @@ function GCPortalPage({ token, deepJobId }) {
   // when the set of job ids changes.
   const [livePlans, setLivePlans] = useState({}); // jobId → [{id, name, ms}]
   const liveJobKey = Array.isArray(jobs) ? jobs.map(j => j && j.id).filter(Boolean).sort().join("|") : "";
+  const liveRole = link && link.audience === "designer" ? "designer" : "gc";   // v757
   useEffect(() => {
     if (!liveJobKey) { setLivePlans({}); return; }
     const ids = liveJobKey.split("|").slice(0, 60);
@@ -79516,7 +79805,7 @@ function GCPortalPage({ token, deepJobId }) {
           const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
           const msOf = (p) => { if (!p) return 0; const t = (v) => (v && v.toMillis ? v.toMillis() : typeof v === "number" ? v : typeof v === "string" ? (Date.parse(v) || 0) : 0); return t(p.updatedAt) || t(p.createdAt) || 0; };
           const rows = all
-            .filter(p => p && !p.revoked && String(p.ccJobId || "") === String(jobId) && p.kind === "contractor" && p.role === "gc")
+            .filter(p => p && !p.revoked && String(p.ccJobId || "") === String(jobId) && p.kind === "contractor" && p.role === liveRole)   // v757: a design team sees its designer link
             .map(p => ({ id: p.id, name: String(p.planName || p.name || "Plan").replace(/\.pdf$/i, "").slice(0, 120), ms: msOf(all.find(b => b.id === p.baseShareId)) || msOf(p) }))
             .sort((a, b) => b.ms - a.ms);
           setLivePlans(prev => ({ ...prev, [jobId]: rows }));
@@ -79524,7 +79813,7 @@ function GCPortalPage({ token, deepJobId }) {
       } catch (e) {}
     });
     return () => { unsubs.forEach(u => { try { u(); } catch (e) {} }); };
-  }, [liveJobKey]);
+  }, [liveJobKey, liveRole]);
   const [gcLogoBroken, setGcLogoBroken] = useState(() => new Set()); // URLs that failed → try the next candidate (custom URL → bundled asset → text); recovers live if the office fixes logoUrl
   // P0-10 fix: a transient onSnapshot error used to collapse into the SAME
   // state as "link revoked" (setLink(null)) / "no jobs" (setJobs([])) — a
@@ -79641,6 +79930,11 @@ function GCPortalPage({ token, deepJobId }) {
   // keep showing the last-known-good board instead of yanking it away, with
   // a small non-alarming banner rather than a full-page error.
   const showStaleBanner = linkErr || jobsErr;
+  // v757: a design team's link opens the design portal (name + email once per phone).
+  if (link.audience === "designer") return (
+    <DesignPortalHome token={token} link={link} jobs={jobs} P={P} gcLogo={gcLogo} livePlans={livePlans} deepJobId={deepJobId}
+      onLogoError={(u) => setGcLogoBroken(prev => { const n = new Set(prev); n.add(u); return n; })}/>
+  );
 
   // ── helpers ────────────────────────────────────────────────────────────────
   // P0-2 fix: supersByJob now stores stable contact IDs (not names) so a

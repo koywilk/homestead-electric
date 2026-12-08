@@ -362,6 +362,17 @@ function planUpdate(action, item, data, user, nowIso) {
 // What a caller gets back: open items on meetings they see, newest last; checked-off items for DONE_DAYS after they
 // were checked (v701, Koy: "when a note is check i dont want it to dissapear completly then we dont know what it
 // was"), shown crossed out under their section; removed items only for 15 minutes (so Undo still works).
+// ── This week only (Koy 2026-12-08: "Yes, you should be able to save. Just go ahead and make it so you can save, and
+// then save it all, please.") ── an item saved with oneWeek: true (Claude's adds to the Weekly Scramble, whose list
+// otherwise carries every open item to the next week) is taken off once its week's meeting is over and copied:
+// meetingSnapshots marks it removed by "This week only" right after the copy is saved, so the copy keeps it and next
+// week's page doesn't. heldYmd: the meeting that is over. → the ids to take off.
+const ONE_WEEK_BY = "This week only";
+function oneWeekExpired(items, kind, heldYmd) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(heldYmd || ""))) return [];
+  return (items || []).filter(it => it && it.kind === kind && it.oneWeek === true && it.status === "open" && forWeekOf(it) <= heldYmd)
+    .map(it => String(it.id || "")).filter(id => ITEM_ID.test(id));
+}
 const DONE_DAYS = 14;
 function viewItems(items, user, nowMs) {
   const role = roleOf(user), kinds = kindsFor(role);
@@ -413,5 +424,5 @@ function importPlan(kind, recs, nowIso) {
   return out.filter(it => kind === "strategy" || !isMoney(it.text));
 }
 
-module.exports = { cleanLink, cutoverMs, lastHeld, itemsAt, buildSnapshot, viewSnapshot, CUTOVER, denverParts, meetingOfWeek, weekFor, forWeekOf, addDays, DONE_DAYS, KINDS, LABEL, MAX_TEXT, MAX_PHOTOS, ITEM_ID, MONEY_MSG, DEFAULT_LAYOUT, HIDDEN_FOR, roleOf, kindsFor, canSee, isMoney,
+module.exports = { oneWeekExpired, ONE_WEEK_BY, cleanLink, cutoverMs, lastHeld, itemsAt, buildSnapshot, viewSnapshot, CUTOVER, denverParts, meetingOfWeek, weekFor, forWeekOf, addDays, DONE_DAYS, KINDS, LABEL, MAX_TEXT, MAX_PHOTOS, ITEM_ID, MONEY_MSG, DEFAULT_LAYOUT, HIDDEN_FOR, roleOf, kindsFor, canSee, isMoney,
   layoutFor, planLayout, cleanPhoto, planAdd, planUpdate, isOwner, viewItems, importPlan, safeKey };

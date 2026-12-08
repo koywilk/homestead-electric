@@ -151,8 +151,9 @@ function digestSections(jobs, opts) {
   }
 
   // (2) Needs you (same count as the portal's "Need your input")
-  const waiting = [], others = [];
+  const waiting = [], others = [], needByJob = {};
   active.forEach((j) => {
+    const before = waiting.length;
     const q = j.questions || {};
     (Array.isArray(q.byFor) ? q.byFor : []).forEach((g) => {
       if (!g || !g.openCount) return;
@@ -168,6 +169,7 @@ function digestSections(jobs, opts) {
     });
     const co = j.changeOrders || {};
     if (co.open) waiting.push(nm(j) + ": " + co.open + " change order" + (co.open !== 1 ? "s" : "") + " awaiting your OK");
+    if (waiting.length > before) needByJob[String(j.id)] = waiting.length - before;
   });
 
   // (3) Where each job stands, in the portal's words
@@ -193,15 +195,67 @@ function digestSections(jobs, opts) {
   const summary = active.length + " active job" + (active.length !== 1 ? "s" : "") +
     (waiting.length ? " · " + waiting.length + " item" + (waiting.length !== 1 ? "s" : "") + " waiting on you" : "") +
     (news.length ? " · " + news.length + " new" : "");
-  return { hasContent: !!(standRows || waitRows), sectionsHtml: sections, summary, waitingCount: waiting.length, activeCount: active.length, newCount: news.length };
+  return { hasContent: !!(standRows || waitRows), sectionsHtml: sections, summary, waitingCount: waiting.length, activeCount: active.length, newCount: news.length,
+    lists: { news: cap(news, 20), waiting: cap(waiting, 30), others: cap(others, 20), needByJob } };   // v756: for the designed email
 }
+// v757: the design team's morning email (CopperHAUS etc.). The design mirror is
+// already slim (simple status, no %s, no inspections) and holds only the
+// questions and asks meant for the design team, so every open one is theirs.
+// Same shape as digestSections → { hasContent, waitingCount, newCount, activeCount, lists }.
+function designDigestSections(jobs, opts) {
+  const o = opts || {};
+  const link = o.link || null;
+  const since = String(o.since || "");
+  const list = Array.isArray(jobs) ? jobs : [];
+  const active = list.filter((j) => j && !isComplete(j));
+  const nm = (j) => esc(j.name || "Job");
+  const news = [];
+  if (since) {
+    active.forEach((j) => { if (j.updatedAt && String(j.updatedAt) > since) news.push('<b style="color:#232936">' + nm(j) + "</b> has updates"); });
+    const rs = link && link.requestStatuses && typeof link.requestStatuses === "object" ? link.requestStatuses : {};
+    const byId = new Map(list.map((j) => [String(j.id), j]));
+    Object.keys(rs).map((k) => rs[k] || {}).filter((e) => e.reply && String(e.respondedAt || "") > since)
+      .sort((x, y) => String(y.respondedAt).localeCompare(String(x.respondedAt))).slice(0, 8)
+      .forEach((e) => {
+        const j = byId.get(String(e.jobId));
+        news.push("We replied" + (j ? " on " + nm(j) : "") + ': <span style="color:#232936">"' + esc(String(e.reply).slice(0, 160)) + '"</span>');
+      });
+    active.forEach((j) => (Array.isArray(j.asks) ? j.asks : []).forEach((a) => {
+      if (a && String(a.at || "") > since) news.push("We asked for something on " + nm(j) + ': "' + esc(String(a.text || "").slice(0, 140)) + '"');
+    }));
+  }
+  const waiting = [], needByJob = {};
+  active.forEach((j) => {
+    const before = waiting.length;
+    const q = j.questions || {};
+    (Array.isArray(q.byFor) ? q.byFor : []).forEach((g) => {
+      if (!g || !g.openCount) return;
+      waiting.push(nm(j) + ": " + g.openCount + " question" + (g.openCount !== 1 ? "s" : "") + " for you");
+    });
+    (Array.isArray(j.asks) ? j.asks : []).forEach((a) => {
+      if (a && a.text && !alreadySent(link, j.id, a.id)) waiting.push(nm(j) + ": we asked for " + esc(String(a.text).slice(0, 120)) + " — upload it on the portal");
+    });
+    if (waiting.length > before) needByJob[String(j.id)] = waiting.length - before;
+  });
+  return { hasContent: active.length > 0, waitingCount: waiting.length, activeCount: active.length, newCount: news.length,
+    lists: { news: cap(news, 20), waiting: cap(waiting, 30), others: [], needByJob } };
+}
+// v757: the design email's subject.
+function designSubject(label, dg) {
+  const pre = label ? String(label).slice(0, 60) + " — " : "";
+  const d = dg || {};
+  if (d.waitingCount) return pre + d.waitingCount + " thing" + (d.waitingCount === 1 ? " needs" : "s need") + " you";
+  if (d.newCount) return pre + "updates on your projects today";
+  return pre + "your projects with Homestead Electric";
+}
+
 // v755: a subject that gives a reason to open it.
 function digestSubject(label, dg) {
   const pre = label ? String(label).slice(0, 60) + " — " : "";
   const d = dg || {};
   if (d.waitingCount) return pre + d.waitingCount + " thing" + (d.waitingCount === 1 ? " needs" : "s need") + " you";
   if (d.newCount) return pre + "updates on your jobs today";
-  return pre + "your jobs tonight";
+  return pre + "your jobs today";   // v756: weekday morning send
 }
 
 function isComplete(j) {
@@ -210,6 +264,50 @@ function isComplete(j) {
   const fc = F.status === "complete" || F.stage === "100%";
   if (j.quickJob) return rc || j.quickJobStatus === "complete" || j.quickJobStatus === "invoice";
   return rc && fc;
+}
+
+// v756 (Koy 2026-12-08: "a one-time welcome email when you turn a builder on"):
+// the first email a builder gets. What the portal is for, how to save it to the
+// phone (Safari on an iPhone) and what they can do there. → { subject, title,
+// intro, sectionsHtml }. jobCount: active jobs on their portal.
+function welcomeContent(label, jobCount) {
+  const n = Number(jobCount) || 0;
+  const what = [
+    "Every job we're wiring for you, with rough and finish progress and the next dates.",
+    "Inspections, our punch list, change orders waiting on your OK and questions for you.",
+    "The live electrical plan, plans folder and 3D walkthrough for each job.",
+    "Send us plans, photos, dates, inspection results or a message, right from the job.",
+  ].map((t) => row(esc(t))).join("");
+  const steps = [
+    "<b style=\"color:#232936\">1. Open your portal</b> with the button above. No password, the link is yours.",
+    "<b style=\"color:#232936\">2. Save it to your home screen.</b> On an iPhone it has to be Safari: tap Share, then Add to Home Screen. On Android, tap Install or the ⋮ menu.",
+    "<b style=\"color:#232936\">3. Tap How it works</b> on the portal for a quick picture guide.",
+  ].map((t) => row(t)).join("");
+  return {
+    subject: (label ? String(label).slice(0, 60) + " — " : "") + "your Homestead Electric portal",
+    title: "Your jobs, all in one place",
+    intro: "We built this portal so you can see where every Homestead Electric job stands, any time" +
+      (n ? " (" + n + " active job" + (n === 1 ? "" : "s") + " on it now)" : "") + ". You'll also get a short update each weekday morning.",
+    sectionsHtml: block("What's on it", what) + block("Get set up in a minute", steps),
+  };
+}
+
+// v756: who gets the welcome email. Contacts whose email is on, with a real
+// address, never welcomed before. prev = the contacts before an edit (null =
+// the office's Send welcome button: every such contact). An edit only welcomes
+// a contact that was just added with email on, or just switched on.
+const WELCOME_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function welcomeTargets(prev, next, welcomed) {
+  const w = welcomed && typeof welcomed === "object" ? welcomed : {};
+  const before = new Map((Array.isArray(prev) ? prev : []).filter((c) => c && c.id).map((c) => [String(c.id), c]));
+  return (Array.isArray(next) ? next : []).filter((c) => {
+    if (!c || !c.id || c.email === false) return false;
+    if (!WELCOME_EMAIL_RE.test(String(c.emailAddr || "").trim())) return false;
+    if (w[String(c.id)]) return false;
+    if (prev === null) return true;
+    const was = before.get(String(c.id));
+    return !was || was.email === false || String(was.emailAddr || "").trim().toLowerCase() !== String(c.emailAddr || "").trim().toLowerCase();
+  });
 }
 
 // ── INSTANT triggers ──────────────────────────────────────────────────────────
@@ -398,6 +496,9 @@ module.exports = {
   newAttempts,
   digestSections,
   digestSubject,   // v755
+  designDigestSections, designSubject,   // v757
+  welcomeContent,   // v756
+  welcomeTargets,
   questionIsMine,
   plainWord,
   instantContent,
