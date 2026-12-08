@@ -1361,6 +1361,7 @@ async function meetingAdd(io, requestId, action, args, ctx, finish, refused) {
 // mirror meta gc_portal/<portalId> in ONE transaction with the audit. An active
 // company link already on the key is answered (existing:true), never doubled.
 async function gcLinkWrite(io, requestId, action, args, ctx, finish, refused) {
+  if (action === "gcLink.previewEdit" || action === "gcLink.edit") return gcLinkEdit(io, requestId, action, args, ctx, finish, refused);
   const p = GL.planLink(args);
   if (p.refused) return refused(400, p.refused, { coll: "gc_links" });
   const link = p.link;
@@ -1412,6 +1413,46 @@ async function gcLinkWrite(io, requestId, action, args, ctx, finish, refused) {
     tx.set(io.auditRef(requestId), out.audit);
   });
   return { status: out.status, body: out.body };
+}
+
+// v760 round 2: ONE change on ONE existing link (gcLinks.planEdit), previewed
+// then made. The change itself is the Contractors tab's own call, in-process:
+// io.gcUpdateLink (index.js gcUpdateLinkCore — its normalizer, welcome email and
+// mirror rebuild) or io.gcSendTestMail (gcSendTestMailCore, to the test inbox
+// only). The audit carries before / after and what the app answered; undo
+// refuses (a sent email can't come back; the Contractors tab edits the rest).
+async function gcLinkEdit(io, requestId, action, args, ctx, finish, refused) {
+  const token = String(args.token || "");
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(token)) return refused(400, "token must be the link's token (gc_links/<token>; the portal url ends with it). Nothing was changed.", { coll: "gc_links" });
+  const [link, mail, names] = await Promise.all([io.readLink(token), io.gcMailState(), args.op === "attachCustomers" ? io.gcCustomerNames() : Promise.resolve({})]);
+  const p = GL.planEdit(args, link ? { ...link, token } : null, mail, names);
+  const auditBase = { coll: "gc_links", docId: token };
+  if (p.refused) return refused(link ? 400 : 404, p.refused, auditBase);
+  if (action === "gcLink.previewEdit") {
+    const body = { ok: true, requestId, action, previewId: requestId, preview: p.view, validForMinutes: GL.PREVIEW_TTL_MS / 60e3,
+      next: "Show Koy this preview, above all where any email goes. On his yes, call cc_edit_portal_link with the same fields and this previewId." };
+    const r = finish(200, body, { ok: true, ...auditBase, read: true, fields: [], preview: { hash: p.hash, op: p.op } });
+    await io.runTx(async (tx) => { tx.set(io.auditRef(requestId), r.audit); });
+    return { status: 200, body };
+  }
+  const previewId = String(args.confirmPreviewId || "");
+  if (!RID.test(previewId)) return refused(400, "confirmPreviewId must be the previewId from cc_preview_portal_edit. Preview first, show Koy, then make the change. Nothing was changed.", auditBase);
+  const mismatch = GL.editPreviewMatches(await io.getAudit(previewId), { hash: p.hash, token, nowIso: ctx.nowIso });
+  if (mismatch) return refused(409, mismatch, { ...auditBase, confirmPreviewId: previewId });
+  let res;
+  try {
+    res = p.test ? await io.gcSendTestMail(p.test) : await io.gcUpdateLink(p.data);
+  } catch (e) {
+    const msg = String((e && e.message) || "The change failed.").slice(0, 300);
+    return refused(502, `${msg} It may be partly done: look at the link in the Contractors tab before asking again.`, { ...auditBase, confirmPreviewId: previewId });
+  }
+  const welcome = res && res.welcome ? { sent: res.welcome.sent || 0, failed: res.welcome.failed || 0, to: Array.isArray(res.welcome.to) ? res.welcome.to : [], soakedTo: res.welcome.soakedTo || null } : null;
+  const body = { ok: true, requestId, action, op: p.op, token, label: (link && link.label) || "", done: true,
+    ...(p.test ? { testDigest: { sentTo: (res && res.sentTo) || p.test.to, soakedTo: (res && res.soakedTo) || null, jobCount: res && typeof res.jobCount === "number" ? res.jobCount : null } } : {}),
+    ...(welcome ? { welcome } : {}), noop: res && res.noop === true ? true : undefined };
+  const r = finish(200, body, { ok: true, ...auditBase, confirmPreviewId: previewId, op: p.op, fields: p.after ? Object.keys(p.after) : [], before: p.before, after: p.after, sent: p.test ? body.testDigest : welcome || undefined });
+  await io.runTx(async (tx) => { tx.set(io.auditRef(requestId), r.audit); });
+  return { status: 200, body: r.body };
 }
 
 async function handle(body, io, opts) {
@@ -1648,11 +1689,12 @@ async function handle(body, io, opts) {
 // (code 6). Storage: the app's bucket (src/App.js storageBucket), objects saved
 // with a Firebase download token in their custom metadata so the URL the app
 // gets from getDownloadURL() and the one built here are the same string.
-function firestoreIo({ functions, db, FieldValue, FieldPath, getUsers, TZ, storage, materialDeps, officeDeps }) {
+function firestoreIo({ functions, db, FieldValue, FieldPath, getUsers, TZ, storage, materialDeps, officeDeps, gcDeps }) {
   const bucket = storage ? storage.bucket(PH.BUCKET) : null;
   const T = (v) => String(v == null ? "" : v).trim();
   const md = materialDeps || {};
   const od = officeDeps || {};
+  const gd = gcDeps || {};
   const R = require("../materialPO/rules.js");
   return {
     // Ship 10: the app's OWN announcement sender (index.js sendBroadcastAs — the
@@ -1744,6 +1786,14 @@ function firestoreIo({ functions, db, FieldValue, FieldPath, getUsers, TZ, stora
     // v760: portal links. The active links on one key (gcPortalCreateLink's prior
     // query), under a transaction's lock when one is passed; the callable's own makers.
     activeLinksByKey: async (gcKey, tx) => { const q = db.collection("gc_links").where("gcKey", "==", String(gcKey)).where("revoked", "==", false); const s = tx ? await tx.get(q) : await q.get(); return s.docs.map(d => d.data() || {}); },
+    // v760: one link by token (never gc_config); the Contractors tab's own Save / Send test
+    // digest bodies in-process (index.js gcUpdateLinkCore / gcSendTestMailCore); the test-mode
+    // state (soakTo + a yes/no for the key, never the key); customer names from the map.
+    readLink: async (token) => { const s = await db.collection("gc_links").doc(String(token)).get(); return s.exists ? s.data() : null; },
+    gcUpdateLink: async (data) => { if (typeof gd.updateLink !== "function") throw new Error("Portal edits are not wired into duetApi (gcDeps.updateLink)."); return gd.updateLink(data); },
+    gcSendTestMail: async (data) => { if (typeof gd.sendTestMail !== "function") throw new Error("Test digests are not wired into duetApi (gcDeps.sendTestMail)."); return gd.sendTestMail(data); },
+    gcMailState: async () => { if (typeof gd.mailState !== "function") throw new Error("The email state is not wired into duetApi (gcDeps.mailState)."); const m = await gd.mailState(); return { soakTo: String((m && m.soakTo) || ""), hasKey: !!(m && m.hasKey) }; },
+    gcCustomerNames: async () => (typeof gd.customerNames === "function" ? (await gd.customerNames()) || {} : {}),
     gcMake: () => { const G = require("../gcPortal.js"); return { token: G.makeToken, slug: G.makeSlug, contactId: G.makeContactId }; },
     runTx: (fn) => db.runTransaction(fn),
     needRef: (id) => db.collection("needs").doc(id),
@@ -1837,8 +1887,8 @@ function firestoreIo({ functions, db, FieldValue, FieldPath, getUsers, TZ, stora
   };
 }
 
-module.exports = function makeDuetApi({ functions, db, FieldValue, FieldPath, getUsers, TZ, storage, materialDeps, officeDeps, calendarDeps }) {
-  const io = firestoreIo({ functions, db, FieldValue, FieldPath, getUsers, TZ, storage, materialDeps, officeDeps });
+module.exports = function makeDuetApi({ functions, db, FieldValue, FieldPath, getUsers, TZ, storage, materialDeps, officeDeps, calendarDeps, gcDeps }) {
+  const io = firestoreIo({ functions, db, FieldValue, FieldPath, getUsers, TZ, storage, materialDeps, officeDeps, gcDeps });
   const duetApi = functions
     // invoker "public" like planRoutineApi: Google's door stays open so Vercel
     // can reach it; the bearer-token check is the gate. 512 MB / 120 s since

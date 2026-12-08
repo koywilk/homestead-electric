@@ -80,6 +80,7 @@ const SENDS = {
   "material.previewPo": "that was a preview (a read) — nothing was written, nothing to put back.",
 };
 const NO_TAKE_BACK = {
+  "gcLink.edit": "a portal link's contacts, customers and emails are changed back in the Contractors tab (Edit on its card), and a sent email can't come back.",   // v760
   "gcLink.create": "a portal link is taken back in the Contractors tab (Revoke, then Delete on its card), which also tidies its mirror — Duet never deletes one.",   // v760
   "question.add": "the app has no take-back for a question — answer it, mark it done (cc_answer_question) or leave it.",
   "dailyUpdate.add": "the app has no edit or take-back for a daily update (its delete is a hard removal, which Duet never does) — add a correcting update.",

@@ -7493,6 +7493,12 @@ exports.gcPortalOnJobDelete = functions.firestore
 // allowlist — never a blind merge of caller data onto the link doc.
 exports.gcPortalUpdateLink = functions.runWith({ timeoutSeconds: 180, memory: "512MB" }).https.onCall(async (data) => {   // v744: rebuilds
   await requireAdmin(data);
+  return gcUpdateLinkCore(data);
+});
+// v760: the callable's body, factored out (two callers): the Contractors tab's
+// Save (above, admin PIN) and duetApi's gcLink.edit (gcDeps.updateLink, after
+// Koy's yes on a preview). One function, never a copy.
+async function gcUpdateLinkCore(data) {
   const token = String(data.token || "");
   const ref = db.collection("gc_links").doc(token);
   const snap = await ref.get();
@@ -7551,7 +7557,7 @@ exports.gcPortalUpdateLink = functions.runWith({ timeoutSeconds: 180, memory: "5
     await gcPortalRebuildMirror({ ...snap.data(), ...patch });
   }
   return { ok: true, welcome };
-});
+}
 
 // v756: which portal tip today (one a day, same for every builder that day).
 function gcDayIndex() { return Math.floor(Date.now() / 86400000); }
@@ -8379,6 +8385,12 @@ async function sendGcMail({ to, subject, html }) {
 // contact — this is a preview send, full stop, capped hard at one address.
 exports.gcPortalSendTestMail = functions.https.onCall(async (data) => {
   await requireAdmin(data);
+  return gcSendTestMailCore(data);
+});
+// v760: the callable's body, factored out (two callers): the Contractors tab's
+// Send test digest (admin PIN) and duetApi's gcLink.edit op testDigest
+// (gcDeps.sendTestMail, after Koy's yes; there only to the test inbox).
+async function gcSendTestMailCore(data) {
   const token = String(data.token || "");
   const to = String(data.to || "").trim();
   if (!GC_EMAIL_RE.test(to)) throw new functions.https.HttpsError("invalid-argument", "a valid 'to' address is required");
@@ -8404,7 +8416,7 @@ exports.gcPortalSendTestMail = functions.https.onCall(async (data) => {
   // every send while gc_config/mail.soakTo is set) — without it the UI says
   // "check <typed address>" and the office hunts the wrong inbox.
   return { ok: true, sentTo: to, soakedTo: cfg.soakTo || null, jobCount: jobs.length };
-});
+}
 
 // ─── Bounce/complaint webhook (Resend, Svix-signed) ──────────────────────────
 // Records every bounce / complaint / hard-failure Resend reports so a bad
@@ -8720,7 +8732,14 @@ const _duet = require("./duetWrites/api.js")({ functions, db, FieldValue: admin.
   materialDeps: { simproReqWithRetry, accessOf: gcAdminAccessOf, loadMailConfig: gcLoadMailConfig, gmailSend: _poGmail.send },
   officeDeps: { sendBroadcastAs, isBroadcaster: ND.isBroadcaster, planDecide: _planIntake.decideById },
   calendarDeps: { staff: () => sbActiveStaff(), tripWrite: (...x) => sbTripWrite(...x),
-    clearField: () => admin.firestore.FieldValue.delete() } });   // clears ONE key in the calendar's plans map (a proposal Duet takes back); never a document
+    clearField: () => admin.firestore.FieldValue.delete() },   // clears ONE key in the calendar's plans map (a proposal Duet takes back); never a document
+  // v760: the Contractors tab's own Save and Send test digest bodies (gcUpdateLinkCore /
+  // gcSendTestMailCore, one function each, two callers), the test-mode state ONLY from
+  // gc_config/mail (never the key: hasKey is a yes/no), and customer names from the
+  // customer map (no Simpro call).
+  gcDeps: { updateLink: (d) => gcUpdateLinkCore(d), sendTestMail: (d) => gcSendTestMailCore(d),
+    mailState: async () => { const c = await gcLoadMailConfig(); return { soakTo: String(c.soakTo || ""), hasKey: !!c.key }; },
+    customerNames: async () => { const by = (await gcLoadCustomerMap(true)) || {}; const out = {}; Object.values(by).forEach((v) => { if (v && v.id && !out[String(v.id)]) out[String(v.id)] = String(v.name || ""); }); return out; } } });
 exports.duetApi = _duet.duetApi;
 exports.duetRead = _duet.duetRead;   // v668: the crew calendar as data for Duet (read only)
 exports.duetBook = _duet.duetBook;   // after v668: Duet books through the calendar's Book rules (preview, then confirm)

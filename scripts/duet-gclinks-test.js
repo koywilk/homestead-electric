@@ -57,7 +57,7 @@ function fakeIo({ docs = {} } = {}) {
 }
 let seq = 0;
 const rid = () => "gcl-test-" + String(++seq).padStart(4, "0");
-const run = (io, action, args, id) => api.handle({ requestId: id || rid(), action, email: "koy@homesteadelectric.net", args }, io);
+const run = (io, action, args, id) => api.handle({ requestId: id || rid(), action, email: "owner@example.test", args }, io);
 const writes = (io) => io.log.filter(l => ["create", "update", "set", "delete"].includes(l[0]) && !String(l[1]).startsWith("duet_writes/"));
 
 (async () => {
@@ -200,6 +200,112 @@ await ok("an active super-only link on the key shares its mirror (portalId reuse
   await run(io, "gcLink.preview", { label: "Robison Build Co" }, "gcl-prev-0009");
   const r = await run(io, "gcLink.create", { label: "Robison Build Co", confirmPreviewId: "gcl-prev-0009" });
   assert.strictEqual(r.body.created, true); assert.strictEqual(r.body.portalId, "sharedportal");
+});
+
+// ── round 2: one change on one existing link ────────────────────────────────
+const LINK = { token: "tokbuilder000000001", slug: "robison-ab12", label: "Robison Build Co", gc: "Robison Build Co", gcKey: gcPortal.gcKeyOf("Robison Build Co"), portalId: "pR", revoked: false,
+  contacts: [{ id: "c_aaaaaa01", name: "Mike", role: "PM", emailAddr: "mike@robison.test", phone: "", email: false, text: true }, { id: "c_aaaaaa02", name: "Sue", role: "", emailAddr: "", phone: "801-555-0101", email: true, text: true }],
+  simproCustomerIds: [], welcomed: {} };
+const DESIGN = { token: "tokdesign0000000001", label: "CopperHAUS", gcKey: gcPortal.designKeyOf("CopperHAUS"), portalId: "pD", revoked: false, audience: "designer", contacts: [] };
+function editIo({ link = LINK, soakTo = "test-inbox@example.test", hasKey = true } = {}) {
+  const io = fakeIo({ docs: { ["gc_links/" + link.token]: clone(link) } });
+  io.calls = [];
+  io.readLink = async (t) => io.store["gc_links/" + t] ? clone(io.store["gc_links/" + t]) : null;
+  io.gcMailState = async () => ({ soakTo, hasKey });
+  io.gcCustomerNames = async () => ({ "78": "Robison Build Co" });
+  io.gcUpdateLink = async (d) => { io.calls.push(["update", clone(d)]); const cur = io.store["gc_links/" + d.token]; if (d.contacts) cur.contacts = d.contacts.map((c, i) => ({ ...c, id: c.id || "c_new0000" + i })); if (d.simproCustomerIds) cur.simproCustomerIds = d.simproCustomerIds; return { ok: true, welcome: d.contacts ? { sent: 1, failed: 0, to: ["x"], soakedTo: soakTo || null } : null }; };
+  io.gcSendTestMail = async (d) => { io.calls.push(["test", clone(d)]); return { ok: true, sentTo: d.to, soakedTo: soakTo || null, jobCount: 3 }; };
+  return io;
+}
+const edit = async (io, args, pid) => { const p = await run(io, "gcLink.previewEdit", args, pid); const r = await run(io, "gcLink.edit", { ...args, confirmPreviewId: pid }); return { p, r }; };
+
+await ok("edit: preview changes nothing and calls nothing; edit needs a matching preview", async () => {
+  const io = editIo();
+  const p = await run(io, "gcLink.previewEdit", { token: LINK.token, op: "attachCustomers", simproCustomerIds: ["78"] }, "gcl-eprv-0001");
+  assert.strictEqual(p.status, 200); assert.deepStrictEqual(p.body.preview.after, [{ id: "78", name: "Robison Build Co" }]);
+  assert.deepStrictEqual(io.calls, []); assert.deepStrictEqual(writes(io), []);
+  let r = await run(io, "gcLink.edit", { token: LINK.token, op: "attachCustomers", simproCustomerIds: ["78"] });
+  assert.match(r.body.refused, /Preview first/);
+  r = await run(io, "gcLink.edit", { token: LINK.token, op: "attachCustomers", simproCustomerIds: ["78", "613"], confirmPreviewId: "gcl-eprv-0001" });
+  assert.match(r.body.refused, /changed since that preview/);
+  r = await run(io, "gcLink.edit", { token: "tokdesign0000000001", op: "attachCustomers", simproCustomerIds: ["78"], confirmPreviewId: "gcl-eprv-0001" });
+  assert.strictEqual(r.status, 404);
+  assert.deepStrictEqual(io.calls, []);
+});
+
+await ok("attachCustomers: the app's own update with the whole list; design and super links refused", async () => {
+  const io = editIo();
+  const { r } = await edit(io, { token: LINK.token, op: "attachCustomers", simproCustomerIds: ["78"] }, "gcl-eprv-0002");
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.deepStrictEqual(io.calls, [["update", { token: LINK.token, simproCustomerIds: ["78"] }]]);
+  const audit = io.store["duet_writes/" + r.body.requestId];
+  assert.deepStrictEqual(audit.before, { simproCustomerIds: [] }); assert.deepStrictEqual(audit.after, { simproCustomerIds: ["78"] });
+  assert.match(UN.classify(audit).refused, /Contractors tab/);
+  const io2 = editIo({ link: DESIGN });
+  const p2 = await run(io2, "gcLink.previewEdit", { token: DESIGN.token, op: "attachCustomers", simproCustomerIds: ["78"] });
+  assert.match(p2.body.refused, /design team follows no Simpro customer/);
+  assert.match((await run(editIo(), "gcLink.previewEdit", { token: LINK.token, op: "attachCustomers", simproCustomerIds: ["abc"] })).body.refused, /digits only/);
+});
+
+await ok("removeContact: the list minus that one; a wrong id refused", async () => {
+  const io = editIo();
+  const { p, r } = await edit(io, { token: LINK.token, op: "removeContact", contactId: "c_aaaaaa02" }, "gcl-eprv-0003");
+  assert.strictEqual(p.body.preview.removing.name, "Sue");
+  assert.strictEqual(r.status, 200);
+  assert.deepStrictEqual(io.calls[0][1].contacts.map(c => c.id), ["c_aaaaaa01"]);
+  assert.match((await run(editIo(), "gcLink.previewEdit", { token: LINK.token, op: "removeContact", contactId: "c_nope0000" })).body.refused, /No contact/);
+});
+
+await ok("addContacts: appended without ids (the app mints them); the welcome line names the test inbox in test mode", async () => {
+  const io = editIo({ link: DESIGN });
+  const { p, r } = await edit(io, { token: DESIGN.token, op: "addContacts", contacts: [{ name: "Dana", emailAddr: "dana@copperhaus.test" }] }, "gcl-eprv-0004");
+  assert.match(p.body.preview.welcomeNow, /Test mode is on: a welcome email, sent now, goes ONLY to the test inbox \(test-inbox@example\.test\), not to dana@copperhaus\.test/);
+  assert.strictEqual(r.status, 200);
+  const sent = io.calls[0][1].contacts;
+  assert.strictEqual(sent.length, 1); assert.strictEqual(sent[0].id, undefined); assert.strictEqual(sent[0].email, true);
+  assert.deepStrictEqual(r.body.welcome, { sent: 1, failed: 0, to: ["x"], soakedTo: "test-inbox@example.test" });
+});
+
+await ok("setEmails on: only the switched contacts; with test mode OFF the preview says real emails, naming the address", async () => {
+  const io = editIo({ soakTo: "" });
+  const { p, r } = await edit(io, { token: LINK.token, op: "setEmails", on: true }, "gcl-eprv-0005");
+  assert.strictEqual(p.body.preview.change, "Turn emails ON");
+  assert.deepStrictEqual(p.body.preview.contacts.map(c => c.name), ["Mike"], "Sue has no address, so only Mike switches");
+  assert.match(p.body.preview.welcomeNow, /^TEST MODE IS OFF: a welcome email, sent now, goes for real to mike@robison\.test\.$/);
+  assert.match(p.body.preview.fromNow, /TEST MODE IS OFF: the weekday 6:30 AM email and instant alerts from now on goes for real to mike@robison\.test/);
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(io.calls[0][1].contacts.find(c => c.id === "c_aaaaaa01").email, true);
+  assert.strictEqual(io.calls[0][1].contacts.find(c => c.id === "c_aaaaaa02").email, true, "Sue untouched");
+  // already on → refused
+  assert.match((await run(io, "gcLink.previewEdit", { token: LINK.token, op: "setEmails", on: true })).body.refused, /already on/);
+  // off
+  const { r: off } = await edit(io, { token: LINK.token, op: "setEmails", on: false, contactIds: ["c_aaaaaa01"] }, "gcl-eprv-0006");
+  assert.strictEqual(off.status, 200); assert.strictEqual(io.calls[1][1].contacts.find(c => c.id === "c_aaaaaa01").email, false);
+});
+
+await ok("a preview goes stale when test mode changes in between", async () => {
+  const io = editIo();
+  await run(io, "gcLink.previewEdit", { token: LINK.token, op: "setEmails", on: true }, "gcl-eprv-0007");
+  io.gcMailState = async () => ({ soakTo: "", hasKey: true });
+  const r = await run(io, "gcLink.edit", { token: LINK.token, op: "setEmails", on: true, confirmPreviewId: "gcl-eprv-0007" });
+  assert.strictEqual(r.status, 409); assert.deepStrictEqual(io.calls, []);
+});
+
+await ok("testDigest: only to the test inbox; refused when test mode is off or email isn't set up", async () => {
+  const io = editIo();
+  const { p, r } = await edit(io, { token: LINK.token, op: "testDigest" }, "gcl-eprv-0008");
+  assert.match(p.body.preview.note, /only to the test inbox \(test-inbox@example\.test\)/);
+  assert.deepStrictEqual(io.calls, [["test", { token: LINK.token, to: "test-inbox@example.test" }]]);
+  assert.strictEqual(r.body.testDigest.sentTo, "test-inbox@example.test");
+  assert.match((await run(editIo({ soakTo: "" }), "gcLink.previewEdit", { token: LINK.token, op: "testDigest" })).body.refused, /Test mode is off/);
+  assert.match((await run(editIo({ hasKey: false }), "gcLink.previewEdit", { token: LINK.token, op: "testDigest" })).body.refused, /isn't set up/);
+});
+
+await ok("a revoked link, a bad token or op refuses before anything", async () => {
+  const io = editIo({ link: { ...LINK, revoked: true } });
+  assert.match((await run(io, "gcLink.previewEdit", { token: LINK.token, op: "testDigest" })).body.refused, /revoked/);
+  assert.match((await run(io, "gcLink.previewEdit", { token: "bad token", op: "testDigest" })).body.refused, /token/);
+  assert.match((await run(io, "gcLink.previewEdit", { token: LINK.token, op: "rename" })).body.refused, /op must be/);
+  assert.deepStrictEqual(io.calls, []);
 });
 
 console.log(`\nduet-gclinks-test: ${n} passed`);
