@@ -164,11 +164,16 @@ const json = JSON.stringify(v).toLowerCase();
   ["simpromargin", "margin field"], ["netpl", "net P/L"], ["129000", "P/L value"],
   ["42.5", "margin value"], ["secret", "any SECRET string"], ["lockbox", "access note"],
   ["internal", "internal notes"], ["slow to pay", "flag note"], ["material", "RT material list"],
-  ["30' 12/2", "material contents"], ["keegan", "foreman name"], ["dailyupdates", "daily updates"],
+  ["30' 12/2", "material contents"], ["dailyupdates", "daily updates"],
   ["panelbeforegen", "panel snapshot"], ["side mount secret", "answer text (answers not in v1 mirror)"],
   ["storagepath", "plan file storage path"], ["275954", "plan file size"], ["insecurefile", "http plan file"],
   ["photosecret", "punch item photo"], ["punchnotesecret", "punch item note"], ["gage lund", "punch checkedBy (full name)"], ["addedby", "punch addedBy"],
 ].forEach(([needle, label]) => t("no leak: " + label, !json.includes(needle), "found '" + needle + "'"));
+// v6: the foreman's name is shown on purpose, but only in the `foreman` key.
+t("no leak: foreman name outside the foreman key", (() => {
+  const rest = { ...v }; delete rest.foreman;
+  return !JSON.stringify(rest).toLowerCase().includes("keegan");
+})());
 
 console.log("allowlist content present:");
 t("rough phase", v.rough.stage === "60%" && v.rough.inspection === "pass");
@@ -183,7 +188,7 @@ t("plans: only label/kind/url cross", Object.keys(v.plans[1]).sort().join(",") =
 t("plans: empty when the job has none", projectJobForPortal("x", { ...FIXTURE, planLink: "", planFiles: [] }).plans.length === 0);
 t("plans: http folder link dropped, missing fields safe", plansView({ planLink: "http://drive.google.com/x" }).length === 0 && plansView({}).length === 0);
 t("projection shape is stamped: PROJECTION_VERSION must be bumped when the top-level keys change",
-  PROJECTION_VERSION === 5 && Object.keys(v).sort().join(",") === "address,changeOrders,completedAt,finish,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
+  PROJECTION_VERSION === 6 && Object.keys(v).sort().join(",") === "address,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
   "keys=" + Object.keys(v).sort().join(",") + " version=" + PROJECTION_VERSION);
 t("hiddenPlanShares: string ids only, capped", (() => { const r = projectJobForPortal("x", { ...FIXTURE, hiddenPlanShares: ["s1", 7, null, "s2"] }).hiddenPlanShares; return r.length === 2 && r[0] === "s1" && projectJobForPortal("x", FIXTURE).hiddenPlanShares.length === 0; })());
 console.log("punch lists (v407):");
@@ -475,6 +480,17 @@ console.log("gcInboxRespond permission (v737):");
   t("no job (deleted) → office only", canRespondToGcRequest({ name: "Keegan Wilkinson" }, "standard", null) === false);
   t("Unassigned never matches", canRespondToGcRequest({ name: "Unassigned" }, "limited", { foreman: "Unassigned" }) === false);
   t("crew names to notify: foreman, lead, jr, unique, no blanks/Unassigned", gcRequestCrewNames({ foreman: "Keegan", lead: "keegan", juniorForeman: "Louis", jrForeman: "" }).join("|") === "Keegan|Louis" && gcRequestCrewNames({ foreman: "Unassigned" }).length === 0 && gcRequestCrewNames(null).length === 0);
+}
+
+// v739: our foreman on the portal (name + phone from the Simpro employee book)
+{
+  const { foremanView: FV } = require("../functions/gcPortal.js");
+  const book = { byKey: { "pat crew": { name: "Pat Crew", phone: "000-000-0001" } }, byFirst: { pat: { name: "Pat Crew", phone: "000-000-0001" }, sam: null } };
+  t("foreman: a first name resolves through a unique first name", JSON.stringify(FV({ foreman: "Pat" }, book)) === JSON.stringify({ name: "Pat Crew", phone: "000-000-0001" }));
+  t("foreman: full name resolves", FV({ foreman: "pat crew" }, book).phone === "000-000-0001");
+  t("foreman: shared first name stays as typed, no phone", JSON.stringify(FV({ foreman: "Sam" }, book)) === JSON.stringify({ name: "Sam", phone: "" }));
+  t("foreman: Unassigned / blank → empty", FV({ foreman: "Unassigned" }, book).name === "" && FV({}, book).name === "");
+  t("foreman: no book → name only", JSON.stringify(FV({ foreman: "Pat" }, null)) === JSON.stringify({ name: "Pat", phone: "" }));
 }
 
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");

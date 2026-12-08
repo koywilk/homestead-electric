@@ -1,6 +1,6 @@
 [
  {
-  "v": 737,
+  "v": 739,
   "heads": [
    {
     "h": "NEW",
@@ -26,6 +26,32 @@
     "h": "CHANGED",
     "t": "Contractors tab",
     "d": "the requests inbox is gone (requests live on the job now). Each contractor link now lists its Simpro customers, so every job for that customer shows on their portal on its own."
+   }
+  ]
+ },
+ {
+  "v": 738,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**Return trips with the jobs on the dashboard.** On the dashboard Jobs page, the Upcoming list now shows return trips right in with the other jobs, each tagged Return trip, with who's on it or \"Nobody"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "Return trips with the jobs on the dashboard",
+    "d": "On the dashboard Jobs page, the Upcoming list now shows return trips right in with the other jobs, each tagged Return trip, with who's on it or \"Nobody assigned\". The list is split into Date passed, S"
+   },
+   {
+    "h": "NEW",
+    "t": "Status updates on the Upcoming list",
+    "d": "The last column now shows each job's status update from its job card, with the date."
+   },
+   {
+    "h": "NEW",
+    "t": "Return trips on the Start calendar",
+    "d": "A return trip with a date shows on its day with an RT badge. Tap it to see the work and who's booked."
    }
   ]
  },
@@ -539,17 +565,6 @@
     "h": "OFFICE (HOME RUNS)",
     "t": "Import appliances is safe to press again",
     "d": "When the appliance sheet gets new rows, press Import appliances again: it adds only the new ones and never a second copy of a home run that's already there. That keeps copies off the FieldInk plan too"
-   }
-  ]
- },
- {
-  "v": 703,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (TOOLS)",
-    "t": "Appliance Loads knows what's already in Home Runs",
-    "d": "If a job's Home Runs has a run with the same name as the appliance (like after Import appliances to Home Runs), it shows IN CC right away. No more tapping Yes, same on every row or waiting for the wee"
    }
   ]
  }

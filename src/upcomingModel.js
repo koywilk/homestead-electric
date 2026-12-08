@@ -286,6 +286,18 @@ const isStatusOf = (rec, e) => !!(rec && e && rec.statusUpdate && String(rec.sta
 function changeEntry(rec, { text, by, src, now = new Date() }) {
   return { gcLog: capLog([...(Array.isArray(rec && rec.gcLog) ? rec.gcLog : []), logEntry({ kind: "change", text, by, src, now })]) };
 }
+// v738 (Koy 2026-12-07: "i think we need the status up date easily visible from this page"): the row's status
+// update. A job or board row's own statusUpdate (the job card's status note, which the panel's status entries also
+// write) with its date and who; a board row with none falls back to its "where it stands" notes and last follow-up.
+const plainText = (t) => String(t || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+function statusOf(rec, { board = false } = {}) {
+  if (!rec) return null;
+  const t = plainText(rec.statusUpdate);
+  if (t) return { text: t.slice(0, 220), at: toDate(String(rec.statusUpdateAt || "").slice(0, 10)), by: String(rec.statusUpdateBy || "").trim(), src: "status" };
+  const n = board ? plainText(rec.notes) : "";
+  if (n) return { text: n.slice(0, 220), at: toDate(rec.lastFollowUp), by: "", src: "notes" };
+  return null;
+}
 // Last touched: the newest log entry, else the board row's last follow-up.
 function lastTouched(rec) {
   const log = liveLog(rec);
@@ -401,7 +413,7 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
       name: convertedJob && convertedJob.name ? convertedJob.name : rowTitle(u.name), gc: u.customer || (q && q.gc) || "",
       kind, simproStatus: archNote || (q ? q.status : sj ? sj.status : ""), archNote, convert: convertedJob ? { jobNo: String(convertedJob.id), jobName: convertedJob.name || "", quoteNo: no } : null, phase: "rough", statusVal: "", start, confirmed: !!(u.startConfirmed && start),
       hrsLeft: hrs, total: total == null ? null : total, foreman: String(u.foreman || "").trim(), notes: u.notes || "",
-      gcRequest: u.gcRequest || null, gcLog: Array.isArray(u.gcLog) ? u.gcLog : [], last: lastTouched(u), gcLast: gcTouched(u),
+      gcRequest: u.gcRequest || null, gcLog: Array.isArray(u.gcLog) ? u.gcLog : [], last: lastTouched(u), gcLast: gcTouched(u), status: statusOf(u, { board: true }),
     });
   });
   (jobs || []).forEach(j => {
@@ -416,7 +428,7 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
       onHold: String(j[ph + "Status"] || "") === "waiting" || !!j[ph + "OnHold"],
       hrsLeft: sj && sj.hrsEst != null ? Math.round((sj.hrsEst - (sj.hrsUsed || 0)) * 10) / 10 : null, total: sj ? sj.total : null,
       foreman: String(j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "",
-      gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j), gcLast: gcTouched(j),
+      gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j), gcLast: gcTouched(j), status: statusOf(j),
     });
   });
   // Quick jobs not started yet, and every open return trip (Koy 2026-12-04: "i dont see any return trips ... those
@@ -435,7 +447,7 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
         key: "q" + j.id, src: "quick", u: null, j, no, fromQuote: "", name: String(j.name || "").trim(), gc: String(j.gc || "").trim(),
         kind: "quick", simproStatus: sj ? sj.status : "", phase: "quick", statusVal: String(j.quickJobStatus || ""), start: st, confirmed: !!(st && j.quickJobStatus === "scheduled"),
         hrsLeft: sj && sj.hrsEst != null ? Math.round((sj.hrsEst - (sj.hrsUsed || 0)) * 10) / 10 : null, total: sj ? sj.total : null,
-        foreman: String(j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "", gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j), gcLast: gcTouched(j),
+        foreman: String(j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "", gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j), gcLast: gcTouched(j), status: statusOf(j),
       });
     }
     (Array.isArray(j.returnTrips) ? j.returnTrips : []).forEach((rt, i) => {
@@ -446,7 +458,9 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
         key: "rt" + j.id + ":" + (rt.id || i), src: "rt", u: null, j, rt, no, fromQuote: "", name: String(j.name || "").trim(), gc: String(j.gc || "").trim(),
         kind: "rt", simproStatus: "", phase: "rt", statusVal: String(rt.rtStatus || ""), start: dated || by, byOnly: !dated && !!by, confirmed: !!dated,
         scope: strip(rt.scope).slice(0, 140), hrsLeft: null, total: null,
-        foreman: String(rt.assignedTo || j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "", gcRequest: null, gcLog: [], last: { date: null, what: "" },
+        // v738: a trip shows who is on the trip itself ("Nobody assigned" when blank), not the job's foreman.
+        foreman: String(rt.assignedTo || "").trim().replace(/^Unassigned$/i, ""), tripNo: Number(rt.number) || i + 1, jobForeman: String(j.foreman || "").trim().replace(/^Unassigned$/i, ""), material: strip(rt.material).slice(0, 120),
+        notes: "", gcRequest: null, gcLog: [], last: { date: null, what: "" }, status: null,
       });
     });
   });
@@ -496,7 +510,7 @@ const FILTERS = [
   ["verbal", "Verbal win", r => r.kind === "verbal"],
   ["gcreq", "Contractor request", r => !!r.gcRequest],   // v727 round 2
   ["notready", "GC not ready", r => !!(r.gcRequest && r.gcRequest.ready === "not_ready")],
-  ["nofm", "No foreman", r => !r.foreman],
+  ["nofm", "No foreman", r => !r.foreman && r.kind !== "rt"],   // v738: a trip with nobody on it says so on its row
   ["rt", "Return trips", r => r.kind === "rt"],
   ["quick", "Quick jobs", r => r.kind === "quick"],
   ["stale", "No GC check 4+ wks", r => !!r.stale],
@@ -519,6 +533,6 @@ function crewUpcoming(rows, people) {
 
 module.exports = {
   UP_STATUSES, statusLabel, sameName, rowNo, rowTitle, toDate, ymd, mdy, short, sizeBand, phaseOf, startOf,
-  statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, STATUS_KINDS, statusText, statusFromEntry, withGcStatus, isStatusOf, lastTouched, gcCheckPatch, gcTouched, GC_CHECK_TEXT, archivePatch, liveLog,
+  statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, STATUS_KINDS, statusText, statusFromEntry, withGcStatus, isStatusOf, lastTouched, statusOf, gcCheckPatch, gcTouched, GC_CHECK_TEXT, archivePatch, liveLog,
   bookedText, buildUpcoming, FILTERS, LOST_REASON_IDS, isLossReason, quoteOutcome, linkedJobNos, linkPlan, closedEntry, hoursByForeman, crewUpcoming, LOG_CAP, STALE_DAYS, staleDays,
 };

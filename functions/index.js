@@ -1677,6 +1677,13 @@ exports.onJobUpdate = functions.firestore
           }
           const custId = gcPortal.customerIdFor(after, custMap);
           const custIdBefore = gcPortal.customerIdFor(before, custMap);
+          // v739: the written view carries our foreman's phone (Simpro employee
+          // book, cached); the gate above compared views without it, so a phone
+          // lookup can never by itself cause a write.
+          const phoneBook = await gcLoadPhoneBook();
+          const gcViewOut = (gcViewAfter && phoneBook)
+            ? gcPortal.projectJobForPortal(jobId, after, { updatedAt: _rawA.updated_at, phoneBook })
+            : gcViewAfter;
           // Refresh one job on one portal mirror, honoring GC-level membership
           // (exclude hides a matched job; archived/deleted drops it).
           const seen = new Set();
@@ -1685,7 +1692,7 @@ exports.onJobUpdate = functions.firestore
             seen.add(m.portalId);
             const pref = db.collection("gc_portal").doc(m.portalId);
             if (gcViewAfter && gcPortal.jobBelongsToLink(jobId, after, m, custId)) {
-              await pref.collection("jobs").doc(jobId).set(gcViewAfter);
+              await pref.collection("jobs").doc(jobId).set(gcViewOut);
             } else {
               await pref.collection("jobs").doc(jobId).delete().catch(() => {});
             }
@@ -6893,12 +6900,13 @@ async function gcPortalRebuildMirror(link, jobsSnap) {
     throw new Error("customer map unavailable — rebuild skipped for " + portalId);
   }
   const wanted = {};
+  const phoneBook = await gcLoadPhoneBook();   // v739: our foreman's phone on each job
   all.docs.forEach((d) => {
     const raw = d.data() || {};
     const job = raw.data;
     if (!job || !gcPortal.jobBelongsToLink(d.id, job, m, gcPortal.customerIdFor(job, custMap))) return;
     // v737: updatedAt = the envelope's real last save (top-level updated_at)
-    const view = gcPortal.projectJobForPortal(d.id, job, { updatedAt: raw.updated_at });
+    const view = gcPortal.projectJobForPortal(d.id, job, { updatedAt: raw.updated_at, phoneBook });
     if (view) wanted[d.id] = view;
   });
   const pref = db.collection("gc_portal").doc(portalId);
@@ -8278,6 +8286,35 @@ exports.teamContacts = functions.https.onCall(async (data) => {
   const contacts = _teamContacts.buildContacts(_teamContactsCache.rows, await getUsers());
   return { ok: true, contacts };
 });
+
+// v739 (Koy 2026-12-07: "show the jobs Foreman as well"): a name → phone book
+// for the GC portal's foreman line, from the same Simpro employee read as the
+// team phone list (shared 10-minute cache). Never throws; null when Simpro and
+// the cache are both unavailable (the portal then shows the foreman's name only).
+async function gcLoadPhoneBook() {
+  try {
+    const now = Date.now();
+    if (!_teamContactsCache.rows || now - _teamContactsCache.at > 10 * 60e3) {
+      const r = await simproReqWithRetry("GET", "/employees/?pageSize=250&columns=ID,Name,Archived,PrimaryContact");
+      if (r && r.ok && Array.isArray(r.data)) _teamContactsCache = { at: now, rows: r.data };
+    }
+    if (!_teamContactsCache.rows) return null;
+    const contacts = _teamContacts.buildContacts(_teamContactsCache.rows, await getUsers());
+    const byKey = {}, byFirst = {};
+    contacts.forEach((c) => {
+      const name = String((c && c.name) || "").trim();
+      if (!name) return;
+      const entry = { name, phone: String(c.phone || "") };
+      byKey[name.toLowerCase().replace(/\s+/g, " ")] = entry;
+      const first = name.split(/\s+/)[0].toLowerCase();
+      byFirst[first] = Object.prototype.hasOwnProperty.call(byFirst, first) ? null : entry;   // shared first name → no guess
+    });
+    return { byKey, byFirst };
+  } catch (e) {
+    functions.logger.warn("[gcPortal] phone book unavailable (non-fatal)", e.message);
+    return null;
+  }
+}
 
 // ─── Meetings' running list (SW v699) ─────────────────────────────────────────
 // Koy, 2026-12-01: "Build and deploy. I really like the mockups so let's just do it." One running list of items

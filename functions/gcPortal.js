@@ -53,7 +53,7 @@ function stripHtml(s) {
 // hiddenPlanShares added (SW v406); v4 = punch lists added (SW v407);
 // v5 = completedAt added, changeOrders {count,done,approved,awaiting,open},
 // qc items lose fixedBy, updatedAt = the job envelope's real last save (v737).
-const PROJECTION_VERSION = 5;
+const PROJECTION_VERSION = 6;   // v6 (SW v739): foreman {name, phone}
 
 const cap = (arr, n) => (Array.isArray(arr) ? arr.slice(0, n) : []);
 const str = (v, max) => stripHtml(v).slice(0, max || 300);
@@ -696,6 +696,21 @@ function publishHashOf(view) {
 // opts.updatedAt: the job ENVELOPE's top-level `updated_at` (the real last
 // save). Callers pass it: onJobUpdate from change.before/after.data(), the
 // rebuild from d.data(). Without it, the inner data's updated_at (rarely set).
+// v739 (Koy 2026-12-07: "show the jobs Foreman as well"): our foreman on the
+// job, with a phone when Simpro's employee record has one. `book` is built by
+// the caller (index.js gcLoadPhoneBook) from Simpro employees + the team list:
+// { byKey: { "<lowercased full name>": { name, phone } }, byFirst: { "<first>": { name, phone } | null } }.
+// Pure; an unknown or missing book just leaves the phone blank.
+function foremanView(job, book) {
+  const raw = str(job && job.foreman, 60);
+  if (!raw || /^unassigned$/i.test(raw)) return { name: "", phone: "" };
+  const key = raw.toLowerCase().replace(/\s+/g, " ").trim();
+  let hit = null;
+  if (book && book.byKey && book.byKey[key]) hit = book.byKey[key];
+  else if (book && book.byFirst && key.indexOf(" ") === -1 && book.byFirst[key]) hit = book.byFirst[key];
+  return { name: str((hit && hit.name) || raw, 60), phone: str(hit && hit.phone, 30) };
+}
+
 function projectJobForPortal(jobId, job, opts) {
   job = applyPunchTicks(job);   // v559: slots over the trees + linked RT entries before any `done` is read
   if (!job || typeof job !== "object") return null;
@@ -708,6 +723,7 @@ function projectJobForPortal(jobId, job, opts) {
     simproNo: str(job.simproNo, 20),
     updatedAt: str(updatedAt, 40),
     completedAt: completedAtOf(job),
+    foreman: foremanView(job, opts && opts.phoneBook),
     quickJob: !!job.quickJobStatus,
     quickJobStatus: str(job.quickJobStatus, 20),
     tempPed: bool(job.tempPed),
@@ -775,6 +791,7 @@ module.exports = {
   gcRequestCrewNames,
   changeOrderCounts,
   completedAtOf,
+  foremanView,
   jobIsFinished,
   ymdOf,
   isoOf,
