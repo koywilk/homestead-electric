@@ -8258,7 +8258,8 @@ exports.gcPortalSendTestMail = functions.https.onCall(async (data) => {
   if (!cfg.key) throw new functions.https.HttpsError("failed-precondition", "gc_config/mail isn't set yet — nothing to test. Add a Resend key first.");
   const jobsSnap = await db.collection("gc_portal").doc(link.portalId).collection("jobs").get();
   const jobs = jobsSnap.docs.map((d) => d.data()).filter(Boolean);
-  const dg = gcNotify.digestSections(jobs);
+  const pmeta = (await db.collection("gc_portal").doc(link.portalId).get()).data() || {};
+  const dg = gcNotify.digestSections(jobs, { link, since: pmeta.lastDigestAt || "" });   // v755: same as the real digest
   const html = gcNotify.renderGcEmail({
     gcLabel: link.label, accent: link.accentColor,
     title: "Tonight's update — TEST SEND, ignore if unexpected",
@@ -8440,12 +8441,16 @@ exports.gcPortalDailyDigest = functions.pubsub
       // per-contact loop — so you see every portal even before contractor emails
       // are configured. sendGcMail reroutes the address regardless.
       const recipients = cfg.soakTo ? [[cfg.soakTo, { jobIds: null }]] : gcDigestRecipients(group);
+      // v755: one view of the builder across its links (company + super links):
+      // every contact name and every request status, for "Needs you" and our replies.
+      const asLink = { ...rep, contacts: group.flatMap((l) => (Array.isArray(l.contacts) ? l.contacts : [])),
+        requestStatuses: Object.assign({}, ...group.map((l) => (l.requestStatuses && typeof l.requestStatuses === "object" ? l.requestStatuses : {}))) };
       for (const [addr, r] of recipients) {
         const jobs = r.jobIds === null ? allJobs : allJobs.filter((j) => r.jobIds.has(j.id));
-        const dg = gcNotify.digestSections(jobs);
+        const dg = gcNotify.digestSections(jobs, { link: asLink, since: meta.lastDigestAt || "" });
         if (!dg.hasContent) continue;
         const html = gcNotify.renderGcEmail({ gcLabel: rep.label, accent: rep.accentColor, title: "Tonight’s update", intro: dg.summary, sectionsHtml: dg.sectionsHtml, portalUrl: gcPortalUrl(cfg.origin, rep.token) });
-        const subject = (rep.label ? rep.label + " — " : "") + "your jobs tonight";
+        const subject = gcNotify.digestSubject(rep.label, dg);   // v755: says why to open it
         if (await sendGcMail({ to: addr, subject, html })) { sent++; any = true; }
         else {
           // Review finding: a failed recipient was silently skipped — and once

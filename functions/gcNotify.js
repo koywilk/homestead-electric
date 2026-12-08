@@ -54,9 +54,11 @@ function renderGcEmail({ gcLabel, accent, title, intro, sectionsHtml, portalUrl 
     '<tr><td style="padding:22px 24px;color:#232936">' +
     '<div style="font-size:17px;font-weight:700;margin:0 0 4px">' + safeTitle + "</div>" +
     (intro ? '<div style="font-size:13.5px;color:#5e6670;line-height:1.5;margin-bottom:6px">' + esc(intro) + "</div>" : "") +
-    ctaButton(portalUrl, a, "See all your jobs →") +
-    (sectionsHtml || "") +
     ctaButton(portalUrl, a, "Open your portal →") +
+    // v755 (Koy: "If you're on an iPhone, it has to be Safari"): one line on saving it.
+    '<div style="font-size:12.5px;color:#5e6670;margin:-6px 0 6px">Save it to your home screen so it opens like an app. <b>On an iPhone, open it in Safari</b>, tap Share, then Add to Home Screen.</div>' +
+    (sectionsHtml || "") +
+    ctaButton(portalUrl, a, "See all your jobs →") +
     '<div style="font-size:11.5px;color:#8a93a3;line-height:1.5;margin-top:14px;border-top:1px solid #eceef1;padding-top:12px">' +
     "You're getting this because Homestead Electric is running electrical on your project. " +
     "This portal and these updates were built in-house by Homestead Electric. " +
@@ -64,7 +66,7 @@ function renderGcEmail({ gcLabel, accent, title, intro, sectionsHtml, portalUrl 
     // nothing told them that, and nothing gave them an address if they'd rather
     // start fresh. Say both, once, in the footer.
     '<br/><b style="color:#5e6670">You can reply straight to this email</b> — it reaches our office. ' +
-    'Or write us at <a href="mailto:koy@homesteadelectric.net" style="color:' + a + '">koy@homesteadelectric.net</a>. ' +
+    'Or reach Koy Wilkinson at <a href="tel:+18017093970" style="color:' + a + '">801-709-3970</a> or <a href="mailto:koy@homesteadelectric.net" style="color:' + a + '">koy@homesteadelectric.net</a>. ' +   // v755: the portal's contact line
     'To change who gets these updates, send us a message from <a href="' + esc(portalUrl || "#") + '" style="color:' + a + '">your portal</a> and we\'ll update it.' +
     "</div>" +
     "</td></tr></table></td></tr></table></body></html>"
@@ -88,42 +90,118 @@ function row(text) {
 // { hasContent, sectionsHtml, summary }. Content is the current standing of each
 // job + a "still waiting on you" footer (the spec's standing section). Whether to
 // SEND at all (no-content / nothing-changed nights) is decided by the caller.
-function digestSections(jobs) {
+// v755 (Koy 2026-12-08: the emails are how builders keep coming back to the
+// portal, "we want them to see the link every day, so they click on it"):
+// plain words for every status (the portal's own words), "New since your last
+// email" first (jobs that changed, our replies to them, what we asked for),
+// then what needs them (the portal's count: only questions for them, nothing
+// they already sent), then questions waiting on others, then where each job
+// stands. opts: { link, since } — link is the portal link (contacts, label,
+// requestStatuses); since = the last digest's ISO time. Both optional.
+const STATUS_WORDS = { complete: "Complete", inprogress: "In progress", waiting_date: "Waiting on a start date",
+  date_confirmed: "Date confirmed", scheduled: "Scheduled", waiting: "On hold", needs: "Needs scheduling" };
+function plainWord(code) {
+  const s = String(code || "").trim();
+  if (STATUS_WORDS[s]) return STATUS_WORDS[s];
+  const t = s.replace(/[_-]+/g, " ").toLowerCase();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
+}
+function inspWord(code) { const s = String(code || "").trim().toLowerCase(); return s === "pass" ? "passed" : s === "fail" ? "failed" : plainWord(s).toLowerCase(); }
+// Same rule as the portal (_gcQuestionIsMine): a question is the builder's when
+// its "for" is one of the link's contacts (full or first name) or the company.
+function questionIsMine(who, link) {
+  const n = (x) => String(x || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const first = (x) => n(x).split(" ")[0];
+  const w = n(who);
+  if (!w || !link) return false;
+  const names = [];
+  (Array.isArray(link.contacts) ? link.contacts : []).forEach((c) => { if (c && c.name) names.push(c.name); });
+  [link.viewName, link.label, link.gc].forEach((x) => { if (x) names.push(x); });
+  return names.some((nm) => { const full = n(nm); return !!full && (w === full || w === first(full) || first(w) === full); });
+}
+// Something they already sent on this item (waiting on us, or confirmed) isn't theirs to do.
+function alreadySent(link, jobId, itemId) {
+  const rs = link && link.requestStatuses && typeof link.requestStatuses === "object" ? link.requestStatuses : {};
+  return Object.keys(rs).some((k) => { const e = rs[k] || {}; return String(e.jobId || "") === String(jobId) && String(e.itemId || "") === String(itemId) && (e.status === "new" || e.status === "applied"); });
+}
+function digestSections(jobs, opts) {
+  const o = opts || {};
+  const link = o.link || null;
+  const since = String(o.since || "");
   const list = Array.isArray(jobs) ? jobs : [];
   const active = list.filter((j) => j && !isComplete(j));
+  const nm = (j) => esc(j.name || "Job");
 
-  // (1) Where each job stands
-  const standRows = active.map((j) => {
-    const bits = [];
-    const R = j.rough || {}, F = j.finish || {};
-    if (R.stage || R.status) bits.push("rough " + esc(R.stage || "") + (R.status ? " · " + esc(R.status) : ""));
-    if (!j.quickJob && (F.stage || F.status)) bits.push("finish " + esc(F.stage || "") + (F.status ? " · " + esc(F.status) : ""));
-    if (R.inspection) bits.push("rough inspection " + esc(R.inspection));
-    if (F.inspection) bits.push("final inspection " + esc(F.inspection));
-    return row('<b style="color:#232936">' + esc(j.name || "Job") + "</b>" + (bits.length ? ' — <span style="color:#5e6670">' + bits.join(" · ") + "</span>" : ""));
-  }).join("");
+  // (1) New since your last email
+  const news = [];
+  if (since) {
+    active.forEach((j) => { if (j.updatedAt && String(j.updatedAt) > since) news.push('<b style="color:#232936">' + nm(j) + "</b> has updates"); });
+    const rs = link && link.requestStatuses && typeof link.requestStatuses === "object" ? link.requestStatuses : {};
+    const byId = new Map(list.map((j) => [String(j.id), j]));
+    Object.keys(rs).map((k) => rs[k] || {}).filter((e) => e.reply && String(e.respondedAt || "") > since)
+      .sort((x, y) => String(y.respondedAt).localeCompare(String(x.respondedAt))).slice(0, 8)
+      .forEach((e) => {
+        const j = byId.get(String(e.jobId));
+        news.push("We replied" + (j ? " on " + nm(j) : "") + ': <span style="color:#232936">"' + esc(String(e.reply).slice(0, 160)) + '"</span>' +
+          (e.said ? ' <span style="color:#8a93a3">(you said: "' + esc(String(e.said).slice(0, 100)) + '")</span>' : ""));
+      });
+    active.forEach((j) => (Array.isArray(j.asks) ? j.asks : []).forEach((a) => {
+      if (a && String(a.at || "") > since) news.push("We asked for something on " + nm(j) + ': "' + esc(String(a.text || "").slice(0, 140)) + '"');
+    }));
+  }
 
-  // (2) Still waiting on YOU (open questions + RTs needing a date + open COs)
-  const waiting = [];
+  // (2) Needs you (same count as the portal's "Need your input")
+  const waiting = [], others = [];
   active.forEach((j) => {
     const q = j.questions || {};
     (Array.isArray(q.byFor) ? q.byFor : []).forEach((g) => {
-      if (g && g.openCount) waiting.push(esc(j.name) + ": " + g.openCount + " question" + (g.openCount !== 1 ? "s" : "") + " for " + esc(g.who));
+      if (!g || !g.openCount) return;
+      const line = nm(j) + ": " + g.openCount + " question" + (g.openCount !== 1 ? "s" : "");
+      if (!link || questionIsMine(g.who, link)) waiting.push(line + " for " + esc(g.who));
+      else others.push(line + " waiting on " + esc(g.who));
     });
     (Array.isArray(j.returnTrips) ? j.returnTrips : []).forEach((rt) => {
-      if (rt && rt.needsSchedule && !rt.signedOff) waiting.push(esc(j.name) + ": a return trip needs a date" + (rt.scope ? " — " + esc(rt.scope).slice(0, 80) : ""));
+      if (rt && rt.needsSchedule && !rt.signedOff && !alreadySent(link, j.id, rt.id)) waiting.push(nm(j) + ": a return trip needs a date" + (rt.scope ? " — " + esc(rt.scope).slice(0, 80) : ""));
+    });
+    (Array.isArray(j.asks) ? j.asks : []).forEach((a) => {
+      if (a && a.text && !alreadySent(link, j.id, a.id)) waiting.push(nm(j) + ": we asked for " + esc(String(a.text).slice(0, 120)) + " — upload it on the portal");
     });
     const co = j.changeOrders || {};
-    if (co.open) waiting.push(esc(j.name) + ": " + co.open + " change order" + (co.open !== 1 ? "s" : "") + " awaiting your OK");
+    if (co.open) waiting.push(nm(j) + ": " + co.open + " change order" + (co.open !== 1 ? "s" : "") + " awaiting your OK");
   });
-  const waitRows = cap(waiting, 30).map((w) => row(w)).join("");
 
+  // (3) Where each job stands, in the portal's words
+  const standRows = active.map((j) => {
+    const bits = [];
+    const R = j.rough || {}, F = j.finish || {};
+    const ph = (label, P) => label + (P.stage ? " " + esc(P.stage) : "") + (P.status ? " · " + esc(plainWord(P.status)) : "");
+    if (R.stage || R.status) bits.push(ph("Rough", R));
+    if (!j.quickJob && (F.stage || F.status)) bits.push(ph("Finish", F));
+    if (R.inspection) bits.push("rough inspection " + esc(inspWord(R.inspection)));
+    if (F.inspection) bits.push("final inspection " + esc(inspWord(F.inspection)));
+    return row('<b style="color:#232936">' + nm(j) + "</b>" + (bits.length ? ' — <span style="color:#5e6670">' + bits.join(" · ") + "</span>" : ""));
+  }).join("");
+
+  const newRows = cap(news, 20).map((w) => row(w)).join("");
+  const waitRows = cap(waiting, 30).map((w) => row(w)).join("");
+  const otherRows = cap(others, 20).map((w) => row(w)).join("");
   const sections =
-    block("Where your jobs stand", standRows) +
-    (waitRows ? block("Still waiting on you", waitRows) : "");
+    (newRows ? block("New since your last email", newRows) : "") +
+    (waitRows ? block("Needs you", waitRows) : "") +
+    (otherRows ? block("Waiting on others", otherRows) : "") +
+    block("Where your jobs stand", standRows);
   const summary = active.length + " active job" + (active.length !== 1 ? "s" : "") +
-    (waiting.length ? " · " + waiting.length + " item" + (waiting.length !== 1 ? "s" : "") + " waiting on you" : "");
-  return { hasContent: !!(standRows || waitRows), sectionsHtml: sections, summary, waitingCount: waiting.length, activeCount: active.length };
+    (waiting.length ? " · " + waiting.length + " item" + (waiting.length !== 1 ? "s" : "") + " waiting on you" : "") +
+    (news.length ? " · " + news.length + " new" : "");
+  return { hasContent: !!(standRows || waitRows), sectionsHtml: sections, summary, waitingCount: waiting.length, activeCount: active.length, newCount: news.length };
+}
+// v755: a subject that gives a reason to open it.
+function digestSubject(label, dg) {
+  const pre = label ? String(label).slice(0, 60) + " — " : "";
+  const d = dg || {};
+  if (d.waitingCount) return pre + d.waitingCount + " thing" + (d.waitingCount === 1 ? " needs" : "s need") + " you";
+  if (d.newCount) return pre + "updates on your jobs today";
+  return pre + "your jobs tonight";
 }
 
 function isComplete(j) {
@@ -319,6 +397,9 @@ module.exports = {
   renderGcEmail,
   newAttempts,
   digestSections,
+  digestSubject,   // v755
+  questionIsMine,
+  plainWord,
   instantContent,
   detectTriggers,
   emailRecipients,

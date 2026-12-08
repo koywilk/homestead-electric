@@ -1,5 +1,21 @@
 [
  {
+  "v": 755,
+  "heads": [
+   {
+    "h": "CHANGED",
+    "first": "**Builder emails are clearer.** The nightly email a builder gets now leads with what's new on their jobs, including our replies to what they sent and anything we asked them for, then what needs them. "
+   }
+  ],
+  "items": [
+   {
+    "h": "CHANGED",
+    "t": "Builder emails are clearer",
+    "d": "The nightly email a builder gets now leads with what's new on their jobs, including our replies to what they sent and anything we asked them for, then what needs them. It uses the same plain words as "
+   }
+  ]
+ },
+ {
   "v": 754,
   "heads": [
    {
@@ -656,10 +672,5 @@
     "d": "On the jobs table, a crew's header counts its upcoming and pending-sign jobs; open it to see them and tap one to open the same panel."
    }
   ]
- },
- {
-  "v": 721,
-  "heads": [],
-  "items": []
  }
 ]

@@ -178,5 +178,32 @@ console.log("svix webhook signature (Resend bounce webhook):");
   t("a non-string mark is ignored", !N.quietSchedule({ w: "1.a" }, { w: "1.b", tab: true, gc_quiet: true }));
 }
 
+console.log("digest as the builder's daily reason to open the portal (v755):");
+{
+  const link = { label: "Robison Build Co", contacts: [{ name: "Jordan Pratt" }],
+    requestStatuses: {
+      r1: { jobId: "J1", itemId: "rt1", type: "date", status: "new", at: "2026-12-07T10:00:00Z" },
+      r2: { jobId: "J1", itemId: "x", type: "thread", status: "applied", at: "2026-12-07T09:00:00Z", respondedAt: "2026-12-08T15:00:00Z", reply: "Crew is there Tuesday", said: "When is finish?" },
+    } };
+  const job = { id: "J1", name: "Rose Residence", updatedAt: "2026-12-08T14:00:00Z",
+    rough: { stage: "100%", status: "complete" }, finish: { stage: "20%", status: "inprogress" },
+    questions: { byFor: [{ who: "Jordan", openCount: 1 }, { who: "Designer Dana", openCount: 2 }] },
+    returnTrips: [{ id: "rt1", needsSchedule: true, scope: "GFCI" }, { id: "rt2", needsSchedule: true, scope: "Fan" }],
+    asks: [{ id: "a1", text: "appliance specs", at: "2026-12-08T12:00:00Z" }],
+    changeOrders: { open: 0 } };
+  const dg = N.digestSections([job], { link, since: "2026-12-08T03:00:00Z" });
+  t("needs you: own question + unsent trip + our ask (not the designer's, not the trip already sent)", dg.waitingCount === 3, "waitingCount=" + dg.waitingCount);
+  t("designer's questions show as waiting on others", /Waiting on others/.test(dg.sectionsHtml) && /waiting on Designer Dana/.test(dg.sectionsHtml));
+  t("new: job updated, our reply with what they said, our ask", dg.newCount === 3 && /Crew is there Tuesday/.test(dg.sectionsHtml) && /you said: "When is finish\?/.test(dg.sectionsHtml), dg.sectionsHtml);
+  t("plain words, no status codes", /In progress/.test(dg.sectionsHtml) && !/inprogress/.test(dg.sectionsHtml));
+  t("new section comes first", dg.sectionsHtml.indexOf("New since your last email") < dg.sectionsHtml.indexOf("Needs you"));
+  t("subject gives the reason", N.digestSubject("Robison Build Co", dg) === "Robison Build Co — 3 things need you");
+  t("subject: news but nothing needed", N.digestSubject("R", { waitingCount: 0, newCount: 2 }) === "R — updates on your jobs today");
+  t("no since → no new section", !/New since/.test(N.digestSections([job], { link }).sectionsHtml));
+  const html = N.renderGcEmail({ gcLabel: "R", accent: "#3B5BA5", title: "t", sectionsHtml: dg.sectionsHtml, portalUrl: "https://x/p/tok" });
+  t("email: Safari line and Koy's phone", /On an iPhone, open it in Safari/.test(html) && /801-709-3970/.test(html) && /Koy Wilkinson/.test(html));
+  t("email: open-portal button first", html.indexOf("Open your portal") < html.indexOf("Where your jobs stand"));
+}
+
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");
 process.exit(failures ? 1 : 0);
