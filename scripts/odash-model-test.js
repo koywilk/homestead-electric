@@ -563,7 +563,8 @@ if (require.main === module) {
     const keys = X.OD_SECTIONS.flatMap(s => s.views.map(v => v[0]));
     // v719: Crew stats is a seventh section, after Quality (Koy 2026-12-03, "a view of all of the stats ... in the dashboard").
     // v727: Sheets is its own section, before Claude (Friday strategy meeting, Dec 4: Sheets on every admin's dashboard).
-    eq(X.OD_SECTIONS.map(s => s.key), ["today", "jobs", "money", "quality", "stats", "meetings", "sheets", "claude"], "eight sections: the mock-up's six, Crew stats and Sheets");
+    // v752: Trainings is its own section, after Sheets (Koy 2026-12-08, "make a new trainings tab i think").
+    eq(X.OD_SECTIONS.map(s => s.key), ["today", "jobs", "money", "quality", "stats", "meetings", "sheets", "trainings", "claude"], "nine sections: the mock-up's six, Crew stats, Sheets and Trainings");
     eq(keys.slice().sort(), X.OD_TABS.map(t => t[0]).sort(), "every old tab is a view in one section");
     assert.strictEqual(new Set(keys).size, keys.length, "no tab in two sections");
     assert.strictEqual(X.odSectionOf("schedule").key, "jobs", "the Schedule calendar sits under Jobs");

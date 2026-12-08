@@ -1,5 +1,21 @@
 [
  {
+  "v": 752,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**Trainings on the dashboard.** The office has one place for every training (builder, GC portal, crew markup, dashboard tutorials), with room to add more."
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "Trainings on the dashboard",
+    "d": "The office has one place for every training (builder, GC portal, crew markup, dashboard tutorials), with room to add more."
+   }
+  ]
+ },
+ {
   "v": 751,
   "heads": [
    {
@@ -641,11 +657,6 @@
  },
  {
   "v": 719,
-  "heads": [],
-  "items": []
- },
- {
-  "v": 718,
   "heads": [],
   "items": []
  }
