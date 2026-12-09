@@ -300,6 +300,42 @@ await ok("testDigest: only to the test inbox; refused when test mode is off or e
   assert.match((await run(editIo({ hasKey: false }), "gcLink.previewEdit", { token: LINK.token, op: "testDigest" })).body.refused, /isn't set up/);
 });
 
+await ok("testWelcome + toWork (Koy 2026-12-09): the welcome email as a test; toWork goes only to Koy's work inbox, test mode stays on", async () => {
+  const io = editIo();
+  const { p, r } = await edit(io, { token: LINK.token, op: "testWelcome" }, "gcl-eprv-0020");
+  assert.match(p.body.preview.change, /test welcome email/);
+  assert.match(p.body.preview.note, /only to the test inbox \(test-inbox@example\.test\)/);
+  assert.deepStrictEqual(io.calls, [["test", { token: LINK.token, to: "test-inbox@example.test", welcome: true }]]);
+  assert.strictEqual(r.body.testDigest.sentTo, "test-inbox@example.test");
+  const io2 = editIo();
+  const w = await edit(io2, { token: LINK.token, op: "testWelcome", toWork: true }, "gcl-eprv-0021");
+  assert.match(w.p.body.preview.note, /only to Koy's work inbox \(koy@homesteadelectric\.net\)/);
+  assert.deepStrictEqual(io2.calls, [["test", { token: LINK.token, to: "koy@homesteadelectric.net", welcome: true, direct: true }]]);
+  const io3 = editIo();
+  await edit(io3, { token: LINK.token, op: "testDigest", toWork: true }, "gcl-eprv-0022");
+  assert.deepStrictEqual(io3.calls, [["test", { token: LINK.token, to: "koy@homesteadelectric.net", direct: true }]]);
+  // toWork never takes an address from the caller; anything but true leaves the test inbox.
+  const io4 = editIo();
+  await edit(io4, { token: LINK.token, op: "testDigest", toWork: "someone@else.test", to: "someone@else.test" }, "gcl-eprv-0023");
+  assert.deepStrictEqual(io4.calls, [["test", { token: LINK.token, to: "test-inbox@example.test" }]]);
+  // A preview for the test inbox doesn't confirm a send to the work inbox.
+  const io5 = editIo();
+  await run(io5, "gcLink.previewEdit", { token: LINK.token, op: "testWelcome" }, "gcl-eprv-0024");
+  const x = await run(io5, "gcLink.edit", { token: LINK.token, op: "testWelcome", toWork: true, confirmPreviewId: "gcl-eprv-0024" });
+  assert.strictEqual(x.status, 409); assert.deepStrictEqual(io5.calls, []);
+  assert.match((await run(editIo({ soakTo: "" }), "gcLink.previewEdit", { token: LINK.token, op: "testWelcome", toWork: true })).body.refused, /Test mode is off/);
+  assert.match((await run(editIo({ link: { ...LINK, kind: "super" } }), "gcLink.previewEdit", { token: LINK.token, op: "testWelcome" })).body.refused, /super/);
+});
+
+await ok("sendGcMail: only Koy's fixed work address with direct:true skips the test-mode reroute", async () => {
+  const fs = require("fs"), path = require("path");
+  const src = fs.readFileSync(path.join(__dirname, "..", "functions", "index.js"), "utf8");
+  assert.match(src, /const GC_KOY_WORK_INBOX = "koy@homesteadelectric\.net";/);
+  assert.match(src, /const toKoyWork = direct === true && String\(to \|\| ""\)\.trim\(\)\.toLowerCase\(\) === GC_KOY_WORK_INBOX;\s*if \(cfg\.soakTo && GC_EMAIL_RE\.test\(cfg\.soakTo\) && !toKoyWork\) \{/);
+  assert.match(src, /const direct = data\.direct === true && to\.toLowerCase\(\) === GC_KOY_WORK_INBOX;/);
+  assert.strictEqual(require("../functions/duetWrites/gcLinks.js").KOY_WORK_INBOX, "koy@homesteadelectric.net");
+});
+
 await ok("a revoked link, a bad token or op refuses before anything", async () => {
   const io = editIo({ link: { ...LINK, revoked: true } });
   assert.match((await run(io, "gcLink.previewEdit", { token: LINK.token, op: "testDigest" })).body.refused, /revoked/);
