@@ -26,6 +26,12 @@ const KINDS = ["scramble", "lead", "foreman", "strategy"];
 const LABEL = { scramble: "Weekly Scramble", lead: "Lead Meeting", foreman: "Foreman Meeting", strategy: "Friday Strategy" };
 const MAX_TEXT = 600;
 const MAX_PHOTOS = 12;
+// v761 (Koy 2026-12-08: "being able to add a link or a document would be nice too... start working on being able to
+// add files to the meetings"): files (PDF, Word, Excel, PowerPoint, text, CSV) and links on an item.
+const MAX_FILES = 10;
+const MAX_LINKS = 10;
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const FILE_EXTS = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv"];
 const ITEM_ID = /^mi_[a-z0-9]{6,40}$/;
 const SEC_KEY = /^[a-z][a-z0-9_]{0,31}$/;
 const MONEY_MSG = "Leave dollar figures out. Foremen, leads and crew see this meeting.";
@@ -118,7 +124,8 @@ function itemsAt(items, kind, ymd) {
   const end = cutoverMs(kind, ymd), start = cutoverMs(kind, addDays(ymd, -7));
   const ms = (x) => { const v = Date.parse(x || ""); return Number.isFinite(v) ? v : NaN; };
   const keep = (it, state) => ({ id: it.id, sec: it.sec, text: it.text || "", state, jobId: it.jobId || "", jobNo: it.jobNo || "", jobName: it.jobName || "",
-    who: it.who || "", due: it.due || "", photos: Array.isArray(it.photos) ? it.photos : [], by: it.by || "", at: it.at || "",
+    who: it.who || "", due: it.due || "", photos: Array.isArray(it.photos) ? it.photos : [],
+    ...(Array.isArray(it.files) && it.files.length ? { files: it.files } : {}), ...(Array.isArray(it.links) && it.links.length ? { links: it.links } : {}), by: it.by || "", at: it.at || "",
     doneBy: state === "done" ? (it.doneBy || "") : "", doneAt: state === "done" ? (it.doneAt || "") : "", sentAt: it.sentAt || "", pick: it.pick || "", ...(it.link ? { link: it.link } : {}) });
   const open = [], done = [];
   (items || []).forEach(it => {
@@ -257,6 +264,28 @@ function cleanLink(v) {
     return u.href;
   } catch (_) { return ""; }
 }
+// v761: a file the app uploaded to the meetings' Storage folder (never a link from anywhere else), one of FILE_EXTS.
+function cleanFile(p, user, nowIso) {
+  if (!p || typeof p !== "object") return null;
+  let url = null;
+  try { const x = new URL(String(p.url || "")); url = x.protocol === "https:" && x.hostname === "firebasestorage.googleapis.com" ? x.href : null; } catch (_) { url = null; }
+  const storagePath = String(p.storagePath || "");
+  const m = storagePath.match(/^jobs\/_tasks\/task-photos\/mtg_[A-Za-z0-9_-]{1,80}\/[A-Za-z0-9_-]{1,60}\.([a-z0-9]{1,5})$/);
+  if (!url || !m || !FILE_EXTS.includes(m[1])) return null;
+  const size = Number(p.size);
+  if (Number.isFinite(size) && size > MAX_FILE_BYTES) return null;
+  return { id: safeKey(p.id || storagePath.split("/").pop()).slice(0, 40) || "f", url, storagePath, name: line(p.name, 120) || ("File." + m[1]), ext: m[1],
+    size: Number.isFinite(size) && size > 0 ? Math.round(size) : 0, by: String((user && user.name) || ""), at: nowIso };
+}
+// v761: a link anyone on the meeting adds (a Google Doc, a Drive folder, a site). https only; the name is optional.
+function cleanLinkEntry(l, user, nowIso, kind) {
+  const url = cleanLink(l && typeof l === "object" ? l.url : l);
+  if (!url) return { refused: "That link has to start with https://" };
+  const name = line(l && typeof l === "object" ? l.name : "", 80);
+  if (kind !== "strategy" && isMoney(name)) return { refused: MONEY_MSG };
+  const id = "l" + fnv(url + "|" + nowIso + "|" + Math.random()).slice(0, 10);
+  return { link: { id, url, name, by: String((user && user.name) || ""), at: nowIso } };
+}
 function planAdd(data, user, job, nowIso) {
   const role = roleOf(user);
   const kind = String((data && data.kind) || "");
@@ -267,7 +296,15 @@ function planAdd(data, user, job, nowIso) {
   if (!SEC_KEY.test(sec)) return { refused: "Pick a section." };
   const text = line(data && data.text, MAX_TEXT + 1);
   const photos = (Array.isArray(data && data.photos) ? data.photos : []).slice(0, MAX_PHOTOS).map(p => cleanPhoto(p, user, nowIso)).filter(Boolean);
-  if (!text && !photos.length) return { refused: "Type something first." };
+  const files = (Array.isArray(data && data.files) ? data.files : []).slice(0, MAX_FILES).map(p => cleanFile(p, user, nowIso)).filter(Boolean);
+  if (Array.isArray(data && data.files) && data.files.length && !files.length) return { refused: "That file didn't upload. Try again." };
+  const links = [];
+  for (const l of (Array.isArray(data && data.links) ? data.links : []).slice(0, MAX_LINKS)) {
+    const c = cleanLinkEntry(l, user, nowIso, kind);
+    if (c.refused) return { refused: c.refused };
+    links.push(c.link);
+  }
+  if (!text && !photos.length && !files.length && !links.length) return { refused: "Type something first." };
   if (text.length > MAX_TEXT) return { refused: `Keep it under ${MAX_TEXT} characters.` };
   if (kind !== "strategy" && isMoney(text)) return { refused: MONEY_MSG };
   if (data && data.jobId && !job) return { refused: "That job isn't in Command Center." };
@@ -283,7 +320,7 @@ function planAdd(data, user, job, nowIso) {
   const item = {
     id, kind, sec, text, status: "open",
     jobId: job ? String(job.id) : "", jobNo: job ? String(job.simproNo || "").replace(/^#/, "") : "", jobName: job ? line(job.name, 120) : "",
-    who, due, photos, pick, ...(link ? { link } : {}), via: data && data.via ? safeKey(data.via).slice(0, 20) : "",
+    who, due, photos, ...(files.length ? { files } : {}), ...(links.length ? { links } : {}), pick, ...(link ? { link } : {}), via: data && data.via ? safeKey(data.via).slice(0, 20) : "",
     forWeek: weekFor(kind, Date.parse(nowIso)),
     by: String(user.name || ""), byId: String(user.id || ""), at: nowIso, updatedAt: nowIso,
   };
@@ -291,7 +328,8 @@ function planAdd(data, user, job, nowIso) {
   return { item };
 }
 const isOwner = (item, user) => !!item && !!user && ((item.byId && item.byId === user.id) || (!item.byId && lc(item.by) === lc(user.name)));
-// A change to an item already there. action: done | reopen | remove | edit | who | photo | unphoto | sent | unsent
+// A change to an item already there. action: done | reopen | remove | edit | who | photo | unphoto | file | unfile |
+// addlink | unlink | sent | unsent | week
 function planUpdate(action, item, data, user, nowIso) {
   const role = roleOf(user);
   if (!item) return { refused: "That item isn't there any more." };
@@ -337,6 +375,38 @@ function planUpdate(action, item, data, user, nowIso) {
       if (!ph) return { patch: null };
       if (!(admin || mine || lc(ph.by) === lc(user.name))) return { refused: "Only who added the photo, or an admin, can delete it." };
       return { patch: { ...stamp, photos: have.filter(p => p !== ph) }, removedPhoto: ph };
+    }
+    case "file": {
+      const have = Array.isArray(item.files) ? item.files : [];
+      const add = (Array.isArray(data && data.files) ? data.files : []).map(p => cleanFile(p, user, nowIso)).filter(Boolean)
+        .filter(p => !have.some(h => h && h.storagePath === p.storagePath));
+      if (!add.length) return { refused: "That file didn't upload. Try again." };
+      if (have.length + add.length > MAX_FILES) return { refused: `That's the most files one item holds (${MAX_FILES}).` };
+      return { patch: { ...stamp, files: have.concat(add) } };
+    }
+    case "unfile": {
+      const sp = String((data && data.storagePath) || "");
+      const have = Array.isArray(item.files) ? item.files : [];
+      const f = have.find(p => p && p.storagePath === sp);
+      if (!f) return { patch: null };
+      if (!(admin || mine || lc(f.by) === lc(user.name))) return { refused: "Only who added the file, or an admin, can delete it." };
+      return { patch: { ...stamp, files: have.filter(p => p !== f) }, removedFile: f };
+    }
+    case "addlink": {
+      const have = Array.isArray(item.links) ? item.links : [];
+      if (have.length >= MAX_LINKS) return { refused: `That's the most links one item holds (${MAX_LINKS}).` };
+      const c = cleanLinkEntry(data, user, nowIso, item.kind);
+      if (c.refused) return { refused: c.refused };
+      if (have.some(h => h && h.url === c.link.url)) return { patch: null };
+      return { patch: { ...stamp, links: have.concat([c.link]) } };
+    }
+    case "unlink": {
+      const lid = String((data && data.linkId) || "");
+      const have = Array.isArray(item.links) ? item.links : [];
+      const l = have.find(x => x && x.id === lid);
+      if (!l) return { patch: null };
+      if (!(admin || mine || lc(l.by) === lc(user.name))) return { refused: "Only who added the link, or an admin, can take it off." };
+      return { patch: { ...stamp, links: have.filter(x => x !== l) } };
     }
     case "sent": {
       const needId = String((data && data.needId) || "");
@@ -424,5 +494,5 @@ function importPlan(kind, recs, nowIso) {
   return out.filter(it => kind === "strategy" || !isMoney(it.text));
 }
 
-module.exports = { oneWeekExpired, ONE_WEEK_BY, cleanLink, cutoverMs, lastHeld, itemsAt, buildSnapshot, viewSnapshot, CUTOVER, denverParts, meetingOfWeek, weekFor, forWeekOf, addDays, DONE_DAYS, KINDS, LABEL, MAX_TEXT, MAX_PHOTOS, ITEM_ID, MONEY_MSG, DEFAULT_LAYOUT, HIDDEN_FOR, roleOf, kindsFor, canSee, isMoney,
+module.exports = { MAX_FILES, MAX_LINKS, MAX_FILE_BYTES, FILE_EXTS, cleanFile, cleanLinkEntry, oneWeekExpired, ONE_WEEK_BY, cleanLink, cutoverMs, lastHeld, itemsAt, buildSnapshot, viewSnapshot, CUTOVER, denverParts, meetingOfWeek, weekFor, forWeekOf, addDays, DONE_DAYS, KINDS, LABEL, MAX_TEXT, MAX_PHOTOS, ITEM_ID, MONEY_MSG, DEFAULT_LAYOUT, HIDDEN_FOR, roleOf, kindsFor, canSee, isMoney,
   layoutFor, planLayout, cleanPhoto, planAdd, planUpdate, isOwner, viewItems, importPlan, safeKey };

@@ -55,6 +55,41 @@ ok(add(koy, { link: "http://example.com/x" }).refused && add(koy, { link: "javas
 ok(!("link" in add(koy, {}).item), "no link, no link field");
 ok(MI.itemsAt([{ ...a.item, at: "2026-12-07T00:00:00.000Z", forWeek: "2026-12-09" }], "lead", "2026-12-09").some(x => x.link === a.item.link), "a past week's copy keeps the link");
 
+// ── v761: files and links on an item (Koy 2026-12-08: "being able to add a link or a document would be nice too") ──
+{
+  const pdf = { id: "f1", url: "https://firebasestorage.googleapis.com/v0/b/x/o/f1.pdf", storagePath: "jobs/_tasks/task-photos/mtg_scramble/f1.pdf", name: "Bid sheet.pdf", size: 120000 };
+  let f = add(koy, { kind: "scramble", sec: "general", text: "", files: [pdf] });
+  ok(f.item && f.item.files.length === 1 && f.item.files[0].ext === "pdf" && f.item.files[0].by === "Koy Wilkinson" && f.item.files[0].size === 120000, "a file alone is an item, with who added it");
+  ok(add(koy, { kind: "scramble", sec: "general", files: [{ ...pdf, url: "https://evil.example/f1.pdf" }] }).refused, "a file from anywhere but the app's Storage is refused");
+  ok(add(koy, { kind: "scramble", sec: "general", files: [{ ...pdf, storagePath: "jobs/_tasks/task-photos/mtg_scramble/f1.exe" }] }).refused, "only PDF, Word, Excel, PowerPoint, text and CSV");
+  ok(add(koy, { kind: "scramble", sec: "general", files: [{ ...pdf, storagePath: "other/f1.pdf" }] }).refused, "only the meetings' Storage folder");
+  ok(add(koy, { kind: "scramble", sec: "general", files: [{ ...pdf, size: 21 * 1024 * 1024 }] }).refused, "over 20 MB refused");
+  ok(add(keegan, { kind: "scramble", sec: "general", files: [pdf] }).refused, "a foreman still can't add to the Scramble, file or not");
+  ok(!("files" in add(koy, {}).item) && !("links" in add(koy, {}).item), "no files or links, no fields");
+  let l = add(crew, { text: "Look at this", links: [{ url: "https://docs.google.com/document/d/abc/edit", name: "Brady's notes" }] });
+  ok(l.item && l.item.links.length === 1 && l.item.links[0].name === "Brady's notes" && l.item.links[0].by === "Seth Doe" && /^l[a-z0-9]+$/.test(l.item.links[0].id), "anyone on the meeting adds a link with a name");
+  ok(add(crew, { links: [{ url: "http://x.com" }] }).refused && add(crew, { links: [{ url: "javascript:alert(1)" }] }).refused, "links must be https");
+  ok(add(crew, { links: [{ url: "https://x.com/a", name: "Owes us $4,500" }] }).refused === MI.MONEY_MSG, "no dollar figures in a link's name");
+  const base = { ...f.item, kind: "scramble" };
+  ok(MI.planUpdate("file", base, { files: [{ ...pdf, id: "f2", storagePath: "jobs/_tasks/task-photos/mtg_scramble/f2.docx", name: "Scope.docx" }] }, josh, T).patch.files.length === 2, "another admin adds a file");
+  ok(MI.planUpdate("file", base, { files: [pdf] }, josh, T).refused, "the same file twice is refused");
+  const many = { ...base, files: Array.from({ length: 10 }, (_, i) => ({ ...pdf, storagePath: `jobs/_tasks/task-photos/mtg_scramble/x${i}.pdf` })) };
+  ok(/most files/.test(MI.planUpdate("file", many, { files: [{ ...pdf, storagePath: "jobs/_tasks/task-photos/mtg_scramble/y.pdf" }] }, koy, T).refused), "10 files at most");
+  const leadIt = { ...l.item, files: [{ ...pdf, storagePath: "jobs/_tasks/task-photos/mtg_lead/f1.pdf", by: "Seth Doe" }] };
+  ok(MI.planUpdate("unfile", leadIt, { storagePath: "jobs/_tasks/task-photos/mtg_lead/f1.pdf" }, lead, T).refused, "someone else can't delete your file");
+  ok(MI.planUpdate("unfile", leadIt, { storagePath: "jobs/_tasks/task-photos/mtg_lead/f1.pdf" }, crew, T).patch.files.length === 0, "who added the file deletes it");
+  ok(MI.planUpdate("unfile", leadIt, { storagePath: "jobs/_tasks/task-photos/mtg_lead/f1.pdf" }, koy, T).patch.files.length === 0, "an admin deletes it");
+  const al = MI.planUpdate("addlink", leadIt, { url: "https://drive.google.com/drive/folders/abc", name: "" }, lead, T);
+  ok(al.patch && al.patch.links.length === 2 && al.patch.links[1].by === "Gage Lund", "anyone on the meeting adds a link to an item");
+  ok(MI.planUpdate("addlink", leadIt, { url: "https://docs.google.com/document/d/abc/edit" }, lead, T).patch === null, "the same link twice adds nothing");
+  ok(MI.planUpdate("addlink", leadIt, { url: "ftp://x.com" }, lead, T).refused, "a bad link is refused");
+  const lid = l.item.links[0].id;
+  ok(MI.planUpdate("unlink", leadIt, { linkId: lid }, lead, T).refused && MI.planUpdate("unlink", leadIt, { linkId: lid }, crew, T).patch.links.length === 0, "only who added the link, or an admin, takes it off");
+  ok(MI.planUpdate("file", { ...leadIt, kind: "foreman" }, { files: [pdf] }, crew, T).refused, "no files on a meeting you can't see");
+  const past = MI.itemsAt([{ ...leadIt, at: "2026-12-07T00:00:00.000Z", forWeek: "2026-12-09" }], "lead", "2026-12-09")[0];
+  ok(past && past.files.length === 1 && past.links.length === 1, "a past week's copy keeps the files and links");
+}
+
 // ── Check off, Undo, remove, edit ──
 const it = add(lead).item;
 let u = MI.planUpdate("done", it, {}, crew, T);
