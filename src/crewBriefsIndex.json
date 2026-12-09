@@ -1,5 +1,21 @@
 [
  {
+  "v": 769,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**Every upload shows how it's going.** Adding a photo, a file, a plan, an inspection report, a receipt or a meeting file now shows a card at the top of the screen with a moving bar, the percent and ho"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "Every upload shows how it's going",
+    "d": "Adding a photo, a file, a plan, an inspection report, a receipt or a meeting file now shows a card at the top of the screen with a moving bar, the percent and how much has gone. It says to keep the pa"
+   }
+  ]
+ },
+ {
   "v": 768,
   "heads": [
    {
@@ -582,22 +598,6 @@
     "h": "NEW (OFFICE)",
     "t": "FieldInk rooms come over by themselves",
     "d": "When a job's plan is linked in FieldInk, its rooms now land on the job's Rough and Finish punch lists on their own the next time the job is open. No more Send rooms or FieldInk rooms + Add. Rooms alre"
-   }
-  ]
- },
- {
-  "v": 733,
-  "heads": [
-   {
-    "h": "NEW (OFFICE)",
-    "first": "**Quote folders follow the job.** When you tap Make it job or Merge into job on the dashboard's quotes to close out, the job now gets the quote's Google Drive folder linked by itself, renamed with the"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW (OFFICE)",
-    "t": "Quote folders follow the job",
-    "d": "When you tap Make it job or Merge into job on the dashboard's quotes to close out, the job now gets the quote's Google Drive folder linked by itself, renamed with the job number. No new folder is made"
    }
   ]
  }
