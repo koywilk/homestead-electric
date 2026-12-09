@@ -1,5 +1,16 @@
 [
  {
+  "v": 764,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE ONLY",
+    "t": "New: an alert when a crew member marks a plan in FieldInk",
+    "d": "Koy gets one phone alert and one My Day item per sitting, like \"Trever Worley added 6 marks\", with the job number and name. It comes with FieldInk v844."
+   }
+  ]
+ },
+ {
   "v": 763,
   "heads": [],
   "items": [
@@ -573,22 +584,6 @@
     "h": "NEW",
     "t": "The job's status update follows the GC",
     "d": "When you save a GC request, a Talked to GC or a note in GC request and notes on the job card, it becomes the job's status update with its date. Tap Set as status on any older entry to put that one up "
-   }
-  ]
- },
- {
-  "v": 731,
-  "heads": [
-   {
-    "h": "NEW (OFFICE)",
-    "first": "**Starts and Inspections lists on the dashboard.** On the dashboard's Jobs › Calendar view, tap the Starts or Inspections tile at the top: a list opens under the tiles with every start and inspection "
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW (OFFICE)",
-    "t": "Starts and Inspections lists on the dashboard",
-    "d": "On the dashboard's Jobs › Calendar view, tap the Starts or Inspections tile at the top: a list opens under the tiles with every start and inspection that has a date, soonest first, late ones on top. A"
    }
   ]
  }
