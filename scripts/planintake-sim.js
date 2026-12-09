@@ -592,7 +592,7 @@ const outsideAllowed = (w) => w.writes.filter(x => !/^(planIntakeState|agentQueu
     { id: "BCURREV20001", name: "#1430 – Rev 2 – 2026-03-03 – Brandt Full Set.pdf", parents: ["BCUR00000001"], md5Checksum: "m-brandt-rev2" },
   ];
   const w = world({ ccJobs: { j1430: { name: "Brandt Residence", simproNo: "1430", driveFolderId: folder } }, seedFiles: seed, watch });
-  w.setMode("live");                                      // plan intake live, Simpro watch not set → preview only
+  w.setMode("live", { simproWatch: "dry" });              // plan intake live, Simpro watch in preview
   const kids = (id) => [...w.files.values()].filter(f => f.parents.includes(id));
   await (w.pi._runOnce());
   eq(w.driveLog.filter(x => x[0] !== "create" || ![...w.files.values()].some(f => f.name === x[1] && f.parents.includes(folder))).filter(x => x[0] === "upload" && /Brandt|take_off|Lighting/.test(x[1])), [], "preview: nothing copied");

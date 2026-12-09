@@ -682,10 +682,10 @@ module.exports = function makePlanIntake(deps) {
   // which sorts a copy into MOST UPDATED and archives the version it replaces.
   // The job / quote number is the Simpro record the file sits on — exact, no
   // guessing, so no 180-day cutoff here (that cutoff is only for matching emails).
-  // config.simproWatch: "live" | "dry" (default — preview findings only) | "off".
+  // config.simproWatch: "live" (default since Koy, 2026-12-08: "Turn copying on") | "dry" (preview findings only) | "off".
   function watchMode(cfg) {
     if (cfg.mode !== "live") return "off";
-    return ["live", "dry", "off"].includes(cfg.simproWatch) ? cfg.simproWatch : "dry";
+    return ["live", "dry", "off"].includes(cfg.simproWatch) ? cfg.simproWatch : "live";
   }
   const WATCH_QUEUE_DAYS = 14;     // a job's first look queues only files added to Simpro in the last 14 days
   function simproDate(v) {         // "2026-03-04 13:17:45-07" → ms
