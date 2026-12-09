@@ -80557,8 +80557,8 @@ function GCPortalPage({ token, deepJobId }) {
   const gcJobIsOpen = !!openId;
   useEffect(() => {
     if (!gcJobIsOpen) return undefined;
-    const onPop = () => { gcHistPoppedRef.current = true; setOpenId(null); setOpenSec(null); };
-    const onKey = (e) => { if (e.key === "Escape") { setOpenId(null); setOpenSec(null); } };
+    const onPop = () => { if (_gcView.open || _gcView.swallow > 0) return; gcHistPoppedRef.current = true; setOpenId(null); setOpenSec(null); };   // v771: the file viewer closes first
+    const onKey = (e) => { if (_gcView.open) return; if (e.key === "Escape") { setOpenId(null); setOpenSec(null); } };
     window.addEventListener("popstate", onPop);
     window.addEventListener("keydown", onKey);
     return () => {
@@ -81241,10 +81241,10 @@ const _gcIsBranchPreview = () => { try { const h = String(window.location.hostna
 const _gcPreviewAsDesigner = () => { try { return _gcIsBranchPreview() && new URLSearchParams(window.location.search).get("as") === "designer"; } catch (e) { return false; } };
 function GCPreviewBanner() {
   return <div style={{ background:C.steelBg, border:"1px solid " + C.steelLine, borderRadius:10, padding:"9px 12px", margin:"12px 0", fontSize:13.5, color:"#0E2240", fontWeight:700 }}>
-    Preview: the partner and shared files on the first two jobs are samples. The real ones show once this update is live.</div>;
+    Preview: the partner and the two shared files on each job are samples. The real ones show once this update is live.</div>;
 }
 // Branch previews talk to the LIVE server, which gets gcPortalShared only when
-// this update is deployed. So a preview fills the first two jobs with clearly
+// this update is deployed. So a preview fills each job with clearly
 // marked sample partners and files, to tap through before it ships.
 function _gcPreviewShared(jobIds, side) {
   const out = {};
@@ -81252,11 +81252,11 @@ function _gcPreviewShared(jobIds, side) {
     ? { side: "builder", label: "Robison Build Co", key: "robison", logoUrl: "", accent: "" }
     : { side: "designer", label: "CopperHAUS", key: "design:copperhaus", logoUrl: "", accent: "" };
   const now = Date.now();
-  jobIds.forEach((id, i) => {
-    out[id] = i < 2 ? { partners: [other], files: [
+  jobIds.forEach((id) => {
+    out[id] = { partners: [other], files: [
       { id: "pv1", name: "Sample lighting plan Rev 2.pdf", url: "/gcguide/sample-plan.pdf", size: 2400, at: new Date(now - 3600e3).toISOString(), from: other.side, fromName: other.label, by: "", mine: false },
       { id: "pv2", name: "Sample photo.png", url: "/gc-logo-copperhaus.png", size: 48000, at: new Date(now - 26 * 3600e3).toISOString(), from: side === "designer" ? "designer" : "builder", fromName: "You", by: "", mine: true },
-    ] } : { partners: [], files: [] };
+    ] };
   });
   return { jobs: out, planDates: {} };
 }
@@ -81374,6 +81374,7 @@ function GCSharedFiles({ P, j, link, shared, livePlans, onView }) {
 // Escape) to close. PDFs page by page with pdf.js; pictures as they are; the
 // live plan in a frame; anything else gets Download.
 const _GC_IMG_RE = /\.(jpe?g|png|gif|webp|bmp|avif)$/i;
+const _gcView = { open: false, swallow: 0 };   // the viewer's Back / Escape, ahead of the job's
 const _gcExtOf = (name, url) => { const n = String(name || ""); const m = /\.([a-z0-9]{2,5})$/i.exec(n); if (m) return m[1].toLowerCase(); try { const u = decodeURIComponent(String(url || "").split("?")[0]); const m2 = /\.([a-z0-9]{2,5})$/i.exec(u); return m2 ? m2[1].toLowerCase() : ""; } catch (e) { return ""; } };
 function GCFileViewer({ item, onClose }) {
   const [zoom, setZoom] = useState(1);
@@ -81381,28 +81382,31 @@ function GCFileViewer({ item, onClose }) {
   const boxRef = useRef(null);
   const pinch = useRef(null);
   const closeRef = useRef(onClose); closeRef.current = onClose;
-  // Back and Escape close the viewer first, never the job under it. Our own
-  // history entry; a capture listener swallows the event before the job's.
+  // Back and Escape close the viewer first, never the job under it: the viewer
+  // owns one history entry, and while it's open (_gcView.open) the job's own
+  // Back / Escape handlers stand aside. Closing with × takes the entry back
+  // out; that one popstate is swallowed (_gcView.swallow) so the job stays open.
   useEffect(() => {
     let mine = true;
+    _gcView.open = true;
     try { window.history.pushState({ gcView: 1 }, ""); } catch (e) { mine = false; }
-    const onPop = (e) => { e.stopImmediatePropagation(); mine = false; closeRef.current(); };
-    const onKey = (e) => { if (e.key === "Escape") { e.stopImmediatePropagation(); closeRef.current(); } };
-    window.addEventListener("popstate", onPop, true);
-    window.addEventListener("keydown", onKey, true);
+    const onPop = () => { if (_gcView.swallow > 0) return; mine = false; closeRef.current(); };
+    const onKey = (e) => { if (e.key === "Escape") closeRef.current(); };
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("keydown", onKey);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prevOverflow;
       if (mine) {
-        // closed with X: take our entry back out, swallowing that popstate too
-        const swallow = (e) => { e.stopImmediatePropagation(); window.removeEventListener("popstate", swallow, true); };
-        window.removeEventListener("popstate", onPop, true);
-        window.addEventListener("popstate", swallow, true);
-        try { window.history.back(); } catch (e) { window.removeEventListener("popstate", swallow, true); }
-        setTimeout(() => window.removeEventListener("popstate", swallow, true), 1500);
-      } else window.removeEventListener("popstate", onPop, true);
+        _gcView.swallow++;
+        const done = () => { window.removeEventListener("popstate", done); setTimeout(() => { _gcView.swallow = Math.max(0, _gcView.swallow - 1); }, 0); };
+        window.addEventListener("popstate", done);
+        try { window.history.back(); } catch (e) { done(); }
+      }
+      setTimeout(() => { _gcView.open = false; }, 0);   // after this Back / Escape reaches the job's handlers
     };
   }, []);
   const it = item || {};
@@ -82631,6 +82635,36 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
           </Fragment>
         ), { open: true }); })()}
 
+        {/* v771 (Koy 2026-12-09): one list of everything on the job, open by
+            default: our live plan, Homestead's plans with the date each went on
+            the job, and every side's files (yours listed back too). Tap any of
+            them and it opens full screen here. Plans folder and Matterport stay
+            as links (a folder and a 3D tour aren't files). */}
+        {(()=>{
+          const plans = Array.isArray(j.plans) ? j.plans : [];
+          const folder = plans.find(p => p && p.kind === "link" && p.url);
+          const mp = (j.matterport && j.matterport.links) || [];
+          const hiddenSet = new Set(Array.isArray(j.hiddenPlanShares) ? j.hiddenPlanShares : []);
+          const lpN = (Array.isArray(livePlans) ? livePlans : []).filter(p => p && p.id && !hiddenSet.has(p.id)).length;
+          const n = lpN + plans.filter(p => p && p.kind === "file").length + (shJ.files || []).length;
+          return sec("docs", "Plans and files", (
+          <Fragment>
+            <GCSharedFiles P={P} j={j} link={link} shared={shared} livePlans={livePlans} onView={onView}/>
+            {folder ? (
+              <div style={{marginTop:10}}>
+                <a href={safeUrl(folder.url)} target="_blank" rel="noopener noreferrer" style={{color:P.accent,fontWeight:700,fontSize:13.5,textDecoration:"none"}}>Plans folder ↗</a>
+                <span style={{fontSize:13,color:P.muted}}> (the shared plans folder for this job)</span>
+              </div>
+            ) : null}
+            {mp.map((m,i)=>(
+              <div key={"mp"+i} style={{marginTop:6}}>
+                <a href={safeUrl(m.url)} target="_blank" rel="noopener noreferrer" style={{color:P.accent,fontWeight:700,fontSize:13.5,textDecoration:"none"}}>3D walkthrough — {m.label} ↗</a>
+                <span style={{fontSize:13,color:P.muted}}> (a 3D as-built of your walls)</span>
+              </div>
+            ))}
+          </Fragment>
+        ), { count: String(n), open: true }); })()}
+
         {/* v746: the builder reports an inspection (date, passed, failed + report) */}
         {sec("inspections", "Inspections", <GCInspectionBox P={P} j={j} link={link} onSubmit={gcSubmit}/>)}
 
@@ -82841,36 +82875,6 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
             <span>{parts.join(" · ")}{awaiting ? " — we send these by email; reply there to approve." : ""}</span>
           ), { count: done+" done"+(approved?" · "+approved+" approved":""), hot: awaiting ? "· "+awaiting+" waiting on your OK" : "", tone: "act" });
         })()}
-
-        {/* v771 (Koy 2026-12-09): one list of everything on the job, open by
-            default: our live plan, Homestead's plans with the date each went on
-            the job, and every side's files (yours listed back too). Tap any of
-            them and it opens full screen here. Plans folder and Matterport stay
-            as links (a folder and a 3D tour aren't files). */}
-        {(()=>{
-          const plans = Array.isArray(j.plans) ? j.plans : [];
-          const folder = plans.find(p => p && p.kind === "link" && p.url);
-          const mp = (j.matterport && j.matterport.links) || [];
-          const hiddenSet = new Set(Array.isArray(j.hiddenPlanShares) ? j.hiddenPlanShares : []);
-          const lpN = (Array.isArray(livePlans) ? livePlans : []).filter(p => p && p.id && !hiddenSet.has(p.id)).length;
-          const n = lpN + plans.filter(p => p && p.kind === "file").length + (shJ.files || []).length;
-          return sec("docs", "Plans and files", (
-          <Fragment>
-            <GCSharedFiles P={P} j={j} link={link} shared={shared} livePlans={livePlans} onView={onView}/>
-            {folder ? (
-              <div style={{marginTop:10}}>
-                <a href={safeUrl(folder.url)} target="_blank" rel="noopener noreferrer" style={{color:P.accent,fontWeight:700,fontSize:13.5,textDecoration:"none"}}>Plans folder ↗</a>
-                <span style={{fontSize:13,color:P.muted}}> (the shared plans folder for this job)</span>
-              </div>
-            ) : null}
-            {mp.map((m,i)=>(
-              <div key={"mp"+i} style={{marginTop:6}}>
-                <a href={safeUrl(m.url)} target="_blank" rel="noopener noreferrer" style={{color:P.accent,fontWeight:700,fontSize:13.5,textDecoration:"none"}}>3D walkthrough — {m.label} ↗</a>
-                <span style={{fontSize:13,color:P.muted}}> (a 3D as-built of your walls)</span>
-              </div>
-            ))}
-          </Fragment>
-        ), { count: String(n), open: true }); })()}
 
         {/* v737: what came of their messages and added items — "Sent, we'll
             confirm" until the crew or office answers, then their reply. */}
