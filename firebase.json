@@ -13,6 +13,9 @@
         "firebase-debug.log",
         "firebase-debug.*.log",
         "*.local"
+      ],
+      "predeploy": [
+        "node \"$PROJECT_DIR/scripts/firebase-project-guard.cjs\" homestead-electric"
       ]
     }
   ],
@@ -28,9 +31,15 @@
         "source": "**",
         "destination": "/index.html"
       }
+    ],
+    "predeploy": [
+      "node \"$PROJECT_DIR/scripts/firebase-project-guard.cjs\" homestead-electric"
     ]
   },
   "firestore": {
-    "rules": "firestore.rules"
+    "rules": "firestore.rules",
+    "predeploy": [
+      "node \"$PROJECT_DIR/scripts/firebase-project-guard.cjs\" homestead-electric"
+    ]
   }
 }
