@@ -266,5 +266,20 @@ const names = (arr) => arr.map(l => l.id + ":" + l.name + (l.assign ? "@" + l.as
   eq("wallbox archive captures latest server office work", out.fieldRemovedWallboxDevices.wb1.load, latest);
 }
 
+// v765: switch bank slots ride the same per-row intent: a phone ticking one
+// slot never undoes another device's tick on a different slot or bank.
+{
+  const S0 = [{ id: "s1", bankId: "b1", n: 1, name: "Cans", leg: null }, { id: "s2", bankId: "b1", n: 2, name: "Pendants", leg: null }];
+  const B0 = [{ id: "b1", spot: "Pantry closet", num: 1, boxSet: null, feedPulled: null }];
+  const base = { loads: [], switchBanks: B0, switchBankSlots: S0, plRev: 3 };
+  const client = { ...base, switchBankSlots: S0.map(s => s.id === "s1" ? { ...s, leg: { by: "Noah", at: "12/9/2026" } } : s) };
+  const intent = plDiffIntent(base, client);
+  eq("slot tick is a row change, not a whole key", [intent.rows.switchBankSlots.changed, intent.keys], [{ s1: ["leg"] }, []]);
+  const server = { ...base, plRev: 6, switchBanks: [{ ...B0[0], boxSet: { by: "Gage", at: "12/9/2026" } }], switchBankSlots: [S0[0], { ...S0[1], leg: { by: "Gage", at: "12/9/2026" } }] };
+  const out = plApplyIntent(server, client, intent, base);
+  eq("both slot ticks kept", out.switchBankSlots.map(s => s.leg && s.leg.by), ["Noah", "Gage"]);
+  eq("other device's bank tick kept", out.switchBanks[0].boxSet, { by: "Gage", at: "12/9/2026" });
+}
+
 if (fails) { console.error(`panel-loads-merge-test: ${fails} of ${n} checks failed`); process.exit(1); }
 console.log(`panel-loads-merge-test: ${n} checks passed`);
