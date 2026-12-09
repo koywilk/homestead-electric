@@ -28740,6 +28740,353 @@ function PlMoreFold({ on, open, onToggle, children }) {
     </FoldSection>
   );
 }
+// ── RA3 SWITCH BANKS (v765, Koy 2026-12-09) ─────────────────────────────────
+// Koy: on RA3 KEYPAD jobs the dimmers and switches go in hidden switch banks,
+// "max of four" per bank, and banks often share one spot ("primary closet
+// switch bank one ... switch bank two"). He wants to know which slot runs what
+// and to tick it off: the leg pulled at rough, the device in and working at
+// finish. RA3 jobs with plain wall switches don't use banks, so the section is
+// switched on per job (panelizedLighting.switchBanksOn). Command Center only:
+// nothing here reads or writes FieldInk (his call, 2026-12-09).
+// Data, additive inside data.panelizedLighting (the loader spread carries it):
+//   lutronLine      'homeworks' | 'ra3' | 'ra3kp' (RA3 with keypads); unset = not
+//                   picked yet, which keeps today's Lutron screen (Koy 2026-12-09:
+//                   "a drop down with homeworks, raw three, raw three with keypads")
+//   switchBanks     [{ id, spot, num, where, feed, boxSet, feedPulled }]
+//   switchBankSlots [{ id, bankId, n (1-4), name, room, device:'Dimmer'|'Switch',
+//                      leg, installed, works }]
+// A tick is { by, at } or null. Both arrays are PL_ROW_KEYS, so a stale phone's
+// write only lays its own row changes onto the server copy (plApplyIntent).
+const SB_MAX = 4;
+function sbTick(name) { return { by: String(name || ""), at: new Date().toLocaleDateString("en-US") }; }
+function sbBanks(pl) { return (Array.isArray(pl && pl.switchBanks) ? pl.switchBanks : []).filter(b => b && b.id != null); }
+function sbSlots(pl) { return (Array.isArray(pl && pl.switchBankSlots) ? pl.switchBankSlots : []).filter(s => s && s.id != null); }
+// On for RA3 with keypads, or when banks exist and no line has been picked.
+const LUTRON_LINES = [["homeworks", "HomeWorks"], ["ra3", "RA3"], ["ra3kp", "RA3 with keypads"]];
+function sbIsOn(pl) { const line = pl && pl.lutronLine; return !!(pl && (line === "ra3kp" || (!line && sbBanks(pl).length > 0))); }
+function sbSpotKey(s) { return String(s || "").trim().toLowerCase(); }
+// The next bank number in a spot: one past the highest there (a deleted Bank 1
+// leaves Bank 2 as it is; the next one added is Bank 3).
+function sbNextNum(banks, spot, exceptId) {
+  const k = sbSpotKey(spot);
+  return (banks || []).filter(b => b && b.id !== exceptId && sbSpotKey(b.spot) === k).reduce((m, b) => Math.max(m, Number(b.num) || 0), 0) + 1;
+}
+function sbBankName(b) { return `${String((b && b.spot) || "").trim() || "No spot"} · Bank ${Number(b && b.num) || 1}`; }
+// Spots in first-added order, each with its banks by number and each bank with
+// its slots by position. Counts are over named slots only.
+function sbModel(pl) {
+  const banks = sbBanks(pl), slots = sbSlots(pl);
+  const spots = [], byKey = new Map();
+  banks.forEach(b => {
+    const k = sbSpotKey(b.spot);
+    if (!byKey.has(k)) { const sp = { key: k, name: String(b.spot || "").trim() || "No spot", banks: [] }; byKey.set(k, sp); spots.push(sp); }
+    const own = slots.filter(s => s.bankId === b.id && String(s.name || "").trim()).sort((a, c) => (Number(a.n) || 0) - (Number(c.n) || 0));
+    byKey.get(k).banks.push({ ...b, slots: own });
+  });
+  spots.forEach(sp => sp.banks.sort((a, c) => (Number(a.num) || 0) - (Number(c.num) || 0)));
+  const all = spots.flatMap(sp => sp.banks.flatMap(b => b.slots));
+  return { spots, n: all.length, legs: all.filter(s => s.leg).length, installed: all.filter(s => s.installed).length, works: all.filter(s => s.works).length, bankCount: banks.length };
+}
+// Save a bank from the form: { id|null, spot, where, feed, rows:[{name, room, device}] x4 }.
+// New bank → next number in its spot. Moving a bank to another spot renumbers it
+// there. Slots keep their id (and ticks) by position; a slot cleared in the form
+// is removed, a newly named one is added. Returns { banks, slots, bank }.
+function sbSaveBank(banks, slots, form, mkId) {
+  const spot = String(form.spot || "").trim();
+  const old = form.id ? (banks || []).find(b => b && b.id === form.id) : null;
+  const num = old && sbSpotKey(old.spot) === sbSpotKey(spot) ? old.num : sbNextNum(banks, spot, old ? old.id : undefined);
+  const bank = { ...(old || { id: mkId(), boxSet: null, feedPulled: null }), spot, num, where: String(form.where || "").trim(), feed: String(form.feed || "").trim() };
+  const nextBanks = old ? banks.map(b => b && b.id === bank.id ? bank : b) : [...(banks || []), bank];
+  const kept = (slots || []).filter(s => !(s && s.bankId === bank.id));
+  const mine = (slots || []).filter(s => s && s.bankId === bank.id);
+  const rows = (form.rows || []).slice(0, SB_MAX);
+  const out = [];
+  rows.forEach((r, i) => {
+    const name = String((r && r.name) || "").trim();
+    if (!name) return;
+    const prev = mine.find(s => Number(s.n) === i + 1);
+    out.push({ ...(prev || { id: mkId(), leg: null, installed: null, works: null }), bankId: bank.id, n: i + 1, name, room: String((r && r.room) || "").trim(), device: r && r.device === "Switch" ? "Switch" : "Dimmer" });
+  });
+  return { banks: nextBanks, slots: [...kept, ...out], bank };
+}
+function sbRemoveBank(banks, slots, id) {
+  return { banks: (banks || []).filter(b => !(b && b.id === id)), slots: (slots || []).filter(s => !(s && s.bankId === id)) };
+}
+function sbToggle(list, id, key, who) {
+  return (list || []).map(x => x && x.id === id ? { ...x, [key]: x[key] ? null : sbTick(who) } : x);
+}
+function sbFind(model, q) {
+  const t = String(q || "").trim().toLowerCase();
+  if (!t) return [];
+  const hits = [];
+  model.spots.forEach(sp => sp.banks.forEach(b => b.slots.forEach(s => {
+    if (`${s.name} ${s.room}`.toLowerCase().includes(t)) hits.push({ id: s.id, name: s.name, room: s.room, where: `${sbBankName(b)} · slot ${s.n}` });
+  })));
+  return hits.slice(0, 8);
+}
+// ── end RA3 SWITCH BANKS model
+
+// The Lutron system dropdown (Lutron pill + the Switch banks card share it).
+function LutronLineSelect({ job, u, label = "Lutron system" }) {
+  const cur = (job.panelizedLighting || {}).lutronLine || "";
+  return (
+    <label style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, fontWeight: 700, color: C.dim }}>{label}
+      <select value={cur} onChange={e => { const v = e.target.value; if (!v || v === cur) return; u({ panelizedLighting: { ...(job.panelizedLighting || {}), lutronLine: v } }); }}
+        style={{ fontFamily: "inherit", fontSize: 14, fontWeight: 600, minHeight: 40, padding: "0 10px", borderRadius: 8, border: `1px solid ${cur ? C.blue : C.muted}`, background: C.card, color: C.text }}>
+        {!cur && <option value="">Pick one</option>}
+        {LUTRON_LINES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function SwitchBanksSection({ job, u, me }) {
+  const pl = job.panelizedLighting || {};
+  const jobLatest = useRef(job); jobLatest.current = job;
+  const [phase, setPhase] = useState("rough");
+  const [q, setQ] = useState("");
+  const [form, setForm] = useState(null);        // null | the add / edit form
+  const [fold, setFold] = useState({});          // bank id → true open / false shut; unset = open while this phase has work left
+  const on = sbIsOn(pl);
+  const m = sbModel(pl);
+  const RA3_NAMES = Array.from(new Set((Array.isArray(pl.wallboxDevices) ? pl.wallboxDevices : []).filter(r => r && r.method !== "switch" && String(r.name || "").trim()).map(r => String(r.name).trim())));
+  const listId = `sb-ra3-${job.id}`;
+  const write = (patch) => { const cur = jobLatest.current.panelizedLighting || {}; u({ panelizedLighting: { ...cur, ...patch } }); };
+
+  const tickBank = (id, key) => { const cur = jobLatest.current.panelizedLighting || {}; write({ switchBanks: sbToggle(sbBanks(cur), id, key, me) }); };
+  const tickSlot = (id, key) => { const cur = jobLatest.current.panelizedLighting || {}; write({ switchBankSlots: sbToggle(sbSlots(cur), id, key, me) }); };
+  const blankRows = () => Array.from({ length: SB_MAX }, () => ({ name: "", room: "", device: "Dimmer" }));
+  const openAdd = (spot) => setForm({ id: null, spot: spot || "", where: "", feed: "", rows: blankRows() });
+  const openEdit = (b) => {
+    const rows = blankRows();
+    b.slots.forEach(s => { const i = (Number(s.n) || 0) - 1; if (i >= 0 && i < SB_MAX) rows[i] = { name: s.name || "", room: s.room || "", device: s.device === "Switch" ? "Switch" : "Dimmer" }; });
+    setForm({ id: b.id, spot: b.spot || "", where: b.where || "", feed: b.feed || "", rows });
+  };
+  const saveForm = () => {
+    if (!form || !String(form.spot || "").trim()) return;
+    const cur = jobLatest.current.panelizedLighting || {};
+    const r = sbSaveBank(sbBanks(cur), sbSlots(cur), form, () => "sb_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7));
+    write({ switchBanks: r.banks, switchBankSlots: r.slots });
+    setForm(null);
+  };
+  const removeBank = async (b) => {
+    const ok = await showConfirm({ title: `Delete ${sbBankName(b)}?`, message: `Its ${b.slots.length} slot${b.slots.length === 1 ? "" : "s"} and their ticks go with it.`, confirmLabel: "Delete", cancelLabel: "Keep", danger: true });
+    if (!ok) return;
+    const cur = jobLatest.current.panelizedLighting || {};
+    const oldBank = sbBanks(cur).find(x => x.id === b.id), oldSlots = sbSlots(cur).filter(s => s.bankId === b.id);
+    const r = sbRemoveBank(sbBanks(cur), sbSlots(cur), b.id);
+    write({ switchBanks: r.banks, switchBankSlots: r.slots });
+    setForm(null);
+    heUndo(`${sbBankName(b)} deleted`, () => {
+      const now = jobLatest.current.panelizedLighting || {};
+      if (!oldBank || sbBanks(now).some(x => x.id === oldBank.id)) return;
+      write({ switchBanks: [...sbBanks(now), oldBank], switchBankSlots: [...sbSlots(now), ...oldSlots] });
+    });
+  };
+
+  const card = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: "12px 14px", marginBottom: 12 };
+  const cardTitle = { fontFamily: "'Bebas Neue',sans-serif", fontSize: 20, letterSpacing: "0.06em", color: C.text, lineHeight: 1.1 };
+  const tickBtn = (done, label, doneLabel, onClick, title, small) => (
+    <button onClick={onClick} aria-pressed={!!done} title={done ? `${doneLabel}${done.by ? ` · ${done.by}` : ""}${done.at ? ` · ${done.at}` : ""}` : title}
+      style={{ minHeight: small ? 36 : 44, minWidth: 76, padding: "0 10px", borderRadius: 8, fontFamily: "inherit", fontSize: 13, fontWeight: 700, cursor: "pointer",
+        border: `1px solid ${done ? C.blue : C.muted}`, background: done ? C.blue : C.card, color: done ? "#fff" : C.text, whiteSpace: "nowrap" }}>
+      {done ? `✓ ${doneLabel}` : label}
+    </button>
+  );
+  const seg = (val, label) => (
+    <button key={val} onClick={() => setPhase(val)} aria-pressed={phase === val}
+      style={{ flex: 1, minHeight: 40, border: "none", borderRadius: 8, fontFamily: "inherit", fontSize: 14, fontWeight: 700, cursor: "pointer", background: phase === val ? C.card : "transparent", color: C.text, boxShadow: phase === val ? "0 1px 2px rgba(0,0,0,.08)" : "none" }}>{label}</button>
+  );
+  const inp = { fontFamily: "inherit", fontSize: 15, minHeight: 40, padding: "0 10px", borderRadius: 8, border: `1px solid ${C.muted}`, background: C.card, color: C.text, width: "100%", boxSizing: "border-box" };
+  const lab = { display: "flex", flexDirection: "column", gap: 3, fontSize: 12, fontWeight: 700, color: C.dim, minWidth: 0 };
+
+  // Off. HomeWorks or plain RA3 picked: nothing here. Not picked yet: one quiet
+  // card with the dropdown, so the crew can say this is an RA3 keypad job.
+  if (!on) {
+    if (pl.lutronLine) return null;
+    return (
+      <div style={{ ...card, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+          <div style={cardTitle}>Which Lutron system?</div>
+          <div style={{ fontSize: 13, color: C.dim }}>RA3 with keypads adds switch banks here. HomeWorks and plain RA3 stay as they are.</div>
+        </div>
+        <LutronLineSelect job={job} u={u} label=""/>
+      </div>
+    );
+  }
+
+  const spotNames = m.spots.map(sp => sp.name);
+  const hits = sbFind(m, q);
+  const pct = (a) => (m.n ? Math.round(a / m.n * 100) : 0);
+  const tile = (label, a) => (
+    <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: "10px 12px", minWidth: 0 }}>
+      <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase", color: C.dim }}>{label}</div>
+      <div style={{ fontFamily: "'Bebas Neue',sans-serif", fontSize: 28, letterSpacing: "0.03em", lineHeight: 1.1, color: C.text }}>{a}<span style={{ fontSize: 13, color: C.dim, marginLeft: 6, fontFamily: "'DM Sans',system-ui,sans-serif", letterSpacing: 0 }}>of {m.n}</span></div>
+      <div role="progressbar" aria-valuemin={0} aria-valuemax={m.n} aria-valuenow={a} aria-label={label} style={{ height: 4, borderRadius: 2, background: C.border, overflow: "hidden", marginTop: 6 }}><div style={{ width: `${pct(a)}%`, height: "100%", background: C.blue }}/></div>
+    </div>
+  );
+
+  const formView = form && (
+    <div style={{ ...card, border: `1px solid ${C.steelLine}`, background: C.steelBg }}>
+      <div style={{ ...cardTitle, marginBottom: 2 }}>{form.id ? "Edit bank" : "Add a bank"}</div>
+      <div style={{ fontSize: 13, color: C.dim, marginBottom: 10 }}>Up to {SB_MAX} switches. Slot 1 is the left one, facing the bank.</div>
+      <label style={lab}>Spot
+        <input value={form.spot} onChange={e => setForm({ ...form, spot: e.target.value })} placeholder="Primary closet" list={`${listId}-spots`} style={inp}/>
+      </label>
+      <datalist id={`${listId}-spots`}>{spotNames.map(n => <option key={n} value={n}/>)}</datalist>
+      {spotNames.length > 0 && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "6px 0 0" }}>
+          {spotNames.map(n => <button key={n} onClick={() => setForm({ ...form, spot: n })} style={{ minHeight: 36, padding: "0 10px", borderRadius: 999, fontFamily: "inherit", fontSize: 13, fontWeight: 700, cursor: "pointer", border: `1px solid ${sbSpotKey(form.spot) === sbSpotKey(n) ? C.blue : C.muted}`, background: sbSpotKey(form.spot) === sbSpotKey(n) ? C.blue : C.card, color: sbSpotKey(form.spot) === sbSpotKey(n) ? "#fff" : C.text }}>{n}</button>)}
+        </div>
+      )}
+      {String(form.spot || "").trim() && (
+        <div style={{ fontSize: 14, fontWeight: 700, color: C.text, margin: "8px 0 2px" }}>
+          {(() => { const cur = sbBanks(pl), old = form.id && cur.find(b => b.id === form.id); const num = old && sbSpotKey(old.spot) === sbSpotKey(form.spot) ? old.num : sbNextNum(cur, form.spot, form.id || undefined); return `This is ${sbBankName({ spot: form.spot, num })}`; })()}
+        </div>
+      )}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8, margin: "8px 0 10px" }}>
+        <label style={lab}>Where exactly
+          <input value={form.where} onChange={e => setForm({ ...form, where: e.target.value })} placeholder={`Back wall, 54" to center`} style={inp}/>
+        </label>
+        <label style={lab}>Feed circuit
+          <input value={form.feed} onChange={e => setForm({ ...form, feed: e.target.value })} placeholder="14" style={inp}/>
+        </label>
+      </div>
+      <datalist id={listId}>{RA3_NAMES.map(n => <option key={n} value={n}/>)}</datalist>
+      {form.rows.map((r, i) => (
+        <div key={i} style={{ display: "flex", alignItems: "flex-end", gap: 8, flexWrap: "wrap", padding: "8px 0", borderTop: `1px solid ${C.steelLine}` }}>
+          <span style={{ width: 28, height: 28, borderRadius: 8, background: C.blue, color: "#fff", fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginBottom: 6 }}>{i + 1}</span>
+          <label style={{ ...lab, flex: "2 1 150px" }}>Load
+            <input value={r.name} list={listId} onChange={e => { const rows = form.rows.slice(); rows[i] = { ...r, name: e.target.value }; setForm({ ...form, rows }); }} placeholder={i === 0 ? "Kitchen cans" : "Open slot"} style={inp}/>
+          </label>
+          <label style={{ ...lab, flex: "1 1 110px" }}>Room
+            <input value={r.room} onChange={e => { const rows = form.rows.slice(); rows[i] = { ...r, room: e.target.value }; setForm({ ...form, rows }); }} placeholder="Kitchen" style={inp}/>
+          </label>
+          <div role="group" aria-label={`Slot ${i + 1} device`} style={{ display: "flex", background: C.card, border: `1px solid ${C.muted}`, borderRadius: 8, padding: 2 }}>
+            {["Dimmer", "Switch"].map(d => <button key={d} onClick={() => { const rows = form.rows.slice(); rows[i] = { ...r, device: d }; setForm({ ...form, rows }); }} aria-pressed={r.device === d}
+              style={{ minHeight: 34, padding: "0 10px", border: "none", borderRadius: 6, fontFamily: "inherit", fontSize: 13, fontWeight: 700, cursor: "pointer", background: r.device === d ? C.blue : "transparent", color: r.device === d ? "#fff" : C.text }}>{d}</button>)}
+          </div>
+        </div>
+      ))}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+        <button onClick={saveForm} disabled={!String(form.spot || "").trim()} style={{ minHeight: 44, padding: "0 16px", borderRadius: 10, border: "none", background: String(form.spot || "").trim() ? C.blue : C.muted, color: "#fff", fontFamily: "inherit", fontWeight: 800, fontSize: 14, cursor: "pointer" }}>Save bank</button>
+        <button onClick={() => setForm(null)} style={{ minHeight: 44, padding: "0 14px", borderRadius: 10, border: `1px solid ${C.muted}`, background: C.card, color: C.text, fontFamily: "inherit", fontWeight: 700, fontSize: 14, cursor: "pointer" }}>Cancel</button>
+        {form.id && <button onClick={() => { const b = m.spots.flatMap(sp => sp.banks).find(x => x.id === form.id); if (b) removeBank(b); }} style={{ minHeight: 44, padding: "0 14px", borderRadius: 10, border: `1px solid ${C.muted}`, background: C.card, color: C.orange, fontFamily: "inherit", fontWeight: 700, fontSize: 14, cursor: "pointer", marginLeft: "auto" }}>Delete bank</button>}
+      </div>
+    </div>
+  );
+
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={GROUP_TITLE}>Switch banks</div>
+          <div style={{ fontSize: 13, color: C.dim, marginTop: 2 }}>{pl.lutronLine === "ra3kp" ? "Lutron RA3 with keypads" : "Lutron"} · {m.bankCount} bank{m.bankCount === 1 ? "" : "s"} · up to {SB_MAX} switches each</div>
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {!form && <button onClick={() => openAdd("")} style={{ minHeight: 44, padding: "0 14px", borderRadius: 10, border: "none", background: C.blue, color: "#fff", fontFamily: "inherit", fontWeight: 700, fontSize: 14, cursor: "pointer" }}>+ Add a bank</button>}
+        </div>
+      </div>
+
+      {formView}
+
+      {m.bankCount === 0 && !form && (
+        <div style={{ ...card, fontSize: 14, color: C.dim }}>No banks yet. Add the first one: pick the spot, then type what each slot runs.</div>
+      )}
+
+      {m.bankCount > 0 && (<>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8, marginBottom: 10 }}>
+          {tile("Legs pulled", m.legs)}
+          {tile("Installed", m.installed)}
+          {tile("Works", m.works)}
+        </div>
+        <label style={{ ...lab, marginBottom: 10 }}>Find a light
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Pendants, stair, sconce" style={inp}/>
+        </label>
+        {String(q).trim() && (
+          <div style={{ ...card, padding: "4px 14px" }}>
+            {hits.length ? hits.map(h => (
+              <div key={h.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, minHeight: 44, borderTop: `1px solid ${C.border}`, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 14 }}><b>{h.name}</b>{h.room ? <span style={{ color: C.dim }}> · {h.room}</span> : null}</span>
+                <span style={{ fontSize: 13, fontWeight: 800, color: C.blue }}>{h.where}</span>
+              </div>
+            )) : <div style={{ fontSize: 14, color: C.dim, padding: "10px 0" }}>No light by that name in a bank.</div>}
+          </div>
+        )}
+        <div style={{ display: "flex", background: C.slateBg, borderRadius: 10, padding: 3, marginBottom: 12 }}>
+          {seg("rough", `Rough · legs ${m.legs}/${m.n}`)}
+          {seg("finish", `Finish · in ${m.installed}/${m.n}`)}
+        </div>
+
+        {m.spots.map(sp => (
+          <div key={sp.key} style={{ marginBottom: 6 }}>
+            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, margin: "4px 2px 6px" }}>
+              <div style={{ fontSize: 16, fontWeight: 800, color: C.text }}>{sp.name}</div>
+              {!form && <button onClick={() => openAdd(sp.name)} style={{ minHeight: 36, padding: "0 10px", borderRadius: 8, border: `1px solid ${C.steelLine}`, background: C.card, color: C.blue, fontFamily: "inherit", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>+ Bank {sbNextNum(sbBanks(pl), sp.name)} here</button>}
+            </div>
+            {sp.banks.map(b => {
+              const doneKey = phase === "rough" ? "leg" : "installed";
+              const left = b.slots.filter(s => !s[doneKey]).length + (phase === "rough" ? (b.boxSet ? 0 : 1) + (b.feedPulled ? 0 : 1) : b.slots.filter(s => !s.works).length);
+              const isOpen = fold[b.id] !== undefined ? fold[b.id] : left > 0;
+              const doneN = b.slots.filter(s => s[doneKey]).length;
+              return (
+                <div key={b.id} style={card}>
+                  <button onClick={() => setFold({ ...fold, [b.id]: !isOpen })} aria-expanded={isOpen}
+                    style={{ display: "flex", width: "100%", alignItems: "center", justifyContent: "space-between", gap: 8, background: "none", border: "none", padding: 0, minHeight: 44, fontFamily: "inherit", textAlign: "left", cursor: "pointer", color: C.text }}>
+                    <span style={{ minWidth: 0 }}>
+                      <span style={{ display: "block", fontSize: 16, fontWeight: 800 }}>{sbBankName(b)}</span>
+                      <span style={{ display: "block", fontSize: 13, color: C.dim }}>{[b.where, b.feed ? `Feed: circuit ${b.feed}` : "", `${b.slots.length} of ${SB_MAX} slots`].filter(Boolean).join(" · ")}</span>
+                    </span>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                      <span style={{ fontSize: 12.5, fontWeight: 700, color: C.blue, background: C.steelBg, border: `1px solid ${C.steelLine}`, borderRadius: 999, padding: "2px 9px", whiteSpace: "nowrap" }}>{phase === "rough" ? "Legs" : "In"} {doneN}/{b.slots.length}</span>
+                      <span aria-hidden="true" style={{ fontSize: 13, color: C.dim }}>{isOpen ? "▾" : "▸"}</span>
+                    </span>
+                  </button>
+                  {isOpen && (<>
+                    <div style={{ display: "grid", gridTemplateColumns: `repeat(${SB_MAX}, minmax(0, 1fr))`, gap: 6, margin: "8px 0" }} aria-label="Facing the bank, left to right">
+                      {Array.from({ length: SB_MAX }, (_, i) => {
+                        const s = b.slots.find(x => Number(x.n) === i + 1);
+                        const done = s && s[doneKey];
+                        return (
+                          <div key={i} style={{ minHeight: 52, borderRadius: 6, border: `1px ${s ? "solid" : "dashed"} ${done ? C.blue : C.muted}`, background: done ? C.blue : s ? C.surface : C.card, color: done ? "#fff" : s ? C.text : C.dim, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "4px 2px", textAlign: "center" }}>
+                            <b style={{ fontSize: 15 }}>{i + 1}</b>
+                            <span style={{ fontSize: 11, fontWeight: 600, lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%", whiteSpace: "nowrap" }}>{s ? s.name : "Open"}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {phase === "rough" && (
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                        {tickBtn(b.boxSet, "Box set?", "Box set", () => tickBank(b.id, "boxSet"), "Tick when the gang box is mounted")}
+                        {tickBtn(b.feedPulled, "Feed pulled?", "Feed pulled", () => tickBank(b.id, "feedPulled"), "Tick when the home run to this bank is pulled")}
+                      </div>
+                    )}
+                    {b.slots.map(s => (
+                      <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: `1px solid ${C.border}`, flexWrap: "wrap" }}>
+                        <span style={{ width: 30, height: 30, borderRadius: 8, background: C.text, color: "#fff", fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{s.n}</span>
+                        <span style={{ flex: "1 1 140px", minWidth: 0 }}>
+                          <span style={{ display: "block", fontSize: 15, fontWeight: 700 }}>{s.name}</span>
+                          <span style={{ display: "block", fontSize: 13, color: C.dim }}>{[s.room, s.device].filter(Boolean).join(" · ")}</span>
+                        </span>
+                        <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+                          {phase === "rough"
+                            ? tickBtn(s.leg, "Leg pulled?", "Leg pulled", () => tickSlot(s.id, "leg"), "Tick when the switch leg is pulled to this slot")
+                            : <>{tickBtn(s.installed, "Installed?", "Installed", () => tickSlot(s.id, "installed"), "Tick when the device is in this slot", true)}{tickBtn(s.works, "Works?", "Works", () => tickSlot(s.id, "works"), "Tick when it turns on the right lights", true)}</>}
+                        </span>
+                      </div>
+                    ))}
+                    {!form && <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 6 }}><button onClick={() => openEdit(b)} style={{ minHeight: 40, padding: "0 6px", border: "none", background: "none", color: C.blue, fontFamily: "inherit", fontWeight: 700, fontSize: 14, cursor: "pointer" }}>Edit bank</button></div>}
+                  </>)}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </>)}
+    </div>
+  );
+}
+
 function PanelizedSimple({ job, u, inbox, ready, canBuild }) {
   const view = lutronView(job);
   const m = plSimpleModel(view.panels, view.loads, inbox);
@@ -31719,7 +32066,8 @@ const PL_INTENT_KEY = "_plIntent";
 // gets the SAME per-row intent as `loads`. The loads intent keeps its v496 shape
 // at the top level (an intent already queued on a phone still applies); other
 // row arrays ride under intent.rows[key]. Every other key stays whole-key.
-const PL_ROW_KEYS = ["loads", "wallboxDevices"];
+// v765: switchBanks + switchBankSlots (RA3 switch banks) ride the same per-row intent.
+const PL_ROW_KEYS = ["loads", "wallboxDevices", "switchBanks", "switchBankSlots"];
 function _plRowDiff(pArr, nArr) {
   const pL = Array.isArray(pArr) ? pArr : [], nL = Array.isArray(nArr) ? nArr : [];
   const untracked = pL.some(l => !l || l.id == null) || nL.some(l => !l || l.id == null);
@@ -31818,7 +32166,7 @@ function plApplyIntent(serverPl, clientPl, intent, basePl) {
   });
   // v555: a FieldInk removal archives the SERVER's current office row, so
   // watts, pulled stamps or assignments edited after this device loaded survive.
-  PL_ROW_KEYS.forEach(rowKey => {
+  ["loads", "wallboxDevices"].forEach(rowKey => {   // v765: only the FieldInk-backed lists have a removal archive
     const archiveKey = rowKey === "loads" ? "fieldRemovedLoads" : "fieldRemovedWallboxDevices";
     if (!(intent?.keys || []).includes(archiveKey)) return;
     const ri = rowKey === "loads" ? intent : intent?.rows?.[rowKey];
@@ -36042,6 +36390,10 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
               {(job.lightingSystem||"Control 4")==="Lutron" && (
                 <PanelizedSimple job={job} u={u} inbox={ccLoadInbox} ready={!!ccLoadSource} canBuild={!isSectionHidden(job,"panelLoads")}/>
               )}
+              {/* v765: RA3 switch banks (keypad jobs only; off = one quiet line). */}
+              {(job.lightingSystem||"Control 4")==="Lutron" && (
+                <SwitchBanksSection job={job} u={u} me={identity?.name || ""}/>
+              )}
               <PlMoreFold on={(job.lightingSystem||"Control 4")==="Lutron"} open={plMoreOpen} onToggle={setPlMoreOpen}>
 
               {/* v440: the "On Tech Lighting's link" checkbox that sat here moved
@@ -36192,6 +36544,10 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
 
               </div>
 
+              {/* v765: which Lutron system (HomeWorks / RA3 / RA3 with keypads). RA3 with keypads turns on Switch banks at the top of this tab. */}
+              {(job.lightingSystem||"Control 4")==="Lutron"&&(
+                <div style={{margin:"-6px 0 16px"}}><LutronLineSelect job={job} u={u}/></div>
+              )}
               {(job.lightingSystem||"Control 4")==="Other"&&(
 
                 <div style={{marginBottom:16}}>
@@ -69943,9 +70299,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-09 · App SW version: v763
+**Last manifest update:** 2026-12-09 · App SW version: v765
 ---
 
+- **Lutron system dropdown (HomeWorks / RA3 / RA3 with keypads) and RA3 switch banks on Panelized Lighting** · 'in-flight 2026-12-09' · 'SW v765' · 'SwitchBanksSection' · 'LutronLineSelect' · 'sbModel' · 'sbSaveBank' · 'PL_ROW_KEYS' · Koy, 2026-12-09 (voice): on RA3 keypad jobs the dimmers and switches sit in hidden switch banks, *"max of four"*, often several in one spot (*"primary closet switch bank one ... switch bank two"*); he wants to know which slot runs what and tick it off from rough to finish, Command Center only (*"I don't know if anything necessarily should be tied to fielding for now"*), and the Lutron pill gets *"a drop down with homeworks, raw three, raw three with keypads"*. **Lutron system:** a dropdown under the system pills and, until someone picks, a small *Which Lutron system?* card under the simple screen's module cards; writes 'panelizedLighting.lutronLine' ('homeworks' | 'ra3' | 'ra3kp'); unset keeps today's screen. **Switch banks** (RA3 with keypads only): spots in first-added order, each bank named spot + number (next number in that spot), where exactly, feed circuit, 4 slots left to right (load, room, Dimmer/Switch; the load box suggests the job's RA3 Wallbox Devices names); tiles Legs pulled / Installed / Works; Find a light → bank and slot; Rough / Finish switch; rough ticks Box set + Feed pulled (bank) and Leg pulled (slot), finish ticks Installed + Works; each tick '{ by, at }', tap again to clear; Edit bank keeps ticks by slot position; Delete asks, with Undo. Data: 'panelizedLighting.switchBanks' + 'switchBankSlots', both added to 'PL_ROW_KEYS' so a stale phone only lays its own row changes on (the FieldInk removal archive loop stays on loads + wallboxDevices). Nothing reads or writes FieldInk. Gates: 'switch-banks-test' (29), 'panel-loads-merge-test' +3. Guide 'panelizedlighting.html'. **Why it won't lose data:** new keys only, inside 'data.panelizedLighting' (loader spread carries it); writes go through JobDetail 'u()' with the plRev bump and per-row intent; no job's saved system changes until someone picks.
 - **Portal upload box: a picked file shows up again (Send us plans, Upload it)** · 'shipped 2026-12-09' · 'SW v763' · '_gcPickFiles' · 'GCUploadBox' · Koy, 2026-12-09, testing the CopperHAUS design portal: *"when I click 'Open' on the file, nothing happens"*, then *"the design link problem where it won't upload plans"*. **Cause:** the upload box's file input runs add(e.target.files) and then clears the input (e.target.value = ""). Safari (every iPhone browser) empties the input's own FileList in place when its value is cleared, and add() only read that list inside a setFiles updater, which React runs later, so every pick came back empty and the box stayed blank. Nothing reached us (no request on the link). It hit every GCUploadBox: the design portal's Send us plans and Upload it, and the builder portal's Upload it on an ask; the message, answer and inspection boxes were fine (they copy the list first). **Fix:** add() copies the picked files with Array.from before anything else ('_gcPickFiles', pure); a 0-byte file (an iCloud or Google Drive file not downloaded yet) is now named back with how to fix it instead of dropped silently; over 10 says send the rest next. Gate 'gc-upload-pick-test' (11, simulates Safari's emptied list, and fails on the old code). **Why it won't lose data:** client-side pick handling only; the upload, the request and the Drive copy are unchanged; no rule, field or function change.
 - **PO order tracking: ETA, Shipped, Tracking # on supplier PO cards, and Waiting on deliveries on the dashboard** · 'shipped 2026-12-09' · 'SW v762' · 'src/poTrack.js' · 'odDeliveries' · 'MaterialOrders' · 'JobOrdersSummary' · 'duetApi material.editCard / material.tick' · Koy, 2026-12-08 (after Justin said in the Weekly Scramble he keeps checking by hand whether lights shipped): *"I think a 'shipped' or an 'ordered' with an ETA date on POs would be good, like 'ordered on this day, waiting for it.' Maybe a spot to put the tracking number or something."* Then, on the all-jobs list: *"Add the list"*. **No second place to track the same thing:** Date Ordered ('date') stays; on supplier cards (not Shop) the Pick Up Date box is labeled **ETA** and is the same field ('pickupDate'), which Simpro's DueDate (simproPull) and the CED send's pickup date already fill. **New on a card:** a **Shipped** tick between Order sent and Partially picked up ('shipped' / 'shippedBy' / 'shippedAt', the same literal as the other ticks; ticking it also ticks Order sent when that wasn't) and a **Tracking #** box ('tracking', free text; 'PoTrack.trackingLink' turns UPS 1Z…, FedEx 12/15 digits, USPS 20–22 digits or a pasted https link into a **Track** button). **How it reads ('PoTrack.trackStatus'):** the card's tag says **Ordered Dec 8 · ETA Dec 15**, then **Shipped · ETA Dec 15**; once the ETA day has passed (Mountain time) and the card isn't picked up / delivered to shop, it turns orange (stripe, background, tag) and reads **Late · ETA was Dec 15**. A partial card keeps its own Partial line. The same label shows in the job's **Orders** list on Bid Items (with the Track link; late ones sort with the open ones), and in the job's Open Items Materials lines. **Dashboard Overview › Waiting on deliveries** (below Today, only when there is something): every supplier card ordered / shipped / partial, not picked up, not voided in Simpro, on every live job the dashboard's filters show; job number + name, the tag, PO · supplier · phase · tracking, ETA on the right; late first, then soonest ETA, then no ETA; 8 shown, **See all** for the rest; a tap opens the job on Bid Items. **Claude:** 'material.tick' takes 'shipped' (also ticks Order sent), 'material.editCard' takes 'tracking' (one line, 80 characters), and the card summary carries 'shipped' and 'tracking'; the ETA is the existing 'pickupDate'. Connector tool schemas (koywilk/homestead-connector) still need 'shipped' / 'tracking' added for Claude to send them. Gate 'scripts/po-track-test.js' (9) in prebuild; 'duet-materials-test' unchanged and passing. Guides materials.html, rough.html, finish.html, dashboard.html. **Why it won't lose data:** new fields on a PO card, saved through the same Material Tracking 'upd' path as the other ticks; the Duet writers and the Simpro pull spread '{...c, ...patch}', so they keep them; the dashboard list only reads; no loader, rules or job-field rename ('pickupDate' keeps its name).
 
