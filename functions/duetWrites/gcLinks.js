@@ -158,7 +158,8 @@ function previewMatches(prior, { hash, nowIso }) {
 // test inbox; test mode OFF → the real addresses, named.
 const gcNotify = require("../gcNotify.js");
 const contactView = (c) => ({ id: c.id || "", name: c.name || "", role: c.role || "", emailAddr: c.emailAddr || "", phone: c.phone || "", emailOn: c.email !== false, textOn: c.text !== false });
-const stored = (c) => ({ id: c.id, name: c.name || "", role: c.role || "", emailAddr: c.emailAddr || "", phone: c.phone || "", email: c.email !== false, text: c.text !== false });
+const stored = (c) => ({ id: c.id, name: c.name || "", role: c.role || "", emailAddr: c.emailAddr || "", phone: c.phone || "", email: c.email !== false, text: c.text !== false,
+  ...(gcPortal.cleanAddedBy(c.addedBy) ? { addedBy: gcPortal.cleanAddedBy(c.addedBy) } : {}) });   // v771: keep who added them on their portal
 
 function emailWords(mail, addrs, what) {
   if (!addrs.length) return "No email goes out.";
