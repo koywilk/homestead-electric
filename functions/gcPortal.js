@@ -298,12 +298,23 @@ function questionsView(job, opts) {
     const who = str(q.for, 40) || "Shared";
     (byFor[who] = byFor[who] || []).push({ id: String(q.id), text: str(q.question, 200) });
   });
-  const links = forDesign ? [] : cap(shares, 12).map((sh) => {
+  // v767 (Koy 2026-12-09, voice: "they should be able to answer them right there and also copy the link easily.
+  // if they want to send it to somebody." / "On both"): each questions link carries its share id, so the portal
+  // can offer Copy link (the same /?questions=<job>&s=<id> page the office copies). A builder's portal lists its
+  // shares but never a design team's share id (those are the design team's, on their own portal); a design team's
+  // portal lists only shares named for the designer (the same test as its questions).
+  const SHARE_ID = /^[A-Za-z0-9_-]{1,40}$/;
+  const forDesigner = (sh) => questionIsForDesigner(sh && sh.name, forDesign ? opts.designerNames : []);
+  const listed = forDesign ? shares.filter(forDesigner) : shares;
+  const links = cap(listed, 12).map((sh) => {
     const ids = Array.isArray(sh && sh.ids) ? sh.ids : [];
     const known = ids.filter((i) => byId[i]);
     const answered = known.filter((i) => byId[i].done).length;
+    const sid = String((sh && sh.id) || "");
+    const giveId = SHARE_ID.test(sid) && (forDesign || !forDesigner(sh));
     return {
       name: str(sh && sh.name, 60) || "Link",
+      ...(giveId ? { id: sid } : {}),
       sent: ids.length,
       answered,
       waiting: known.length - answered,

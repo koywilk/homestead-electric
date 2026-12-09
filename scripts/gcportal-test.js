@@ -273,6 +273,16 @@ t("share with unknown id doesn't crash/count", (() => {
   const s2 = v.questions.links.find((l) => l.name === "Team");
   return s2 && s2.sent === 2 && s2.answered === 0 && s2.waiting === 1;
 })());
+// v767 (Koy 2026-12-09: "copy the link easily ... On both"): each questions link carries its share id for Copy link.
+{
+  const G = require("../functions/gcPortal.js");
+  const job = { roughQuestions: { main: [{ id: "q1", question: "Panel?", for: "Mike" }, { id: "q2", question: "Pendant height?", for: "Designer" }, { id: "q3", question: "Island pendants?", for: "Penny" }] },
+    questionShares: [{ id: "s_abc1234", name: "Mike", ids: ["q1"] }, { id: "s_des9999", name: "Designer", ids: ["q2"] }, { id: "s_pen0001", name: "Penny", ids: ["q3"] }, { id: "bad id!", name: "Homeowner", ids: [] }] };
+  const b = G.questionsView(job).links, d = G.questionsView(job, { audience: "designer", designerNames: ["Penny Dille"] }).links;
+  t("v767: builder links carry their share id", (b.find((l) => l.name === "Mike") || {}).id === "s_abc1234", JSON.stringify(b));
+  t("v767: a builder never gets a designer-named share's id, and a bad id is left off", !("id" in (b.find((l) => l.name === "Designer") || {})) && !("id" in (b.find((l) => l.name === "Homeowner") || {})), JSON.stringify(b));
+  t("v767: a design team gets only its own shares (designer words or its people), with ids", d.map((l) => l.name + ":" + l.id).join(",") === "Designer:s_des9999,Penny:s_pen0001", JSON.stringify(d));
+}
 t("CO counts only, no contents", v.changeOrders.count === 2 && v.changeOrders.open === 1 && v.changeOrders.done === 1 && v.changeOrders.awaiting === 1 && !json.includes("q-1"));
 t("CO counts: keys are exactly the v5 set", Object.keys(v.changeOrders).sort().join(",") === "approved,awaiting,count,done,open", JSON.stringify(v.changeOrders));
 

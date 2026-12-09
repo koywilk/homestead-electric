@@ -70391,9 +70391,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-09 · App SW version: v766
+**Last manifest update:** 2026-12-09 · App SW version: v767
 ---
 
+- **Portal questions: answer in the portal and Copy link, on the builder and the design team portals; test emails to Koy's work inbox** · 'built, not deployed 2026-12-09' · 'SW v767' · 'GCCopyLinkBtn' · '_gcQuestionsUrl' · 'questionsView' · 'gcLink.edit testWelcome / toWork' · Koy, 2026-12-09 (voice): *"they should be able to answer them right there and also copy the link easily. if they want to send it to somebody."* / *"On both of those."* **Answer:** both portals already took answers in place (builder: For you › Answer this; design team: Needs you › Answer), and each answer reaches the job's questions on our side through gcPortalSubmit, so nothing else is needed. **Copy link:** each questions link in the portal mirror now carries its share id ('questionsView' links[].id), and the portal shows **Copy link** for it: the same '/?questions=<job>&s=<share>' page the office copies (clipboard, else the phone's share sheet, else the link on screen). Builder portal: on each "Questions for …" line and on a For you group whose name matches a link. Design team portal: its own questions links (shares named Designer / the team / its people, the same test as its questions), now listed (were none) on the open project under **Questions page**, and on each Needs you question. A builder's portal never gets a designer-named share's id. How it works on the design portal gains step 4. The links fill in as each job's portal mirror rebuilds (any job change, the Contractors tab, or overnight). **Test emails** (Koy, same call: *"a test welcome email and a test um, daily email. sent to my email"* / *"My work email is fine."*): duetApi 'gcLink.edit' gains op 'testWelcome' (the real builder or design welcome, once, [TEST]) and 'toWork: true' on either test, which goes to koy@homesteadelectric.net (fixed in code: gcLinks.js KOY_WORK_INBOX, index.js GC_KOY_WORK_INBOX); 'sendGcMail' skips the test-mode reroute only for direct:true and exactly that address; still refused while test mode is off. Connector v0.44.0 (branch claude/portal-test-welcome-work) adds the op and flag. Tests: 'gcportal-test' (+3), 'duet-gclinks-test' (+2). Guides gcportal.html, questionlinks.html. **Deploy:** hosting and 'Deploy-functions: onJobUpdate,gcPortalCustomerMapDaily,gcPortalRefreshCustomers,gcPortalHealMirrors,gcPortalCreateLink,gcPortalSetRevoked,gcPortalUpdateLink,gcPortalBackfill,duetApi,gcPortalSendTestMail' (every function that rebuilds a portal mirror, so none drops the new field). **Why it won't lose data:** the mirror gains one optional field per questions link; the portal only reads it; the test sends write nothing; no rule, job field or link setting changes.
 - **Switch banks: Download PDF of the whole system** · 'in-flight 2026-12-09' · 'SW v766' · 'sbSheetHtml' · 'downloadSwitchBanksPdf' · 'sbKeypadRows' · Koy, 2026-12-09: *"I mean a download option in the app its self when we finish building a system"*. A **Download PDF** button beside **+ Add a bank** (shown once a bank exists) saves one letter-size sheet: the brand title block (job # and name, address, Lutron line, bank and switch counts), the Legs pulled / Installed / Works tiles, then each spot with its numbered banks (where, feed circuit, Box set + Feed pulled marks) and all 4 slots (open slots print as Open) with load, room, device and the rough (leg pulled) and finish (installed, works) marks as ✓ who · date or an empty box, then the job's named keypad rows (name, room, floor, buttons, status). Blue only. Built with the existing '_saveHtmlAsPdfPaged' (banks never split across a page). Gate: 'switch-banks-test' +8. Guide 'panelizedlighting.html'. **Why it won't lose data:** read-only, writes nothing.
 - **Lutron system dropdown (HomeWorks / RA3 / RA3 with keypads) and RA3 switch banks on Panelized Lighting** · 'in-flight 2026-12-09' · 'SW v765' · 'SwitchBanksSection' · 'LutronLineSelect' · 'sbModel' · 'sbSaveBank' · 'PL_ROW_KEYS' · Koy, 2026-12-09 (voice): on RA3 keypad jobs the dimmers and switches sit in hidden switch banks, *"max of four"*, often several in one spot (*"primary closet switch bank one ... switch bank two"*); he wants to know which slot runs what and tick it off from rough to finish, Command Center only (*"I don't know if anything necessarily should be tied to fielding for now"*), and the Lutron pill gets *"a drop down with homeworks, raw three, raw three with keypads"*. **Lutron system:** a dropdown under the system pills and, until someone picks, a small *Which Lutron system?* card under the simple screen's module cards; writes 'panelizedLighting.lutronLine' ('homeworks' | 'ra3' | 'ra3kp'); unset keeps today's screen. **Switch banks** (RA3 with keypads only): spots in first-added order, each bank named spot + number (next number in that spot), where exactly, feed circuit, 4 slots left to right (load, room, Dimmer/Switch; the load box suggests the job's RA3 Wallbox Devices names); tiles Legs pulled / Installed / Works; Find a light → bank and slot; Rough / Finish switch; rough ticks Box set + Feed pulled (bank) and Leg pulled (slot), finish ticks Installed + Works; each tick '{ by, at }', tap again to clear; Edit bank keeps ticks by slot position; Delete asks, with Undo. Data: 'panelizedLighting.switchBanks' + 'switchBankSlots', both added to 'PL_ROW_KEYS' so a stale phone only lays its own row changes on (the FieldInk removal archive loop stays on loads + wallboxDevices). Nothing reads or writes FieldInk. Gates: 'switch-banks-test' (29), 'panel-loads-merge-test' +3. Guide 'panelizedlighting.html'. **Why it won't lose data:** new keys only, inside 'data.panelizedLighting' (loader spread carries it); writes go through JobDetail 'u()' with the plRev bump and per-row intent; no job's saved system changes until someone picks.
 - **Portal upload box: a picked file shows up again (Send us plans, Upload it)** · 'shipped 2026-12-09' · 'SW v763' · '_gcPickFiles' · 'GCUploadBox' · Koy, 2026-12-09, testing the CopperHAUS design portal: *"when I click 'Open' on the file, nothing happens"*, then *"the design link problem where it won't upload plans"*. **Cause:** the upload box's file input runs add(e.target.files) and then clears the input (e.target.value = ""). Safari (every iPhone browser) empties the input's own FileList in place when its value is cleared, and add() only read that list inside a setFiles updater, which React runs later, so every pick came back empty and the box stayed blank. Nothing reached us (no request on the link). It hit every GCUploadBox: the design portal's Send us plans and Upload it, and the builder portal's Upload it on an ask; the message, answer and inspection boxes were fine (they copy the list first). **Fix:** add() copies the picked files with Array.from before anything else ('_gcPickFiles', pure); a 0-byte file (an iCloud or Google Drive file not downloaded yet) is now named back with how to fix it instead of dropped silently; over 10 says send the rest next. Gate 'gc-upload-pick-test' (11, simulates Safari's emptied list, and fails on the old code). **Why it won't lose data:** client-side pick handling only; the upload, the request and the Drive copy are unchanged; no rule, field or function change.
@@ -80308,6 +80309,18 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
         <div style={{ marginTop:8 }}><GCQuickLinks P={P} links={_gcQuickLinks(j, livePlans[j.id], link)}/></div>
         {open ? (
           <div style={{ marginTop:10, borderTop:"1px solid "+P.line, paddingTop:10 }}>
+            {/* v767 (Koy 2026-12-09: "copy the link easily ... On both"): this project's questions pages for the team. */}
+            {(() => { const qls = ((j.questions && Array.isArray(j.questions.links)) ? j.questions.links : []).filter(L => L && L.id);
+              return qls.length ? (
+                <div style={{ marginBottom:12 }}>
+                  <div style={{ fontSize:13.5, fontWeight:800, color:P.ink }}>Questions page</div>
+                  <div style={{ fontSize:12.5, color:P.muted }}>Answer under Needs you and it reaches our crew right away. To send the questions to someone else, copy the link.</div>
+                  {qls.map((L, i) => (
+                    <div key={"ql" + i} style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", marginTop:6, fontSize:13, color:P.dim }}>
+                      <span style={{ flex:1, minWidth:150 }}>“{_gcTxt(L.name)}”: {Number(L.waiting)||0} waiting · {Number(L.answered)||0} answered</span>
+                      <GCCopyLinkBtn P={P} url={_gcQuestionsUrl(j.id, L.id)}/>
+                    </div>))}
+                </div>) : null; })()}
             <div style={{ fontSize:13.5, fontWeight:800, color:P.ink }}>Send us updated plans</div>
             <div style={{ fontSize:12.5, color:P.muted }}>Any size. They go straight into this project's folder.</div>
             <GCUploadBox P={P} link={{ ...link, token }} jobId={j.id} label="Send us plans" onSubmit={(p) => submit(j.id, p)}/>
@@ -80331,7 +80344,8 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
     {howOpen ? card(<Fragment>
       {[["1", "Questions for you are at the top", "Type your answer and send it. It goes to our crew on that project right away."],
         ["2", "Send us plans, any size", "Open a project and tap Send us plans. They land in the project's folder."],
-        ["3", "When we ask for plans", "It shows under Needs you with an upload box right there."]].map(([n, t, d]) => (
+        ["3", "When we ask for plans", "It shows under Needs you with an upload box right there."],
+        ["4", "Send the questions to someone else", "Open a project and tap Copy link next to its questions page."]].map(([n, t, d]) => (
         <div key={n} style={{ display:"flex", gap:10, marginBottom:10 }}>
           <div style={{ width:28, height:28, borderRadius:14, background:P.accent, color:"#fff", fontWeight:900, display:"flex", alignItems:"center", justifyContent:"center", flex:"none" }}>{n}</div>
           <div><div style={{ fontWeight:800, color:P.ink }}>{t}</div><div style={{ fontSize:13.5, color:P.dim }}>{d}</div></div>
@@ -80351,7 +80365,10 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
     {secTitle("Needs you", needs.length)}
     {needs.length ? needs.slice(0, 40).map(n => n.kind === "q" ? (
       <Fragment key={"q" + n.j.id + n.it.id}>{card(<Fragment>
-        <div style={{ fontSize:12, fontWeight:800, color:P.muted, textTransform:"uppercase", letterSpacing:".06em" }}>{_gcTxt(n.j.name)} · question</div>
+        <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+          <div style={{ flex:1, fontSize:12, fontWeight:800, color:P.muted, textTransform:"uppercase", letterSpacing:".06em" }}>{_gcTxt(n.j.name)} · question</div>
+          {(() => { const L = ((n.j.questions && Array.isArray(n.j.questions.links)) ? n.j.questions.links : []).find(x => x && x.id); return L ? <GCCopyLinkBtn P={P} url={_gcQuestionsUrl(n.j.id, L.id)}/> : null; })()}
+        </div>
         <div style={{ fontSize:15.5, fontWeight:700, color:P.ink, margin:"3px 0 2px" }}>{_gcTxt(n.it.text)}</div>
         <GCSendBox P={P} link={{ ...link, token }} label="Answer" cta="Send answer" allowFiles memoKey={token + "|" + n.j.id + "|" + n.it.id}
           placeholder="Your answer" doneText="✓ Answer sent to our crew." appliedText="✓ Our crew has your answer."
@@ -81055,6 +81072,25 @@ function _gcQuickLinks(j, livePlans, link){
     mp.forEach((m, i) => out.push({ key: "mp" + i, label: mp.length > 1 ? "Matterport · " + _gcTxt(m.label).slice(0, 20) : "Matterport", url: safeUrl(m.url) }));
   } catch(e) {}
   return out.filter(l => l.url).slice(0, 6);
+}
+// v767 (Koy 2026-12-09, voice: "they should be able to answer them right there and also copy the link easily.
+// if they want to send it to somebody." / "On both of those."): a questions link's own page, the same
+// /?questions=<job>&s=<share> page the office copies, and one button that copies it (the phone's share sheet when
+// the clipboard is blocked; the link itself on screen as the last resort).
+function _gcQuestionsUrl(jobId, shareId){
+  return window.location.origin + "/?questions=" + encodeURIComponent(String(jobId||"")) + "&s=" + encodeURIComponent(String(shareId||""));
+}
+function GCCopyLinkBtn({ P, url, label = "Copy link" }){
+  const [st, setSt] = useState("");
+  const done = (s) => { setSt(s); setTimeout(() => setSt(""), 2500); };
+  const go = async (e) => {
+    if (e) e.stopPropagation();
+    try { await navigator.clipboard.writeText(url); done("✓ Copied"); return; } catch (err) {}
+    try { if (navigator.share) { await navigator.share({ url }); done("✓ Shared"); return; } } catch (err) { return; }
+    setSt("show");
+  };
+  if (st === "show") return <span style={{ fontSize:12.5, color:P.dim, wordBreak:"break-all", userSelect:"all" }}>{url}</span>;
+  return <button onClick={go} style={{ border:"1px solid "+P.line, background:P.card, color:P.accent, borderRadius:8, fontSize:13, fontWeight:700, padding:"5px 11px", cursor:"pointer", fontFamily:"inherit", whiteSpace:"nowrap" }}>{st || label}</button>;
 }
 function GCQuickLinks({ P, links }){
   if (!links || !links.length) return null;
@@ -82065,6 +82101,7 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
                     <b style={{fontSize:14,color:P.ink}}>For you</b>
                     <span style={{fontSize:13,color:P.muted}}>{_gcTxt(g.who)}</span>
                     <span style={{marginLeft:"auto",fontSize:12.5,fontWeight:700,borderRadius:99,padding:"2px 9px",border:"1px solid "+P.line,color:P.ink}}>{Number(g.openCount)||0} open</span>
+                    {(()=>{ const L = qlinks.find(x => x && x.id && String(x.name||"").trim().toLowerCase() === String(g.who||"").trim().toLowerCase()); return L ? <GCCopyLinkBtn P={P} url={_gcQuestionsUrl(j.id, L.id)}/> : null; })()}
                   </div>
                   {(Array.isArray(g.items)?g.items:[]).map((q,k)=>{ const st = _gcReqState(link, j.id, q.id, "answer"); return (
                     <div key={"q"+k} style={{paddingTop:6,borderTop:"1px solid "+P.line,marginTop:6}}>
@@ -82092,8 +82129,12 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
                   ))}
                 </div>
               ))}
+              {qlinks.length ? <div style={{fontSize:12.5,color:P.muted,marginTop:10}}>Answer here and it reaches our crew right away. To send a questions page to someone else, copy its link.</div> : null}
               {qlinks.map((L,i)=>(
-                <div key={"L"+i} style={{fontSize:13,color:P.muted,marginTop:4}}>Link “{_gcTxt(L.name)}”: {Number(L.sent)||0} sent · {Number(L.answered)||0} answered · {Number(L.waiting)||0} waiting</div>
+                <div key={"L"+i} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",fontSize:13,color:P.muted,marginTop:6}}>
+                  <span style={{flex:1,minWidth:160}}>Questions for “{_gcTxt(L.name)}”: {Number(L.sent)||0} sent · {Number(L.answered)||0} answered · {Number(L.waiting)||0} waiting</span>
+                  {L.id ? <GCCopyLinkBtn P={P} url={_gcQuestionsUrl(j.id, L.id)}/> : null}
+                </div>
               ))}
             </Fragment>
           ), { count: (Number(Q.asked)||0)+" · "+(Number(Q.answered)||0)+" answered", hot: nd.qOpen ? "· "+nd.qOpen+" for you" : "", tone: "act" });
