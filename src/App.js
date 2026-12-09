@@ -4,6 +4,7 @@ import { YearReviewMyDay, CrewStats } from "./YearReview";   // v719 Year in Rev
 import { TrainingsTab, mergeTrainings, trainingIsPrivate, trainingHref, PRIVATE_NOTE as TRAINING_PRIVATE_NOTE, MEETING_AUDIENCE } from "./Trainings";   // v752 dashboard Trainings tab (Koy 2026-12-08); v754 add to meetings
 import { ClockInMyDay, ClockInAdmin } from "./ClockIn";   // v747 clock in / out TEST (Keegan; Koy 2026-12-08)
 import { createPortal } from "react-dom";
+import { openPdf, pageSize, renderPage } from "./pdfView";   // v771: PDFs open inside the portals (pdf.js, loaded on first open)
 import { Analytics } from "@vercel/analytics/react";
 import { initializeApp } from "firebase/app";
 import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocFromServer, collection, getDocs, documentId, onSnapshot, arrayUnion, arrayRemove, query, where, orderBy, limit, serverTimestamp, runTransaction, Timestamp, deleteField, increment } from "firebase/firestore";
@@ -31103,6 +31104,16 @@ function FileUploadSection({ jobId, files, onChange }) {
 
   const isImage = (file) => (file.type || "").startsWith("image/") || /\.(jpg|jpeg|png|gif|webp|heic)$/i.test(file.name);
   const isPDF = (file) => (file.type || "") === "application/pdf" || /\.pdf$/i.test(file.name);
+  // v771 (Koy 2026-12-09): plan files show on the builder and design portals by
+  // themselves (with the date added); the office can hide one from both.
+  const togglePortal = (file) => onChange((files || []).map(f => f.id === file.id ? { ...f, portalHidden: !f.portalHidden } : f));
+  const portalBtn = (f) => (
+    <button onClick={() => togglePortal(f)} title={f.portalHidden ? "Hidden from the builder and design portals. Tap to show it there." : "Showing on the builder and design portals. Tap to hide it there."}
+      style={{ fontSize: 12, fontWeight: 700, borderRadius: 7, padding: "4px 9px", cursor: "pointer", fontFamily: "inherit", flexShrink: 0,
+        background: f.portalHidden ? "transparent" : C.steelBg, border: `1px solid ${f.portalHidden ? C.border : C.steelLine}`, color: f.portalHidden ? C.faint : C.blue }}>
+      {f.portalHidden ? "Hidden from portals" : "On portals"}
+    </button>
+  );
   const fileIconName = (file) => isPDF(file) ? "fileText" : isImage(file) ? "image" : "paperclip";
 
   return (
@@ -31169,6 +31180,7 @@ function FileUploadSection({ jobId, files, onChange }) {
                 <div style={{ fontSize: 11, color: C.dim, marginTop: 3, overflow: "hidden",
                   textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</div>
                 {addedLabel(f) && <div style={{ fontSize: 11, color: C.faint }}>{addedLabel(f)}</div>}
+                <div style={{ marginTop: 4 }}>{portalBtn(f)}</div>
               </div>
             ))}
           </div>
@@ -31196,6 +31208,7 @@ function FileUploadSection({ jobId, files, onChange }) {
                   flexShrink: 0 }}>
                 Open ↗
               </a>
+              {portalBtn(f)}
               <button onClick={() => handleDelete(f)}
                 style={{minWidth:"var(--he-tap, 32px)", background: "none", border: "none", color: C.faint, cursor: "pointer",
                   fontSize: 14, flexShrink: 0 }}>✕</button>
@@ -66248,7 +66261,8 @@ function GCContactEditor({ contacts, onChange, defaultRole }) {   // v757: defau
           </div>
         ) : (
           <div key={c.id||i} style={{display:"flex",alignItems:"center",gap:8,marginBottom:4,fontSize:13.5}}>
-            <span style={{flex:1}}><b>{c.name}</b>{c.role?" · "+c.role:""}{c.emailAddr?" · "+c.emailAddr:""}{c.phone?" · "+c.phone:""}</span>
+            <span style={{flex:1}}><b>{c.name}</b>{c.role?" · "+c.role:""}{c.emailAddr?" · "+c.emailAddr:""}{c.phone?" · "+c.phone:""}
+              {c.addedBy && c.addedBy.via === "portal" ? <span style={{display:"block",fontSize:12.5,color:C.accent,fontWeight:700}}>Added on their portal{c.addedBy.name ? " by " + c.addedBy.name : ""}{c.addedBy.at ? ", " + _gcFullDate(c.addedBy.at) : ""}</span> : null}</span>
             {/* Per-contact email mute (review finding) — the staged-rollout gate:
                 flip contacts on one at a time as you hand links over, instead of
                 everyone going live the moment the soak ends. Server already
@@ -70488,9 +70502,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-09 · App SW version: v770
+**Last manifest update:** 2026-12-09 · App SW version: v771
 ---
 
+- **Shared builder + designer jobs on the portals: each side sees the other's files, files open full screen in the portal, every plan says when it was added, Your team** · 'built, not deployed 2026-12-09' · 'SW v771' · 'gcPortalShared' · 'GCSharedFiles' · 'GCSharedHeader' · 'GCFileViewer' · 'GCTeamSection' · 'partnerLinksFor' · 'sharedFilesView' · 'teamAddContact' · 'planFiles[].portalHidden' · Koy, 2026-12-09 (voice, mock-up claude.ai/artifact/GmRn4j8CQM9nEpUmALrvtz): link through the job, not portal to portal; when a builder and a designer are on the same job, each sees it on their own portal with each other's uploads labeled by who sent them, *"so nobody has to send anything twice"*; then *"show the exact date that the plan was put in there. Easily visible"* and *"the GC live plan and the designer live plan ... should show up automatically if they're assigned to that job"* with a way to take one off. **Shared job:** 'gcPortalShared' (token, read-only) answers per job on the portal: the partner (a builder portal's design teams from their include lists; a design team's builder by the mirrors' own membership, 'gcPortalGcKeysForJob'), as label + logo only ('partnerView', never a token or contacts), and every side's files ('gc_requests' type upload from this company or a partner holding the job now, 'sharedFilesView', newest first, ≤80). Unlink a side the usual way (design team: take the job off its link; builder: hide the job) and the job and the partner's files drop off. Job card: "Shared with CopperHAUS (designer)". Open job: Homestead × builder × designer header (portal home stays two-way), **Plans and files** open by default: the live plan box (Open live plan, "Updated <date> by our crew"), Homestead's plans with **Added <date>** (planFiles[].uploadedAt, else Storage's upload time from gcPortalShared), the partner's files and the builder's own files listed back ("From you"), each with Builder / Designer / Homestead badge. **Viewer:** any file opens full screen in the portal ('GCFileViewer'): PDFs drawn with pdf.js ('src/pdfView.js', pdfjs-dist 3.11.174 like FieldInk, loaded on first open, pages drawn as they scroll in and sharper after a zoom), pictures, two-finger pinch or +/− zoom, Download, × / Back / Escape close it (never the job under it); the live plan opens in it too with Open in a new tab. Plans folder and Matterport stay links. **Hide:** the job's Plans list rows (full and quick jobs) get **On portals / Hidden from portals** ('portalHidden'); plans keep showing by themselves otherwise. Live plans still show by themselves once the job's contractor link exists; the job's Live plans Hide takes one off (unchanged). PROJECTION_VERSION 11 (plan files carry 'at'; mirrors self-heal). **Your team:** both portals list the link's people (daily email + instant alerts, added by) with **+ Add a person** (name, role, email, cell, your name): 'gcPortalSubmit' type 'team' op add writes the contact straight onto the link with 'addedBy {name, via:"portal", at}' (no office approval, Koy's call) and sends the welcome (email test mode reroutes it); op remove takes off only people added on the portal (default picked for open question 7; Homestead's adds stay until the office removes them). Super links can't change the team. The Contractors tab contact list shows "Added on their portal by X, <date>"; 'normalizeGcContacts' keeps 'addedBy'. Alerts: each person added gets the daily email and instant alerts (default picked for open question 8; the office's email on/off still works). How it works: builder steps 11-12, design steps 5-6. Branch previews show sample partners and files on the first two jobs (the live server gets gcPortalShared only with this deploy) and '&as=designer' shows a builder test link as a design team. Gate 'gcportal-test' (+23). Guides gcportal.html, planslinks.html. **Deploy:** hosting and 'Deploy-functions: gcPortalShared,gcPortalSubmit,gcPortalUpdateLink,gcPortalHandleRequest,onJobUpdate,gcPortalHealMirrors,gcPortalCreateLink,gcPortalSetRevoked,gcPortalBackfill,gcPortalListLinks,gcPortalDailyDigest,gcPortalRefreshCustomers,gcPortalCustomerMapDaily,duetApi' (every function that projects a mirror or saves contacts). **Why it won't lose data:** new read-only callable; the mirror gains one optional key per plan file; a plan file gains an optional 'portalHidden' through the job's own save; a portal add appends one contact in a transaction (dup email and the 20-person cap refused); nothing is deleted except a contact the portal itself added, on its own tap.
 - **Design team files go into a "Design uploads" folder, next to "GC uploads"** · 'built, not deployed 2026-12-09' · 'SW v770' · 'uploadsFolderFor' · 'uploadsStatusFor' · 'DESIGN_UPLOADS_FOLDER' · Koy, 2026-12-09 (voice), asked "Want separate folders?" since Drive can't show who sent a file: *"Your recommendation."* Before: files sent from a design portal (gc_requests type upload, audience "designer") went into the job's "GC uploads" folder with the builders' files. Now '_gcDriveCopyRun' picks the folder from the request's audience: design team files go to '<job Drive folder>/Design uploads' (made when missing), or top-level '_Design uploads' with the job number in the name when the job has no Drive folder; builder files unchanged. driveSync status 'design_uploads' / 'design_uploads_nojob'; the crew card reads "→ Design uploads folder". Files sent before this stay in GC uploads. Gate: 'gcportal-test' (+4). Guides gcrequests.html, gcportal.html. **Deploy:** hosting and 'Deploy-functions: gcUploadToDrive,gcDriveCopyContinue'. **Why it won't lose data:** only which Drive folder a new copy lands in changes; the file stays in Storage and on the request as before.
 - **One upload status for every upload in the app: bar, percent, keep-this-page-open, leave warning, Uploaded** · 'shipped 2026-12-09' · 'SW v769' · 'trackedUpload' · 'trackedTask' · '_upView' · '_upStart' · Koy, 2026-12-09 (voice): *"I want you to like any upload anywhere in the app. Basically, I want something like that, like a status or something."* / *"and then you know what you find on the other upload paths and photo paths, like its status on everything."* 'trackedUpload(ref, data, metadata, name)' replaces 'uploadBytes' (same result) through 'uploadBytesResumable', and 'trackedTask(name, size, run)' wraps the receipt photo (sent through attachStoreReceipt, no byte count). A small card at the top of the screen (plain DOM, works on every page, signed in or not) shows the file, a moving blue bar, percent and size sent, file N done, "Uploading. Keep this page open until it says Uploaded.", the browser's leave-page warning while anything is still sending, and then "✓ Uploaded N files. Saved. You can leave this page." for 3 s (or "Couldn't upload <name>" with what did go). Files sent one after another count as one batch (0.9 s settle, so no Uploaded flash between files). Tracked: PhotoAttacher (punch area photos, CO photos x2, rough + final inspection reports, question photos x2, question answers, Upcoming photos, commercial phase photos, job start docs + photos, broadcasts + replies), job note photos, punch item photos, QC walk photos, return trip photos, job Plans files, Quick job photos, Temp ped photos, meeting photos and files (Lead / Foreman / Scramble), meeting item photos, portal message attachments (GCSendBox), task (needs) photos, store receipt photo. Left as they are: the background move of old in-page photos to Storage (not a person's upload) and the portal Send us plans box (its own v768 bar). Each screen's own Uploading… wording stays. Test: 'upload-status-test' (new). **Deploy:** hosting only ('Deploy-functions: none'). **Why it won't lose data:** the same Storage paths, metadata and saved records; only how the bytes are sent (resumable) and what the screen shows change.
 - **Portal uploads up to 20 GB a file, a dropped connection carries on, and the Drive copy runs as long as it takes** · 'shipped 2026-12-09' · 'SW v768' · '_gcUploadOne' · '_gcUpStatus' · '_gcWakeLock' · 'gcDriveCopy.copyStep' · 'gcDriveCopyContinue' · 'gc_drive_copy' · Koy, 2026-12-09: *"I need you to actually test how big a file can be sent through the upload plans ... We need to make it so that as big a file as possible can be sent through the portals."* **Tested live 2026-12-09** (preview probe page, test portal, nothing sent to anyone): 100 MB and 2 GB went into Storage at 2.2 to 2.6 MB/s from the test browser (2 GB took 13 min); 2.1 GB was refused at the start (old 2 GB cap); the 2 GB file reached Drive in about 2.5 min (about 14 MB/s), so one 9-minute copy run held about 7 GB per send and a bigger send would have lost its last files; Storage keeps a session's bytes after a drop and tells the browser where to carry on (Range is readable, a re-sent or overlapping piece is accepted, a gap answers 503, a cancelled session 499). **Cap:** 'gcPortal.UPLOAD_MAX_GB' = 20 (was 2); the portal box says the same ('GC_MAX_UPLOAD_GB'). **Phone side:** each big file's upload session is remembered on the phone (localStorage, name + size + date + job, 6 days); a dropped piece waits (2 to 30 s, longer while offline), asks the session how much it holds and carries on; it gives up only after 20 minutes with nothing accepted; tapping Send again, even after the page was closed and the same file picked again, picks up where it stopped, and files already sent in that send aren't sent again; the screen is kept awake while sending where the browser allows it; the box says "Connection dropped, trying again…" / "Waiting for a connection…". **While sending** (Koy, same day, voice: *"is there like an animation or something to show that it's sending and to wait? Before they leave the page? Shows when it's done?"*): a moving striped bar in the portal accent with percent, size sent of total and file N of M, the line "Sending. Keep this page open until it says Sent.", and a browser leave-page warning (beforeunload) only while sending; at the end a box "✓ Sent. We have your file / all N files. You can leave this page now." (was a small green line). **Drive side:** 'gcUploadToDrive' claims the request in 'gc_drive_copy/{id}' (server-only, catch-all rule) and copies in 32 MB pieces; with about 90 s of the run left it saves the file, Drive session and offset and bumps 'round', which wakes 'gcDriveCopyContinue' for the next run (Drive is asked where it got to); up to 60 runs (about 7 hours) per send; a file Drive keeps refusing fails alone with its reason and the next file still goes; 'driveSync' lands on the request when the last file is done. Tests: 'gc-upload-resume-test' (new, live-extracted), 'gc-drive-copy-test' (new, fake Drive), 'gcportal-test' (+3). Guides gcportal.html, gcrequests.html. **Deploy:** hosting and 'Deploy-functions: gcPortalUploadStart,gcPortalSubmit,gcUploadToDrive,gcDriveCopyContinue'. **Why it won't lose data:** no job field or rule changes; the new server doc 'gc_drive_copy/{id}' holds only copy progress; a remembered phone session only resumes the same file to the same Storage path; nothing is deleted or overwritten.
@@ -80289,7 +80304,7 @@ function _dpStatusLine(j) {
     : (R.status === "date_confirmed" || R.status === "scheduled") && R.projectedStart ? _gcShortDate(R.projectedStart) : "";
   return { text: bits.join(" · ") || "Getting started", start };
 }
-function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans, deepJobId }) {
+function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans, deepJobId, shared, refreshShared, onView, viewItem }) {
   const [me, setMe] = useState(() => _dpReadMe());
   const [nm, setNm] = useState(""); const [em, setEm] = useState("");
   const [gateErr, setGateErr] = useState(""); const [gateBusy, setGateBusy] = useState(false);
@@ -80309,7 +80324,11 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
     httpsCallable(functions, "gcPortalSubmit")({ token, type: "hello", by: me.name, email: me.email, first: false })
       .then(() => { try { localStorage.setItem(dayKey, today); } catch (e) {} }).catch(() => {});
   }, [me, token]);
-  const submit = (jobId, payload) => httpsCallable(functions, "gcPortalSubmit")({ token, jobId, by: me ? me.name : "", email: me ? me.email : "", ...payload });
+  const submit = (jobId, payload) => {
+    const pr = httpsCallable(functions, "gcPortalSubmit")({ token, jobId, by: me ? me.name : "", email: me ? me.email : "", ...payload });
+    if (payload && payload.type === "upload" && refreshShared) pr.then(() => setTimeout(refreshShared, 1500)).catch(() => {});   // v771: their file shows in the list
+    return pr;
+  };
 
   const header = (
     <div style={{ background:"#0E2240", borderRadius:"0 0 18px 18px", padding:"22px 16px 18px", textAlign:"center", margin:"0 -16px 16px" }}>
@@ -80405,10 +80424,16 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
           </div>
           {j.address ? <div style={{ fontSize:13, color:P.muted }}>{_gcTxt(j.address)}</div> : null}
           <div style={{ fontSize:13.5, color:P.dim, marginTop:4 }}>{st.text}{st.start ? " · starts " + st.start : ""}</div>
+          {_gcPartnerLine(_gcSharedFor(shared, j.id).partners) ? <div style={{ fontSize:13.5, fontWeight:700, color:P.accent, marginTop:2 }}>{_gcPartnerLine(_gcSharedFor(shared, j.id).partners)}</div> : null}
         </div>
-        <div style={{ marginTop:8 }}><GCQuickLinks P={P} links={_gcQuickLinks(j, livePlans[j.id], link)}/></div>
+        <div style={{ marginTop:8 }}><GCQuickLinks P={P} links={_gcQuickLinks(j, livePlans[j.id], link)} onView={onView}/></div>
         {open ? (
           <div style={{ marginTop:10, borderTop:"1px solid "+P.line, paddingTop:10 }}>
+            {/* v771: Homestead × builder × designer on a shared job; every file on it */}
+            <GCSharedHeader P={P} link={link} partners={_gcSharedFor(shared, j.id).partners}/>
+            <div style={{ fontSize:13.5, fontWeight:800, color:P.ink, margin:"12px 0 6px" }}>Plans and files</div>
+            <GCSharedFiles P={P} j={j} link={link} shared={shared} livePlans={livePlans[j.id]} onView={onView}/>
+            <div style={{ height:14 }}/>
             {/* v767 (Koy 2026-12-09: "copy the link easily ... On both"): this project's questions pages for the team. */}
             {(() => { const qls = ((j.questions && Array.isArray(j.questions.links)) ? j.questions.links : []).filter(L => L && L.id);
               return qls.length ? (
@@ -80435,6 +80460,7 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
   };
   return wrap(<Fragment>
     {header}
+    {shared && shared.preview ? <GCPreviewBanner/> : null}
     <div style={{ display:"flex", alignItems:"baseline", gap:8, marginBottom:10 }}>
       <div style={{ flex:1, fontSize:20, fontWeight:800 }}>Hi {_gcTxt(first)}</div>
       <button onClick={() => { try { localStorage.removeItem(_DP_ME_KEY); localStorage.removeItem("designportal_hello_" + token); } catch (e) {} setMe(null); setNm(""); setEm(""); }}
@@ -80445,7 +80471,9 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
       {[["1", "Questions for you are at the top", "Type your answer and send it. It goes to our crew on that project right away."],
         ["2", "Send us plans, any size", "Open a project and tap Send us plans. They land in the project's folder."],
         ["3", "When we ask for plans", "It shows under Needs you with an upload box right there."],
-        ["4", "Send the questions to someone else", "Open a project and tap Copy link next to its questions page."]].map(([n, t, d]) => (
+        ["4", "Send the questions to someone else", "Open a project and tap Copy link next to its questions page."],
+        ["5", "Plans and files", "Open a project to see our plans with the date each was added, the builder's files when they're on it too, and yours. Tap one to open it here."],
+        ["6", "Your team", "At the bottom: + Add a person, and they get our emails right away."]].map(([n, t, d]) => (
         <div key={n} style={{ display:"flex", gap:10, marginBottom:10 }}>
           <div style={{ width:28, height:28, borderRadius:14, background:P.accent, color:"#fff", fontWeight:900, display:"flex", alignItems:"center", justifyContent:"center", flex:"none" }}>{n}</div>
           <div><div style={{ fontWeight:800, color:P.ink }}>{t}</div><div style={{ fontSize:13.5, color:P.dim }}>{d}</div></div>
@@ -80484,6 +80512,8 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
     {secTitle("Your projects", actives.length)}
     {actives.length ? actives.map(projCard) : card(<div style={{ fontSize:14.5, color:P.dim }}>No active projects yet. We'll add them here as they start.</div>)}
     {dones.length ? <Fragment>{secTitle("Finished", dones.length)}{dones.slice(0, 30).map(projCard)}</Fragment> : null}
+    <GCTeamSection P={P} link={link} token={token} byName={me.name} preview={shared && shared.preview}/>
+    {viewItem ? <GCFileViewer item={viewItem} onClose={() => onView(null)}/> : null}
     <div style={{ fontSize:13, color:P.muted, textAlign:"center", marginTop:22, lineHeight:1.6 }}>
       {_gcContactLine(P, "Questions?")}<br/>Built in-house by Homestead Electric for the teams we work with.
     </div>
@@ -80601,6 +80631,9 @@ function GCPortalPage({ token, deepJobId }) {
     });
     return () => { unsubs.forEach(u => { try { u(); } catch (e) {} }); };
   }, [liveJobKey, liveRole]);
+  // v771: who else is on each job and every side's files; the full-screen viewer.
+  const [shared, refreshShared] = useGcShared(token, liveJobKey, liveRole === "designer" ? "designer" : "builder");
+  const [viewItem, setViewItem] = useState(null);
   const [gcLogoBroken, setGcLogoBroken] = useState(() => new Set()); // URLs that failed → try the next candidate (custom URL → bundled asset → text); recovers live if the office fixes logoUrl
   // P0-10 fix: a transient onSnapshot error used to collapse into the SAME
   // state as "link revoked" (setLink(null)) / "no jobs" (setJobs([])) — a
@@ -80632,7 +80665,9 @@ function GCPortalPage({ token, deepJobId }) {
       if(st === 'loading') { setLinkWeak(true); return; }
       setLinkWeak(false);
       if(st === 'missing' || snap.data()?.revoked === true) { setLink(null); return; }
-      setLink(snap.data());
+      // v771: a branch preview can show the design team's side of a builder's
+      // test link (&as=designer), to tap through both portals before it ships.
+      setLink(_gcPreviewAsDesigner() ? { ...snap.data(), audience: "designer", label: "CopperHAUS", gc: "CopperHAUS", gcKey: "design:copperhaus", logoUrl: "", accentColor: "", kind: "" } : snap.data());
     }, () => setLinkErr(true));
     return unsub;
   }, [token]);
@@ -80720,6 +80755,7 @@ function GCPortalPage({ token, deepJobId }) {
   // v757: a design team's link opens the design portal (name + email once per phone).
   if (link.audience === "designer") return (
     <DesignPortalHome token={token} link={link} jobs={jobs} P={P} gcLogo={gcLogo} livePlans={livePlans} deepJobId={deepJobId}
+      shared={shared} refreshShared={refreshShared} onView={setViewItem} viewItem={viewItem}
       onLogoError={(u) => setGcLogoBroken(prev => { const n = new Set(prev); n.add(u); return n; })}/>
   );
 
@@ -80830,7 +80866,8 @@ function GCPortalPage({ token, deepJobId }) {
             {bar("FINISH", j.finish&&j.finish.stage, P.muted)}
           </div>
         ) : null}
-        <GCQuickLinks P={{...P, accent}} links={_gcQuickLinks(j, livePlans[j.id], link)}/>
+        {_gcPartnerLine(_gcSharedFor(shared, j.id).partners) ? <div style={{fontSize:13.5,fontWeight:700,color:accent}}>{_gcPartnerLine(_gcSharedFor(shared, j.id).partners)}</div> : null}
+        <GCQuickLinks P={{...P, accent}} links={_gcQuickLinks(j, livePlans[j.id], link)} onView={setViewItem}/>
         {chips.length ? (
           <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
             {chips.map((c,i)=>(
@@ -80852,6 +80889,7 @@ function GCPortalPage({ token, deepJobId }) {
           Having trouble reaching Homestead's servers — showing the last data we loaded. Refresh if this doesn't update.
         </div>
       ) : null}
+      {shared.preview ? <GCPreviewBanner/> : null}
       {/* header */}
       <div style={{background:"linear-gradient(180deg,"+P.deck1+" 0%,"+P.deck2+" 100%)",borderRadius:"0 0 14px 14px",
         padding:"16px 18px",display:"flex",alignItems:"center",gap:14,flexWrap:"wrap",margin:"0 -0px"}}>
@@ -80928,9 +80966,9 @@ function GCPortalPage({ token, deepJobId }) {
                 <div key={j.id} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
                   <span style={{flex:"1 1 180px",minWidth:0,fontSize:14,fontWeight:600,color:P.ink,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{(j.simproNo?"#"+_gcTxt(j.simproNo)+" ":"")+_gcTxt(j.name)}</span>
                   {lp.slice(0, 4).map(p => { const url = safeUrl(FIELDINK_VIEWER_BASE + p.id); return url ? (
-                    <a key={p.id} href={url} target="_blank" rel="noopener noreferrer"
-                      style={{fontSize:13,fontWeight:700,borderRadius:8,padding:"6px 10px",minHeight:32,boxSizing:"border-box",display:"inline-flex",alignItems:"center",
-                        background:accent+"14",border:"1px solid "+accent+"55",color:accent,textDecoration:"none"}}>{lp.length > 1 ? _gcTxt(p.name).slice(0, 24) || "Live plan" : "Live plan"} ↗</a>
+                    <button key={p.id} onClick={() => setViewItem({ kind: "live", name: "Live plan · " + _gcTxt(p.name), url, meta: p.ms ? "Updated " + _gcFullDate(p.ms) : "" })}
+                      style={{fontSize:13,fontWeight:700,borderRadius:8,padding:"6px 10px",minHeight:32,boxSizing:"border-box",display:"inline-flex",alignItems:"center",cursor:"pointer",fontFamily:"inherit",
+                        background:accent+"14",border:"1px solid "+accent+"55",color:accent}}>{lp.length > 1 ? _gcTxt(p.name).slice(0, 24) || "Live plan" : "Live plan"}</button>
                   ) : null; })}
                 </div>
               ))}
@@ -80965,21 +81003,11 @@ function GCPortalPage({ token, deepJobId }) {
         </div>
       ) : null}
 
-      {/* team contacts card — display; per-job assignment lives in the job
-          detail modal (GCSuperAssign → gcPortalSubmit type:"assign"). Adding/
-          editing contacts themselves stays office-side in v1. */}
-      {Array.isArray(link.contacts) && link.contacts.length ? (
-        <div style={{background:P.card,border:"1px solid "+P.line,borderRadius:11,padding:"14px 16px",marginTop:16}}>
-          <h3 style={{fontSize:13,color:P.ink,letterSpacing:".08em",textTransform:"uppercase",margin:"0 0 3px"}}>Your team on these jobs</h3>
-          <div style={{fontSize:13,color:P.muted,margin:"0 0 10px"}}>Each person hears from us their way — every update links straight back here.</div>
-          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-            {link.contacts.map((c,i)=>(
-              <div key={i} style={{border:"1px solid "+P.line,borderRadius:9,padding:"7px 12px",fontSize:13,color:P.muted}}>
-                <b style={{color:P.ink,display:"block",fontSize:14}}>{_gcTxt(c.name)}</b>{_gcTxt(c.role)}{c.phone?" · "+_gcTxt(c.phone):""}</div>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      {/* v771 (Koy 2026-12-09): Your team — each side adds its own people, who
+          get the portal emails right away; Homestead sees who added them.
+          Per-job super assignment still lives in the job detail. */}
+      <GCTeamSection P={P} link={link} token={token} preview={shared.preview}
+        byName={(() => { try { return localStorage.getItem("gcportal_who_" + token) || ""; } catch (e) { return ""; } })()}/>
 
       {/* provenance */}
       <div style={{marginTop:18,padding:"14px 4px",borderTop:"1px solid "+P.line,fontSize:13,color:P.muted}}>
@@ -80989,7 +81017,9 @@ function GCPortalPage({ token, deepJobId }) {
       </div>
 
       {howOpen ? <GCHowItWorks P={P} homeName={_gcHomeName(link)} onClose={()=>setHowOpen(false)}/> : null}
-      {detail ? <GCPortalDetail key={detail.id+"|"+(openSec||"")} job={detail} link={link} P={P} livePlans={livePlans[detail.id] || []} initialSection={openSec} onClose={()=>{ setOpenId(null); setOpenSec(null); }}/> : null}
+      {detail ? <GCPortalDetail key={detail.id+"|"+(openSec||"")} job={detail} link={link} P={P} livePlans={livePlans[detail.id] || []} initialSection={openSec} onClose={()=>{ setOpenId(null); setOpenSec(null); }}
+        shared={shared} refreshShared={refreshShared} onView={setViewItem}/> : null}
+      {viewItem ? <GCFileViewer item={viewItem} onClose={() => setViewItem(null)}/> : null}
     </Fragment>
   );
 }
@@ -81165,7 +81195,7 @@ function _gcQuickLinks(j, livePlans, link){
     // v741: livePlans holds only the job's GC contractor links (see the
     // listener) — opened bare; the contractor link signs them in itself.
     const lp = (Array.isArray(livePlans) ? livePlans : []).filter(p => p && p.id && !hidden.has(p.id));
-    lp.forEach(p => out.push({ key: "lp" + p.id, label: lp.length > 1 ? "Live plan · " + _gcTxt(p.name).slice(0, 24) : "Live plan", url: safeUrl(FIELDINK_VIEWER_BASE + p.id) }));
+    lp.forEach(p => out.push({ key: "lp" + p.id, live: true, name: _gcTxt(p.name), ms: p.ms || 0, label: lp.length > 1 ? "Live plan · " + _gcTxt(p.name).slice(0, 24) : "Live plan", url: safeUrl(FIELDINK_VIEWER_BASE + p.id) }));
     const folder = (Array.isArray(j && j.plans) ? j.plans : []).find(p => p && p.kind === "link" && p.url);
     if (folder) out.push({ key: "pf", label: "Plans folder", url: safeUrl(folder.url) });
     const mp = ((j && j.matterport && j.matterport.links) || []).filter(m => m && m.url);
@@ -81192,11 +81222,408 @@ function GCCopyLinkBtn({ P, url, label = "Copy link" }){
   if (st === "show") return <span style={{ fontSize:12.5, color:P.dim, wordBreak:"break-all", userSelect:"all" }}>{url}</span>;
   return <button onClick={go} style={{ border:"1px solid "+P.line, background:P.card, color:P.accent, borderRadius:8, fontSize:13, fontWeight:700, padding:"5px 11px", cursor:"pointer", fontFamily:"inherit", whiteSpace:"nowrap" }}>{st || label}</button>;
 }
-function GCQuickLinks({ P, links }){
+// ── v771: shared builder + designer jobs, the in-portal viewer, Your team ─────
+// Koy 2026-12-09 (voice, mock-up claude.ai/artifact/GmRn4j8CQM9nEpUmALrvtz):
+// a builder and a design team on the same job each see it on their own portal,
+// with each other's uploads labeled by who sent them (builder / designer /
+// Homestead), "so nobody has to send anything twice". Inside a shared job the
+// header reads Homestead × builder × designer. Any file opens full screen in
+// the portal (pinch zoom, Download, X). Every Homestead plan shows the exact
+// date it went on the job ("show the exact date that the plan was put in
+// there. Easily visible"). Each side adds its own people under Your team.
+const _GC_SIDE = {
+  builder:  { word: "Builder",   bg: "#0E2240", fg: "#fff" },
+  designer: { word: "Designer",  bg: C.accent,  fg: "#fff" },
+  homestead:{ word: "Homestead", bg: C.steelBg, fg: "#0E2240" },
+};
+const _gcFullDate = (any) => { const t = _gcParseMs(any); if (!t || isNaN(t)) return ""; try { return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); } catch (e) { return ""; } };
+const _gcIsBranchPreview = () => { try { const h = String(window.location.hostname || ""); return /\.vercel\.app$/.test(h) && h !== "homestead-electric.vercel.app"; } catch (e) { return false; } };
+const _gcPreviewAsDesigner = () => { try { return _gcIsBranchPreview() && new URLSearchParams(window.location.search).get("as") === "designer"; } catch (e) { return false; } };
+function GCPreviewBanner() {
+  return <div style={{ background:C.steelBg, border:"1px solid " + C.steelLine, borderRadius:10, padding:"9px 12px", margin:"12px 0", fontSize:13.5, color:"#0E2240", fontWeight:700 }}>
+    Preview: the partner and shared files on the first two jobs are samples. The real ones show once this update is live.</div>;
+}
+// Branch previews talk to the LIVE server, which gets gcPortalShared only when
+// this update is deployed. So a preview fills the first two jobs with clearly
+// marked sample partners and files, to tap through before it ships.
+function _gcPreviewShared(jobIds, side) {
+  const out = {};
+  const other = side === "designer"
+    ? { side: "builder", label: "Robison Build Co", key: "robison", logoUrl: "", accent: "" }
+    : { side: "designer", label: "CopperHAUS", key: "design:copperhaus", logoUrl: "", accent: "" };
+  const now = Date.now();
+  jobIds.forEach((id, i) => {
+    out[id] = i < 2 ? { partners: [other], files: [
+      { id: "pv1", name: "Sample lighting plan Rev 2.pdf", url: "/gcguide/sample-plan.pdf", size: 2400, at: new Date(now - 3600e3).toISOString(), from: other.side, fromName: other.label, by: "", mine: false },
+      { id: "pv2", name: "Sample photo.png", url: "/gc-logo-copperhaus.png", size: 48000, at: new Date(now - 26 * 3600e3).toISOString(), from: side === "designer" ? "designer" : "builder", fromName: "You", by: "", mine: true },
+    ] } : { partners: [], files: [] };
+  });
+  return { jobs: out, planDates: {} };
+}
+// One call per portal: who else is on each job and every side's files. Again
+// every few minutes while the page is open, and right after a send.
+function useGcShared(token, jobKey, side) {
+  const [st, setSt] = useState({ jobs: {}, planDates: {}, ok: false, preview: false });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!token || !jobKey) return undefined;
+    let dead = false;
+    httpsCallable(functions, "gcPortalShared")({ token })
+      .then(r => { if (!dead) setSt({ jobs: {}, planDates: {}, ...((r && r.data) || {}), ok: true, preview: false }); })
+      .catch(() => { if (!dead && _gcIsBranchPreview()) setSt({ ..._gcPreviewShared(jobKey.split("|"), side), ok: true, preview: true }); });
+    return () => { dead = true; };
+  }, [token, jobKey, side, tick]);
+  useEffect(() => {
+    const t = setInterval(() => { try { if (document.visibilityState === "visible") setTick(x => x + 1); } catch (e) {} }, 180000);
+    return () => clearInterval(t);
+  }, []);
+  return [st, () => setTick(x => x + 1)];
+}
+const _gcSharedFor = (shared, jobId) => (shared && shared.jobs && shared.jobs[String(jobId)]) || { partners: [], files: [] };
+// The badge that says who sent a file.
+function GCSideBadge({ side }) {
+  const s = _GC_SIDE[side] || _GC_SIDE.homestead;
+  return <span style={{ flex:"none", background:s.bg, color:s.fg, borderRadius:8, padding:"3px 9px", fontSize:12, fontWeight:800 }}>{s.word}</span>;
+}
+// Homestead × builder × designer, inside a shared job only (the portal home stays two-way).
+function GCSharedHeader({ P, link, partners }) {
+  const me = link || {};
+  const mySide = me.audience === "designer" ? "designer" : "builder";
+  const ps = Array.isArray(partners) ? partners : [];
+  if (!ps.length) return null;
+  const all = [{ side: mySide, label: me.label || me.gc || "", key: me.gcKey || "", logoUrl: me.logoUrl || "" }].concat(ps);
+  const ordered = ["builder", "designer"].map(sd => all.filter(x => x.side === sd)).flat();
+  const logoOf = (x) => gcLogoCandidatesFor({ logoUrl: x.logoUrl, gcKey: x.key, label: x.label })[0] || "";
+  return (
+    <div style={{ background:"#0E2240", borderRadius:12, padding:"14px 12px", textAlign:"center" }}>
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:10, flexWrap:"wrap" }}>
+        <img src="/hs-logo-white.png" alt="Homestead Electric" style={{ height:30, width:"auto" }}/>
+        {ordered.map((x, i) => (
+          <Fragment key={x.side + i}>
+            <span style={{ fontSize:20, fontWeight:300, color:"#8FA6CC" }}>×</span>
+            <GCPartnerMark x={x} logo={logoOf(x)}/>
+          </Fragment>
+        ))}
+      </div>
+      <div style={{ fontSize:12.5, color:"#B9C7E0", marginTop:8 }}>One shared job: {ordered.map(x => (x.side === "designer" ? "designer " : "builder ") + _gcTxt(x.label)).join(", ")} and Homestead electrical</div>
+    </div>
+  );
+}
+function GCPartnerMark({ x, logo }) {
+  const [bad, setBad] = useState(false);
+  if (logo && !bad) return <img src={logo} alt={_gcTxt(x.label)} onError={() => setBad(true)} style={{ height:34, width:"auto", maxWidth:120, objectFit:"contain" }}/>;
+  return <span style={{ fontSize:15, fontWeight:800, color:"#fff" }}>{_gcTxt(x.label)}</span>;
+}
+// "Shared with CopperHAUS (designer)" for a job card.
+const _gcPartnerLine = (partners) => {
+  const ps = Array.isArray(partners) ? partners : [];
+  return ps.length ? "Shared with " + ps.map(p => _gcTxt(p.label) + " (" + (p.side === "designer" ? "designer" : "builder") + ")").join(" and ") : "";
+};
+// Every file on a job in one list: our live plans, Homestead's plans (with the
+// date each went on the job), and what each side sent. Tap any of them → the
+// full-screen viewer.
+function GCSharedFiles({ P, j, link, shared, livePlans, onView }) {
+  const sh = _gcSharedFor(shared, j.id);
+  const planDates = (shared && shared.planDates) || {};
+  const hidden = new Set(Array.isArray(j.hiddenPlanShares) ? j.hiddenPlanShares : []);
+  const lp = (Array.isArray(livePlans) ? livePlans : []).filter(p => p && p.id && !hidden.has(p.id));
+  const plans = (Array.isArray(j.plans) ? j.plans : []).filter(p => p && p.kind === "file" && p.url);
+  const rows = [];
+  plans.forEach((p, i) => {
+    const at = p.at || planDates[p.url] || "";
+    rows.push({ key: "h" + i, name: _gcTxt(p.label) || "Plan", url: p.url, side: "homestead", at,
+      meta: at ? "Added " + _gcFullDate(at) : "From Homestead", hot: !!at });
+  });
+  (sh.files || []).forEach(f => rows.push({ key: "f" + f.id, name: _gcTxt(f.name), url: f.url, side: f.from, at: f.at,
+    meta: (f.mine ? "From you" : "From " + _gcTxt(f.fromName)) + (f.by && !f.mine ? " · " + _gcTxt(f.by) : "") + (f.at ? " · " + _gcFullDate(f.at) : "") + (f.size ? " · " + _gcFmtSize(f.size) : "") }));
+  rows.sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
+  return (
+    <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+      {lp.map(p => (
+        <div key={"lp" + p.id} style={{ border:"2px solid " + C.accent, borderRadius:14, padding:"12px 14px", display:"flex", gap:12, alignItems:"center", flexWrap:"wrap", background:P.card }}>
+          <div style={{ flex:"1 1 200px", minWidth:0 }}>
+            <div style={{ fontSize:16, fontWeight:800, color:P.ink }}>Our live plan{lp.length > 1 ? " · " + _gcTxt(p.name) : ""}</div>
+            <div style={{ fontSize:13.5, color:P.dim }}>{p.ms ? "Updated " + _gcFullDate(p.ms) + " by our crew. " : ""}Notes you add stay on your own layer.</div>
+          </div>
+          <button onClick={() => onView({ kind: "live", name: "Live plan · " + _gcTxt(p.name), url: safeUrl(FIELDINK_VIEWER_BASE + p.id), meta: p.ms ? "Updated " + _gcFullDate(p.ms) : "" })}
+            style={{ ..._gcPrimaryBtn(P), background:C.accent, fontSize:15, padding:"11px 16px", minHeight:44 }}>Open live plan</button>
+        </div>
+      ))}
+      {rows.length ? (
+        <div style={{ background:P.card, border:"1px solid " + P.line, borderRadius:12, padding:"2px 14px" }}>
+          {rows.map((r, i) => (
+            <button key={r.key} onClick={() => onView({ kind: "file", name: r.name, url: r.url, meta: r.meta })} aria-label={"Open " + r.name}
+              style={{ width:"100%", textAlign:"left", background:"none", border:0, borderTop: i ? "1px solid " + P.line : 0, display:"flex", gap:10, alignItems:"center", padding:"11px 0", minHeight:44, color:P.ink, font:"inherit", cursor:"pointer" }}>
+              <div style={{ flex:"1 1 auto", minWidth:0 }}>
+                <div style={{ fontWeight:700, fontSize:14.5, overflowWrap:"anywhere" }}>{r.name}</div>
+                <div style={{ fontSize:13, color: r.hot ? P.ink : P.muted, fontWeight: r.hot ? 700 : 400 }}>{r.meta}</div>
+              </div>
+              <GCSideBadge side={r.side}/>
+              <span aria-hidden="true" style={{ flex:"none", color:C.accent, fontSize:20, fontWeight:800 }}>›</span>
+            </button>
+          ))}
+        </div>
+      ) : <div style={{ fontSize:13.5, color:P.dim }}>No files on this job yet.</div>}
+      {sh.partners && sh.partners.length ? (
+        <div style={{ fontSize:13, color:P.muted }}>Anything you send here, {sh.partners.map(p => _gcTxt(p.label)).join(" and ")} and Homestead see right away. No need to send it to them.</div>
+      ) : null}
+    </div>
+  );
+}
+// Full screen, in the portal: pinch or +/− to zoom, Download, X (or Back /
+// Escape) to close. PDFs page by page with pdf.js; pictures as they are; the
+// live plan in a frame; anything else gets Download.
+const _GC_IMG_RE = /\.(jpe?g|png|gif|webp|bmp|avif)$/i;
+const _gcExtOf = (name, url) => { const n = String(name || ""); const m = /\.([a-z0-9]{2,5})$/i.exec(n); if (m) return m[1].toLowerCase(); try { const u = decodeURIComponent(String(url || "").split("?")[0]); const m2 = /\.([a-z0-9]{2,5})$/i.exec(u); return m2 ? m2[1].toLowerCase() : ""; } catch (e) { return ""; } };
+function GCFileViewer({ item, onClose }) {
+  const [zoom, setZoom] = useState(1);
+  const [failed, setFailed] = useState(false);
+  const boxRef = useRef(null);
+  const pinch = useRef(null);
+  const closeRef = useRef(onClose); closeRef.current = onClose;
+  // Back and Escape close the viewer first, never the job under it. Our own
+  // history entry; a capture listener swallows the event before the job's.
+  useEffect(() => {
+    let mine = true;
+    try { window.history.pushState({ gcView: 1 }, ""); } catch (e) { mine = false; }
+    const onPop = (e) => { e.stopImmediatePropagation(); mine = false; closeRef.current(); };
+    const onKey = (e) => { if (e.key === "Escape") { e.stopImmediatePropagation(); closeRef.current(); } };
+    window.addEventListener("popstate", onPop, true);
+    window.addEventListener("keydown", onKey, true);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      document.body.style.overflow = prevOverflow;
+      if (mine) {
+        // closed with X: take our entry back out, swallowing that popstate too
+        const swallow = (e) => { e.stopImmediatePropagation(); window.removeEventListener("popstate", swallow, true); };
+        window.removeEventListener("popstate", onPop, true);
+        window.addEventListener("popstate", swallow, true);
+        try { window.history.back(); } catch (e) { window.removeEventListener("popstate", swallow, true); }
+        setTimeout(() => window.removeEventListener("popstate", swallow, true), 1500);
+      } else window.removeEventListener("popstate", onPop, true);
+    };
+  }, []);
+  const it = item || {};
+  const ext = _gcExtOf(it.name, it.url);
+  const kind = it.kind === "live" ? "live" : ext === "pdf" ? "pdf" : (_GC_IMG_RE.test("." + ext) || ext === "heic") ? "img" : "other";
+  // Two-finger pinch zooms the page around the fingers; one finger scrolls.
+  const setZoomAt = (z, cx, cy) => {
+    const el = boxRef.current; const nz = Math.max(1, Math.min(5, z));
+    if (!el) { setZoom(nz); return; }
+    const r = el.getBoundingClientRect();
+    const px = (cx == null ? r.width / 2 : cx - r.left), py = (cy == null ? r.height / 2 : cy - r.top);
+    const fx = (el.scrollLeft + px) / Math.max(1, el.scrollWidth), fy = (el.scrollTop + py) / Math.max(1, el.scrollHeight);
+    setZoom(nz);
+    requestAnimationFrame(() => { el.scrollLeft = fx * el.scrollWidth - px; el.scrollTop = fy * el.scrollHeight - py; });
+  };
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const onTS = (e) => { if (e.touches.length === 2) pinch.current = { d: dist(e.touches), z: zoom }; };
+  const onTM = (e) => {
+    if (e.touches.length !== 2 || !pinch.current) return;
+    const z = pinch.current.z * dist(e.touches) / Math.max(1, pinch.current.d);
+    setZoomAt(z, (e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2);
+  };
+  const onTE = (e) => { if (e.touches.length < 2) pinch.current = null; };
+  const iconBtn = { width:44, height:44, borderRadius:10, border:0, background:"#1F3A63", color:"#fff", fontSize:22, fontWeight:800, cursor:"pointer", fontFamily:"inherit" };
+  const url = safeUrl(it.url);
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label={_gcTxt(it.name)} style={{ position:"fixed", inset:0, zIndex:90, background:"#0B1A33", color:"#fff", display:"flex", flexDirection:"column", font:"14px/1.4 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif" }}>
+      <div style={{ display:"flex", alignItems:"center", gap:8, padding:"10px 12px", paddingTop:"max(10px, env(safe-area-inset-top))", background:"#0E2240", flexWrap:"wrap" }}>
+        <div style={{ flex:"1 1 180px", minWidth:0 }}>
+          <div style={{ fontWeight:800, fontSize:15, overflowWrap:"anywhere" }}>{_gcTxt(it.name)}</div>
+          {it.meta ? <div style={{ fontSize:13, color:"#B9C7E0", fontWeight:700 }}>{_gcTxt(it.meta)}</div> : null}
+        </div>
+        {kind !== "live" && kind !== "other" ? (<Fragment>
+          <button onClick={() => setZoomAt(zoom / 1.5)} aria-label="Zoom out" style={iconBtn}>−</button>
+          <button onClick={() => setZoomAt(zoom * 1.5)} aria-label="Zoom in" style={iconBtn}>+</button>
+        </Fragment>) : null}
+        {kind === "live"
+          ? (url ? <a href={url} target="_blank" rel="noopener noreferrer" style={{ height:44, borderRadius:10, background:"#1F3A63", color:"#fff", fontSize:14, fontWeight:800, padding:"0 14px", display:"inline-flex", alignItems:"center", textDecoration:"none" }}>Open in a new tab</a> : null)
+          : (url ? <a href={url} download={_gcTxt(it.name)} target="_blank" rel="noopener noreferrer" style={{ height:44, borderRadius:10, background:C.accent, color:"#fff", fontSize:15, fontWeight:800, padding:"0 16px", display:"inline-flex", alignItems:"center", textDecoration:"none" }}>Download</a> : null)}
+        <button onClick={() => onClose()} aria-label="Close" style={{ width:44, height:44, borderRadius:22, border:0, background:"#fff", color:"#0E2240", fontSize:26, fontWeight:800, lineHeight:1, cursor:"pointer" }}>×</button>
+      </div>
+      {kind === "live" ? (
+        url ? <iframe title={_gcTxt(it.name)} src={url} allow="clipboard-write; fullscreen" style={{ flex:"1 1 auto", border:0, width:"100%", background:"#fff" }}/> : null
+      ) : (
+        <div ref={boxRef} onTouchStart={onTS} onTouchMove={onTM} onTouchEnd={onTE} onTouchCancel={onTE}
+          style={{ flex:"1 1 auto", overflow:"auto", WebkitOverflowScrolling:"touch", touchAction:"pan-x pan-y", padding:"12px 0" }}>
+          <div style={{ width: (zoom * 100) + "%", minWidth:"100%", margin:"0 auto" }}>
+            {failed || kind === "other" ? (
+              <div style={{ textAlign:"center", padding:"60px 20px", color:"#D5DEEE" }}>
+                <div style={{ fontSize:17, fontWeight:800, color:"#fff" }}>{failed ? "This file didn't open here." : "This kind of file opens in its own app."}</div>
+                <div style={{ fontSize:14.5, marginTop:6 }}>Tap Download to open it.</div>
+              </div>
+            ) : kind === "img" ? (
+              <img src={url} alt={_gcTxt(it.name)} onError={() => setFailed(true)} style={{ display:"block", width:"calc(100% - 24px)", margin:"0 12px", height:"auto", background:"#fff", borderRadius:4 }}/>
+            ) : <GCPdfPages url={url} zoom={zoom} onFail={() => setFailed(true)}/>}
+          </div>
+        </div>
+      )}
+      {kind !== "live" ? <div style={{ padding:"8px 14px", paddingBottom:"max(8px, env(safe-area-inset-bottom))", fontSize:13, color:"#B9C7E0", textAlign:"center", background:"#0E2240" }}>Pinch to zoom · tap × to go back</div> : null}
+    </div>, document.body);
+}
+function GCPdfPages({ url, zoom, onFail }) {
+  const [pages, setPages] = useState(null);   // [{n, w, h}]
+  const pdfRef = useRef(null);
+  useEffect(() => {
+    let dead = false;
+    (async () => {
+      try {
+        const pdf = await openPdf(url);
+        if (dead) { try { pdf.destroy(); } catch (e) {} return; }
+        pdfRef.current = pdf;
+        const n = Math.min(pdf.numPages || 0, 200);
+        const first = await pageSize(pdf, 1);
+        if (!dead) setPages(Array.from({ length: n }, (_, i) => ({ n: i + 1, w: first.w, h: first.h })));
+      } catch (e) { if (!dead) onFail(); }
+    })();
+    return () => { dead = true; const p = pdfRef.current; pdfRef.current = null; if (p) { try { p.destroy(); } catch (e) {} } };
+  }, [url]);
+  if (!pages) return <div style={{ textAlign:"center", padding:"60px 0", color:"#B9C7E0" }}>Opening…</div>;
+  return (
+    <div style={{ display:"flex", flexDirection:"column", gap:12, padding:"0 12px" }}>
+      {pages.map(p => <GCPdfPage key={p.n} pdfRef={pdfRef} n={p.n} w={p.w} h={p.h} zoom={zoom} total={pages.length}/>)}
+    </div>
+  );
+}
+// One page: drawn when it comes near the screen, drawn sharper after a zoom.
+function GCPdfPage({ pdfRef, n, w, h, zoom, total }) {
+  const [src, setSrc] = useState("");
+  const [near, setNear] = useState(n <= 2);
+  const [size, setSize] = useState({ w, h });
+  const elRef = useRef(null);
+  const drawnAt = useRef(0);
+  useEffect(() => {
+    const el = elRef.current; if (!el || near) return undefined;
+    if (typeof IntersectionObserver === "undefined") { setNear(true); return undefined; }
+    const io = new IntersectionObserver((es) => { if (es.some(e => e.isIntersecting)) { setNear(true); io.disconnect(); } }, { rootMargin: "800px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near]);
+  const zq = zoom <= 1 ? 1 : zoom <= 2.2 ? 2 : 3;   // redraw in a few steps, not on every pinch frame
+  useEffect(() => {
+    if (!near || !pdfRef.current) return undefined;
+    let dead = false;
+    const el = elRef.current;
+    const cssW = el ? el.getBoundingClientRect().width : 800;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const target = Math.round((cssW / Math.max(1, zoom)) * zq * dpr * 1.25);
+    if (drawnAt.current >= target) return undefined;
+    (async () => {
+      try {
+        const pdf = pdfRef.current;
+        if (n > 1) { const s = await pageSize(pdf, n); if (!dead) setSize(s); }
+        const u = await renderPage(pdf, n, target);
+        if (dead) { if (u) URL.revokeObjectURL(u); return; }
+        drawnAt.current = target;
+        setSrc(prev => { if (prev) URL.revokeObjectURL(prev); return u; });
+      } catch (e) {}
+    })();
+    return () => { dead = true; };
+  }, [near, zq, pdfRef, n]);
+  useEffect(() => () => { setSrc(prev => { if (prev) URL.revokeObjectURL(prev); return ""; }); }, []);
+  return (
+    <div ref={elRef} style={{ position:"relative", width:"100%", aspectRatio: size.w + " / " + size.h, background:"#fff", borderRadius:4, boxShadow:"0 8px 24px rgba(0,0,0,.35)" }}>
+      {src ? <img src={src} alt={"Page " + n} style={{ position:"absolute", inset:0, width:"100%", height:"100%", display:"block", borderRadius:4 }}/> :
+        <div style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", color:C.dim, fontSize:14 }}>Page {n} of {total}</div>}
+    </div>
+  );
+}
+// "Your team" (Koy 2026-12-09): each side adds its own people, who get the
+// portal emails and alerts right away. No office approval; Homestead sees who
+// added whom and can remove anyone. Someone added here can be taken off here;
+// people Homestead added stay until Homestead takes them off.
+function GCTeamSection({ P, link, token, byName, preview }) {
+  const contacts = (Array.isArray(link && link.contacts) ? link.contacts : []).filter(c => c && c.name);
+  const [adding, setAdding] = useState(false);
+  const [d, setD] = useState({ name:"", role:"", email:"", phone:"", by: byName || "" });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const [local, setLocal] = useState([]);   // preview only: shown, not saved
+  const [gone, setGone] = useState(() => new Set());
+  const canAdd = link && link.kind !== "super";
+  const add = async () => {
+    setErr(""); setMsg("");
+    if (!d.name.trim()) { setErr("Type their name."); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email.trim())) { setErr("Type a real email for them."); return; }
+    setBusy(true);
+    try {
+      await httpsCallable(functions, "gcPortalSubmit")({ token, type: "team", op: "add", by: d.by.trim(), person: { name: d.name.trim(), role: d.role.trim(), email: d.email.trim(), phone: d.phone.trim() } });
+      setMsg(d.name.trim() + " is on your team. They get the portal emails and alerts starting now, and Homestead sees who added them.");
+      setAdding(false); setD({ name:"", role:"", email:"", phone:"", by: d.by });
+    } catch (e) {
+      if (preview) {
+        setLocal(l => l.concat([{ id: "pv" + Date.now(), name: d.name.trim(), role: d.role.trim(), emailAddr: d.email.trim(), addedBy: { name: d.by.trim(), via: "portal", at: new Date().toISOString() } }]));
+        setMsg("Preview: " + d.name.trim() + " shows here, but nothing is saved until this update is live.");
+        setAdding(false); setD({ name:"", role:"", email:"", phone:"", by: d.by });
+      } else setErr(String((e && e.message) || "Couldn't add them. Check your connection and try again.").replace(/^.*?: /, ""));
+    }
+    setBusy(false);
+  };
+  const remove = async (c) => {
+    if (!window.confirm("Take " + c.name + " off your team? They stop getting portal emails.")) return;
+    setErr(""); setMsg("");
+    if (String(c.id).indexOf("pv") === 0) { setLocal(l => l.filter(x => x.id !== c.id)); return; }
+    try { await httpsCallable(functions, "gcPortalSubmit")({ token, type: "team", op: "remove", contactId: c.id }); setGone(s => { const n = new Set(s); n.add(String(c.id)); return n; }); setMsg(c.name + " is off your team."); }
+    catch (e) { setErr(String((e && e.message) || "Couldn't take them off.").replace(/^.*?: /, "")); }
+  };
+  const list = contacts.concat(local).filter(c => !gone.has(String(c.id)));
+  const initials = (n) => String(n || "").split(" ").filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("");
+  const field = (k, label, extra) => (
+    <label style={{ fontSize:13, fontWeight:700, color:P.muted, display:"block" }}>{label}
+      <input value={d[k]} onChange={e => setD({ ...d, [k]: e.target.value })} {...(extra || {})} style={{ ..._gcField(P), fontSize:16, marginTop:3 }}/></label>
+  );
+  return (
+    <div style={{ background:P.card, border:"1px solid " + P.line, borderRadius:12, padding:"14px 16px", marginTop:16 }}>
+      <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap" }}>
+        <div style={{ flex:1, fontSize:17, fontWeight:800, color:P.ink }}>Your team</div>
+        {canAdd && !adding ? <button onClick={() => { setAdding(true); setMsg(""); setErr(""); }} style={{ ..._gcPrimaryBtn(P), background:C.accent, minHeight:44, padding:"10px 16px", fontSize:14 }}>+ Add a person</button> : null}
+      </div>
+      <div style={{ fontSize:13.5, color:P.dim, margin:"2px 0 6px" }}>Everyone here gets the portal emails and alerts for your jobs with us. Homestead sees who you add.</div>
+      {list.map(c => (
+        <div key={c.id || c.name} style={{ display:"flex", gap:12, alignItems:"center", padding:"10px 0", borderTop:"1px solid " + P.line }}>
+          <span style={{ flex:"none", width:36, height:36, borderRadius:18, background:C.steelBg, color:C.accent, fontWeight:800, display:"flex", alignItems:"center", justifyContent:"center" }}>{initials(c.name)}</span>
+          <div style={{ flex:"1 1 auto", minWidth:0 }}>
+            <div style={{ fontWeight:700, color:P.ink }}>{_gcTxt(c.name)}{c.role ? <span style={{ color:P.muted, fontWeight:600 }}> · {_gcTxt(c.role)}</span> : null}</div>
+            <div style={{ fontSize:13, color:P.muted }}>{c.email === false ? "No emails" : "Daily email + instant alerts"} · added by {c.addedBy && c.addedBy.via === "portal" ? (_gcTxt(c.addedBy.name) || "your team") : "Homestead"}</div>
+          </div>
+          {canAdd && c.addedBy && c.addedBy.via === "portal" ? <button onClick={() => remove(c)} style={{ ..._gcMiniBtn(P), minHeight:40 }}>Remove</button> : null}
+        </div>
+      ))}
+      {adding ? (
+        <div style={{ background:C.steelBg, borderRadius:12, padding:14, marginTop:8, display:"flex", flexDirection:"column", gap:10 }}>
+          <div style={{ fontWeight:800, color:P.ink }}>Add someone from your team</div>
+          <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit, minmax(180px, 1fr))", gap:10 }}>
+            {field("name", "Name", { autoComplete: "off" })}
+            {field("role", "Role (optional)", { placeholder: "Site super, PM, designer…" })}
+            {field("email", "Email", { type: "email", inputMode: "email", autoComplete: "off" })}
+            {field("phone", "Cell (optional)", { type: "tel", inputMode: "tel", autoComplete: "off" })}
+            {field("by", "Your name (so we know who added them)", { autoComplete: "name" })}
+          </div>
+          {err ? <div style={{ fontSize:13.5, color:P.urgent, fontWeight:700 }}>{err}</div> : null}
+          <div style={{ display:"flex", gap:10, flexWrap:"wrap" }}>
+            <button disabled={busy} onClick={add} style={{ ..._gcPrimaryBtn(P), background:C.accent, minHeight:44, padding:"11px 18px", fontSize:15, opacity: busy ? .6 : 1 }}>{busy ? "Adding…" : "Add to team"}</button>
+            <button onClick={() => { setAdding(false); setErr(""); }} style={{ background:"none", border:0, color:C.accent, fontSize:15, fontWeight:700, padding:"8px 4px", minHeight:44, cursor:"pointer", fontFamily:"inherit" }}>Cancel</button>
+          </div>
+        </div>
+      ) : null}
+      {msg ? <div style={{ background:C.steelBg, color:"#0E2240", borderRadius:10, padding:"10px 12px", fontWeight:700, fontSize:13.5, marginTop:8 }}>{msg}</div> : null}
+      {!adding && err ? <div style={{ fontSize:13.5, color:P.urgent, fontWeight:700, marginTop:8 }}>{err}</div> : null}
+    </div>
+  );
+}
+function GCQuickLinks({ P, links, onView }){
   if (!links || !links.length) return null;
   return (
     <div style={{display:"flex",gap:6,flexWrap:"wrap"}} onClick={e=>e.stopPropagation()}>
-      {links.map(l => (
+      {links.map(l => (l.live && onView) ? (   // v771: the live plan opens full screen inside the portal
+        <button key={l.key} onClick={() => onView({ kind: "live", name: "Live plan · " + (l.name || ""), url: l.url, meta: l.ms ? "Updated " + _gcFullDate(l.ms) : "" })}
+          style={{fontSize:13,fontWeight:700,borderRadius:8,padding:"6px 10px",minHeight:32,boxSizing:"border-box",display:"inline-flex",alignItems:"center",cursor:"pointer",fontFamily:"inherit",
+            background:P.accent+"14",border:"1px solid "+P.accent+"55",color:P.accent}}>{l.label}</button>
+      ) : (
         <a key={l.key} href={l.url} target="_blank" rel="noopener noreferrer"
           style={{fontSize:13,fontWeight:700,borderRadius:8,padding:"6px 10px",minHeight:32,boxSizing:"border-box",display:"inline-flex",alignItems:"center",
             background:P.accent+"14",border:"1px solid "+P.accent+"55",color:P.accent,textDecoration:"none"}}>{l.label} ↗</a>
@@ -81315,6 +81742,15 @@ const GC_HOW_STEPS = [
     "Open a job, then Inspections. Pick Rough (4-way) or Final.",
     "Inspection date: pick the day and send it. Passed or Failed: tell us how it went.",
     "Failed: type one failed item per line and add the inspector's report as a photo or PDF.",
+  ]},
+  { t:"Plans and files", img:null, s:[
+    "Open a job, then Plans and files: our live plan, our plans with the date each was added, and every file sent on the job, yours included.",
+    "Tap any file and it opens right here. Pinch to zoom, Download to keep a copy, × to go back.",
+    "When your designer is on the same job, their files show here too, and yours show on their portal. Send a file once.",
+  ]},
+  { t:"Your team", img:null, s:[
+    "At the bottom of the front page. Tap + Add a person, type their name and email, and they get our emails and alerts right away.",
+    "We see who you add. You can take off anyone you added; for anyone else, call us.",
   ]},
 ];
 
@@ -82079,7 +82515,7 @@ function GCInspectionBox({ P, j, link, onSubmit }) {
   );
 }
 
-function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
+function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shared, refreshShared, onView }) {
   const j = job;
   const token = link && link.token;
   // v410: which sections are open — remembered per device + job so a super who
@@ -82109,8 +82545,11 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
   // catches, but we also guard the token here.
   const gcSubmit = (payload) => {
     if (!token) return Promise.reject(new Error("no token"));
-    return httpsCallable(functions, "gcPortalSubmit")({ token, jobId: j.id, by: who, ...payload });
+    const pr = httpsCallable(functions, "gcPortalSubmit")({ token, jobId: j.id, by: who, ...payload });
+    if (payload && payload.type === "upload" && refreshShared) pr.then(() => setTimeout(refreshShared, 1500)).catch(() => {});   // v771: their file shows in the list
+    return pr;
   };
+  const shJ = _gcSharedFor(shared, j.id);   // v771: who else is on this job
   // v410: every section is a collapsible with its numbers in the header
   const sec = (key, title, kids, o) => { const opts = o || {}; return (
     <GCSection key={key} id={"gcsec-"+key} P={P} title={title} count={opts.count} hot={opts.hot} tone={opts.tone}
@@ -82157,6 +82596,9 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
             borderRadius:8,fontSize:14,fontWeight:700,padding:"4px 11px",cursor:"pointer",fontFamily:"inherit"}}>✕ Close</button>
         </div>
 
+        {/* v771: Homestead × builder × designer on a shared job */}
+        <GCSharedHeader P={P} link={link} partners={shJ.partners}/>
+
         {/* bars + status pills at the top, like the mockup's approved modal */}
         {!j.quickJob ? (
           <div style={{display:"flex",flexDirection:"column",gap:7}}>
@@ -82169,7 +82611,7 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
             {pl.map((p,i)=><span key={"p"+i} style={{fontSize:13,fontWeight:600,borderRadius:8,padding:"4px 10px",border:"1px solid "+P.line,color:P.dim,background:P.card}}>{p}</span>)}
           </div>
         ) : null; })()}
-        <GCQuickLinks P={P} links={_gcQuickLinks(j, livePlans, link)}/>
+        <GCQuickLinks P={P} links={_gcQuickLinks(j, livePlans, link).filter(l => !l.live)}/>
         {j.foreman && j.foreman.name ? (
           <div style={{fontSize:13.5,color:P.dim}}>
             Our foreman on this job: <b style={{color:P.ink}}>{_gcTxt(j.foreman.name)}</b>
@@ -82397,43 +82839,35 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose }) {
           ), { count: done+" done"+(approved?" · "+approved+" approved":""), hot: awaiting ? "· "+awaiting+" waiting on your OK" : "", tone: "act" });
         })()}
 
-        {/* documents: plans (folder link + uploaded plan PDFs — v405, projected
-            from the job's Plans & Links tab) + matterport links (real hrefs).
-            A mirror written before v405 has no `plans` key → guard. */}
+        {/* v771 (Koy 2026-12-09): one list of everything on the job, open by
+            default: our live plan, Homestead's plans with the date each went on
+            the job, and every side's files (yours listed back too). Tap any of
+            them and it opens full screen here. Plans folder and Matterport stay
+            as links (a folder and a 3D tour aren't files). */}
         {(()=>{
           const plans = Array.isArray(j.plans) ? j.plans : [];
+          const folder = plans.find(p => p && p.kind === "link" && p.url);
           const mp = (j.matterport && j.matterport.links) || [];
-          // Live FieldInk plans: v741 — only the job's GC contractor link (kind
-          // 'contractor', role 'gc'; the crew link is never shown to a GC),
-          // opened bare: the contractor link asks for name + email once per
-          // phone and gives them their own layer. Hidden shares (office "hide"
-          // on the job) are filtered by the mirror's list.
           const hiddenSet = new Set(Array.isArray(j.hiddenPlanShares) ? j.hiddenPlanShares : []);
-          const lp = (Array.isArray(livePlans) ? livePlans : []).filter(p => p && p.id && !hiddenSet.has(p.id));
-          const ago = (ms) => { if (!ms) return ""; const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); if (m < 2) return "just updated"; if (m < 60) return m + "m ago"; const h = Math.round(m / 60); if (h < 24) return h + "h ago"; const d = Math.round(h / 24); return d < 30 ? d + "d ago" : Math.round(d / 30) + "mo ago"; };
-          return sec("docs", "Live plan links and documents", (
+          const lpN = (Array.isArray(livePlans) ? livePlans : []).filter(p => p && p.id && !hiddenSet.has(p.id)).length;
+          const n = lpN + plans.filter(p => p && p.kind === "file").length + (shJ.files || []).length;
+          return sec("docs", "Plans and files", (
           <Fragment>
-            {lp.map((p)=>(
-              <div key={"lp"+p.id} style={{marginBottom:6}}>
-                <a href={safeUrl(FIELDINK_VIEWER_BASE + p.id)} target="_blank" rel="noopener noreferrer" style={{color:P.accent,fontWeight:700,fontSize:13.5,textDecoration:"none"}}>Live plan — {_gcTxt(p.name)} ↗</a>
-                <span style={{fontSize:13,color:P.muted}}> (mark up the plan here{p.ms ? " · " + (ago(p.ms) === "just updated" ? "just updated" : "updated " + ago(p.ms)) : ""})</span>
+            <GCSharedFiles P={P} j={j} link={link} shared={shared} livePlans={livePlans} onView={onView}/>
+            {folder ? (
+              <div style={{marginTop:10}}>
+                <a href={safeUrl(folder.url)} target="_blank" rel="noopener noreferrer" style={{color:P.accent,fontWeight:700,fontSize:13.5,textDecoration:"none"}}>Plans folder ↗</a>
+                <span style={{fontSize:13,color:P.muted}}> (the shared plans folder for this job)</span>
               </div>
-            ))}
-            {plans.map((p,i)=>(
-              <div key={"pl"+i} style={{marginBottom:6}}>
-                <a href={safeUrl(p.url)} target="_blank" rel="noopener noreferrer" style={{color:P.accent,fontWeight:700,fontSize:13.5,textDecoration:"none"}}>{p.kind==="link" ? "Plans folder" : "Plans — "+_gcTxt(p.label)} ↗</a>
-                <span style={{fontSize:13,color:P.muted}}>{p.kind==="link" ? " (the shared plans folder for this job)" : ""}</span>
-              </div>
-            ))}
+            ) : null}
             {mp.map((m,i)=>(
-              <div key={"mp"+i} style={{marginBottom:6}}>
+              <div key={"mp"+i} style={{marginTop:6}}>
                 <a href={safeUrl(m.url)} target="_blank" rel="noopener noreferrer" style={{color:P.accent,fontWeight:700,fontSize:13.5,textDecoration:"none"}}>3D walkthrough — {m.label} ↗</a>
                 <span style={{fontSize:13,color:P.muted}}> (a 3D as-built of your walls)</span>
               </div>
             ))}
-            {!lp.length && !plans.length && !mp.length ? line("Plans, cut sheets, and the 3D Matterport walkthrough appear here as they're added.") : null}
           </Fragment>
-        ), { count: String(lp.length + plans.length + mp.length) }); })()}
+        ), { count: String(n), open: true }); })()}
 
         {/* v737: what came of their messages and added items — "Sent, we'll
             confirm" until the crew or office answers, then their reply. */}

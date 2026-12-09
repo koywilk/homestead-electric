@@ -185,11 +185,11 @@ t("matterport keeps https links only", v.matterport.links.length === 1 && v.matt
 t("matterport label", v.matterport.links[0].label === "Rough as-built");
 t("plans: folder link first, then https files only", v.plans.length === 2 && v.plans[0].kind === "link" && v.plans[0].url.endsWith("PLANFOLDER") && v.plans[1].kind === "file", JSON.stringify(v.plans));
 t("plans: file name stripped of tags", v.plans[1].label === "Cowdrey lighting schedule.pdf", v.plans[1].label);
-t("plans: only label/kind/url cross", Object.keys(v.plans[1]).sort().join(",") === "kind,label,url");
+t("plans: only label/kind/url/at cross (v771 at)", Object.keys(v.plans[1]).sort().join(",") === "at,kind,label,url");
 t("plans: empty when the job has none", projectJobForPortal("x", { ...FIXTURE, planLink: "", planFiles: [] }).plans.length === 0);
 t("plans: http folder link dropped, missing fields safe", plansView({ planLink: "http://drive.google.com/x" }).length === 0 && plansView({}).length === 0);
 t("projection shape is stamped: PROJECTION_VERSION must be bumped when the top-level keys change",
-  PROJECTION_VERSION === 10 && Object.keys(v).sort().join(",") === "address,asks,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
+  PROJECTION_VERSION === 11 && Object.keys(v).sort().join(",") === "address,asks,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
   "keys=" + Object.keys(v).sort().join(",") + " version=" + PROJECTION_VERSION);
 t("hiddenPlanShares: string ids only, capped", (() => { const r = projectJobForPortal("x", { ...FIXTURE, hiddenPlanShares: ["s1", 7, null, "s2"] }).hiddenPlanShares; return r.length === 2 && r[0] === "s1" && projectJobForPortal("x", FIXTURE).hiddenPlanShares.length === 0; })());
 console.log("punch lists (v407):");
@@ -660,6 +660,47 @@ console.log("design-team portals (v757):");
   t("designerNamesOf: label + contacts, deduped", GP.designerNamesOf([{ label: "CopperHAUS", gc: "CopperHAUS", contacts: [{ name: "Avery Lane" }, { name: "" }] }]).join("|") === "CopperHAUS|Avery Lane");
   t("questionIsForDesigner: first name matches", GP.questionIsForDesigner("Avery", ["Avery Lane"]) && !GP.questionIsForDesigner("Keegan", ["Avery Lane"]) && !GP.questionIsForDesigner("", null));
   t("portalShortName: design team", portalShortName({ label: "CopperHAUS" }) === "Homestead × CopperHAUS", portalShortName({ label: "CopperHAUS" }));
+}
+
+// ---- v771: shared builder + designer jobs, plan dates, Your team ----
+{
+  const GP = require("../functions/gcPortal.js");
+  const pv = GP.plansView({ planFiles: [
+    { id: "a", name: "Set A.pdf", url: "https://x/a", uploadedAt: "2026-12-09T15:00:00.000Z" },
+    { id: "b", name: "Set B.pdf", url: "https://x/b", portalHidden: true, uploadedAt: "2026-12-01T00:00:00Z" },
+    { id: "c", name: "Old.pdf", url: "https://x/c" },
+    { id: "d", name: "Bad date.pdf", url: "https://x/d", uploadedAt: "<script>" },
+  ] });
+  t("plan date: at carries the day it went on the job", pv[0].at === "2026-12-09T15:00:00.000Z", JSON.stringify(pv[0]));
+  t("plan hide: a file the office hid never crosses", pv.every((p) => p.label !== "Set B.pdf") && pv.length === 3);
+  t("plan date: none recorded → empty, junk → empty", pv[1].at === "" && pv[2].at === "");
+  const B = { gcKey: "robison", label: "Robison Build Co", portalId: "pB", token: "SECRET_B", createdAt: "2026-12-01", contacts: [{ name: "x", emailAddr: "x@y.co" }], logoUrl: "https://ok.example/logo.png", accentColor: "#123456" };
+  const D = { gcKey: "design:copperhaus", audience: "designer", label: "CopperHAUS", portalId: "pD", token: "SECRET_D", createdAt: "2026-12-08", jobIdsInclude: ["j1"] };
+  const D2 = { ...D, gcKey: "design:other", label: "Other", jobIdsInclude: ["j2"] };
+  const pvw = GP.partnerView(D);
+  t("partnerView: label, side, logo only — never the token or contacts", pvw.side === "designer" && pvw.label === "CopperHAUS" && JSON.stringify(pvw).indexOf("SECRET") === -1 && !("contacts" in pvw), JSON.stringify(pvw));
+  t("partnerView: a bad logo URL is dropped", GP.partnerView({ ...B, logoUrl: "javascript:x" }).logoUrl === "");
+  t("partners for a builder: the design team that holds the job", GP.partnerLinksFor("j1", {}, B, [B, D, D2], "").map((l) => l.gcKey).join(",") === "design:copperhaus");
+  t("partners: a design team not on the job is left out", GP.partnerLinksFor("j3", {}, B, [B, D, D2], "").length === 0);
+  t("partners: a revoked or super link never counts", GP.partnerLinksFor("j1", {}, B, [{ ...D, revoked: true }, { ...D, kind: "super" }], "").length === 0);
+  t("partners for a design team: the builder whose job it is", GP.partnerLinksFor("j1", { gc: "Robison" }, D, [B, D], "").map((l) => l.gcKey).join(",") === "robison");
+  t("partners: an excluded job drops the builder", GP.partnerLinksFor("j1", { gc: "Robison" }, D, [{ ...B, jobIdsExclude: ["j1"] }], "").length === 0);
+  t("partners: same side is never a partner", GP.partnerLinksFor("j1", { gc: "Robison" }, B, [B, { ...B, gcKey: "other", jobIdsInclude: ["j1"] }], "").length === 0);
+  const U = (id, gcKey, at, extra) => ({ id, type: "upload", gcKey, createdAt: at, by: "Sam", attachments: [{ name: id + ".pdf", url: GP.GC_UPLOAD_URL_PREFIX + "p%2F" + id, size: 10 }], ...(extra || {}) });
+  const reqs = [U("mine1", "robison", "2026-12-09T10:00:00Z"), U("dz1", "design:copperhaus", "2026-12-09T12:00:00Z"), U("stranger", "design:other", "2026-12-09T13:00:00Z"),
+    U("gone", "design:copperhaus", "2026-12-09T14:00:00Z", { deleted: true }), { id: "msg", type: "thread", gcKey: "robison", attachments: [] },
+    U("evil", "design:copperhaus", "2026-12-09T15:00:00Z", { attachments: [{ name: "x", url: "https://evil.example/x" }] })];
+  const fv = GP.sharedFilesView(reqs, B, [D]);
+  t("files: mine + the partner's, newest first", fv.map((f) => f.id).join(",") === "dz1_0,mine1_0", fv.map((f) => f.id).join(","));
+  t("files: labeled by who sent them", fv[0].from === "designer" && fv[0].fromName === "CopperHAUS" && !fv[0].mine && fv[1].from === "builder" && fv[1].mine);
+  t("files: a stranger's, a deleted one, a message and a foreign URL never show", !fv.some((f) => /stranger|gone|msg|evil/.test(f.id)));
+  t("files: no partner → only mine", GP.sharedFilesView(reqs, B, []).map((f) => f.id).join(",") === "mine1_0");
+  t("files: the design team sees the builder's", GP.sharedFilesView(reqs, D, [B]).map((f) => f.from).join(",") === "designer,builder");
+  const ta = GP.teamAddContact({ name: " Sam <b>Ortega</b> ", email: "SAM@Example.com", role: "Site super", phone: "801-555-0142" }, "Mark", "2026-12-09T21:00:00Z", "c_abc123");
+  t("team add: clean contact with email on and who added them", ta.contact && ta.contact.name === "Sam Ortega" && ta.contact.emailAddr === "sam@example.com" && ta.contact.email === true && ta.contact.addedBy.via === "portal" && ta.contact.addedBy.name === "Mark" && ta.contact.id === "c_abc123", JSON.stringify(ta));
+  t("team add: needs a name and a real email", !!GP.teamAddContact({ name: "", email: "a@b.co" }).error && !!GP.teamAddContact({ name: "A", email: "nope" }).error);
+  t("team remove: only people added on the portal", GP.portalCanRemoveContact(ta.contact) && !GP.portalCanRemoveContact({ name: "Office add" }));
+  t("cleanAddedBy: only portal adds keep it", GP.cleanAddedBy({ via: "portal", name: "M", at: "x" }).via === "portal" && GP.cleanAddedBy({ via: "office" }) === null && GP.cleanAddedBy(null) === null);
 }
 
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");

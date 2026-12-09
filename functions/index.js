@@ -7072,6 +7072,7 @@ function normalizeGcContacts(arr) {
       phone: clip(c && c.phone, 30),
       email: !(c && c.email === false),
       text: !(c && c.text === false),
+      ...(gcPortal.cleanAddedBy(c && c.addedBy) ? { addedBy: gcPortal.cleanAddedBy(c.addedBy) } : {}),   // v771: who added them on the portal
     };
   });
 }
@@ -7706,6 +7707,96 @@ exports.gcPortalUploadStart = functions.https.onCall(async (data) => {
   return { uploadUrl, url, path, name };
 });
 
+// v771 (Koy 2026-12-09, voice): shared builder + designer jobs. The portal asks
+// with its token; we answer, per job on its mirror, who the OTHER side is
+// (builder for a design team, design team for a builder: label + logo only)
+// and the files every side sent (gc_requests type "upload", from this company
+// or a partner that holds the job right now). The link through the job is the
+// mirrors' own membership: unlink a side (design team: take the job off its
+// link; builder: hide the job) and the job, and its partner files, drop off.
+// Also: the date a plan file went on the job when the job's Plans entry never
+// recorded one (Storage's own upload time), so every plan shows "Added <date>".
+// Read-only. Never returns a token, contact or anything else off a partner link.
+exports.gcPortalShared = functions.runWith({ timeoutSeconds: 60, memory: "512MB" }).https.onCall(async (data) => {
+  const token = String(data.token || "");
+  if (!token || token.length > 80) throw new functions.https.HttpsError("permission-denied", "invalid link");
+  const linkSnap = await db.collection("gc_links").doc(token).get();
+  if (!linkSnap.exists) throw new functions.https.HttpsError("permission-denied", "invalid link");
+  const link = linkSnap.data() || {};
+  if (link.revoked === true || !link.portalId) throw new functions.https.HttpsError("permission-denied", "link revoked");
+  const mine = { ...link, token };
+  const jobsSnap = await db.collection("gc_portal").doc(String(link.portalId)).collection("jobs").get();
+  const mirror = jobsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })).slice(0, 120);
+  const jobIds = mirror.map((j) => String(j.id));
+  const out = {};
+  jobIds.forEach((id) => { out[id] = { partners: [], files: [] }; });
+  const partnersBy = {};   // jobId -> [link]
+  const linkForKey = async (k) => {
+    const ls = await db.collection("gc_links").where("gcKey", "==", k).get();
+    return ls.docs.map((d) => d.data()).filter((l) => l && l.revoked !== true && l.kind !== "super")
+      .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")))[0] || null;
+  };
+  try {
+    if (gcPortal.sideOf(link) === "builder") {
+      // Design teams hold jobs only through their include lists.
+      const ds = await db.collection("gc_links").where("audience", "==", "designer").get();
+      const keys = [...new Set(ds.docs.map((d) => (d.data() || {}).gcKey).filter(Boolean))];
+      for (const k of keys) {
+        const m = await gcPortalGcMembership(k);   // eslint-disable-line no-await-in-loop
+        if (!m || !m.portalId) continue;
+        const first = await linkForKey(k);   // eslint-disable-line no-await-in-loop
+        if (!first) continue;
+        jobIds.forEach((id) => {
+          if (gcPortal.jobBelongsToLink(id, {}, m, "")) (partnersBy[id] = partnersBy[id] || []).push(first);
+        });
+      }
+    } else {
+      // A design team's jobs: the builder portals that hold each one.
+      const custMap = await gcLoadCustomerMap();
+      const refs = jobIds.slice(0, 60).map((id) => db.collection("jobs").doc(id));
+      const docs = refs.length ? await db.getAll(...refs) : [];
+      const firstByKey = {};
+      for (const d of docs) {
+        if (!d.exists) continue;
+        const job = (d.data() || {}).data || {};
+        const custId = custMap ? gcPortal.customerIdFor(job, custMap) : "";
+        const keys = (await gcPortalGcKeysForJob(d.id, job, custId)).filter((k) => k !== link.gcKey && !gcPortal.isDesignKey(k));   // eslint-disable-line no-await-in-loop
+        for (const k of keys) {
+          if (!(k in firstByKey)) firstByKey[k] = await linkForKey(k);   // eslint-disable-line no-await-in-loop
+          if (firstByKey[k]) (partnersBy[d.id] = partnersBy[d.id] || []).push(firstByKey[k]);
+        }
+      }
+    }
+  } catch (e) { functions.logger.warn("[gcShared] partners", e.message); }
+  // Files from every side on these jobs.
+  const reqsByJob = {};
+  try {
+    for (let i = 0; i < jobIds.length; i += 30) {
+      const chunk = jobIds.slice(i, i + 30);
+      const qs = await db.collection("gc_requests").where("jobId", "in", chunk).get();   // eslint-disable-line no-await-in-loop
+      qs.docs.forEach((d) => { const r = d.data() || {}; if (r.type === "upload") (reqsByJob[String(r.jobId)] = reqsByJob[String(r.jobId)] || []).push({ id: d.id, ...r }); });
+    }
+  } catch (e) { functions.logger.warn("[gcShared] files", e.message); }
+  jobIds.forEach((id) => {
+    const ps = partnersBy[id] || [];
+    out[id] = { partners: ps.map(gcPortal.partnerView), files: gcPortal.sharedFilesView(reqsByJob[id] || [], mine, ps) };
+  });
+  // Plan files with no recorded date: Storage's own upload time.
+  const planDates = {};
+  try {
+    const undated = [];
+    mirror.forEach((j) => (Array.isArray(j.plans) ? j.plans : []).forEach((p) => { if (p && p.kind === "file" && !p.at && p.url) undated.push(String(p.url)); }));
+    for (const url of [...new Set(undated)].slice(0, 40)) {
+      const m = /^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/([^/]+)\/o\/([^?]+)/.exec(url);
+      if (!m || m[1] !== GC_UPLOAD_BUCKET) continue;
+      let path = ""; try { path = decodeURIComponent(m[2]); } catch (e) { continue; }
+      if (!/^jobs\//.test(path)) continue;
+      try { const [meta] = await admin.storage().bucket(GC_UPLOAD_BUCKET).file(path).getMetadata(); if (meta && meta.timeCreated) planDates[url] = String(meta.timeCreated); } catch (e) { /* missing file: no date */ }   // eslint-disable-line no-await-in-loop
+    }
+  } catch (e) { functions.logger.warn("[gcShared] plan dates", e.message); }
+  return { jobs: out, planDates, at: new Date().toISOString() };
+});
+
 // v750 (Koy 2026-12-08: "i just want plans uploaded by GC in a folder called
 // 'GC uploads' or something, and then they can be sorted from there"): every
 // file a builder sends, PDFs included, goes into the job's Drive folder under
@@ -7872,6 +7963,50 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
     await linkSnap.ref.update({ ["supersByJob." + jobId]: supers, updatedAt: new Date().toISOString() });
     await gcPortalSyncSuperViews(link.gcKey); // v407: per-super links follow
     return { ok: true, applied: "assign" };
+  }
+  // v771 (Koy 2026-12-09, voice): "Your team" on the portal. Each side adds its
+  // own people (name, email, cell, role), who get the portal emails and alerts
+  // right away: no office approval. The office sees who added whom on the link
+  // card and can Remove anyone. A portal can take off only people added on the
+  // portal (open question 7, default picked: the office's own adds stay put).
+  if (type === "team") {
+    if (link.kind === "super") throw new functions.https.HttpsError("permission-denied", "a super link can't change the team");
+    const op = String(data.op || "");
+    const nowIso = new Date().toISOString();
+    if (op === "add") {
+      const made = gcPortal.teamAddContact(data.person, clip(data.by, 60), nowIso, gcPortal.makeContactId());
+      if (made.error) throw new functions.https.HttpsError("invalid-argument", made.error);
+      const c = made.contact;
+      const res = await db.runTransaction(async (t) => {
+        const fresh = await t.get(linkSnap.ref);
+        const cur = Array.isArray((fresh.data() || {}).contacts) ? fresh.data().contacts : [];
+        if (cur.some((x) => x && String(x.emailAddr || "").trim().toLowerCase() === c.emailAddr)) return { dup: true };
+        if (cur.length >= 20) return { full: true };
+        t.update(linkSnap.ref, { contacts: cur.concat([c]), updatedAt: nowIso });
+        return { ok: true };
+      });
+      if (res.dup) throw new functions.https.HttpsError("already-exists", c.emailAddr + " is already on your team.");
+      if (res.full) throw new functions.https.HttpsError("resource-exhausted", "Your team list is full (20 people). Call us to make room.");
+      let welcome = null;
+      try { welcome = await gcSendWelcomes({ ...link, token }, [c]); } catch (e) { functions.logger.warn("[gcTeam] welcome failed (non-fatal)", e.message); }
+      functions.logger.info("[gcTeam] added", { portal: link.portalId, by: c.addedBy.name, welcome: welcome && welcome.sent });
+      return { ok: true, added: { id: c.id, name: c.name }, welcomed: !!(welcome && welcome.sent) };
+    }
+    if (op === "remove") {
+      const cid = clip(data.contactId, 40);
+      const res = await db.runTransaction(async (t) => {
+        const fresh = await t.get(linkSnap.ref);
+        const cur = Array.isArray((fresh.data() || {}).contacts) ? fresh.data().contacts : [];
+        const hit = cur.find((x) => x && String(x.id) === cid);
+        if (!hit) return { gone: true };
+        if (!gcPortal.portalCanRemoveContact(hit)) return { office: true };
+        t.update(linkSnap.ref, { contacts: cur.filter((x) => !(x && String(x.id) === cid)), updatedAt: nowIso });
+        return { ok: true };
+      });
+      if (res.office) throw new functions.https.HttpsError("permission-denied", "Homestead added this person. Call us to take them off.");
+      return { ok: true, removed: !res.gone };
+    }
+    throw new functions.https.HttpsError("invalid-argument", "bad team op");
   }
   if (type === "contact") {
     // Phase 0 fix: this used to write link.contacts live, self-service, with

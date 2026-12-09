@@ -53,7 +53,8 @@ function stripHtml(s) {
 // hiddenPlanShares added (SW v406); v4 = punch lists added (SW v407);
 // v5 = completedAt added, changeOrders {count,done,approved,awaiting,open},
 // qc items lose fixedBy, updatedAt = the job envelope's real last save (v737).
-const PROJECTION_VERSION = 10;   // v10 (SW v757): design-team portals (audience "designer": slim view, their questions, asks "to: designer"); builder asks skip "to: designer".
+const PROJECTION_VERSION = 11;   // v11 (SW v771): plan files carry `at` (date added) and the office can hide one (portalHidden).
+// was: 10;   // v10 (SW v757): design-team portals (audience "designer": slim view, their questions, asks "to: designer"); builder asks skip "to: designer".
 // was: 9;   // v9 (SW v749): asks (what we asked the builder for). // v8 (SW v746): rough/finish inspectionTarget (the 4-way and final dates). // v7 (SW v740): added floors read their real name (punch.extras label), never the raw key. // v6 (SW v739): foreman {name, phone}
 
 const cap = (arr, n) => (Array.isArray(arr) ? arr.slice(0, n) : []);
@@ -657,13 +658,21 @@ function gcRequestCrewNames(job) {
 // {id,name,url,storagePath,type,size}; only name+url cross the wall).
 // https-only, names stripped, capped. Deliberately NOT included: lighting/panel
 // schedule links and FieldInk live-plan shares — explicit allowlist, add on purpose.
+// v771 (Koy 2026-12-09, voice: "show the exact date that the plan was put in
+// there. Easily visible. They can check that if they have more updated ones"):
+// each plan file carries `at` (the day it went on the job: planFiles[].uploadedAt,
+// a plain ISO date or "" when an older file never recorded one). A file the
+// office hid from the portals (planFiles[].portalHidden, the job's Plans list
+// Hide button) never crosses; Plans files still show by themselves otherwise.
+const ISO_RE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
 function plansView(job) {
   const out = [];
   const link = typeof job.planLink === "string" ? job.planLink.trim() : "";
   if (/^https:\/\//i.test(link)) out.push({ kind: "link", label: "Plans folder", url: link.slice(0, 500) });
   const files = Array.isArray(job.planFiles) ? job.planFiles : [];
-  cap(files.filter((f) => f && typeof f.url === "string" && /^https:\/\//i.test(f.url.trim())), 12)
-    .forEach((f) => out.push({ kind: "file", label: str(f.name, 80) || "Plan file", url: String(f.url).trim().slice(0, 700) }));
+  cap(files.filter((f) => f && f.portalHidden !== true && typeof f.url === "string" && /^https:\/\//i.test(f.url.trim())), 12)
+    .forEach((f) => out.push({ kind: "file", label: str(f.name, 80) || "Plan file", url: String(f.url).trim().slice(0, 700),
+      at: ISO_RE.test(String(f.uploadedAt || "")) ? String(f.uploadedAt).slice(0, 30) : "" }));
   return out;
 }
 
@@ -1045,7 +1054,113 @@ function designerNamesOf(links) {
   return [...new Set(out)].slice(0, 60);
 }
 
+// ── v771: shared builder + designer jobs ─────────────────────────────────────
+// Koy 2026-12-09 (voice): link through the JOB, not portal to portal. When a
+// builder and a design team are on the same job, each sees it on its own portal
+// with the other's uploads, labeled by who sent them, "so nobody has to send
+// anything twice". The office unlinks a side the usual way (design team: remove
+// the job from its link; builder: hide the job) and the job drops off that
+// portal, and with it the partner's files.
+const sideOf = (link) => (link && link.audience === "designer" ? "designer" : "builder");
+// A partner as the other portal sees it: who they are and their logo. NEVER the
+// token, contacts or anything else off the link.
+function partnerView(link) {
+  const L = link || {};
+  return {
+    side: sideOf(L),
+    label: str(L.label || L.gc, 60) || (sideOf(L) === "designer" ? "Design team" : "Builder"),
+    key: str(L.gcKey, 80),
+    logoUrl: cleanLogoUrl(L.logoUrl),
+    accent: /^#[0-9a-fA-F]{6}$/.test(String(L.accentColor || "")) ? String(L.accentColor) : "",
+  };
+}
+// The company links of the OTHER side that hold this job. `links` = every link
+// (any state); `mine` = the portal asking; `custId` = the job's Simpro customer
+// (builder membership); `job` may be null when only include lists can match
+// (a design team's jobs come only from jobIdsInclude). One per company key
+// (the oldest when a builder has duplicate links).
+function partnerLinksFor(jobId, job, mine, links, custId) {
+  const mySide = sideOf(mine);
+  const out = new Map();
+  (Array.isArray(links) ? links : [])
+    .filter((l) => l && l.revoked !== true && l.kind !== "super" && l.gcKey && sideOf(l) !== mySide)
+    .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")))
+    .forEach((l) => {
+      if (out.has(l.gcKey)) return;
+      if (jobBelongsToLink(String(jobId), job || {}, l, custId)) out.set(l.gcKey, l);
+    });
+  return [...out.values()];
+}
+// Files on a shared job, from the portals' own uploads (gc_requests type
+// "upload"). Only files from this company (mine) or from a partner that holds
+// the job right now. A request the office deleted never shows. Newest first,
+// one row per file, ≤80.
+const GC_UPLOAD_URL_PREFIX = "https://firebasestorage.googleapis.com/v0/b/homestead-electric.firebasestorage.app/o/gc_uploads%2F";
+function sharedFilesView(reqs, mine, partners) {
+  const myKey = String((mine && mine.gcKey) || "");
+  const byKey = {};
+  (Array.isArray(partners) ? partners : []).forEach((p) => { if (p && p.gcKey) byKey[p.gcKey] = p; });
+  const rows = [];
+  (Array.isArray(reqs) ? reqs : []).forEach((r) => {
+    if (!r || r.type !== "upload" || r.deleted === true || r.status === "deleted") return;
+    const k = String(r.gcKey || "");
+    const isMine = !!myKey && k === myKey;
+    const partner = byKey[k];
+    if (!isMine && !partner) return;
+    const from = isMine ? sideOf(mine) : sideOf(partner);
+    (Array.isArray(r.attachments) ? r.attachments : []).slice(0, 10).forEach((a, i) => {
+      const url = String((a && a.url) || "");
+      if (url.indexOf(GC_UPLOAD_URL_PREFIX) !== 0) return;
+      rows.push({
+        id: str(r.id, 60) + "_" + i,
+        name: str(a.name, 120) || "File",
+        url: url.slice(0, 700),
+        size: Math.max(0, Number(a.size) || 0),
+        at: str(r.createdAt, 30),
+        from,
+        fromName: isMine ? str(mine.label || mine.gc, 60) : partnerView(partner).label,
+        by: str(r.by, 60),
+        mine: isMine,
+      });
+    });
+  });
+  return rows.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 80);
+}
+// "Your team" (v771, Koy 2026-12-09: each side adds its own people, who get the
+// portal emails right away; no office approval; the office sees who added whom
+// and can Remove). A person added on the portal carries addedBy {name, via:
+// "portal", at}. → { contact } or { error }.
+const TEAM_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function teamAddContact(input, byName, nowIso, contactId) {
+  const d = input && typeof input === "object" ? input : {};
+  const name = str(d.name, 60);
+  const emailAddr = str(d.email, 120).toLowerCase();
+  if (!name) return { error: "Type their name." };
+  if (!TEAM_EMAIL_RE.test(emailAddr)) return { error: "Type a real email for them." };
+  return { contact: {
+    id: contactId,
+    name,
+    role: str(d.role, 40),
+    emailAddr,
+    phone: str(d.phone, 30),
+    email: true,
+    text: true,
+    addedBy: { name: str(byName, 60), via: "portal", at: String(nowIso || "").slice(0, 30) },
+  } };
+}
+// A person added on the portal can be taken off on the portal; anyone the
+// office added only the office removes (v771 default, Koy's open question 7).
+const portalCanRemoveContact = (c) => !!(c && c.addedBy && c.addedBy.via === "portal");
+// The office keeps addedBy through its own contact edits (normalizeGcContacts).
+function cleanAddedBy(a) {
+  if (!a || typeof a !== "object") return null;
+  const via = a.via === "portal" ? "portal" : "";
+  if (!via) return null;
+  return { name: str(a.name, 60), via, at: str(a.at, 30) };
+}
+
 module.exports = {
+  sideOf, partnerView, partnerLinksFor, sharedFilesView, teamAddContact, portalCanRemoveContact, cleanAddedBy, GC_UPLOAD_URL_PREFIX,   // v771
   designKeyOf, isDesignKey, designerNamesOf, questionIsForDesigner, DESIGN_KEY_PREFIX,   // v757
   PROJECTION_VERSION,
   gcKeyOf,
