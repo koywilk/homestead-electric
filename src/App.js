@@ -80321,6 +80321,7 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
     const dayKey = "designportal_hello_" + token;
     const today = new Date().toISOString().slice(0, 10);
     try { if (localStorage.getItem(dayKey) === today) return; } catch (e) {}
+    if (_gcPreviewAsDesigner()) return;
     httpsCallable(functions, "gcPortalSubmit")({ token, type: "hello", by: me.name, email: me.email, first: false })
       .then(() => { try { localStorage.setItem(dayKey, today); } catch (e) {} }).catch(() => {});
   }, [me, token]);
@@ -80358,7 +80359,7 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
       if (!name) { setGateErr("Type your name."); return; }
       if (!_DP_EMAIL_RE.test(email)) { setGateErr("Type your email."); return; }
       setGateBusy(true); setGateErr("");
-      try { await httpsCallable(functions, "gcPortalSubmit")({ token, type: "hello", by: name, email, first: true }); }
+      try { if (!_gcPreviewAsDesigner()) await httpsCallable(functions, "gcPortalSubmit")({ token, type: "hello", by: name, email, first: true }); }   // v771: a preview's design view logs no open
       catch (e) { setGateBusy(false); setGateErr("Couldn't reach Homestead. Check your connection and try again."); return; }
       const m = { name, email };
       try { localStorage.setItem(_DP_ME_KEY, JSON.stringify(m)); localStorage.setItem("designportal_hello_" + token, new Date().toISOString().slice(0, 10)); } catch (e) {}
