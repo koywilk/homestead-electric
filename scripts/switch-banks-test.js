@@ -6,7 +6,7 @@ const a = src.indexOf("// ── RA3 SWITCH BANKS (v765"), b = src.indexOf("// �
 if (a < 0 || b < 0) { console.error("switch-banks-test: markers not found"); process.exit(1); }
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(src.slice(a, b) + "\nObject.assign(this, { SB_MAX, sbBanks, sbSlots, sbIsOn, sbNextNum, sbBankName, sbModel, sbSaveBank, sbRemoveBank, sbToggle, sbFind });", ctx);
+vm.runInContext(src.slice(a, b) + "\nObject.assign(this, { SB_MAX, sbBanks, sbSlots, sbIsOn, sbNextNum, sbBankName, sbModel, sbSaveBank, sbRemoveBank, sbToggle, sbFind, sbSheetHtml });", ctx);
 let fails = 0, n = 0;
 const ok = (name, cond) => { n++; if (!cond) { fails++; console.error("FAIL", name); } };
 let id = 0; const mk = () => "x" + (++id);
@@ -63,6 +63,17 @@ ok("empty find", ctx.sbFind(m, "  ").length === 0);
 const rm = ctx.sbRemoveBank(banks, slots, b1.id);
 ok("remove drops bank and its slots only", rm.banks.length === banks.length - 1 && !rm.slots.some(s => s.bankId === b1.id) && rm.slots.length === slots.filter(s => s.bankId !== b1.id).length);
 ok("next number after delete skips the gap", ctx.sbNextNum(rm.banks, "Primary closet") === 3);
+
+// v766 Download PDF sheet
+const sheet = ctx.sbSheetHtml({ model: m, head: "<div id='H'></div>", foot: "<div id='F'></div>", keypads: [{ name: "KP-1 <b>", room: "Kitchen", floor: "Main Level", buttons: 4, status: "Pulled" }, { name: "  " }] });
+ok("sheet has head and foot", sheet.includes("id='H'") && sheet.includes("id='F'"));
+ok("sheet lists every spot and bank", m.spots.every(sp => sheet.includes(sp.name)) && sheet.includes("Bank 2"));
+ok("sheet prints 4 rows per bank, open slots as Open", (sheet.match(/<tr class="open">/g) || []).length === m.spots.reduce((a, sp) => a + sp.banks.reduce((b, bk) => b + (4 - bk.slots.length), 0), 0));
+ok("sheet shows a tick as who", sheet.includes("Gage"));
+ok("sheet escapes text", sheet.includes("KP-1 &lt;b&gt;") && !sheet.includes("KP-1 <b>"));
+ok("sheet skips unnamed keypads", (sheet.match(/<td class="ld">KP/g) || []).length === 1);
+ok("sheet has no yellow or brown", !/#(eab308|facc15|fde047|ca8a04|a16207|92400e|78350f|b45309|8b4513)/i.test(sheet));
+ok("empty job sheet", ctx.sbSheetHtml({ model: ctx.sbModel({}), head: "", foot: "" }).includes("No switch banks on this job yet."));
 
 if (fails) { console.error(`switch-banks-test: ${fails} of ${n} failed`); process.exit(1); }
 console.log(`switch-banks-test: ${n} checks passed`);
