@@ -162,8 +162,12 @@ const opts0 = { token: "tk", portalId: "p", jobId: "j" };
   console.log("static: Send wires the wake lock, the retry note and the 20 GB words:");
   { const box = src.slice(src.indexOf("function GCUploadBox("), src.indexOf("function GCInspectionBox("));
     t("wake lock on send, released after", /const unlock = _gcWakeLock\(\)/.test(box) && /finally \{ unlock\(\); \}/.test(box));
-    t("retry note shown", /onWait: setWait/.test(box) && /it carries on by itself/.test(box));
-    t("cap in words from the constant", /over \{GC_MAX_UPLOAD_GB\} GB/.test(box) && !/over 2 GB/.test(box)); }
+    t("retry note shown", /onWait: setWait/.test(box) && /it waits and carries on by itself/.test(box));
+    t("cap in words from the constant", /over \{GC_MAX_UPLOAD_GB\} GB/.test(box) && !/over 2 GB/.test(box));
+    t("leave-page warning only while sending", /state !== "sending"\) return undefined/.test(box) && /addEventListener\("beforeunload", warn\)/.test(box) && /removeEventListener\("beforeunload", warn\)/.test(box));
+    t("live bar with percent and size sent", /width:Math\.max\(4, prog \? prog\.pct : 0\)/.test(box) && /_gcFmtSize\(prog\.sent\) \+ " of " \+ _gcFmtSize\(prog\.total\)/.test(box));
+    t("keep-this-page-open line while sending", /Sending\. Keep this page open until it says Sent\./.test(box));
+    t("Sent box says we have the files and they can leave", /✓ Sent\. We have/.test(box) && /You can leave this page now/.test(box)); }
 
   console.log(fails ? fails + " FAILURES" : "ALL PASS");
   process.exit(fails ? 1 : 0);
