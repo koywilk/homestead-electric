@@ -55521,6 +55521,87 @@ async function mtgUploadPhotos(kind, files, me) {
   }
   return out;
 }
+// v761 (Koy 2026-12-08: "being able to add a link or a document would be nice too... start working on being able to add
+// files to the meetings"): files and links on an item. A file goes to the same Storage folder as the meeting photos
+// (taskPhotoPath "mtg_<kind>"), as is (no shrink), 20 MB at most. A picture picked through the paperclip goes in as a photo.
+const MTG_FILE_EXTS = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv"];
+const MTG_FILE_ACCEPT = MTG_FILE_EXTS.map(e => "." + e).join(",") + ",image/*";
+const MTG_FILE_MAX = 20 * 1024 * 1024;
+const MTG_FILE_TYPE = { pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", txt: "text/plain", csv: "text/csv" };
+const MTG_FILE_WORD = { pdf: "PDF", doc: "Word", docx: "Word", xls: "Excel", xlsx: "Excel", ppt: "PowerPoint", pptx: "PowerPoint", txt: "Text", csv: "CSV" };
+const mtgFileSize = (n) => !n ? "" : n >= 1048576 ? (n / 1048576).toFixed(n >= 10485760 ? 0 : 1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+async function mtgUploadAny(kind, list, me) {
+  const all = Array.from(list || []).filter(Boolean);
+  const pics = all.filter(f => /^image\//.test(f.type || ""));
+  const photos = pics.length ? await mtgUploadPhotos(kind, pics, me) : [];
+  const files = [];
+  for (const file of all.filter(f => !/^image\//.test(f.type || ""))) {
+    const m = String(file.name || "").toLowerCase().match(/\.([a-z0-9]{1,5})$/);
+    const ext = m ? m[1] : "";
+    if (!MTG_FILE_EXTS.includes(ext)) { showToast(`${file.name || "That file"}: only PDF, Word, Excel, PowerPoint, text or CSV files.`); continue; }
+    if (file.size > MTG_FILE_MAX) { showToast(`${file.name} is over 20 MB. Put it in Drive and add the link instead.`); continue; }
+    try {
+      const fid = uid() + Math.random().toString(36).slice(2, 6);
+      const storagePath = taskPhotoPath("", "mtg_" + kind, fid, ext);
+      const sref = ref(storage, storagePath);
+      await uploadBytes(sref, file, { contentType: MTG_FILE_TYPE[ext] || file.type || "application/octet-stream", contentDisposition: `inline; filename="${String(file.name || "file").replace(/["\\\r\n]/g, "")}"` });
+      files.push({ id: fid, url: await getDownloadURL(sref), storagePath, name: String(file.name || "File." + ext), size: file.size || 0, by: me });
+    } catch (e) { showToast(`Didn't upload ${file.name || "a file"}. Check the connection.`); }
+  }
+  return { photos, files };
+}
+// A link's words: its name if someone gave one, else what it is (Google Doc, Sheet, Drive) or the site.
+function mtgLinkLabel(l) {
+  if (l && l.name) return l.name;
+  try {
+    const u = new URL(String((l && l.url) || ""));
+    const h = u.hostname.replace(/^www\./, "");
+    if (h === "docs.google.com") return /^\/spreadsheets/.test(u.pathname) ? "Google Sheet" : /^\/presentation/.test(u.pathname) ? "Google Slides" : /^\/forms/.test(u.pathname) ? "Google Form" : "Google Doc";
+    if (h === "drive.google.com") return "Google Drive";
+    return h;
+  } catch (e) { return "Link"; }
+}
+const mtgSafeHref = (u) => { try { const x = new URL(String(u || "")); return x.protocol === "https:" && !x.username && !x.password ? x.href : null; } catch (e) { return null; } };
+// The files and links on an item, each a chip that opens in a new tab; × for who added it (or an admin) when onDel* is given.
+function MtgAttach({ files, links, me, mayDel, onDelFile, onDelLink }) {
+  const fs = (Array.isArray(files) ? files : []).filter(f => f && odMtgPhotoUrl(f.url));
+  const ls = (Array.isArray(links) ? links : []).filter(l => l && mtgSafeHref(l.url));
+  if (!fs.length && !ls.length) return null;
+  const canDel = (x) => mayDel || String(x.by || "").trim().toLowerCase() === String(me || "").trim().toLowerCase();
+  return (
+    <div className="mi-atts">
+      {fs.map(f => { const ext = String(f.ext || (String(f.name || "").match(/\.([a-z0-9]+)$/i) || [])[1] || "").toLowerCase();
+        return <span className="mi-att" key={f.storagePath}>
+          <a href={odMtgPhotoUrl(f.url)} target="_blank" rel="noopener noreferrer" title={`Open ${f.name}`}><Icon name="fileText" size={14}/><span className="nm">{f.name}</span><small>{[MTG_FILE_WORD[ext] || ext.toUpperCase(), mtgFileSize(f.size)].filter(Boolean).join(" · ")}</small></a>
+          {onDelFile && canDel(f) ? <button type="button" aria-label={`Delete ${f.name}`} onClick={() => { if (window.confirm(`Delete ${f.name} from the item?`)) onDelFile(f); }}>×</button> : null}
+        </span>; })}
+      {ls.map(l => <span className="mi-att lk" key={l.id || l.url}>
+          <a href={mtgSafeHref(l.url)} target="_blank" rel="noopener noreferrer" title={l.url}><Icon name="link" size={14}/><span className="nm">{mtgLinkLabel(l)}</span><span aria-hidden="true">↗</span></a>
+          {onDelLink && canDel(l) ? <button type="button" aria-label={`Take off the link ${mtgLinkLabel(l)}`} onClick={() => { if (window.confirm("Take this link off the item?")) onDelLink(l); }}>×</button> : null}
+        </span>)}
+    </div>);
+}
+// Paste or type a link, give it a name if you like, Add. Used under the add line and on an item.
+function MtgLinkBox({ onAdd, onClose, busy }) {
+  const [url, setUrl] = useState(""), [name, setName] = useState(""), [err, setErr] = useState("");
+  const go = async () => {
+    let u = url.trim();
+    if (u && !/^[a-z]+:/i.test(u)) u = "https://" + u;
+    if (!mtgSafeHref(u)) { setErr("Paste a link that starts with https://"); return; }
+    try { await onAdd({ url: u, name: name.trim() }); setUrl(""); setName(""); setErr(""); } catch (e) { setErr((e && e.message) || "Didn't add the link."); }
+  };
+  return (
+    <div className="mi-lkbox">
+      <input type="url" inputMode="url" autoFocus value={url} placeholder="Paste a link (Google Doc, Drive, a site)" aria-label="Link"
+        onChange={e => { setUrl(e.target.value); setErr(""); }} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); go(); } if (e.key === "Escape") onClose(); }}/>
+      <input value={name} maxLength={80} placeholder="Name (optional)" aria-label="Link name" onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); go(); } }}/>
+      <button type="button" className="mt-btn" disabled={busy || !url.trim()} onClick={go}>Add link</button>
+      <button type="button" className="mt-lnk" onClick={onClose}>Cancel</button>
+      {err ? <span className="mi-err" role="alert">{err}</span> : null}
+    </div>);
+}
 
 // The open page under a section: type a line, Enter, it's an item. A job tags itself from the words (one tap to change
 // or clear), photos ride along. canPick: admins' Training pick list (the newest crew-facing app updates).
@@ -55528,6 +55609,9 @@ function MtgComposer({ kind, sec, jobs, identity, placeholder, via, onAdded, com
   const [text, setText] = useState("");
   const [jobTxt, setJobTxt] = useState(() => initialJob ? mtgJobLabel(initialJob) : null);   // null = follow the guess; "" = no job; else the picked label
   const [photos, setPhotos] = useState([]);
+  const [files, setFiles] = useState([]);   // v761
+  const [links, setLinks] = useState([]);
+  const [lkOpen, setLkOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const guess = useMemo(() => jobTxt === null ? mtgGuessJob(text, jobs) : null, [text, jobs, jobTxt]);
@@ -55538,18 +55622,20 @@ function MtgComposer({ kind, sec, jobs, identity, placeholder, via, onAdded, com
   const land = mtgLandsOn(mtgStore.get(), kind);
   const add = async () => {
     const t = text.trim();
-    if (busy || (!t && !photos.length)) return;
+    if (busy || (!t && !photos.length && !files.length && !links.length)) return;
     if (money) { setErr(MTG_MONEY_MSG); return; }
     if (jobTxt && !picked) { setErr("Pick the job from the list, or clear it."); return; }
     setBusy(true); setErr("");
     try {
-      const d = await mtgStore.act("add", { id: mtgNewId(), kind, sec, text: t, jobId: job ? job.id : "", photos, ...(via ? { via } : {}) });
-      setText(""); setJobTxt(initialJob ? mtgJobLabel(initialJob) : null); setPhotos([]);
+      const d = await mtgStore.act("add", { id: mtgNewId(), kind, sec, text: t, jobId: job ? job.id : "", photos, ...(files.length ? { files } : {}), ...(links.length ? { links } : {}), ...(via ? { via } : {}) });
+      setText(""); setJobTxt(initialJob ? mtgJobLabel(initialJob) : null); setPhotos([]); setFiles([]); setLinks([]); setLkOpen(false);
       onAdded && onAdded(d && d.item);
     } catch (e) { setErr((e && e.message) || "Didn't add. Check the connection."); }
     setBusy(false);
   };
-  const addPhotos = async (files) => { setBusy(true); const got = await mtgUploadPhotos(kind, files, me); setPhotos(p => p.concat(got)); setBusy(false); };
+  const addPhotos = async (list) => { setBusy(true); const got = await mtgUploadPhotos(kind, list, me); setPhotos(p => p.concat(got)); setBusy(false); };
+  const addFiles = async (list) => { setBusy(true); const got = await mtgUploadAny(kind, list, me); setPhotos(p => p.concat(got.photos)); setFiles(f => f.concat(got.files).slice(0, 10)); setBusy(false); };
+  const empty = !text.trim() && !photos.length && !files.length && !links.length;
   return (
     <div className={"mi-comp" + (compact ? " compact" : "")}>
       <div className="mi-in">
@@ -55558,9 +55644,13 @@ function MtgComposer({ kind, sec, jobs, identity, placeholder, via, onAdded, com
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); add(); } }}
           onPaste={e => { const fs = Array.from((e.clipboardData && e.clipboardData.files) || []).filter(f => /^image\//.test(f.type)); if (fs.length) { e.preventDefault(); addPhotos(fs); } }}/>
         <label className="mi-cam" title="Add a photo"><Icon name="camera" size={16}/><input type="file" accept="image/*" multiple onChange={e => { addPhotos(e.target.files); e.target.value = ""; }} aria-label="Add a photo"/></label>
-        <button type="button" className="mi-add" disabled={busy || (!text.trim() && !photos.length) || money} onClick={add}>{busy ? "…" : "Add"}</button>
+        <label className="mi-cam" title="Attach a file (PDF, Word, Excel)"><Icon name="paperclip" size={16}/><input type="file" accept={MTG_FILE_ACCEPT} multiple onChange={e => { addFiles(e.target.files); e.target.value = ""; }} aria-label="Attach a file"/></label>
+        <button type="button" className="mi-cam" title="Add a link" aria-label="Add a link" aria-pressed={lkOpen} onClick={() => setLkOpen(o => !o)}><Icon name="link" size={16}/></button>
+        <button type="button" className="mi-add" disabled={busy || empty || money} onClick={add}>{busy ? "…" : "Add"}</button>
       </div>
       {photos.length ? <div className="mi-phs">{photos.map(p => <span key={p.storagePath}><img src={odMtgPhotoUrl(p.url)} alt=""/><button type="button" aria-label="Take this photo off" onClick={() => setPhotos(ps => ps.filter(x => x !== p))}>×</button></span>)}</div> : null}
+      <MtgAttach files={files} links={links} mayDel onDelFile={f => setFiles(fs => fs.filter(x => x !== f))} onDelLink={l => setLinks(ls => ls.filter(x => x !== l))}/>
+      {lkOpen ? <MtgLinkBox onAdd={async (l) => { if (links.length >= 10) throw new Error("That's the most links one item holds (10)."); setLinks(ls => ls.concat([{ ...l, id: "new" + ls.length + Date.now().toString(36) }])); setLkOpen(false); }} onClose={() => setLkOpen(false)}/> : null}
       <div className="mi-meta">
         {job ? <span className="mi-job">{mtgJobLabel(job)}<button type="button" aria-label="Not this job" onClick={() => setJobTxt("")}>×</button></span>
           : <input className="mi-jobin" list="mt-joblist" value={jobTxt || ""} onChange={e => { setJobTxt(e.target.value); setErr(""); }} placeholder="Job (optional)" aria-label="Job (optional)"/>}
@@ -55581,6 +55671,17 @@ function MtgItem({ it, jobs, needs, people, isAdmin, me, meId, onOpenJob, onDone
   const run = async (a, p) => { setBusy(true); try { await mtgStore.act(a, { id: it.id, ...(p || {}) }); } catch (e) { say((e && e.message) || "Didn't save."); } setBusy(false); };
   const photos = (Array.isArray(it.photos) ? it.photos : []).filter(p => p && odMtgPhotoUrl(p.url));
   const addPh = async (files) => { setBusy(true); const got = await mtgUploadPhotos(it.kind, files, me); if (got.length) { try { await mtgStore.act("photo", { id: it.id, photos: got }); } catch (e) { say((e && e.message) || "Didn't save the photo."); } } setBusy(false); };
+  // v761: files and links on the item.
+  const [lkOpen, setLkOpen] = useState(false);
+  const addFl = async (list) => {
+    setBusy(true);
+    const got = await mtgUploadAny(it.kind, list, me);
+    try {
+      if (got.photos.length) await mtgStore.act("photo", { id: it.id, photos: got.photos });
+      if (got.files.length) { await mtgStore.act("file", { id: it.id, files: got.files }); say(got.files.length === 1 ? "File added." : `${got.files.length} files added.`); }
+    } catch (e) { say((e && e.message) || "Didn't save the file."); }
+    setBusy(false);
+  };
   const sendToMyDay = async () => {
     if (!it.who) return;
     const nid = MeetingModel.needIdFor(it.kind + "_items", it.id), t = new Date().toISOString();
@@ -55627,8 +55728,13 @@ function MtgItem({ it, jobs, needs, people, isAdmin, me, meId, onOpenJob, onDone
             </>}
           </div>) : null}
         {photos.length ? <div className="mi-phs">{photos.map((p, i) => <span key={p.storagePath || i}><button type="button" className="mi-th" onClick={() => setLb(i)} aria-label={`Open photo ${i + 1}`}><img src={odMtgPhotoUrl(p.url)} alt={p.name || "Photo"} loading="lazy"/></button></span>)}</div> : null}
+        <MtgAttach files={it.files} links={it.links} me={me} mayDel={mine || isAdmin}
+          onDelFile={f => run("unfile", { storagePath: f.storagePath })} onDelLink={l => run("unlink", { linkId: l.id })}/>
+        {lkOpen ? <MtgLinkBox busy={busy} onAdd={async (l) => { await mtgStore.act("addlink", { id: it.id, url: l.url, name: l.name }); setLkOpen(false); }} onClose={() => setLkOpen(false)}/> : null}
         <div className="mi-tools">
           <label className="mt-lnk mt-file">+ Photo<input type="file" accept="image/*" multiple onChange={e => { addPh(e.target.files); e.target.value = ""; }} aria-label="Add a photo to this item"/></label>
+          <label className="mt-lnk mt-file">+ File<input type="file" accept={MTG_FILE_ACCEPT} multiple onChange={e => { addFl(e.target.files); e.target.value = ""; }} aria-label="Attach a file to this item"/></label>
+          <button type="button" className="mt-lnk" aria-pressed={lkOpen} onClick={() => setLkOpen(o => !o)}>+ Link</button>
           {mine || isAdmin ? <button type="button" className="mt-lnk" onClick={() => setEdit(it.text || "")}>Edit</button> : null}
           {mine || isAdmin ? <button type="button" className="mt-lnk dim" onClick={() => run("remove")}>Remove</button> : null}
           {mine || isAdmin ? <button type="button" className="mt-lnk dim" disabled={busy} onClick={() => run("week", { to: later ? "this" : "next" })}>{later ? "Move to this week" : "Move to next week"}</button> : null}
@@ -55692,6 +55798,7 @@ function MtgItems({ st, kind, sec, jobs, needs, people, identity, onOpenJob, act
                 <span className="mi-dchk" aria-hidden="true">✓</span>
                 <div className="mi-body">
                   <div className="mi-txt">{it.text || "Photo"}</div>
+                  <MtgAttach files={it.files} links={it.links}/>
                   <div className="mi-sub">
                     {it.jobId ? <span className="mi-job">{job ? mtgJobLabel(job) : `${it.jobNo ? "#" + it.jobNo + " " : ""}${it.jobName || ""}`}</span> : null}
                     <small>Checked off by {MeetingModel.firstOf(it.doneBy) || "someone"}{d && !isNaN(d) ? " · " + d.toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" }) : ""}{it.by ? " · added by " + MeetingModel.firstOf(it.by) : ""}</small>
@@ -55734,6 +55841,7 @@ function MtgPastItems({ items, jobs, onOpenJob }) {
                 <small>{MeetingModel.firstOf(it.by) || "Someone"}{it.at ? " · " + day(it.at) : ""}{it.who ? " · " + MeetingModel.firstOf(it.who) + (it.due ? " by " + it.due.slice(5).replace("-", "/") : "") : ""}{done ? " · checked off by " + (MeetingModel.firstOf(it.doneBy) || "someone") + (it.doneAt ? " " + day(it.doneAt) : "") : ""}</small>
               </div>
               {ph.length ? <div className="mi-phs">{ph.map((p, i) => <span key={p.storagePath || i}><button type="button" className="mi-th" onClick={() => setLb(p)} aria-label={`Open photo ${i + 1}`}><img src={odMtgPhotoUrl(p.url)} alt={p.name || "Photo"} loading="lazy"/></button></span>)}</div> : null}
+              <MtgAttach files={it.files} links={it.links}/>
             </div>
           </div>);
       })}
@@ -55762,11 +55870,22 @@ const MTG_ITEMS_CSS = `
   .mi-phs .mi-th{border:0;padding:0;background:none;cursor:zoom-in;display:block}
   .mi-phs span>button:not(.mi-th){position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:999px;border:0;background:#22303F;color:#fff;font-size:13px;line-height:20px;cursor:pointer;padding:0}
   .mi-comp{display:flex;flex-direction:column;gap:6px;padding:8px 0 2px}
-  .mi-in{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:end}
+  .mi-in{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto auto;gap:6px;align-items:end}
   .mi-in textarea{width:100%;box-sizing:border-box;min-height:40px;max-height:160px;resize:vertical;font:inherit;font-size:14px;border:1px solid var(--cline,rgba(27,33,45,.15));border-radius:10px;padding:9px 10px;background:var(--card,#fff);color:var(--cink,#1C2029)}
   .mi-in textarea[aria-invalid="true"]{border-color:${OD_R}}
   .mi-cam{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--cline,rgba(27,33,45,.15));color:${OD_B};cursor:pointer;background:var(--card,#fff)}
   .mi-cam input{position:absolute;inset:0;opacity:0;cursor:pointer}
+  button.mi-cam{padding:0;font:inherit}button.mi-cam[aria-pressed="true"]{background:rgba(37,99,201,.1);border-color:${OD_B}}
+  .mi-atts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  .mi-att{display:inline-flex;align-items:center;max-width:100%;border:1px solid rgba(37,99,201,.28);border-radius:10px;background:rgba(37,99,201,.05)}
+  .mi-att a{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:4px 10px;color:${OD_B};text-decoration:none;font-size:13px;font-weight:700;min-width:0}
+  .mi-att a:hover .nm{text-decoration:underline}
+  .mi-att .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px}
+  .mi-att small{font-size:11.5px;font-weight:600;color:var(--cdim,#5D6571);white-space:nowrap}
+  .mi-att>button{border:0;background:none;color:var(--cdim,#5D6571);font-size:16px;line-height:1;cursor:pointer;padding:6px 9px 6px 2px}
+  .mi-lkbox{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+  .mi-lkbox input{font:inherit;font-size:13.5px;border:1px solid var(--cline,rgba(27,33,45,.15));border-radius:10px;padding:7px 10px;background:var(--card,#fff);color:var(--cink,#1C2029);min-width:0}
+  .mi-lkbox input[type="url"]{flex:1 1 260px}.mi-lkbox input:not([type="url"]){flex:0 1 170px}
   .mi-add{height:40px;border:0;border-radius:10px;padding:0 16px;font:inherit;font-weight:700;font-size:13.5px;background:${OD_B};color:#fff;cursor:pointer}
   .mi-add:disabled{opacity:.45;cursor:default}
   .mi-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -55799,7 +55918,7 @@ const MTG_ITEMS_CSS = `
   .mi-link{display:inline-flex;align-items:center;gap:4px;margin-top:4px;font-size:13.5px;font-weight:700;color:${OD_B};text-decoration:none;min-height:32px}
   .mi-link:hover{text-decoration:underline}
   .mi-priv{display:block;font-size:12px;color:var(--cdim,#5D6571)}
-  @media (max-width:560px){.mi-in{grid-template-columns:minmax(0,1fr) auto}.mi-in .mi-add{grid-column:1 / -1}}
+  @media (max-width:560px){.mi-in{grid-template-columns:minmax(0,1fr) auto auto auto}.mi-in .mi-add{grid-column:1 / -1}}
   @media (max-width:820px){.mi-undo{bottom:calc(96px + env(safe-area-inset-bottom,0px))}}
 `;
 // v754: a training from the Trainings tab as a meeting item: its name and line, its link, pick tr_<id> (admins only).

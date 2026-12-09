@@ -8958,7 +8958,7 @@ exports.meetingsApi = functions.https.onCall(async (data) => {
     });
     return out;
   }
-  if (["done", "reopen", "remove", "edit", "who", "photo", "unphoto", "sent", "unsent", "week"].includes(act)) {
+  if (["done", "reopen", "remove", "edit", "who", "photo", "unphoto", "file", "unfile", "addlink", "unlink", "sent", "unsent", "week"].includes(act)) {
     const id = String((data && data.id) || "");
     if (!_mi.ITEM_ID.test(id)) throw new functions.https.HttpsError("invalid-argument", "Bad item id.");
     let out = null;
