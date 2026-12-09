@@ -171,7 +171,8 @@ function world({ ccJobs = {}, appQuoteFolder = null, seedFiles = [], mail = [], 
     requireAdmin: async (d) => { const u = { koy: { name: "Koy", caps: ["resi.head"], access: "admin" }, keegan: { name: "Keegan", caps: [], access: "manager" } }[String(d && d.by).toLowerCase()]; if (!u || d.pin !== "1234") throw new HttpsError("permission-denied", "pin"); return u; },
     gcAccessOf: (u) => u.access,
   });
-  const setMode = (mode, extra = {}) => store.set("planIntakeState/config", { ...(get("planIntakeState/config") || {}), mode, ...extra });
+  // simproWatch defaults to "off" (paused 2026-12-08); the scenarios below test copying, so they turn it on.
+  const setMode = (mode, extra = {}) => store.set("planIntakeState/config", { simproWatch: "live", ...(get("planIntakeState/config") || {}), mode, ...extra });
   const docs = (coll) => [...store.keys()].filter(k => k.startsWith(`${coll}/`)).map(k => ({ id: k.slice(coll.length + 1), ...get(k) }));
   return { pi, store, get, writes, files, driveLog, setMode, docs, pushes, mails, simproCalls: () => simproCalls, chatCalls };
 }
@@ -661,5 +662,16 @@ const outsideAllowed = (w) => w.writes.filter(x => !/^(planIntakeState|agentQueu
   eq(w.driveLog.filter(x => x[0] === "delete").length, 0, "nothing deleted");
 }
 
-console.log("planintake-sim: dry / live / idempotent / conflict / import-link / adopt / sign-in-alert / layout / hand-filed / from-here-on / email+routine-api / phase-4 delivery / residential-only / quote-folder-name / texted-plans / chat-plans / simpro-watch scenarios passed");
+// 18 ── Paused (Koy 2026-12-08 "yes pause it"): simproWatch missing → no Simpro file copied anywhere
+{
+  const w = world({ ccJobs: { j1407: { name: "Tolbert Residence", simproNo: "1407", driveFolderId: "" } } });
+  w.store.set("planIntakeState/config", { mode: "live" });
+  await (w.pi._runOnce());
+  eq(w.driveLog.filter(x => x[0] === "upload"), [], "paused: no Simpro attachment uploaded");
+  assert(!w.docs("planIntakeState").some(d => d.type === "watch"), "paused: no watch list");
+  const st = w.get("planIntakeState/quote_2299");
+  assert(st && st.folderId, "walks still get their quote folder");
+}
+
+console.log("planintake-sim: dry / live / idempotent / conflict / import-link / adopt / sign-in-alert / layout / hand-filed / from-here-on / email+routine-api / phase-4 delivery / residential-only / quote-folder-name / texted-plans / chat-plans / simpro-watch / paused scenarios passed");
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -626,6 +626,7 @@ module.exports = function makePlanIntake(deps) {
   // ── Step C: new attachments on tracked quotes + the jobs they became ────
   async function processFiles(ctx, tracked, counts) {
     const wm = watchMode(ctx.cfg);
+    if (wm === "off" && ctx.cfg.mode === "live") return;   // paused: no Simpro attachment copies (Koy 2026-12-08)
     const due = tracked
       .filter(t => t.st.tracking && (t.st.folderId || ctx.cfg.mode === "dry") && Date.now() - Date.parse(t.st.lastFilesCheckAt || 0) >= FILES_CHECK_MS)
       .sort((a, b) => String(a.st.lastFilesCheckAt || "").localeCompare(String(b.st.lastFilesCheckAt || "")));
@@ -682,10 +683,13 @@ module.exports = function makePlanIntake(deps) {
   // which sorts a copy into MOST UPDATED and archives the version it replaces.
   // The job / quote number is the Simpro record the file sits on — exact, no
   // guessing, so no 180-day cutoff here (that cutoff is only for matching emails).
-  // config.simproWatch: "live" (default since Koy, 2026-12-08: "Turn copying on") | "dry" (preview findings only) | "off".
+  // config.simproWatch: "off" (default since Koy, 2026-12-08 8:21pm: "yes pause it" — Josh raised Simpro's API
+  // terms on moving data into another system) | "dry" (preview findings only) | "live".
+  // While off, no Simpro file is copied by plan intake at all: the watch list AND the
+  // walk / email quote tracking (processFiles) stand still. Nothing already copied is touched.
   function watchMode(cfg) {
     if (cfg.mode !== "live") return "off";
-    return ["live", "dry", "off"].includes(cfg.simproWatch) ? cfg.simproWatch : "live";
+    return ["live", "dry", "off"].includes(cfg.simproWatch) ? cfg.simproWatch : "off";
   }
   const WATCH_QUEUE_DAYS = 14;     // a job's first look queues only files added to Simpro in the last 14 days
   function simproDate(v) {         // "2026-03-04 13:17:45-07" → ms
