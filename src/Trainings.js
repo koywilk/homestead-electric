@@ -16,11 +16,20 @@ export const TRAININGS_DEFAULT = [
   { id: "t_foreman", title: "Foreman dashboard tutorial", desc: "What foremen see on the dashboard and how to use it.", url: "https://claude.ai/artifact/SVedM4qAPUM4b3ayedZEh6", who: "Foremen" },
   // v754: lives in the app (public/trainings), so anyone with the link can open it. builtin: shows even on a saved
   // list until someone removes it (then its id sits in the doc's removed list).
-  { id: "t_clockin", title: "Clock in and out (test)", desc: "Clocking in and out in Command Center, for the crew and the office. In testing with Keegan only.", url: "/trainings/clock-in.html", who: "Crew and office", builtin: true },
+  { id: "t_clockin", title: "Clock in and out (test)", desc: "Clocking in and out in Command Center, for the crew and the office. In testing with Keegan only.", url: "/trainings/clock-in.html", who: "Crew and office", builtin: true, updatedAt: "2026-12-08T16:38:11Z" },
   // v756 (Koy 2026-12-08: "let's get that the mock-up ... into the training section of the dashboard. So I can show everybody later"):
   // the builder emails as builders see them (welcome, weekday morning, an alert), sample data, drawn by the real email code.
-  { id: "t_builder_emails", title: "Builder portal emails", desc: "How the welcome, weekday morning and alert emails look to builders. Sample data.", url: "/trainings/builder-emails.html", who: "Admins", builtin: true },
+  { id: "t_builder_emails", title: "Builder portal emails", desc: "How the welcome, weekday morning and alert emails look to builders. Sample data.", url: "/trainings/builder-emails.html", who: "Admins", builtin: true, updatedAt: "2026-12-08T16:24:29Z" },
 ];
+// Koy 2026-12-09: "Add all the dates that each [training] was made, so I know for sure which one is the newest and
+// most current." Each training shows "Updated <date>" (its updatedAt, set whenever the page behind it changes) or,
+// failing that, "Added <date>" (addedAt, set when someone adds it here). Dates in Denver time.
+export function trainingDateLine(t) {
+  const fmt = (v) => { const ms = Date.parse(String(v || "")); if (!ms) return ""; try { return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/Denver" }); } catch (e) { return new Date(ms).toDateString(); } };
+  const u = fmt(t && t.updatedAt); if (u) return "Updated " + u;
+  const a = fmt(t && t.addedAt); if (a) return "Added " + a;
+  return "";
+}
 // Who sees each meeting (functions/meetingItems.js), for the "can they open it" line.
 export const MEETING_AUDIENCE = { lead: "foremen, leads and crew", foreman: "foremen", scramble: "admins", strategy: "admins" };
 // A page on claude.ai/artifact opens only for the person who made it (Koy) and whoever he shares it with.
@@ -119,6 +128,7 @@ export function TrainingsTab({ load, save, canEdit = true, who = "", meetings = 
           <div style={{ display: "flex", gap: 12, alignItems: "center", padding: "12px 16px" }}>
           <a href={trainingHref(t.url)} target="_blank" rel="noopener noreferrer" style={{ flex: 1, minWidth: 0, textDecoration: "none", color: K.ink, display: "block", minHeight: 44 }}>
             <div style={{ fontSize: 16, fontWeight: 700, color: K.blue }}>{t.title} <span aria-hidden="true">↗</span></div>
+            {trainingDateLine(t) ? <div style={{ fontSize: 13, fontWeight: 700, color: K.ink, marginTop: 1 }}>{trainingDateLine(t)}</div> : null}
             <div style={{ fontSize: 14, color: K.ink, lineHeight: 1.4 }}>{t.desc}</div>
             {t.who ? <div style={{ fontSize: 12.5, color: K.dim, marginTop: 2 }}>For: {t.who}</div> : null}
             {priv ? <div style={{ fontSize: 12.5, color: K.slate || K.dim, marginTop: 2 }}>{PRIVATE_NOTE}</div> : <div style={{ fontSize: 12.5, color: K.dim, marginTop: 2 }}>Anyone with the link can open it.</div>}

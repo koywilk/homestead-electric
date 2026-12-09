@@ -1,5 +1,26 @@
 [
  {
+  "v": 772,
+  "heads": [
+   {
+    "h": "CHANGED",
+    "first": "**Every training shows its date.** On the dashboard's Trainings tab, each training now says \"Updated Dec 9, 2026\" (or \"Added\" for one someone added), so you can tell which is the newest."
+   }
+  ],
+  "items": [
+   {
+    "h": "CHANGED",
+    "t": "Every training shows its date",
+    "d": "On the dashboard's Trainings tab, each training now says \"Updated Dec 9, 2026\" (or \"Added\" for one someone added), so you can tell which is the newest."
+   },
+   {
+    "h": "CHANGED",
+    "t": "New tips in the builder and designer emails",
+    "d": "The tip of the day in the weekday portal emails now also covers Plans and files, sending a file once so the builder or designer sees it too, and Your team."
+   }
+  ]
+ },
+ {
   "v": 771,
   "heads": [
    {
@@ -601,32 +622,6 @@
     "h": "CHANGED",
     "t": "Contractors tab",
     "d": "the requests inbox is gone (requests live on the job now). Each contractor link now lists its Simpro customers, so every job for that customer shows on their portal on its own."
-   }
-  ]
- },
- {
-  "v": 738,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**Return trips with the jobs on the dashboard.** On the dashboard Jobs page, the Upcoming list now shows return trips right in with the other jobs, each tagged Return trip, with who's on it or \"Nobody"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "Return trips with the jobs on the dashboard",
-    "d": "On the dashboard Jobs page, the Upcoming list now shows return trips right in with the other jobs, each tagged Return trip, with who's on it or \"Nobody assigned\". The list is split into Date passed, S"
-   },
-   {
-    "h": "NEW",
-    "t": "Status updates on the Upcoming list",
-    "d": "The last column now shows each job's status update from its job card, with the date."
-   },
-   {
-    "h": "NEW",
-    "t": "Return trips on the Start calendar",
-    "d": "A return trip with a date shows on its day with an RT badge. Tap it to see the work and who's booked."
    }
   ]
  }
