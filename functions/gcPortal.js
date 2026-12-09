@@ -242,6 +242,13 @@ function isPdfName(name, contentType) {
 // PDF keeps / gains .pdf; jobPrefix "#1402 Cougar Moon" goes in front when the
 // file waits in the top-level _GC uploads folder because the job has none).
 const GC_UPLOADS_FOLDER = "GC uploads";
+// v770 (Koy 2026-12-09, picked the recommendation: separate folders, since Drive
+// can't show who sent a file): a design team's files go into "Design uploads"
+// next to "GC uploads"; a job with no Drive folder: top-level "_Design uploads".
+const DESIGN_UPLOADS_FOLDER = "Design uploads";
+const uploadsFolderFor = (audience) => (audience === "designer" ? DESIGN_UPLOADS_FOLDER : GC_UPLOADS_FOLDER);
+// driveSync status for where a copy landed (the crew card turns it into words).
+const uploadsStatusFor = (audience, hasJobFolder) => (audience === "designer" ? "design_uploads" : "gc_uploads") + (hasJobFolder ? "" : "_nojob");
 function gcUploadDriveName(name, contentType, jobPrefix) {
   let n = safeUploadName(name);
   if (/^application\/pdf$/i.test(String(contentType || "")) && !/\.pdf$/i.test(n)) n += ".pdf";
@@ -1066,6 +1073,7 @@ module.exports = {
   asksView, safeUploadName, isPdfName, uploadRefusal, UPLOAD_MAX_BYTES, UPLOAD_MAX_GB,   // v749, v768
   requestEcho, markupRequestFrom,   // v749
   GC_UPLOADS_FOLDER, gcUploadDriveName,   // v750
+  DESIGN_UPLOADS_FOLDER, uploadsFolderFor, uploadsStatusFor,   // v770
   duplicateCompanyLinks,   // v745
   gcInboxDocFrom,
   trimRequestStatuses,

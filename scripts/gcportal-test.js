@@ -614,8 +614,12 @@ console.log("GC uploads folder (v750):");
   const fs = require("fs");
   const src = fs.readdirSync(require("path").join(__dirname, "../functions")).filter(f => /^ind.*\.js$/.test(f)).map(f => fs.readFileSync(require("path").join(__dirname, "../functions", f), "utf8")).join("\n");
   const fn = src.slice(src.indexOf("async function _gcDriveCopyRun"), src.indexOf("exports.gcPortalSubmit"));
-  t("gcUploadToDrive: every file to the GC uploads folder", /childFolder\(jobFolder, gcPortal\.GC_UPLOADS_FOLDER\)/.test(fn));
+  t("gcUploadToDrive: every file to its uploads folder in the job folder", /childFolder\(jobFolder, folderName\)/.test(fn));
   t("gcUploadToDrive: no plan intake drop any more", !/_Plan Inbox|_From GC Portal/.test(fn));
+  t("v770: design team files → Design uploads", G.uploadsFolderFor("designer") === "Design uploads" && G.DESIGN_UPLOADS_FOLDER === "Design uploads");
+  t("v770: builder files still → GC uploads", G.uploadsFolderFor("") === "GC uploads" && G.uploadsFolderFor(undefined) === "GC uploads");
+  t("v770: status says which folder and whether the job had one", G.uploadsStatusFor("designer", true) === "design_uploads" && G.uploadsStatusFor("designer", false) === "design_uploads_nojob" && G.uploadsStatusFor("", true) === "gc_uploads" && G.uploadsStatusFor("", false) === "gc_uploads_nojob");
+  t("v770: the copy picks the folder from the request's audience", /gcPortal\.uploadsFolderFor\(req\.audience\)/.test(fn) && /"_" \+ folderName/.test(fn));
 }
 
 console.log("design-team portals (v757):");

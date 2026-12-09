@@ -7755,8 +7755,9 @@ async function _gcDriveCopyRun(reqId, t0) {
         const size = Number(meta.size) || 0;
         const mime0 = meta.contentType || "application/octet-stream";
         const name = gcPortal.gcUploadDriveName(a.name, mime0, jobFolder ? "" : label);
-        if (!s.target) s.target = jobFolder ? await childFolder(jobFolder, gcPortal.GC_UPLOADS_FOLDER) : await childFolder(JOBS_PARENT_FOLDER_ID, "_" + gcPortal.GC_UPLOADS_FOLDER);
-        return { name, mime: gcPortal.isPdfName(name, mime0) ? "application/pdf" : mime0, size, parentId: s.target, status: jobFolder ? "gc_uploads" : "gc_uploads_nojob", file };
+        const folderName = gcPortal.uploadsFolderFor(req.audience);   // v770: design team files → "Design uploads"
+        if (!s.target) s.target = jobFolder ? await childFolder(jobFolder, folderName) : await childFolder(JOBS_PARENT_FOLDER_ID, "_" + folderName);
+        return { name, mime: gcPortal.isPdfName(name, mime0) ? "application/pdf" : mime0, size, parentId: s.target, status: gcPortal.uploadsStatusFor(req.audience, !!jobFolder), file };
       },
       initSession: (p) => _driveResumableSession(auth, { name: p.name, mime: p.mime, parentId: p.parentId, size: p.size }),
       read: async (file, start, end) => (await file.download({ start, end }))[0],
