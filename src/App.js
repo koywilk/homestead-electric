@@ -81233,12 +81233,37 @@ function GCUploadProbe() {
     } catch (e) { say("ERROR " + ((e && (e.code + " " + e.message)) || e)); }
     say("END");
   };
+  // mode=resume: how the session answers a status query, a re-sent piece and an overlapping piece (40 MB, cancelled).
+  const goResume = async () => {
+    setRun(true);
+    const size = 40 * 1048576, CH = 8 * 1048576, buf = new Uint8Array(CH).fill(7);
+    const hdrs = (res) => { const o = []; try { res.headers.forEach((v, k) => o.push(k + "=" + v)); } catch (e) {} return o.join(" ; "); };
+    const put = async (label, s0, e, body) => { try { const res = await fetch(d.uploadUrl, { method: "PUT", headers: { "Content-Range": body ? "bytes " + s0 + "-" + (e - 1) + "/" + size : "bytes */" + size }, body: body || undefined });
+      say(label + " -> " + res.status + " range=" + res.headers.get("range") + " | " + hdrs(res)); } catch (err) { say(label + " -> ERR " + (err && err.message)); } };
+    let d = {};
+    try {
+      const r = await httpsCallable(functions, "gcPortalUploadStart")({ token: q.get("token") || "gcp_test_token_robison", jobId: q.get("job") || "1788319922110",
+        name: "UPLOAD-RESUME-TEST-delete-me.pdf", size, contentType: "application/pdf", origin: window.location.origin });
+      d = (r && r.data) || {}; say("START ok path=" + d.path);
+      await put("status-before", 0, 0, null);
+      await put("piece0", 0, CH, buf);
+      await put("status-after0", 0, 0, null);
+      await put("piece0-again", 0, CH, buf);
+      await put("overlap 4-12MB", 4 * 1048576, 12 * 1048576, buf);
+      await put("status-after-overlap", 0, 0, null);
+      await put("skip-ahead 24-32MB", 24 * 1048576, 32 * 1048576, buf);
+      await put("status-end", 0, 0, null);
+      const del = await fetch(d.uploadUrl, { method: "DELETE" }); say("CANCELLED " + del.status);
+      await put("status-after-cancel", 0, 0, null);
+    } catch (e) { say("ERROR " + ((e && (e.code + " " + e.message)) || e)); }
+    say("END");
+  };
   const delPath = q.get("del") || "";
   const tryDel = async () => { try { await deleteObject(ref(storage, delPath)); say("DELETED " + delPath); } catch (e) { say("DELETE refused " + (e && e.code)); } };
   return <div style={{ font: "14px monospace", padding: 16 }}>
     {delPath ? <button onClick={tryDel} style={{ fontSize: 16, padding: "8px 14px", margin: "10px 0" }}>Delete {delPath}</button> : null}
     <div>Upload probe · mb={q.get("mb") || 50} keep={q.get("keep") === "1" ? "1" : "0"}</div>
-    <button disabled={run} onClick={go} style={{ fontSize: 16, padding: "8px 14px", margin: "10px 0" }}>Run probe</button>
+    <button disabled={run} onClick={q.get("mode") === "resume" ? goResume : go} style={{ fontSize: 16, padding: "8px 14px", margin: "10px 0" }}>Run probe</button>
     {log.map((l, i) => <div key={i}>{l}</div>)}
   </div>;
 }
