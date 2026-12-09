@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { Analytics } from "@vercel/analytics/react";
 import { initializeApp } from "firebase/app";
 import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocFromServer, collection, getDocs, documentId, onSnapshot, arrayUnion, arrayRemove, query, where, orderBy, limit, serverTimestamp, runTransaction, Timestamp, deleteField, increment } from "firebase/firestore";
-import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject, getMetadata } from "firebase/storage";
+import { getStorage, ref, uploadBytes, uploadBytesResumable, getDownloadURL, deleteObject, getMetadata } from "firebase/storage";
 import { getAuth, signInAnonymously } from "firebase/auth";
 import { getMessaging, getToken, deleteToken, onMessage } from "firebase/messaging";
 import { getFunctions, httpsCallable as _rawHttpsCallable } from "firebase/functions";
@@ -244,6 +244,103 @@ const db        = initializeFirestore(firebaseApp, {
 const storage   = getStorage(firebaseApp);
 const messaging = ("serviceWorker" in navigator) ? getMessaging(firebaseApp) : null;
 const functions = getFunctions(firebaseApp);
+
+// v769 (Koy 2026-12-09: "I want you to like any upload anywhere in the app. Basically, I want
+// something like that, like a status or something."): one sending status for every upload in the
+// app. trackedUpload() replaces uploadBytes (same arguments, same result) and runs through
+// uploadBytesResumable so it can report bytes; trackedTask() wraps an upload that can't report bytes
+// (the receipt photo sent through a function). A small card at the top of the screen shows the file,
+// a moving bar, the percent and size sent, "Keep this page open until it says Uploaded.", the
+// browser's leave-page warning while anything is still sending, and "✓ Uploaded N files." at the end
+// (or what failed). Built in plain DOM so it works on every screen, signed in or not.
+// Pure model: _upView; scripts/upload-status-test.js.
+const UP_SETTLE_MS = 900;    // wait this long after the last upload before saying Uploaded (files go one at a time)
+const UP_DONE_MS = 3000;     // how long the Uploaded / failed card stays
+const _upFmt = (n) => { const b = Number(n) || 0; return b >= 1073741824 ? (b / 1073741824).toFixed(1) + " GB" : b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; };
+// What the card shows for the uploads now known: { kind: "hidden" | "sending" | "done" | "failed", title, line, pct (null = no bytes) }.
+const _upView = (items, settled) => {
+  const list = Array.from(items || []);
+  if (!list.length) return { kind: "hidden" };
+  const active = list.filter(x => x.state === "sending");
+  const done = list.filter(x => x.state === "done").length, bad = list.filter(x => x.state === "failed");
+  if (active.length || !settled) {
+    const cur = active[active.length - 1] || list[list.length - 1];
+    const sent = active.reduce((n, x) => n + (Number(x.sent) || 0), 0), total = active.reduce((n, x) => n + (Number(x.total) || 0), 0);
+    const pct = active.length && total > 0 && active.every(x => x.total > 0) ? Math.min(99, Math.floor(100 * sent / total)) : (active.length ? null : 100);
+    const name = active.length > 1 ? active.length + " files" : String((cur && cur.name) || "file");
+    const line = name + (pct !== null ? " · " + pct + "%" + (total > 0 ? " · " + _upFmt(sent) + " of " + _upFmt(total) : "") : "") + (done ? " · " + done + " done" : "");
+    return { kind: "sending", title: "Uploading. Keep this page open until it says Uploaded.", line, pct };
+  }
+  if (bad.length) return { kind: "failed", title: "Couldn't upload " + (bad.length === 1 ? String(bad[0].name || "a file") : bad.length + " files"), line: (done ? done + " uploaded. " : "") + "Check the connection and try that again.", pct: null };
+  return { kind: "done", title: "✓ Uploaded " + (done === 1 ? "1 file" : done + " files") + ".", line: "Saved. You can leave this page.", pct: 100 };
+};
+const _upS = { items: new Map(), seq: 0, el: null, settleT: 0, hideT: 0, settled: true, warn: null };
+function _upPaint() {
+  if (typeof document === "undefined") return;
+  const v = _upView(_upS.items.values(), _upS.settled);
+  if (v.kind === "hidden") { if (_upS.el) _upS.el.style.display = "none"; return; }
+  if (!_upS.el) {
+    const el = document.createElement("div");
+    el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite");
+    el.style.cssText = "position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateX(-50%);z-index:2147483000;width:min(92vw,420px);box-sizing:border-box;background:#fff;color:#1B2A4A;border:1.5px solid #2F5BD9;border-radius:12px;box-shadow:0 8px 28px rgba(20,40,90,.22);padding:10px 12px;font:14px/1.35 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;pointer-events:none";
+    const st = document.createElement("style");
+    st.textContent = "@keyframes he-up-stripe{from{background-position:0 0}to{background-position:28px 0}}";
+    document.head.appendChild(st);
+    document.body.appendChild(el);
+    _upS.el = el;
+  }
+  const el = _upS.el;
+  el.style.display = "block";
+  el.style.borderColor = v.kind === "failed" ? "#B4232C" : "#2F5BD9";
+  const esc = (t) => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const bar = v.kind === "sending" || v.kind === "done"
+    ? '<div style="height:10px;border-radius:5px;background:#E3E9F7;overflow:hidden;margin:7px 0 5px"><div style="height:100%;width:' + (v.pct === null ? 100 : Math.max(4, v.pct)) + '%;background:#2F5BD9;transition:width .35s ease;' +
+      (v.kind === "sending" ? 'background-image:linear-gradient(45deg,rgba(255,255,255,.3) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.3) 50%,rgba(255,255,255,.3) 75%,transparent 75%);background-size:28px 28px;animation:he-up-stripe 1s linear infinite;' : '') + '"></div></div>'
+    : '';
+  el.innerHTML = '<div style="font-weight:800;color:' + (v.kind === "failed" ? "#B4232C" : v.kind === "done" ? "#2F5BD9" : "#1B2A4A") + '">' + esc(v.title) + '</div>' + bar + '<div style="font-size:13px;color:#4A5873;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(v.line) + '</div>';
+}
+function _upKick() {
+  const running = Array.from(_upS.items.values()).some(x => x.state === "sending");
+  clearTimeout(_upS.settleT); clearTimeout(_upS.hideT);
+  if (running) _upS.settled = false;
+  if (!running && !_upS.settled) {
+    _upS.settleT = setTimeout(() => { _upS.settled = true; _upPaint(); _upWarn(false);
+      _upS.hideT = setTimeout(() => { if (!Array.from(_upS.items.values()).some(x => x.state === "sending")) { _upS.items.clear(); _upPaint(); } }, UP_DONE_MS); }, UP_SETTLE_MS);
+  }
+  _upWarn(running || !_upS.settled);
+  _upPaint();
+}
+function _upWarn(on) {
+  if (typeof window === "undefined") return;
+  if (on && !_upS.warn) { _upS.warn = (e) => { e.preventDefault(); e.returnValue = ""; return ""; }; window.addEventListener("beforeunload", _upS.warn); }
+  if (!on && _upS.warn) { window.removeEventListener("beforeunload", _upS.warn); _upS.warn = null; }
+}
+function _upStart(name, total) {
+  if (_upS.settled && !Array.from(_upS.items.values()).some(x => x.state === "sending")) _upS.items.clear();   // a new batch
+  const id = ++_upS.seq;
+  _upS.items.set(id, { name: String(name || "file").slice(0, 80), total: Number(total) || 0, sent: 0, state: "sending" });
+  _upKick();
+  return {
+    progress: (sent, tot) => { const x = _upS.items.get(id); if (!x) return; x.sent = Number(sent) || 0; if (tot) x.total = Number(tot) || x.total; _upPaint(); },
+    done: () => { const x = _upS.items.get(id); if (x) { x.state = "done"; x.sent = x.total; } _upKick(); },
+    fail: () => { const x = _upS.items.get(id); if (x) x.state = "failed"; _upKick(); },
+  };
+}
+// Drop-in for uploadBytes(ref, data, metadata): same result (ref + metadata), with the status card.
+async function trackedUpload(storageRef, data, metadata, name) {
+  const h = _upStart(name || (data && data.name) || "file", data && data.size);
+  try {
+    const task = uploadBytesResumable(storageRef, data, metadata);
+    await new Promise((res, rej) => task.on("state_changed", (snap) => h.progress(snap.bytesTransferred, snap.totalBytes), rej, res));
+    h.done();
+    return task.snapshot;
+  } catch (e) { h.fail(); throw e; }
+}
+// An upload that can't report bytes (it goes through a function): the card shows it sending.
+async function trackedTask(name, size, run) {
+  const h = _upStart(name, 0);
+  try { const out = await run(); h.done(); return out; } catch (e) { h.fail(); throw e; }
+}
 
 // ── App-caller key (H8 hardening) ────────────────────────────────────────────
 // The main app has NO Firebase Auth (open-Firestore posture), so Cloud Function
