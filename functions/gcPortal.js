@@ -248,13 +248,17 @@ function gcUploadDriveName(name, contentType, jobPrefix) {
   const pre = String(jobPrefix || "").replace(/[\\/]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 80);
   return (pre ? pre + " - " + n : n).slice(0, 200);
 }
-// v749: an upload the portal may start. ≤2 GB a file (big plan sets), any type
-// but executables / scripts. → "" when fine, else the reason.
-const UPLOAD_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+// v749: an upload the portal may start, any type but executables / scripts.
+// → "" when fine, else the reason. v768 (Koy 2026-12-09: "as big a file as
+// possible"): 20 GB a file, was 2 GB. Storage takes up to 5 TiB and Drive 5 TB
+// a file; 20 GB is a guard against a wrong pick, and the Drive copy now runs in
+// as many runs as it takes (gcDriveCopy.js), so size no longer meets a clock.
+const UPLOAD_MAX_GB = 20;
+const UPLOAD_MAX_BYTES = UPLOAD_MAX_GB * 1024 * 1024 * 1024;
 function uploadRefusal(name, size) {
   const n = Number(size);
   if (!isFinite(n) || n <= 0) return "empty file";
-  if (n > UPLOAD_MAX_BYTES) return "over 2 GB";
+  if (n > UPLOAD_MAX_BYTES) return "over " + UPLOAD_MAX_GB + " GB";
   if (/\.(exe|bat|cmd|com|scr|msi|js|vbs|ps1|sh|app|dmg|apk|jar|html?|svg)$/i.test(String(name || ""))) return "that kind of file can't be sent";
   return "";
 }
@@ -1059,7 +1063,7 @@ module.exports = {
   autoCustomerIdsFor,      // v744
   oldestCompanyLink,       // v745
   inspectionRequestFrom,   // v746
-  asksView, safeUploadName, isPdfName, uploadRefusal, UPLOAD_MAX_BYTES,   // v749
+  asksView, safeUploadName, isPdfName, uploadRefusal, UPLOAD_MAX_BYTES, UPLOAD_MAX_GB,   // v749, v768
   requestEcho, markupRequestFrom,   // v749
   GC_UPLOADS_FOLDER, gcUploadDriveName,   // v750
   duplicateCompanyLinks,   // v745

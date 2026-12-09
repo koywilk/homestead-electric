@@ -8,6 +8,7 @@ admin.initializeApp();
 
 const db        = admin.firestore();
 const gcPortal  = require("./gcPortal.js");
+const gcDriveCopy = require("./gcDriveCopy.js");   // v768
 const { applyPunchTicks } = require("./punchTicks.js");   // v559: punch check-off slots overlaid before reading `done` // GC portal projection wall (08-Specs/GC Portal Link Spec.md)
 const gcNotify  = require("./gcNotify.js"); // GC portal email composition (Piece 5, same spec)
 const gcEmail   = require("./gcEmailDesign.js"); // v756: the designed builder emails
@@ -2942,9 +2943,9 @@ async function _driveUploadResumable(auth, { name, mime, parentId, buffer }) {
   const j = await put.json().catch(() => ({}));
   return j.id || "";
 }
-// v749: the same resumable upload, fed from a Storage object in 16 MB pieces,
-// so a 500 MB plan set never sits whole in the function's memory.
-async function _driveUploadFromStorage(auth, { name, mime, parentId, file, size }) {
+// v749: a Drive resumable upload session for a file of known size. v768: the
+// pieces are sent by functions/gcDriveCopy.js (32 MB from Storage, across runs).
+async function _driveResumableSession(auth, { name, mime, parentId, size }) {
   const client = await auth.getClient();
   const tok = (await client.getAccessToken()).token;
   const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id", {
@@ -2955,17 +2956,7 @@ async function _driveUploadFromStorage(auth, { name, mime, parentId, file, size 
   if (!init.ok) throw new Error(`Drive upload init ${init.status}: ${(await init.text()).slice(0, 160)}`);
   const session = init.headers.get("location");
   if (!session) throw new Error("Drive upload: no session URL");
-  const CH = 16 * 1024 * 1024;   // a multiple of 256 KB, as Drive requires for every piece but the last
-  for (let start = 0; start < size; start += CH) {
-    const end = Math.min(size, start + CH) - 1;
-    const [buf] = await file.download({ start, end });   // eslint-disable-line no-await-in-loop
-    const put = await fetch(session, { method: "PUT", headers: { "Content-Length": String(buf.length), "Content-Range": `bytes ${start}-${end}/${size}` }, body: buf });   // eslint-disable-line no-await-in-loop
-    if (put.status === 308) continue;
-    if (!put.ok) throw new Error(`Drive upload ${put.status}: ${(await put.text()).slice(0, 160)}`);
-    const j = await put.json().catch(() => ({}));
-    return j.id || "";
-  }
-  throw new Error("Drive upload: never finished");
+  return session;
 }
 const DOC_PULL_STALE_MS = 12 * 60 * 1000;   // a "running" older than the 9-min function ceiling is a crashed run
 // Commercial mode (2026-09-25): the pull body is a helper so the weekly
@@ -7722,56 +7713,114 @@ exports.gcPortalUploadStart = functions.https.onCall(async (data) => {
 // sorts from that folder. A job with no Drive folder yet: the files wait in a
 // top-level "_GC uploads" folder, named with the job number and name.
 // Results land on the request (driveSync) for the crew card. Never throws.
-exports.gcUploadToDrive = functions.runWith({ timeoutSeconds: 540, memory: "1GB" })
-  .firestore.document("gc_requests/{id}").onCreate(async (snap) => {
-    const req = snap.data() || {};
-    if (req.type !== "upload" || !Array.isArray(req.attachments) || !req.attachments.length) return null;
-    const out = [];
-    try {
-      const { drive, auth } = _driveFullClient();
-      const bucket = admin.storage().bucket(GC_UPLOAD_BUCKET);
-      let job = {};
-      try { const js = await db.collection("jobs").doc(String(req.jobId)).get(); job = js.exists ? ((js.data() || {}).data || {}) : {}; } catch (e) {}
-      const jobFolder = String(job.driveFolderId || "").trim();
-      const label = ((req.simproNo ? "#" + req.simproNo + " " : "") + (req.jobName || job.name || "")).trim();
-      const FOLDER = "application/vnd.google-apps.folder";
-      const childFolder = async (parent, nm) => {
-        const hit = (await _driveListChildren(drive, parent)).find((f) => f.mimeType === FOLDER && f.name === nm);
-        return hit ? hit.id : (await drive.files.create({ requestBody: { name: nm, mimeType: FOLDER, parents: [parent] }, fields: "id", supportsAllDrives: true })).data.id;
-      };
-      let targetId = "";
-      const target = async () => {
-        if (targetId) return targetId;
-        targetId = jobFolder ? await childFolder(jobFolder, gcPortal.GC_UPLOADS_FOLDER) : await childFolder(JOBS_PARENT_FOLDER_ID, "_" + gcPortal.GC_UPLOADS_FOLDER);
-        return targetId;
-      };
-      for (const a of req.attachments.slice(0, 10)) {
+// v768 (Koy 2026-12-09: "as big a file as possible"): the copy runs in as many
+// 9-minute runs as it takes (functions/gcDriveCopy.js). This trigger claims the
+// request (gc_drive_copy/{id}, server-only) and does the first run; when time
+// runs low the run saves where it is and bumps "round", which wakes
+// gcDriveCopyContinue for the next run. Results land on the request (driveSync)
+// for the crew card when the last file is done. Never throws.
+const GC_DRIVE_COPY_MAX_ROUNDS = 60;   // 60 runs of ~7.5 min each = about 7 hours of copying per send
+async function _gcDriveCopyRun(reqId, t0) {
+  const stRef = db.collection("gc_drive_copy").doc(reqId);
+  const reqRef = db.collection("gc_requests").doc(reqId);
+  let st = {}, req = {};
+  try {
+    const [ss, rs] = await Promise.all([stRef.get(), reqRef.get()]);
+    st = ss.exists ? (ss.data() || {}) : {};
+    req = rs.exists ? (rs.data() || {}) : {};
+  } catch (e) { functions.logger.error("[gcDriveCopy] read", e.message); return; }
+  const atts = Array.isArray(req.attachments) ? req.attachments.slice(0, 10) : [];
+  let more = false;
+  try {
+    const { drive, auth } = _driveFullClient();
+    const bucket = admin.storage().bucket(GC_UPLOAD_BUCKET);
+    let job = {};
+    try { const js = await db.collection("jobs").doc(String(req.jobId)).get(); job = js.exists ? ((js.data() || {}).data || {}) : {}; } catch (e) {}
+    const jobFolder = String(job.driveFolderId || "").trim();
+    const label = ((req.simproNo ? "#" + req.simproNo + " " : "") + (req.jobName || job.name || "")).trim();
+    const FOLDER = "application/vnd.google-apps.folder";
+    const childFolder = async (parent, nm) => {
+      const hit = (await _driveListChildren(drive, parent)).find((f) => f.mimeType === FOLDER && f.name === nm);
+      return hit ? hit.id : (await drive.files.create({ requestBody: { name: nm, mimeType: FOLDER, parents: [parent] }, fields: "id", supportsAllDrives: true })).data.id;
+    };
+    const r = await gcDriveCopy.copyStep(st, {
+      atts,
+      prepare: async (a, s) => {
         const m = String(a.url || "").match(/\/o\/([^?]+)/);
         let path = "";
         try { path = m ? decodeURIComponent(m[1]) : ""; } catch (e) { path = ""; }
-        if (!/^gc_uploads\/[^/]+\/[^/]+$/.test(path) || path.split("/").some((seg) => seg === ".." || seg === ".")) { out.push({ name: a.name, status: "skipped", why: "not a portal upload" }); continue; }
+        if (!/^gc_uploads\/[^/]+\/[^/]+$/.test(path) || path.split("/").some((seg) => seg === ".." || seg === ".")) return { skip: "not a portal upload" };
         const file = bucket.file(path);
-        try {
-          const [meta] = await file.getMetadata();   // eslint-disable-line no-await-in-loop
-          const size = Number(meta.size) || 0;
-          const mime = meta.contentType || "application/octet-stream";
-          const name = gcPortal.gcUploadDriveName(a.name, mime, jobFolder ? "" : label);
-          const parent = await target();   // eslint-disable-line no-await-in-loop
-          const id = await _driveUploadFromStorage(auth, { name, mime: gcPortal.isPdfName(name, mime) ? "application/pdf" : mime, parentId: parent, file, size });   // eslint-disable-line no-await-in-loop
-          out.push({ name, status: jobFolder ? "gc_uploads" : "gc_uploads_nojob", driveId: id, folderId: parent });
-        } catch (e) {
-          functions.logger.warn("[gcUploadToDrive] file failed", { name: a.name, message: e.message });
-          out.push({ name: a.name, status: "failed", why: String(e.message || "").slice(0, 160) });
-        }
-      }
-    } catch (e) {
-      functions.logger.error("[gcUploadToDrive]", e.message);
-      out.push({ name: "", status: "failed", why: String(e.message || "").slice(0, 160) });
-    }
+        const [meta] = await file.getMetadata();
+        const size = Number(meta.size) || 0;
+        const mime0 = meta.contentType || "application/octet-stream";
+        const name = gcPortal.gcUploadDriveName(a.name, mime0, jobFolder ? "" : label);
+        if (!s.target) s.target = jobFolder ? await childFolder(jobFolder, gcPortal.GC_UPLOADS_FOLDER) : await childFolder(JOBS_PARENT_FOLDER_ID, "_" + gcPortal.GC_UPLOADS_FOLDER);
+        return { name, mime: gcPortal.isPdfName(name, mime0) ? "application/pdf" : mime0, size, parentId: s.target, status: jobFolder ? "gc_uploads" : "gc_uploads_nojob", file };
+      },
+      initSession: (p) => _driveResumableSession(auth, { name: p.name, mime: p.mime, parentId: p.parentId, size: p.size }),
+      read: async (file, start, end) => (await file.download({ start, end }))[0],
+      fetch,
+      timeLeft: () => 540000 - (Date.now() - t0),
+    });
+    more = !!r.more;
+  } catch (e) {
+    functions.logger.error("[gcDriveCopy]", e.message);
+    st.out = (st.out || []).concat([{ name: "", status: "failed", why: String(e.message || "").slice(0, 160) }]);
+    more = false;
+  }
+  const round = Number(st.round) || 0;
+  if (more && round < GC_DRIVE_COPY_MAX_ROUNDS) {
     try {
-      await snap.ref.update({ driveSync: out, driveSyncAt: new Date().toISOString() });
-      await db.collection("gc_inbox").doc(snap.id).set({ driveSync: out.map((x) => ({ name: String(x.name || "").slice(0, 120), status: x.status, why: String(x.why || "").slice(0, 160) })) }, { merge: true });
-    } catch (e) { functions.logger.warn("[gcUploadToDrive] result write failed", e.message); }
+      await stRef.set({ i: st.i, session: st.session || "", offset: st.offset || 0, restarts: st.restarts || 0, target: st.target || "", out: st.out || [],
+        state: "running", round: round + 1, at: new Date().toISOString() }, { merge: true });
+      return;
+    } catch (e) { functions.logger.error("[gcDriveCopy] handoff", e.message); }
+  }
+  const out = (st.out || []).slice();
+  if (more) for (let k = Number(st.i) || 0; k < atts.length; k++) out.push({ name: atts[k].name || "", status: "failed", why: "ran out of time copying to Drive" });
+  try {
+    await reqRef.update({ driveSync: out, driveSyncAt: new Date().toISOString() });
+    await db.collection("gc_inbox").doc(reqId).set({ driveSync: out.map((x) => ({ name: String(x.name || "").slice(0, 120), status: x.status, why: String(x.why || "").slice(0, 160) })) }, { merge: true });
+  } catch (e) { functions.logger.warn("[gcDriveCopy] result write failed", e.message); }
+  try { await stRef.set({ state: "done", session: "", out, round, doneAt: new Date().toISOString() }, { merge: true }); } catch (e) {}
+}
+exports.gcUploadToDrive = functions.runWith({ timeoutSeconds: 540, memory: "1GB" })
+  .firestore.document("gc_requests/{id}").onCreate(async (snap) => {
+    const t0 = Date.now();
+    const req = snap.data() || {};
+    if (req.type !== "upload" || !Array.isArray(req.attachments) || !req.attachments.length) return null;
+    const stRef = db.collection("gc_drive_copy").doc(snap.id);
+    let mine = false;
+    try {
+      mine = await db.runTransaction(async (t) => {
+        const s = await t.get(stRef);
+        if (s.exists) return false;   // a repeat delivery of this event: the first one owns the copy
+        t.set(stRef, { reqId: snap.id, state: "running", round: 0, claimed: 0, i: 0, out: [], at: new Date().toISOString() });
+        return true;
+      });
+    } catch (e) { functions.logger.error("[gcUploadToDrive] claim", e.message); return null; }
+    if (mine) await _gcDriveCopyRun(snap.id, t0);
+    return null;
+  });
+// v768: the next run of a copy that ran out of time (see _gcDriveCopyRun).
+exports.gcDriveCopyContinue = functions.runWith({ timeoutSeconds: 540, memory: "1GB" })
+  .firestore.document("gc_drive_copy/{id}").onUpdate(async (change, ctx) => {
+    const t0 = Date.now();
+    const before = change.before.data() || {}, after = change.after.data() || {};
+    const round = Number(after.round) || 0;
+    if (after.state !== "running" || !(round > (Number(before.round) || 0))) return null;
+    const ref = change.after.ref;
+    let mine = false;
+    try {
+      mine = await db.runTransaction(async (t) => {
+        const s = (await t.get(ref)).data() || {};
+        if (s.state !== "running" || Number(s.round) !== round || (Number(s.claimed) || 0) >= round) return false;
+        t.update(ref, { claimed: round });
+        return true;
+      });
+    } catch (e) { functions.logger.error("[gcDriveCopyContinue] claim", e.message); return null; }
+    if (mine) await _gcDriveCopyRun(ctx.params.id, t0);
     return null;
   });
 

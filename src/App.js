@@ -70391,9 +70391,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-09 · App SW version: v767
+**Last manifest update:** 2026-12-09 · App SW version: v768
 ---
 
+- **Portal uploads up to 20 GB a file, a dropped connection carries on, and the Drive copy runs as long as it takes** · 'built, not deployed 2026-12-09' · 'SW v768' · '_gcUploadOne' · '_gcUpStatus' · '_gcWakeLock' · 'gcDriveCopy.copyStep' · 'gcDriveCopyContinue' · 'gc_drive_copy' · Koy, 2026-12-09: *"I need you to actually test how big a file can be sent through the upload plans ... We need to make it so that as big a file as possible can be sent through the portals."* **Tested live 2026-12-09** (preview probe page, test portal, nothing sent to anyone): 100 MB and 2 GB went into Storage at 2.2 to 2.6 MB/s from the test browser (2 GB took 13 min); 2.1 GB was refused at the start (old 2 GB cap); the 2 GB file reached Drive in about 2.5 min (about 14 MB/s), so one 9-minute copy run held about 7 GB per send and a bigger send would have lost its last files; Storage keeps a session's bytes after a drop and tells the browser where to carry on (Range is readable, a re-sent or overlapping piece is accepted, a gap answers 503, a cancelled session 499). **Cap:** 'gcPortal.UPLOAD_MAX_GB' = 20 (was 2); the portal box says the same ('GC_MAX_UPLOAD_GB'). **Phone side:** each big file's upload session is remembered on the phone (localStorage, name + size + date + job, 6 days); a dropped piece waits (2 to 30 s, longer while offline), asks the session how much it holds and carries on; it gives up only after 20 minutes with nothing accepted; tapping Send again, even after the page was closed and the same file picked again, picks up where it stopped, and files already sent in that send aren't sent again; the screen is kept awake while sending where the browser allows it; the box says "Connection dropped, trying again…" / "Waiting for a connection…". **Drive side:** 'gcUploadToDrive' claims the request in 'gc_drive_copy/{id}' (server-only, catch-all rule) and copies in 32 MB pieces; with about 90 s of the run left it saves the file, Drive session and offset and bumps 'round', which wakes 'gcDriveCopyContinue' for the next run (Drive is asked where it got to); up to 60 runs (about 7 hours) per send; a file Drive keeps refusing fails alone with its reason and the next file still goes; 'driveSync' lands on the request when the last file is done. Tests: 'gc-upload-resume-test' (new, live-extracted), 'gc-drive-copy-test' (new, fake Drive), 'gcportal-test' (+3). Guides gcportal.html, gcrequests.html. **Deploy:** hosting and 'Deploy-functions: gcPortalUploadStart,gcPortalSubmit,gcUploadToDrive,gcDriveCopyContinue'. **Why it won't lose data:** no job field or rule changes; the new server doc 'gc_drive_copy/{id}' holds only copy progress; a remembered phone session only resumes the same file to the same Storage path; nothing is deleted or overwritten.
 - **Portal questions: answer in the portal and Copy link, on the builder and the design team portals; test emails to Koy's work inbox** · 'built, not deployed 2026-12-09' · 'SW v767' · 'GCCopyLinkBtn' · '_gcQuestionsUrl' · 'questionsView' · 'gcLink.edit testWelcome / toWork' · Koy, 2026-12-09 (voice): *"they should be able to answer them right there and also copy the link easily. if they want to send it to somebody."* / *"On both of those."* **Answer:** both portals already took answers in place (builder: For you › Answer this; design team: Needs you › Answer), and each answer reaches the job's questions on our side through gcPortalSubmit, so nothing else is needed. **Copy link:** each questions link in the portal mirror now carries its share id ('questionsView' links[].id), and the portal shows **Copy link** for it: the same '/?questions=<job>&s=<share>' page the office copies (clipboard, else the phone's share sheet, else the link on screen). Builder portal: on each "Questions for …" line and on a For you group whose name matches a link. Design team portal: its own questions links (shares named Designer / the team / its people, the same test as its questions), now listed (were none) on the open project under **Questions page**, and on each Needs you question. A builder's portal never gets a designer-named share's id. How it works on the design portal gains step 4. The links fill in as each job's portal mirror rebuilds (any job change, the Contractors tab, or overnight). **Test emails** (Koy, same call: *"a test welcome email and a test um, daily email. sent to my email"* / *"My work email is fine."*): duetApi 'gcLink.edit' gains op 'testWelcome' (the real builder or design welcome, once, [TEST]) and 'toWork: true' on either test, which goes to koy@homesteadelectric.net (fixed in code: gcLinks.js KOY_WORK_INBOX, index.js GC_KOY_WORK_INBOX); 'sendGcMail' skips the test-mode reroute only for direct:true and exactly that address; still refused while test mode is off. Connector v0.44.0 (branch claude/portal-test-welcome-work) adds the op and flag. Tests: 'gcportal-test' (+3), 'duet-gclinks-test' (+2). Guides gcportal.html, questionlinks.html. **Deploy:** hosting and 'Deploy-functions: onJobUpdate,gcPortalCustomerMapDaily,gcPortalRefreshCustomers,gcPortalHealMirrors,gcPortalCreateLink,gcPortalSetRevoked,gcPortalUpdateLink,gcPortalBackfill,duetApi,gcPortalSendTestMail' (every function that rebuilds a portal mirror, so none drops the new field). **Why it won't lose data:** the mirror gains one optional field per questions link; the portal only reads it; the test sends write nothing; no rule, job field or link setting changes.
 - **Switch banks: Download PDF of the whole system** · 'in-flight 2026-12-09' · 'SW v766' · 'sbSheetHtml' · 'downloadSwitchBanksPdf' · 'sbKeypadRows' · Koy, 2026-12-09: *"I mean a download option in the app its self when we finish building a system"*. A **Download PDF** button beside **+ Add a bank** (shown once a bank exists) saves one letter-size sheet: the brand title block (job # and name, address, Lutron line, bank and switch counts), the Legs pulled / Installed / Works tiles, then each spot with its numbered banks (where, feed circuit, Box set + Feed pulled marks) and all 4 slots (open slots print as Open) with load, room, device and the rough (leg pulled) and finish (installed, works) marks as ✓ who · date or an empty box, then the job's named keypad rows (name, room, floor, buttons, status). Blue only. Built with the existing '_saveHtmlAsPdfPaged' (banks never split across a page). Gate: 'switch-banks-test' +8. Guide 'panelizedlighting.html'. **Why it won't lose data:** read-only, writes nothing.
 - **Lutron system dropdown (HomeWorks / RA3 / RA3 with keypads) and RA3 switch banks on Panelized Lighting** · 'in-flight 2026-12-09' · 'SW v765' · 'SwitchBanksSection' · 'LutronLineSelect' · 'sbModel' · 'sbSaveBank' · 'PL_ROW_KEYS' · Koy, 2026-12-09 (voice): on RA3 keypad jobs the dimmers and switches sit in hidden switch banks, *"max of four"*, often several in one spot (*"primary closet switch bank one ... switch bank two"*); he wants to know which slot runs what and tick it off from rough to finish, Command Center only (*"I don't know if anything necessarily should be tied to fielding for now"*), and the Lutron pill gets *"a drop down with homeworks, raw three, raw three with keypads"*. **Lutron system:** a dropdown under the system pills and, until someone picks, a small *Which Lutron system?* card under the simple screen's module cards; writes 'panelizedLighting.lutronLine' ('homeworks' | 'ra3' | 'ra3kp'); unset keeps today's screen. **Switch banks** (RA3 with keypads only): spots in first-added order, each bank named spot + number (next number in that spot), where exactly, feed circuit, 4 slots left to right (load, room, Dimmer/Switch; the load box suggests the job's RA3 Wallbox Devices names); tiles Legs pulled / Installed / Works; Find a light → bank and slot; Rough / Finish switch; rough ticks Box set + Feed pulled (bank) and Leg pulled (slot), finish ticks Installed + Works; each tick '{ by, at }', tap again to clear; Edit bank keeps ticks by slot position; Delete asks, with Undo. Data: 'panelizedLighting.switchBanks' + 'switchBankSlots', both added to 'PL_ROW_KEYS' so a stale phone only lays its own row changes on (the FieldInk removal archive loop stays on loads + wallboxDevices). Nothing reads or writes FieldInk. Gates: 'switch-banks-test' (29), 'panel-loads-merge-test' +3. Guide 'panelizedlighting.html'. **Why it won't lose data:** new keys only, inside 'data.panelizedLighting' (loader spread carries it); writes go through JobDetail 'u()' with the plRev bump and per-row intent; no job's saved system changes until someone picks.
@@ -81685,9 +81686,48 @@ function GCSuperAssign({ P, link, jobId, onAssign }) {
 // portal's own Storage upload); bigger files go in 8 MB pieces to an upload
 // session gcPortalUploadStart opens, so a 500 MB plan set never passes through
 // a function. Then one gcPortalSubmit "upload" carries the files (≤10).
+// v768 (Koy 2026-12-09: "as big a file as possible"): 20 GB a file (was 2 GB),
+// and a send no longer starts over when the connection drops. Each big file's
+// session is remembered on this phone (name + size + date, 6 days); a dropped
+// piece waits for the connection (up to 20 minutes of no progress), asks the
+// session how much it holds and carries on from there; tapping Send again, even
+// after closing the page and picking the same file, picks up where it stopped,
+// and files already sent aren't sent twice. The screen is kept awake while
+// sending where the browser allows it. Pure parts: scripts/gc-upload-resume-test.js.
 const GC_SMALL_UPLOAD = 20 * 1024 * 1024;
+const GC_MAX_UPLOAD_GB = 20;   // matches functions/gcPortal.js UPLOAD_MAX_GB
+const GC_MAX_UPLOAD = GC_MAX_UPLOAD_GB * 1024 * 1024 * 1024;
+const GC_UP_PIECE = 8 * 1024 * 1024;
+const GC_UP_KEEP_MS = 6 * 24 * 3600 * 1000;   // Storage keeps an unfinished session a week
+const GC_UP_STALL_MS = 20 * 60 * 1000;        // give up after this long with no byte accepted
 function _gcFmtSize(n) { const b = Number(n) || 0; return b >= 1073741824 ? (b/1073741824).toFixed(1)+" GB" : b >= 1048576 ? Math.round(b/1048576)+" MB" : Math.max(1, Math.round(b/1024))+" KB"; }
-async function _gcUploadOne(file, { token, portalId, jobId, onProgress }) {
+// Storage's 308 "Range: bytes=0-N" → next byte (N + 1); no header → null (unknown).
+const _gcRangeNext = (h) => { const m = /bytes=(\d+)-(\d+)/.exec(String(h || "")); return m ? Number(m[2]) + 1 : null; };
+// Wait before try n (1, 2, …): 2, 4, 8, 16, 30, 30 … seconds.
+const _gcUpWait = (n) => Math.min(30000, 1000 * Math.pow(2, Math.max(1, n)));
+const _gcUpKey = (file, jobId) => "gcup|" + (jobId || "") + "|" + String(file && file.name || "") + "|" + (Number(file && file.size) || 0) + "|" + (Number(file && file.lastModified) || 0);
+function _gcUpLoad(key, now) {
+  try { const v = JSON.parse(localStorage.getItem(key) || "null"); return v && v.uploadUrl && v.url && now - (Number(v.at) || 0) < GC_UP_KEEP_MS ? v : null; } catch (e) { return null; }
+}
+function _gcUpSave(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
+function _gcUpDrop(key) { try { localStorage.removeItem(key); } catch (e) {} }
+const _gcSleep = (ms) => new Promise(r => setTimeout(r, ms));
+// Wait for the phone to be online (or ms to pass).
+const _gcWaitOnline = (ms) => new Promise(r => {
+  if (typeof navigator === "undefined" || navigator.onLine !== false) { setTimeout(r, ms); return; }
+  const done = () => { window.removeEventListener("online", done); clearTimeout(tm); r(); };
+  const tm = setTimeout(done, Math.max(ms, 60000));
+  window.addEventListener("online", done);
+});
+// Ask the session how far it got → { done } | { next } (null = it holds nothing yet or won't say: the caller keeps its own place) | { gone }.
+async function _gcUpStatus(uploadUrl, total) {
+  const res = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Range": "bytes */" + total } });
+  if (res.status === 200 || res.status === 201) return { done: true };
+  if (res.status === 308) return { next: _gcRangeNext(res.headers.get("range")) };   // null: none yet, or the browser may not read it
+  if (res.status === 404 || res.status === 410 || res.status === 499) return { gone: true };   // 499: the session was cancelled
+  throw new Error("Upload check (" + res.status + ")");
+}
+async function _gcUploadOne(file, { token, portalId, jobId, onProgress, onWait }) {
   // Small photos and PDFs keep the portal's proven path (its Storage rules allow those).
   if (file.size <= GC_SMALL_UPLOAD && (/^image\//.test(file.type || "") || /\.pdf$/i.test(file.name || "") || file.type === "application/pdf")) {
     const safe = String(file.name||"file").replace(/[^\w.\-]+/g,"_").slice(0,80);
@@ -81697,25 +81737,62 @@ async function _gcUploadOne(file, { token, portalId, jobId, onProgress }) {
     onProgress && onProgress(1);
     return { name: file.name, url: await getDownloadURL(fileRef), size: file.size };
   }
-  const r = await httpsCallable(functions, "gcPortalUploadStart")({ token, jobId, name: file.name, size: file.size, contentType: file.type || "",
-    origin: (typeof window !== "undefined" && window.location && window.location.origin) || "" });
-  const d = (r && r.data) || {};
-  if (!d.uploadUrl || !d.url) throw new Error("Couldn't start the upload");
-  const CH = 8 * 1024 * 1024, total = file.size;
-  for (let s0 = 0; s0 < total; s0 += CH) {
-    const e = Math.min(total, s0 + CH);
-    let ok = false, last = null;
-    for (let attempt = 0; attempt < 4 && !ok; attempt++) {
-      try {
-        const res = await fetch(d.uploadUrl, { method: "PUT", headers: { "Content-Range": "bytes " + s0 + "-" + (e - 1) + "/" + total }, body: file.slice(s0, e) });
-        if (res.status === 308 || res.ok) ok = true; else last = new Error("Upload stopped (" + res.status + ")");
-      } catch (err) { last = err; }
-      if (!ok) await new Promise(r2 => setTimeout(r2, 1500 * (attempt + 1)));
-    }
-    if (!ok) throw last || new Error("Upload stopped");
-    onProgress && onProgress(e / total);
+  const key = _gcUpKey(file, jobId), total = file.size;
+  let d = _gcUpLoad(key, Date.now()), off = 0;
+  if (d && d.done) { onProgress && onProgress(1); return { name: d.name || file.name, url: d.url, size: total }; }
+  if (d) {
+    try { const q = await _gcUpStatus(d.uploadUrl, total); if (q.gone) d = null; else if (q.done) off = total; else off = q.next || 0; }
+    catch (e) { off = 0; }
   }
-  return { name: d.name || file.name, url: d.url, size: file.size };
+  if (!d) {
+    const r = await httpsCallable(functions, "gcPortalUploadStart")({ token, jobId, name: file.name, size: total, contentType: file.type || "",
+      origin: (typeof window !== "undefined" && window.location && window.location.origin) || "" });
+    const v = (r && r.data) || {};
+    if (!v.uploadUrl || !v.url) throw new Error("Couldn't start the upload");
+    d = { uploadUrl: v.uploadUrl, url: v.url, name: v.name || file.name, at: Date.now() };
+    _gcUpSave(key, d);
+    off = 0;
+  }
+  let tries = 0, lastGood = Date.now();
+  while (off < total) {
+    onProgress && onProgress(off / total);
+    const e = Math.min(total, off + GC_UP_PIECE);
+    let res = null, why = "";
+    try { res = await fetch(d.uploadUrl, { method: "PUT", headers: { "Content-Range": "bytes " + off + "-" + (e - 1) + "/" + total }, body: file.slice(off, e) }); }
+    catch (err) { why = String((err && err.message) || err); }
+    if (res && (res.status === 200 || res.status === 201)) { off = total; break; }
+    if (res && res.status === 308) {
+      const n = _gcRangeNext(res.headers.get("range"));
+      off = n === null ? e : n;
+      tries = 0; lastGood = Date.now(); onWait && onWait("");
+      continue;
+    }
+    if (res && (res.status === 404 || res.status === 410 || res.status === 499)) { _gcUpDrop(key); throw new Error("The upload expired. Tap Send to start it again"); }
+    if (res && res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) throw new Error("Upload refused (" + res.status + ")");
+    // A drop, a time-out or a server hiccup: wait, ask the session where it is, carry on.
+    if (Date.now() - lastGood > GC_UP_STALL_MS) throw new Error(why || ("Upload stopped (" + (res ? res.status : "no connection") + ")"));
+    tries++;
+    onWait && onWait(typeof navigator !== "undefined" && navigator.onLine === false ? "Waiting for a connection…" : "Connection dropped, trying again…");
+    await _gcWaitOnline(_gcUpWait(tries));
+    try {
+      const q = await _gcUpStatus(d.uploadUrl, total);
+      if (q.gone) { _gcUpDrop(key); throw new Error("The upload expired. Tap Send to start it again"); }
+      if (q.done) { off = total; break; }
+      if (q.next !== null && q.next !== undefined) off = q.next;
+    } catch (err) { if (/expired/.test(String(err && err.message))) throw err; }
+  }
+  onWait && onWait("");
+  _gcUpSave(key, { ...d, done: true, at: Date.now() });
+  onProgress && onProgress(1);
+  return { name: d.name || file.name, url: d.url, size: total };
+}
+// Keep the screen on while sending, where the browser allows it (iOS 16.4+, Android Chrome).
+function _gcWakeLock() {
+  let lock = null, on = true;
+  const get = async () => { try { if (on && navigator.wakeLock && document.visibilityState === "visible") lock = await navigator.wakeLock.request("screen"); } catch (e) {} };
+  const vis = () => { if (document.visibilityState === "visible") get(); };
+  get(); document.addEventListener("visibilitychange", vis);
+  return () => { on = false; document.removeEventListener("visibilitychange", vis); try { lock && lock.release(); } catch (e) {} };
 }
 // v763 (Koy 2026-12-09, CopperHAUS design portal: "when I click Open on the
 // file, nothing happens"): the picked files are copied out of the input BEFORE
@@ -81748,10 +81825,12 @@ function GCUploadBox({ P, link, jobId, askId, label, onSubmit }) {
     setErr(r.empty.length ? r.empty.join(", ") + " came through empty. If it's in iCloud or Google Drive, open it once in the Files app so it downloads, then pick it again."
       : r.over ? "10 files at a time. Send these, then send the rest." : "");
   };
-  const big = files.filter(f => f.size > 2 * 1024 * 1024 * 1024);
+  const big = files.filter(f => f.size > GC_MAX_UPLOAD);
+  const [wait, setWait] = useState("");
   const send = async () => {
     if (!files.length || state === "sending" || big.length) return;
-    setState("sending"); setErr("");
+    setState("sending"); setErr(""); setWait("");
+    const unlock = _gcWakeLock();
     const total = files.reduce((n, f) => n + f.size, 0) || 1;
     let doneBytes = 0;
     const attachments = [];
@@ -81762,16 +81841,17 @@ function GCUploadBox({ P, link, jobId, askId, label, onSubmit }) {
         const show = (frac) => setMsg("Uploading " + (i + 1) + " of " + files.length + " · " + Math.min(99, Math.round(100 * (base + frac * f.size) / total)) + "%");
         show(0);
         // eslint-disable-next-line no-await-in-loop
-        attachments.push(await _gcUploadOne(f, { token: link && link.token, portalId: link && link.portalId, jobId, onProgress: show }));
+        attachments.push(await _gcUploadOne(f, { token: link && link.token, portalId: link && link.portalId, jobId, onProgress: show, onWait: setWait }));
         doneBytes += f.size;
       }
-      setMsg("Sending…");
+      setMsg("Sending…"); setWait("");
       await onSubmit({ type: "upload", itemId: askId || "", text: note.trim().slice(0, 2000), attachments });
+      files.forEach(f => _gcUpDrop(_gcUpKey(f, jobId)));   // sent: forget the remembered sessions
       setState("done"); setFiles([]); setNote(""); setMsg("");
     } catch (e) {
-      setState("error"); setMsg("");
-      setErr("Couldn't finish sending" + (e && e.message ? " (" + String(e.message).slice(0, 80) + ")" : "") + ". Check your connection and tap Send again.");
-    }
+      setState("error"); setMsg(""); setWait("");
+      setErr("Couldn't finish sending" + (e && e.message ? " (" + String(e.message).slice(0, 80) + ")" : "") + ". Check your connection and tap Send again. It picks up where it stopped.");
+    } finally { unlock(); }
   };
   if (state === "done") return (
     <div style={{ fontSize:13, color:"#2C5C40", fontWeight:700, marginTop:6 }}>✓ Sent to Homestead. We'll confirm.
@@ -81802,8 +81882,8 @@ function GCUploadBox({ P, link, jobId, askId, label, onSubmit }) {
           style={{ ..._gcPrimaryBtn(P), opacity: (!files.length || state==="sending" || big.length) ? 0.5 : 1 }}>{state==="sending" ? (msg || "Sending…") : "Send"}</button>
         <button disabled={state==="sending"} onClick={() => { setOpen(false); setFiles([]); setNote(""); setErr(""); setState(null); }} style={{ ..._gcMiniBtn(P), opacity: state==="sending"?0.5:1 }}>Cancel</button>
       </div>
-      {state==="sending" ? <div style={{ fontSize:12.5, color:P.muted, marginTop:4 }}>Keep this page open until it says Sent.</div> : null}
-      {big.length ? <div style={{ fontSize:13, color:P.urgent, marginTop:4 }}>{big.map(f => f.name).join(", ")}: over 2 GB. Send a link to it in a message instead.</div> : null}
+      {state==="sending" ? <div style={{ fontSize:12.5, color:P.muted, marginTop:4 }}>{wait ? <b style={{ color:P.ink }}>{wait} </b> : null}Keep this page open until it says Sent. If the connection drops, it carries on by itself.</div> : null}
+      {big.length ? <div style={{ fontSize:13, color:P.urgent, marginTop:4 }}>{big.map(f => f.name).join(", ")}: over {GC_MAX_UPLOAD_GB} GB. Send a link to it in a message instead.</div> : null}
       {err ? <div style={{ fontSize:13, color:P.urgent, marginTop:4 }}>{err}</div> : null}
     </div>
   );

@@ -1,5 +1,30 @@
 [
  {
+  "v": 768,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**Builders and design teams can send much bigger files from their portal.** Each file can now be up to 20 GB (it was 2 GB), 10 at a time. If their connection drops mid-send, it waits and carries on by"
+   },
+   {
+    "h": "FIXED",
+    "first": "**Big sends reach Drive every time.** A large send could run out of time on its way to Drive and lose its last files. It now keeps going until every file is in the job's GC uploads folder. A very big "
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "Builders and design teams can send much bigger files from their portal",
+    "d": "Each file can now be up to 20 GB (it was 2 GB), 10 at a time. If their connection drops mid-send, it waits and carries on by itself instead of starting over. If they close the page, tapping Send again"
+   },
+   {
+    "h": "FIXED",
+    "t": "Big sends reach Drive every time",
+    "d": "A large send could run out of time on its way to Drive and lose its last files. It now keeps going until every file is in the job's GC uploads folder. A very big send can take a while to show up; the "
+   }
+  ]
+ },
+ {
   "v": 767,
   "heads": [
    {
@@ -573,22 +598,6 @@
     "h": "NEW (OFFICE)",
     "t": "Quote folders follow the job",
     "d": "When you tap Make it job or Merge into job on the dashboard's quotes to close out, the job now gets the quote's Google Drive folder linked by itself, renamed with the job number. No new folder is made"
-   }
-  ]
- },
- {
-  "v": 732,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**The job's status update follows the GC.** When you save a GC request, a Talked to GC or a note in GC request and notes on the job card, it becomes the job's status update with its date. Tap Set as s"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "The job's status update follows the GC",
-    "d": "When you save a GC request, a Talked to GC or a note in GC request and notes on the job card, it becomes the job's status update with its date. Tap Set as status on any older entry to put that one up "
    }
   ]
  }
