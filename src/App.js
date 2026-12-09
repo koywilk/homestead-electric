@@ -81237,7 +81237,7 @@ const _GC_SIDE = {
   designer: { word: "Designer",  bg: C.accent,  fg: "#fff" },
   homestead:{ word: "Homestead", bg: C.steelBg, fg: "#0E2240" },
 };
-const _gcFullDate = (any) => { const t = _gcParseMs(any); if (!t || isNaN(t)) return ""; try { return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); } catch (e) { return ""; } };
+const _gcFullDate = (any) => { const t = typeof any === "number" ? any : _gcParseMs(any); if (!t || isNaN(t)) return ""; try { return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); } catch (e) { return ""; } };
 const _gcIsBranchPreview = () => { try { const h = String(window.location.hostname || ""); return /\.vercel\.app$/.test(h) && h !== "homestead-electric.vercel.app"; } catch (e) { return false; } };
 const _gcPreviewAsDesigner = () => { try { return _gcIsBranchPreview() && new URLSearchParams(window.location.search).get("as") === "designer"; } catch (e) { return false; } };
 function GCPreviewBanner() {
