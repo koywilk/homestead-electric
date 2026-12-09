@@ -16,6 +16,7 @@ import PunchTicks from "./punchTicks";
 import NeedShape from "./needShape";
 import JobsBackup from "./jobsBackup"; // v720: keeps hejobs_backup small (localStorage quota crash)
 import PoLines from "./poLines"; // v715: per-line PO ticks (twin lines tick on their own)
+import PoTrack from "./poTrack"; // v762: ordered / shipped / ETA / tracking # on supplier PO cards
 import JobNotesShape from "./jobNotesShape";
 import StageChange from "./stageChange";
 import PunchListStage from "./punchListStage";   // v624: the derived Punch List stage (Josh, 2026-11-11)
@@ -8163,6 +8164,8 @@ const htmlToLines = (s) => htmlToText(s)
 // Sizes: xs (9px, dense — sub-row chips), sm (10px, default), md (11px,
 // emphasized — headline status). `bordered` adds a 1px ring (use for
 // "completed / done" emphasis where the chip carries extra weight).
+// Today in Mountain time as M/D/YYYY (what DateInp stores), for the PO ETA "late" rule.
+const poTrackToday = () => new Date().toLocaleDateString("en-US", { timeZone: "America/Denver" });
 const PILL_VARIANTS = {
   needs:      { bg:"#C2410C22", fg:"#C2410C", border:"#C2410C66" },
   inprogress: { bg:"#2F5BD922", fg:"#34507F", border:"#2F5BD966" },
@@ -15687,10 +15690,12 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
         const isCollapsed = isFolded(o);
         // Four states (in priority order): pickedUp > deliveredToShop > ordered > needsOrder
         const isPartial  = PoLines.isPartialPO(o); // v715
+        const track      = isPartial ? null : PoTrack.trackStatus(o, poTrackToday()); // v762: Ordered / Shipped / Late + ETA
         const cardBg     = o.pickedUp ? "rgba(22,163,74,0.05)"
                          : o.deliveredToShop ? "rgba(22,163,74,0.05)"
                          : isPartial ? "rgba(194,65,12,0.05)"
-                         : o.ordered  ? "rgba(59,130,246,0.05)"
+                         : track && track.late ? "rgba(194,65,12,0.05)"
+                         : (o.ordered || o.shipped) ? "rgba(59,130,246,0.05)"
                          : o.needsOrder ? "rgba(176,106,44,0.06)"
                          : C.surface;
         // Pick the StatusPill variant once — the stripe and the header
@@ -15698,7 +15703,8 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
         // map (PILL_VARIANTS) instead of two.
         const cardVariant = (o.pickedUp || o.deliveredToShop) ? "done"
                           : isPartial  ? "needs"
-                          : o.ordered  ? "inprogress"
+                          : track && track.late ? "needs"
+                          : (o.ordered || o.shipped) ? "inprogress"
                           : o.needsOrder ? "needs"
                           : "neutral";
         const cardStripe = statusStripe(cardVariant);
@@ -15713,7 +15719,10 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
               {o.needsOrder && !o.ordered && !o.pickedUp && !o.deliveredToShop && !isPartial && (
                 <StatusPill variant="needs">{o.source==="Shop" ? "Needs to be Picked Up" : "Need to Order"}</StatusPill>
               )}
-              {o.ordered && !o.pickedUp && !o.deliveredToShop && !isPartial && (
+              {track && (
+                <StatusPill variant={track.variant}>{track.label}</StatusPill>
+              )}
+              {o.ordered && !track && !o.pickedUp && !o.deliveredToShop && !isPartial && (
                 <StatusPill variant="inprogress">Order Sent</StatusPill>
               )}
               {isPartial && <StatusPill variant="needs">Partial · waiting on items</StatusPill>}
@@ -15776,10 +15785,29 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
                     <Inp value={o.po} onChange={e=>upd(o.id,{po:e.target.value})} placeholder="PO-001"/>
                   </div>
                   <div>
-                    <div style={{fontSize:12,color:C.dim,marginBottom:3}}>Pick Up Date</div>
+                    <div style={{fontSize:12,color:C.dim,marginBottom:3}}>{o.source==="Shop" ? "Pick Up Date" : "ETA"}</div>
                     <DateInp value={o.pickupDate} onChange={e=>upd(o.id,{pickupDate:e.target.value})}/>
                   </div>
                 </div>
+                {/* v762: tracking number on supplier cards (Koy 2026-12-08). UPS / FedEx / USPS become a Track link. */}
+                {o.source !== "Shop" && (() => {
+                  const link = PoTrack.trackingLink(o.tracking);
+                  return (
+                    <div style={{display:"flex",alignItems:"flex-end",gap:8,marginBottom:10}}>
+                      <div style={{flex:1,minWidth:0}}>
+                        <div style={{fontSize:12,color:C.dim,marginBottom:3}}>Tracking #</div>
+                        <Inp value={o.tracking||""} onChange={e=>upd(o.id,{tracking:e.target.value})} placeholder="Paste a tracking number or link"/>
+                      </div>
+                      {link && (
+                        <a href={link.url} target="_blank" rel="noopener noreferrer"
+                          style={{flexShrink:0,background:"#fff",border:`1px solid ${C.accent}`,color:C.accent,borderRadius:7,
+                            padding:"6px 12px",fontSize:13,fontWeight:700,textDecoration:"none",whiteSpace:"nowrap"}}>
+                          {link.carrier === "Link" ? "Track" : `Track (${link.carrier})`}
+                        </a>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div style={{fontSize:12,color:C.dim,marginBottom:4}}>Material List <span style={{color:C.faint}}>(copy & paste into Simpro)</span></div>
                 {/* draftKey ties this textarea's localStorage draft to the
@@ -16039,6 +16067,20 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
                       </label>
                       {o.ordered&&o.orderedBy&&(
                         <span style={{fontSize:11,color:"#2F5BD9",fontWeight:600,paddingLeft:20}}>✓ by {o.orderedBy}{o.orderedAt?" · "+o.orderedAt:""}</span>
+                      )}
+                    </div>
+                    {/* v762: Shipped (Koy 2026-12-08). Ticking it also ticks Order sent when that wasn't ticked. */}
+                    <div style={{display:"flex",flexDirection:"column",gap:2}}>
+                      <label style={{display:"flex",alignItems:"center",gap:6,cursor:"pointer",fontSize:13,color:C.text}}>
+                        <input type="checkbox" checked={!!o.shipped} onChange={e=>{
+                          const val=e.target.checked; const who=getIdentity(); const by=who?.name||""; const at=new Date().toLocaleDateString("en-US");
+                          upd(o.id,{shipped:val,shippedBy:val?by:"",shippedAt:val?at:"",
+                            ...(val && !o.ordered ? {ordered:true,orderedBy:by,orderedAt:at} : {})});
+                        }} style={{accentColor:"#2F5BD9",width:14,height:14,cursor:"pointer"}}/>
+                        Shipped
+                      </label>
+                      {o.shipped&&o.shippedBy&&(
+                        <span style={{fontSize:11,color:"#2F5BD9",fontWeight:600,paddingLeft:20}}>✓ by {o.shippedBy}{o.shippedAt?" · "+o.shippedAt:""}</span>
                       )}
                     </div>
                     {/* v715: Partially picked up (Keegan, 2026-11-30). Picked lines + note are kept when un-ticked, in case it was a mis-tap. */}
@@ -17684,6 +17726,7 @@ function JobOrdersSummary({job, onOrder, phases = ["rough","finish"]}) {
     .filter(o => o.po || o.source || poPlainLines(o.items).length);
   const state = (o) => o.pickedUp ? ["Picked Up","done",2] : o.deliveredToShop ? ["Delivered to Shop","done",2]
     : PoLines.isPartialPO(o) ? ["Partial","needs",0] // v715
+    : PoTrack.trackStatus(o, poTrackToday()) ? (t => [t.label, t.variant, t.late ? 0 : 1])(PoTrack.trackStatus(o, poTrackToday())) // v762
     : o.ordered ? ["Order Sent","inprogress",1] : o.needsOrder ? [o.source==="Shop"?"Needs to be Picked Up":"Need to Order","needs",0] : ["Saved","neutral",1];
   rows.sort((a,b) => (state(a)[2]-state(b)[2]) || ((Number(b.po)||0)-(Number(a.po)||0)));
   const open = rows.filter(o => !o.pickedUp && !o.deliveredToShop).length;
@@ -17726,6 +17769,10 @@ function JobOrdersSummary({job, onOrder, phases = ["rough","finish"]}) {
             </span>
             <span style={{gridColumn:"1/-1",fontSize:12.5,color:C.dim}}>
               {o._ph}{who ? ` · ${who}` : ""}{when ? ` · ${when}` : ""}{o.poSentVia==="app" ? (o.poSentMode==="test" ? " · test send from the app" : " · sent from the app") : ""}{o.simproPulled ? " · made in Simpro" : ""}
+              {/* v762: tracking number, linked when it's UPS / FedEx / USPS */}
+              {o.tracking && !o.pickedUp && !o.deliveredToShop ? (() => { const l = PoTrack.trackingLink(o.tracking);
+                return l ? <> · <a href={l.url} target="_blank" rel="noopener noreferrer" style={{color:C.accent,fontWeight:700}}>Track{l.carrier !== "Link" ? ` (${l.carrier})` : ""}</a></>
+                  : ` · Tracking ${o.tracking}`; })() : null}
             </span>
             {(() => {
               // v715: a partial PO shows what's still waiting instead of its first line.
@@ -42243,7 +42290,8 @@ function buildJobActivity(job, cfg) {
     if (o.needsOrder) return true;
     return false;
   }).map(o => {
-    const status = o.ordered ? "ordered — awaiting pickup" : "needs ordering";
+    const t = PoTrack.trackStatus(o, poTrackToday()); // v762: "Shipped · ETA Dec 15", "Late · ETA was Dec 5"
+    const status = t ? t.label : o.ordered ? "ordered — awaiting pickup" : "needs ordering";
     return {
       label: `${phase} · ${o.source || "Materials"} · ${status}`,
       detail: cleanText(o.items).slice(0,80),
@@ -51109,6 +51157,36 @@ function OdHBars({ rows, max, empty }) {
     </div>
   );
 }
+// v762: the dashboard's "Waiting on deliveries" rows. Every supplier PO card (Rough, Finish, commercial
+// Materials) that is ordered or shipped and not picked up / delivered to shop, on any live job. Late first
+// (ETA passed), then soonest ETA, then cards with no ETA. A partial card keeps its "waiting on" line.
+function odDeliveries(jobs) {
+  const today = poTrackToday(), out = [];
+  const PH = [["roughMaterials", "Rough"], ["finishMaterials", "Finish"], ["commMaterials", "Materials"]];
+  (jobs || []).forEach(j => {
+    if (!j) return;
+    PH.forEach(([k, ph]) => (Array.isArray(j[k]) ? j[k] : []).forEach(o => {
+      if (!o || o.source === "Shop" || o.pickedUp || o.deliveredToShop || o.simproVoided) return;
+      const partial = PoLines.isPartialPO(o);
+      const t = partial ? null : PoTrack.trackStatus(o, today);
+      if (!t && !partial) return;
+      const eta = PoTrack.parseDate(o.pickupDate);
+      const no = String(j.simproNo || "").replace(/^#/, "").trim();
+      const tl = PoTrack.trackingLink(o.tracking);
+      out.push({
+        job: j, section: "Bid Items", icon: "package",
+        color: t && t.late ? C.orange : OD_B,
+        title: [no, j.name].filter(Boolean).join(" "),
+        tag: partial ? "Partial · waiting on items" : t.label, tagColor: (partial || t.late) ? C.orange : OD_B,
+        sub: [o.po ? `PO ${o.po}` : "No PO # yet", o.source === "Other" && o.simproSupplier ? o.simproSupplier : o.source, ph,
+          o.tracking ? (tl && tl.carrier !== "Link" ? `${tl.carrier} ${PoTrack.cleanTracking(o.tracking)}` : `Tracking ${PoTrack.cleanTracking(o.tracking)}`) : ""].filter(Boolean).join(" · "),
+        right: eta ? PoTrack.shortDate(o.pickupDate, today) : "No ETA", rightColor: t && t.late ? C.orange : null,
+        _late: !!(t && t.late), _eta: eta ? Date.UTC(eta.y, eta.m - 1, eta.d) : Infinity,
+      });
+    }));
+  });
+  return out.sort((a, b) => (b._late - a._late) || (a._eta - b._eta) || a.title.localeCompare(b.title));
+}
 function OdItem({ color, icon, tag, tagColor, title, sub, when, onClick }) {
   return (
     <button type="button" className="od-item" onClick={onClick} disabled={!onClick}>
@@ -58872,6 +58950,18 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           </details>
         </>)}
       </div>
+      {(() => { // v762 (Koy 2026-12-08, "Add the list"): every supplier PO ordered or shipped and not picked up yet, all jobs, late first.
+        const rows = odDeliveries(d.live);
+        if (!rows.length) return null;
+        const late = rows.filter(r => r._late).length;
+        return (
+          <div className="od-white od-pad">
+            <div className="od-ct">Waiting on deliveries<small>{late ? `${late} late · ` : ""}ordered or shipped, not picked up · tap a line</small></div>
+            <Rows rows={rows.slice(0, 8)}/>
+            {rows.length > 8 && <button type="button" className="od-more" onClick={() => openList("Waiting on deliveries", odPlural(rows.length, "PO"), rows)}>See all {rows.length}</button>}
+          </div>
+        );
+      })()}
       <div className="od-row2">
         <div className="od-white od-pad">
           <div className="od-ct">Needs attention<small>{d.attn.length ? "chases · tap a line" : ""}</small></div>
@@ -69853,8 +69943,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-09 · App SW version: v761
+**Last manifest update:** 2026-12-09 · App SW version: v762
 ---
+
+- **PO order tracking: ETA, Shipped, Tracking # on supplier PO cards, and Waiting on deliveries on the dashboard** · 'shipped 2026-12-09' · 'SW v762' · 'src/poTrack.js' · 'odDeliveries' · 'MaterialOrders' · 'JobOrdersSummary' · 'duetApi material.editCard / material.tick' · Koy, 2026-12-08 (after Justin said in the Weekly Scramble he keeps checking by hand whether lights shipped): *"I think a 'shipped' or an 'ordered' with an ETA date on POs would be good, like 'ordered on this day, waiting for it.' Maybe a spot to put the tracking number or something."* Then, on the all-jobs list: *"Add the list"*. **No second place to track the same thing:** Date Ordered ('date') stays; on supplier cards (not Shop) the Pick Up Date box is labeled **ETA** and is the same field ('pickupDate'), which Simpro's DueDate (simproPull) and the CED send's pickup date already fill. **New on a card:** a **Shipped** tick between Order sent and Partially picked up ('shipped' / 'shippedBy' / 'shippedAt', the same literal as the other ticks; ticking it also ticks Order sent when that wasn't) and a **Tracking #** box ('tracking', free text; 'PoTrack.trackingLink' turns UPS 1Z…, FedEx 12/15 digits, USPS 20–22 digits or a pasted https link into a **Track** button). **How it reads ('PoTrack.trackStatus'):** the card's tag says **Ordered Dec 8 · ETA Dec 15**, then **Shipped · ETA Dec 15**; once the ETA day has passed (Mountain time) and the card isn't picked up / delivered to shop, it turns orange (stripe, background, tag) and reads **Late · ETA was Dec 15**. A partial card keeps its own Partial line. The same label shows in the job's **Orders** list on Bid Items (with the Track link; late ones sort with the open ones), and in the job's Open Items Materials lines. **Dashboard Overview › Waiting on deliveries** (below Today, only when there is something): every supplier card ordered / shipped / partial, not picked up, not voided in Simpro, on every live job the dashboard's filters show; job number + name, the tag, PO · supplier · phase · tracking, ETA on the right; late first, then soonest ETA, then no ETA; 8 shown, **See all** for the rest; a tap opens the job on Bid Items. **Claude:** 'material.tick' takes 'shipped' (also ticks Order sent), 'material.editCard' takes 'tracking' (one line, 80 characters), and the card summary carries 'shipped' and 'tracking'; the ETA is the existing 'pickupDate'. Connector tool schemas (koywilk/homestead-connector) still need 'shipped' / 'tracking' added for Claude to send them. Gate 'scripts/po-track-test.js' (9) in prebuild; 'duet-materials-test' unchanged and passing. Guides materials.html, rough.html, finish.html, dashboard.html. **Why it won't lose data:** new fields on a PO card, saved through the same Material Tracking 'upd' path as the other ticks; the Duet writers and the Simpro pull spread '{...c, ...patch}', so they keep them; the dashboard list only reads; no loader, rules or job-field rename ('pickupDate' keeps its name).
 
 - **Files and links on meeting items: a PDF, Word or Excel file, or a Google Doc link, on any item of any meeting** · 'shipped 2026-12-09' · 'SW v761' · 'MtgComposer' · 'MtgItem' · 'MtgAttach' · 'MtgLinkBox' · 'mtgUploadAny' · 'meetingsApi' · 'functions/meetingItems.js' · Koy, 2026-12-08: *"There is a way to add things to the meeting, but being able to add a link or a document would be nice too... start working on being able to add files to the meetings"* (Brady in the Weekly Scramble: *"Can I do a doc?"*). **Where:** the add line under every section gets a paperclip (files) and a link button beside the camera; every open item gets **+ File** and **+ Link** beside **+ Photo**. Files show as chips (name, type, size), links as chips with their name or what they are (Google Doc, Google Sheet, Google Drive, else the site); tap to open in a new tab. Checked-off items and past weeks' copies show them read only. **Files:** PDF, Word, Excel, PowerPoint, text, CSV, 20 MB each, 10 per item; a picture picked through the paperclip goes in as a photo. Stored as is in the meetings' photo folder ('taskPhotoPath', 'jobs/_tasks/task-photos/mtg_<kind>/…'); the item keeps {id, url, storagePath, name, ext, size, by, at} under 'files'. **Links:** https only (no user:password), optional name (no dollar figures off the Friday Strategy), 10 per item, saved under 'links' {id, url, name, by, at}; anyone on the meeting adds them (the training link stays admins only). **Who:** the meeting's own rule (Scramble and Strategy admins, Foreman foremen, Lead everyone but contractors); who added a file or link, or an admin, takes it off. Like photos, a file's Storage link opens for anyone who has it. **Server:** 'meetingsApi' add takes files and links; new actions file, unfile, addlink, unlink; files must be the app's own Storage uploads under the meetings' folder with an allowed extension. Test 'scripts/meeting-items-test.js'. Guide 'meetings.html'. **Deploy:** hosting and 'Deploy-functions: meetingsApi'. **Why it won't lose data:** two new optional arrays on meeting items, changed one item at a time in a transaction like photos; nothing existing is rewritten, and taking a file off only unlinks it (the Storage file stays).
 - **Upcoming reads Simpro all day: every 15 minutes, and right away when a number is added to the board** · 'built, not deployed 2026-12-08' · 'SW v760' · 'upcomingPullDaily' · 'upcomingPullOnBoard' · 'boardNosAdded' · 'triedNos' · 'settings/upcomingSimpro.boardNos' · Koy, 2026-12-08: *"why is cox with e builders not a quote on the jobs tab"* then *"auto pull should be live wtf. get it live assap"*. Cause: the pull ran once a day at 5:55 AM. The office added "#2609" (Cox Residence - Holladay, E Builders) to the Upcoming board at 2:50 PM, so it read *Quote · not found in Simpro* with no name all afternoon, and the quote's switch to Won - Verbal at 3:43 PM would not show until the next morning. **Now:** 'upcomingPullDaily' runs every 15 minutes, 5 AM to 9:45 PM Denver (name kept; the deploy never deletes a live function); new 'upcomingPullOnBoard' (onWrite of 'settings/upcoming_jobs') pulls at once when a save adds a number the last pull didn't try (the pull now saves the numbers it tried as 'boardNos'); edits that add no number start nothing, and it writes only 'settings/upcomingSimpro', so it can't loop. On the list, a number added after the last pull says *Simpro not read yet*, not *Not found*, and a row typed as just a number takes Simpro's quote or job name. Test 'scripts/upcoming-model-test.js' (+10 checks). Guide 'dashboard.html'. Deploy-functions: upcomingPullDaily,upcomingPullOnBoard. **Why it won't lose data:** the functions only read Simpro and write the one doc they already wrote ('boardNos' is a new field in it); the board save path, rules and job data are unchanged; nothing writes to Simpro.

@@ -1,5 +1,26 @@
 [
  {
+  "v": 762,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**ETA, Shipped and Tracking # on supplier POs.** On a supplier PO card, Pick Up Date is now called ETA. Tick Shipped when the supplier ships it, and paste the tracking number. UPS, FedEx and USPS numb"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "ETA, Shipped and Tracking # on supplier POs",
+    "d": "On a supplier PO card, Pick Up Date is now called ETA. Tick Shipped when the supplier ships it, and paste the tracking number. UPS, FedEx and USPS numbers get a Track button. The card reads \"Ordered D"
+   },
+   {
+    "h": "NEW",
+    "t": "Waiting on deliveries on the Dashboard",
+    "d": "Office: the Dashboard Overview lists every PO that's ordered or shipped and not picked up, on every job, with late ones first."
+   }
+  ]
+ },
+ {
   "v": 761,
   "heads": [],
   "items": [
@@ -564,26 +585,5 @@
   "v": 730,
   "heads": [],
   "items": []
- },
- {
-  "v": 729,
-  "heads": [
-   {
-    "h": "NEW (OFFICE)",
-    "first": "**Pull from Simpro brings a whole job report up to date.** On the dashboard, open a job report and tap Pull from Simpro at its top. The whole report is rewritten from the job as it stands right now in"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW (OFFICE)",
-    "t": "Pull from Simpro brings a whole job report up to date",
-    "d": "On the dashboard, open a job report and tap Pull from Simpro at its top. The whole report is rewritten from the job as it stands right now in Simpro and Command Center, every number, status and date, "
-   },
-   {
-    "h": "NEW (OFFICE)",
-    "t": "Check live numbers",
-    "d": "Tap a job open in Claude › Reports, or open a job's sheet: the Simpro now box at the top shows the job's live hours and margin without changing any report."
-   }
-  ]
  }
 ]
