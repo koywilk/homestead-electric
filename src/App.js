@@ -28824,7 +28824,95 @@ function sbFind(model, q) {
   })));
   return hits.slice(0, 8);
 }
+// v766: the whole system as one printable sheet (Koy 2026-12-09: "a download
+// option in the app its self when we finish building a system"). Pure: takes
+// the model and the brand head / foot HTML, returns the full document.
+// Spots → numbered banks → slots 1-4 (open slots print as Open), each with its
+// rough mark (leg pulled; bank box set + feed pulled) and finish marks
+// (installed, works) as ✓ who · date or an empty box. Keypads print after the
+// banks when the job has named keypad rows. Blue only (no yellow, no brown).
+function sbSheetHtml({ model, head, foot, keypads, css }) {
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const mark = (t) => t ? `<span class="ok">✓</span><span class="who">${esc([t.by, t.at].filter(Boolean).join(" · "))}</span>` : `<span class="box"></span>`;
+  const pct = (a) => model.n ? Math.round(a / model.n * 100) : 0;
+  const tile = (label, a) => `<div class="tile"><span class="tl">${esc(label)}</span><b>${a}</b><span class="of">of ${model.n}</span><i style="width:${pct(a)}%"></i></div>`;
+  const bank = (b) => {
+    const rows = Array.from({ length: SB_MAX }, (_, i) => {
+      const s = b.slots.find(x => Number(x.n) === i + 1);
+      if (!s) return `<tr class="open"><td class="n">${i + 1}</td><td colspan="6">Open</td></tr>`;
+      return `<tr><td class="n">${i + 1}</td><td class="ld">${esc(s.name)}</td><td>${esc(s.room)}</td><td>${esc(s.device)}</td><td class="m">${mark(s.leg)}</td><td class="m">${mark(s.installed)}</td><td class="m">${mark(s.works)}</td></tr>`;
+    }).join("");
+    const sub = [b.where, b.feed ? `Feed: circuit ${b.feed}` : "", `${b.slots.length} of ${SB_MAX} slots`].filter(Boolean).map(esc).join(" &middot; ");
+    return `<div class="bank">
+      <div class="bh"><div><div class="bn">${esc(sbBankName(b))}</div><div class="bs">${sub}</div></div>
+        <div class="bm"><span>Box set</span>${mark(b.boxSet)}<span>Feed pulled</span>${mark(b.feedPulled)}</div></div>
+      <table><thead><tr><th class="n">Slot</th><th>Load</th><th>Room</th><th>Device</th><th class="m">Rough · leg pulled</th><th class="m">Finish · installed</th><th class="m">Finish · works</th></tr></thead><tbody>${rows}</tbody></table>
+    </div>`;
+  };
+  const kps = (keypads || []).filter(k => k && String(k.name || "").trim());
+  const kpHtml = kps.length ? `<h2 class="spot">Keypads <span>${kps.length}</span></h2>
+    <table class="kp"><thead><tr><th>Keypad</th><th>Room</th><th>Floor</th><th class="c">Buttons</th><th>Status</th></tr></thead><tbody>${kps.map(k => `<tr><td class="ld">${esc(k.name)}</td><td>${esc(k.room)}</td><td>${esc(k.floor)}</td><td class="c">${k.buttons || ""}</td><td>${esc(k.status)}</td></tr>`).join("")}</tbody></table>` : "";
+  const body = model.spots.map(sp => `<h2 class="spot">${esc(sp.name)} <span>${sp.banks.length} bank${sp.banks.length === 1 ? "" : "s"}</span></h2>${sp.banks.map(bank).join("")}`).join("");
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Switch banks</title>
+  <style>
+    body{margin:0;padding:30px 36px;width:816px;box-sizing:border-box;background:#fff;color:#0F1B2D;font:11px/1.35 'DM Sans',Arial,"Helvetica Neue",sans-serif}
+    ${css || ""}
+    .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 10px}
+    .tile{position:relative;border:1px solid #9DB6D9;border-radius:6px;padding:6px 9px 9px;overflow:hidden}
+    .tile .tl{display:block;font-size:8px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#3B5578}
+    .tile b{font-size:22px;color:#1D4ED8;margin-right:4px}.tile .of{color:#3B5578;font-size:10px}
+    .tile i{position:absolute;left:0;bottom:0;height:3px;background:#1D4ED8}
+    .spot{font-size:14px;margin:14px 0 6px;padding-bottom:3px;border-bottom:2px solid #1D4ED8;text-transform:uppercase;letter-spacing:.05em;color:#0F1B2D}
+    .spot span{font-size:10px;font-weight:500;color:#3B5578;text-transform:none;letter-spacing:0;margin-left:6px}
+    .bank{border:1px solid #9DB6D9;border-radius:6px;margin:0 0 9px;overflow:hidden}
+    .bh{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#EAF1FB;padding:6px 9px;border-bottom:1px solid #9DB6D9}
+    .bn{font-size:13px;font-weight:800;color:#0F1B2D}.bs{font-size:9.5px;color:#3B5578}
+    .bm{display:flex;align-items:center;gap:5px;font-size:9px;font-weight:700;color:#3B5578;white-space:nowrap}
+    .bm span:not(.ok):not(.who):not(.box){margin-left:6px}
+    table{width:100%;border-collapse:collapse}
+    th{text-align:left;font-size:8.5px;font-weight:700;color:#3B5578;padding:4px 7px;border-bottom:1px solid #C9D8EC;text-transform:uppercase;letter-spacing:.05em}
+    td{padding:4px 7px;border-bottom:1px solid #E3EBF6;vertical-align:middle}
+    tr:last-child td{border-bottom:0}
+    .n{width:30px;text-align:center;font-weight:800;color:#1D4ED8}
+    .ld{font-weight:700}
+    .m{width:118px;white-space:nowrap}
+    .c{text-align:center;width:54px}
+    .open td{color:#8A9BB4;font-style:italic}
+    .ok{display:inline-block;width:13px;height:13px;border-radius:3px;background:#1D4ED8;color:#fff;font-size:9px;line-height:13px;text-align:center;font-weight:800;vertical-align:middle}
+    .who{font-size:8.5px;color:#3B5578;margin-left:4px;vertical-align:middle}
+    .box{display:inline-block;width:12px;height:12px;border:1.3px solid #7F9CC4;border-radius:3px;vertical-align:middle}
+    .kp{border:1px solid #9DB6D9}
+    .empty{color:#3B5578;font-size:12px;margin:12px 0}
+  </style></head><body>
+  ${head}
+  ${model.n ? `<div class="tiles">${tile("Legs pulled", model.legs)}${tile("Installed", model.installed)}${tile("Works", model.works)}</div>` : ""}
+  ${body || '<div class="empty">No switch banks on this job yet.</div>'}
+  ${kpHtml}
+  ${foot}
+  </body></html>`;
+}
 // ── end RA3 SWITCH BANKS model
+
+// v766: Download PDF of the whole switch-bank system (sbSheetHtml above).
+// Keypad rows come from the job's floor keypad sections, named rows only.
+function sbKeypadRows(pl) {
+  if (!pl || pl.noKeypadLoads) return [];
+  const floorOf = (key) => key === "mainKeypad" ? "Main Level" : key === "basementKeypad" ? "Basement" : key === "upperKeypad" ? "Upper Level"
+    : String((((pl.extraFloors || []).find(e => e && e.key + "_keypad" === key)) || {}).label || "");
+  return ccKeypadSectionKeys(pl).flatMap(key => (Array.isArray(pl[key]) ? pl[key] : []).filter(r => r && String(r.name || "").trim())
+    .map(r => ({ name: r.name, room: r.room || "", floor: floorOf(key), buttons: Array.isArray(r.assigned) ? r.assigned.length : 0, status: r.status || "" })));
+}
+async function downloadSwitchBanksPdf(job) {
+  const pl = (job && job.panelizedLighting) || {};
+  const line = (LUTRON_LINES.find(([v]) => v === pl.lutronLine) || [null, "Lutron"])[1];
+  const model = sbModel(pl);
+  const head = printBrandHead({ title: "Switch banks", kind: [`Lutron ${line}`, "system sheet"], jobName: jobLabel(job), jobAddress: (job && job.address) || "",
+    cells: [["Banks", String(model.bankCount)], ["Switches", String(model.n)]] });
+  const html = sbSheetHtml({ model, head, foot: printBrandFoot(`Lutron ${line} switch banks`), keypads: sbKeypadRows(pl), css: PRINT_BRAND_CSS });
+  const filename = `Switch banks — ${_loadsFileBase({ name: jobLabel(job) })}.pdf`;
+  try { _loadsToast("info", "Building PDF…"); await _saveHtmlAsPdfPaged(html, filename, { avoid: ".bank, .spot, tr", scale: 3 }); _loadsToast("success", `Saved ${filename}`); return true; }
+  catch (e) { _loadsToast("error", "PDF download failed: " + e.message); return false; }
+}
 
 // The Lutron system dropdown (Lutron pill + the Switch banks card share it).
 function LutronLineSelect({ job, u, label = "Lutron system" }) {
@@ -28847,6 +28935,7 @@ function SwitchBanksSection({ job, u, me }) {
   const [q, setQ] = useState("");
   const [form, setForm] = useState(null);        // null | the add / edit form
   const [fold, setFold] = useState({});          // bank id → true open / false shut; unset = open while this phase has work left
+  const [pdfBusy, setPdfBusy] = useState(false);
   const on = sbIsOn(pl);
   const m = sbModel(pl);
   const RA3_NAMES = Array.from(new Set((Array.isArray(pl.wallboxDevices) ? pl.wallboxDevices : []).filter(r => r && r.method !== "switch" && String(r.name || "").trim()).map(r => String(r.name).trim())));
@@ -28985,6 +29074,9 @@ function SwitchBanksSection({ job, u, me }) {
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {!form && <button onClick={() => openAdd("")} style={{ minHeight: 44, padding: "0 14px", borderRadius: 10, border: "none", background: C.blue, color: "#fff", fontFamily: "inherit", fontWeight: 700, fontSize: 14, cursor: "pointer" }}>+ Add a bank</button>}
+          {m.bankCount > 0 && <button onClick={async () => { if (pdfBusy) return; setPdfBusy(true); try { await downloadSwitchBanksPdf(jobLatest.current); } finally { setPdfBusy(false); } }} disabled={pdfBusy}
+            title="A printable PDF of every bank, slot and tick on this job"
+            style={{ minHeight: 44, padding: "0 14px", borderRadius: 10, border: `1px solid ${C.blue}`, background: C.card, color: C.blue, fontFamily: "inherit", fontWeight: 700, fontSize: 14, cursor: pdfBusy ? "wait" : "pointer", opacity: pdfBusy ? 0.6 : 1 }}>{pdfBusy ? "Building PDF…" : "Download PDF"}</button>}
         </div>
       </div>
 
@@ -70299,9 +70391,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-09 · App SW version: v765
+**Last manifest update:** 2026-12-09 · App SW version: v766
 ---
 
+- **Switch banks: Download PDF of the whole system** · 'in-flight 2026-12-09' · 'SW v766' · 'sbSheetHtml' · 'downloadSwitchBanksPdf' · 'sbKeypadRows' · Koy, 2026-12-09: *"I mean a download option in the app its self when we finish building a system"*. A **Download PDF** button beside **+ Add a bank** (shown once a bank exists) saves one letter-size sheet: the brand title block (job # and name, address, Lutron line, bank and switch counts), the Legs pulled / Installed / Works tiles, then each spot with its numbered banks (where, feed circuit, Box set + Feed pulled marks) and all 4 slots (open slots print as Open) with load, room, device and the rough (leg pulled) and finish (installed, works) marks as ✓ who · date or an empty box, then the job's named keypad rows (name, room, floor, buttons, status). Blue only. Built with the existing '_saveHtmlAsPdfPaged' (banks never split across a page). Gate: 'switch-banks-test' +8. Guide 'panelizedlighting.html'. **Why it won't lose data:** read-only, writes nothing.
 - **Lutron system dropdown (HomeWorks / RA3 / RA3 with keypads) and RA3 switch banks on Panelized Lighting** · 'in-flight 2026-12-09' · 'SW v765' · 'SwitchBanksSection' · 'LutronLineSelect' · 'sbModel' · 'sbSaveBank' · 'PL_ROW_KEYS' · Koy, 2026-12-09 (voice): on RA3 keypad jobs the dimmers and switches sit in hidden switch banks, *"max of four"*, often several in one spot (*"primary closet switch bank one ... switch bank two"*); he wants to know which slot runs what and tick it off from rough to finish, Command Center only (*"I don't know if anything necessarily should be tied to fielding for now"*), and the Lutron pill gets *"a drop down with homeworks, raw three, raw three with keypads"*. **Lutron system:** a dropdown under the system pills and, until someone picks, a small *Which Lutron system?* card under the simple screen's module cards; writes 'panelizedLighting.lutronLine' ('homeworks' | 'ra3' | 'ra3kp'); unset keeps today's screen. **Switch banks** (RA3 with keypads only): spots in first-added order, each bank named spot + number (next number in that spot), where exactly, feed circuit, 4 slots left to right (load, room, Dimmer/Switch; the load box suggests the job's RA3 Wallbox Devices names); tiles Legs pulled / Installed / Works; Find a light → bank and slot; Rough / Finish switch; rough ticks Box set + Feed pulled (bank) and Leg pulled (slot), finish ticks Installed + Works; each tick '{ by, at }', tap again to clear; Edit bank keeps ticks by slot position; Delete asks, with Undo. Data: 'panelizedLighting.switchBanks' + 'switchBankSlots', both added to 'PL_ROW_KEYS' so a stale phone only lays its own row changes on (the FieldInk removal archive loop stays on loads + wallboxDevices). Nothing reads or writes FieldInk. Gates: 'switch-banks-test' (29), 'panel-loads-merge-test' +3. Guide 'panelizedlighting.html'. **Why it won't lose data:** new keys only, inside 'data.panelizedLighting' (loader spread carries it); writes go through JobDetail 'u()' with the plRev bump and per-row intent; no job's saved system changes until someone picks.
 - **Portal upload box: a picked file shows up again (Send us plans, Upload it)** · 'shipped 2026-12-09' · 'SW v763' · '_gcPickFiles' · 'GCUploadBox' · Koy, 2026-12-09, testing the CopperHAUS design portal: *"when I click 'Open' on the file, nothing happens"*, then *"the design link problem where it won't upload plans"*. **Cause:** the upload box's file input runs add(e.target.files) and then clears the input (e.target.value = ""). Safari (every iPhone browser) empties the input's own FileList in place when its value is cleared, and add() only read that list inside a setFiles updater, which React runs later, so every pick came back empty and the box stayed blank. Nothing reached us (no request on the link). It hit every GCUploadBox: the design portal's Send us plans and Upload it, and the builder portal's Upload it on an ask; the message, answer and inspection boxes were fine (they copy the list first). **Fix:** add() copies the picked files with Array.from before anything else ('_gcPickFiles', pure); a 0-byte file (an iCloud or Google Drive file not downloaded yet) is now named back with how to fix it instead of dropped silently; over 10 says send the rest next. Gate 'gc-upload-pick-test' (11, simulates Safari's emptied list, and fails on the old code). **Why it won't lose data:** client-side pick handling only; the upload, the request and the Drive copy are unchanged; no rule, field or function change.
 - **PO order tracking: ETA, Shipped, Tracking # on supplier PO cards, and Waiting on deliveries on the dashboard** · 'shipped 2026-12-09' · 'SW v762' · 'src/poTrack.js' · 'odDeliveries' · 'MaterialOrders' · 'JobOrdersSummary' · 'duetApi material.editCard / material.tick' · Koy, 2026-12-08 (after Justin said in the Weekly Scramble he keeps checking by hand whether lights shipped): *"I think a 'shipped' or an 'ordered' with an ETA date on POs would be good, like 'ordered on this day, waiting for it.' Maybe a spot to put the tracking number or something."* Then, on the all-jobs list: *"Add the list"*. **No second place to track the same thing:** Date Ordered ('date') stays; on supplier cards (not Shop) the Pick Up Date box is labeled **ETA** and is the same field ('pickupDate'), which Simpro's DueDate (simproPull) and the CED send's pickup date already fill. **New on a card:** a **Shipped** tick between Order sent and Partially picked up ('shipped' / 'shippedBy' / 'shippedAt', the same literal as the other ticks; ticking it also ticks Order sent when that wasn't) and a **Tracking #** box ('tracking', free text; 'PoTrack.trackingLink' turns UPS 1Z…, FedEx 12/15 digits, USPS 20–22 digits or a pasted https link into a **Track** button). **How it reads ('PoTrack.trackStatus'):** the card's tag says **Ordered Dec 8 · ETA Dec 15**, then **Shipped · ETA Dec 15**; once the ETA day has passed (Mountain time) and the card isn't picked up / delivered to shop, it turns orange (stripe, background, tag) and reads **Late · ETA was Dec 15**. A partial card keeps its own Partial line. The same label shows in the job's **Orders** list on Bid Items (with the Track link; late ones sort with the open ones), and in the job's Open Items Materials lines. **Dashboard Overview › Waiting on deliveries** (below Today, only when there is something): every supplier card ordered / shipped / partial, not picked up, not voided in Simpro, on every live job the dashboard's filters show; job number + name, the tag, PO · supplier · phase · tracking, ETA on the right; late first, then soonest ETA, then no ETA; 8 shown, **See all** for the rest; a tap opens the job on Bid Items. **Claude:** 'material.tick' takes 'shipped' (also ticks Order sent), 'material.editCard' takes 'tracking' (one line, 80 characters), and the card summary carries 'shipped' and 'tracking'; the ETA is the existing 'pickupDate'. Connector tool schemas (koywilk/homestead-connector) still need 'shipped' / 'tracking' added for Claude to send them. Gate 'scripts/po-track-test.js' (9) in prebuild; 'duet-materials-test' unchanged and passing. Guides materials.html, rough.html, finish.html, dashboard.html. **Why it won't lose data:** new fields on a PO card, saved through the same Material Tracking 'upd' path as the other ticks; the Duet writers and the Simpro pull spread '{...c, ...patch}', so they keep them; the dashboard list only reads; no loader, rules or job-field rename ('pickupDate' keeps its name).
