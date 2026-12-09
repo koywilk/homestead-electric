@@ -1,5 +1,26 @@
 [
  {
+  "v": 762,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**ETA, Shipped and Tracking # on supplier POs.** On a supplier PO card, Pick Up Date is now called ETA. Tick Shipped when the supplier ships it, and paste the tracking number. UPS, FedEx and USPS numb"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "ETA, Shipped and Tracking # on supplier POs",
+    "d": "On a supplier PO card, Pick Up Date is now called ETA. Tick Shipped when the supplier ships it, and paste the tracking number. UPS, FedEx and USPS numbers get a Track button. The card reads \"Ordered D"
+   },
+   {
+    "h": "NEW",
+    "t": "Waiting on deliveries on the Dashboard",
+    "d": "Office: the Dashboard Overview lists every PO that's ordered or shipped and not picked up, on every job, with late ones first."
+   }
+  ]
+ },
+ {
   "v": 759,
   "heads": [
    {
@@ -577,82 +598,6 @@
     "h": "DASHBOARD",
     "t": "Calendar color line fixed",
     "d": "Jobs, Calendar now reads navy confirmed and booked, charcoal confirmed with nobody booked, gray estimated, red Not ready, same as the key."
-   }
-  ]
- },
- {
-  "v": 727,
-  "heads": [
-   {
-    "h": "REMOVED",
-    "first": "**The auto-schedule** on the crew calendar, and its \"Show the old auto-schedule's guesses\" switch."
-   }
-  ],
-  "items": [
-   {
-    "h": "DASHBOARD",
-    "t": "Start calendar",
-    "d": "Jobs, Calendar now opens on every job on its start day as a thin bar. Every status has its own color, with a key above it: navy is confirmed and booked in Simpro, charcoal is confirmed with nobody boo"
-   },
-   {
-    "h": "DASHBOARD",
-    "t": "On hold reads on hold",
-    "d": "A job whose rough or finish is On Hold shows \"Started, on hold\" in Upcoming, not \"Passed\"."
-   },
-   {
-    "h": "DASHBOARD",
-    "t": "Every verbal win is on Upcoming",
-    "d": "Every Simpro quote marked Won - Verbal is a row now. Tap one that isn't on the board yet to add it."
-   },
-   {
-    "h": "DASHBOARD",
-    "t": "No update in 4 weeks",
-    "d": "Upcoming rows with no note, GC request or daily update in 4 weeks get a \"No update\" tag, and a chip lists them."
-   },
-   {
-    "h": "DASHBOARD",
-    "t": "Contractor requests stand out",
-    "d": "On Upcoming, a request gets a purple band and tag; not ready gets a red band and NOT READY. On hold is slate, no GC check in 4 weeks is pink (with Checked with GC / Not needed right now buttons), a pa"
-   },
-   {
-    "h": "DASHBOARD",
-    "t": "Sheets for every admin",
-    "d": "Sheets has its own spot in the sidebar. Koy's bonus and personal sheets stay his."
-   },
-   {
-    "h": "FRIDAY STRATEGY",
-    "t": "This week's job notes",
-    "d": "come first, then Next week: what starts and what's booked, in one list, with the start calendar."
-   },
-   {
-    "h": "FRIDAY STRATEGY",
-    "t": "Return trips",
-    "d": "list a change order only once it's converted to a trip."
-   },
-   {
-    "h": "FRIDAY STRATEGY",
-    "t": "Office: job actions on the dashboard",
-    "d": "Tapping a job on the dashboard lets the office set inspection dates, mark Pass or Fail, and add a return trip or change order. It all lands on the job card the same as if it was done there."
-   },
-   {
-    "h": "FRIDAY STRATEGY",
-    "t": "Foremen and junior foremen can open the dashboard",
-    "d": "(no dollar amounts). Tap the blue Dashboard button in the app."
-   },
-   {
-    "h": "FRIDAY STRATEGY",
-    "t": "Denied change orders fold away",
-    "d": "at the bottom of the Change Orders tab."
-   },
-   {
-    "h": "REMOVED",
-    "t": "The auto-schedule",
-    "d": "on the crew calendar, and its \"Show the old auto-schedule's guesses\" switch."
-   },
-   {
-    "h": "REMOVED",
-    "t": "The old crew calendar and the Crew Planner",
-    "d": "The Forecast's Calendar and the Weekly Scramble show the new start calendar. Book crews in Simpro."
    }
   ]
  }

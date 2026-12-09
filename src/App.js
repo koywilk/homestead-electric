@@ -16,6 +16,7 @@ import PunchTicks from "./punchTicks";
 import NeedShape from "./needShape";
 import JobsBackup from "./jobsBackup"; // v720: keeps hejobs_backup small (localStorage quota crash)
 import PoLines from "./poLines"; // v715: per-line PO ticks (twin lines tick on their own)
+import PoTrack from "./poTrack"; // v762: ordered / shipped / ETA / tracking # on supplier PO cards
 import JobNotesShape from "./jobNotesShape";
 import StageChange from "./stageChange";
 import PunchListStage from "./punchListStage";   // v624: the derived Punch List stage (Josh, 2026-11-11)
@@ -8163,6 +8164,8 @@ const htmlToLines = (s) => htmlToText(s)
 // Sizes: xs (9px, dense — sub-row chips), sm (10px, default), md (11px,
 // emphasized — headline status). `bordered` adds a 1px ring (use for
 // "completed / done" emphasis where the chip carries extra weight).
+// Today in Mountain time as M/D/YYYY (what DateInp stores), for the PO ETA "late" rule.
+const poTrackToday = () => new Date().toLocaleDateString("en-US", { timeZone: "America/Denver" });
 const PILL_VARIANTS = {
   needs:      { bg:"#C2410C22", fg:"#C2410C", border:"#C2410C66" },
   inprogress: { bg:"#2F5BD922", fg:"#34507F", border:"#2F5BD966" },
@@ -15687,10 +15690,12 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
         const isCollapsed = isFolded(o);
         // Four states (in priority order): pickedUp > deliveredToShop > ordered > needsOrder
         const isPartial  = PoLines.isPartialPO(o); // v715
+        const track      = isPartial ? null : PoTrack.trackStatus(o, poTrackToday()); // v762: Ordered / Shipped / Late + ETA
         const cardBg     = o.pickedUp ? "rgba(22,163,74,0.05)"
                          : o.deliveredToShop ? "rgba(22,163,74,0.05)"
                          : isPartial ? "rgba(194,65,12,0.05)"
-                         : o.ordered  ? "rgba(59,130,246,0.05)"
+                         : track && track.late ? "rgba(194,65,12,0.05)"
+                         : (o.ordered || o.shipped) ? "rgba(59,130,246,0.05)"
                          : o.needsOrder ? "rgba(176,106,44,0.06)"
                          : C.surface;
         // Pick the StatusPill variant once — the stripe and the header
@@ -15698,7 +15703,8 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
         // map (PILL_VARIANTS) instead of two.
         const cardVariant = (o.pickedUp || o.deliveredToShop) ? "done"
                           : isPartial  ? "needs"
-                          : o.ordered  ? "inprogress"
+                          : track && track.late ? "needs"
+                          : (o.ordered || o.shipped) ? "inprogress"
                           : o.needsOrder ? "needs"
                           : "neutral";
         const cardStripe = statusStripe(cardVariant);
@@ -15713,7 +15719,10 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
               {o.needsOrder && !o.ordered && !o.pickedUp && !o.deliveredToShop && !isPartial && (
                 <StatusPill variant="needs">{o.source==="Shop" ? "Needs to be Picked Up" : "Need to Order"}</StatusPill>
               )}
-              {o.ordered && !o.pickedUp && !o.deliveredToShop && !isPartial && (
+              {track && (
+                <StatusPill variant={track.variant}>{track.label}</StatusPill>
+              )}
+              {o.ordered && !track && !o.pickedUp && !o.deliveredToShop && !isPartial && (
                 <StatusPill variant="inprogress">Order Sent</StatusPill>
               )}
               {isPartial && <StatusPill variant="needs">Partial · waiting on items</StatusPill>}
@@ -15776,10 +15785,29 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
                     <Inp value={o.po} onChange={e=>upd(o.id,{po:e.target.value})} placeholder="PO-001"/>
                   </div>
                   <div>
-                    <div style={{fontSize:12,color:C.dim,marginBottom:3}}>Pick Up Date</div>
+                    <div style={{fontSize:12,color:C.dim,marginBottom:3}}>{o.source==="Shop" ? "Pick Up Date" : "ETA"}</div>
                     <DateInp value={o.pickupDate} onChange={e=>upd(o.id,{pickupDate:e.target.value})}/>
                   </div>
                 </div>
+                {/* v762: tracking number on supplier cards (Koy 2026-12-08). UPS / FedEx / USPS become a Track link. */}
+                {o.source !== "Shop" && (() => {
+                  const link = PoTrack.trackingLink(o.tracking);
+                  return (
+                    <div style={{display:"flex",alignItems:"flex-end",gap:8,marginBottom:10}}>
+                      <div style={{flex:1,minWidth:0}}>
+                        <div style={{fontSize:12,color:C.dim,marginBottom:3}}>Tracking #</div>
+                        <Inp value={o.tracking||""} onChange={e=>upd(o.id,{tracking:e.target.value})} placeholder="Paste a tracking number or link"/>
+                      </div>
+                      {link && (
+                        <a href={link.url} target="_blank" rel="noopener noreferrer"
+                          style={{flexShrink:0,background:"#fff",border:`1px solid ${C.accent}`,color:C.accent,borderRadius:7,
+                            padding:"6px 12px",fontSize:13,fontWeight:700,textDecoration:"none",whiteSpace:"nowrap"}}>
+                          {link.carrier === "Link" ? "Track" : `Track (${link.carrier})`}
+                        </a>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div style={{fontSize:12,color:C.dim,marginBottom:4}}>Material List <span style={{color:C.faint}}>(copy & paste into Simpro)</span></div>
                 {/* draftKey ties this textarea's localStorage draft to the
@@ -16039,6 +16067,20 @@ function MaterialOrders({orders,onChange,simproNo,jobId,phase,onPatchOrder=null,
                       </label>
                       {o.ordered&&o.orderedBy&&(
                         <span style={{fontSize:11,color:"#2F5BD9",fontWeight:600,paddingLeft:20}}>✓ by {o.orderedBy}{o.orderedAt?" · "+o.orderedAt:""}</span>
+                      )}
+                    </div>
+                    {/* v762: Shipped (Koy 2026-12-08). Ticking it also ticks Order sent when that wasn't ticked. */}
+                    <div style={{display:"flex",flexDirection:"column",gap:2}}>
+                      <label style={{display:"flex",alignItems:"center",gap:6,cursor:"pointer",fontSize:13,color:C.text}}>
+                        <input type="checkbox" checked={!!o.shipped} onChange={e=>{
+                          const val=e.target.checked; const who=getIdentity(); const by=who?.name||""; const at=new Date().toLocaleDateString("en-US");
+                          upd(o.id,{shipped:val,shippedBy:val?by:"",shippedAt:val?at:"",
+                            ...(val && !o.ordered ? {ordered:true,orderedBy:by,orderedAt:at} : {})});
+                        }} style={{accentColor:"#2F5BD9",width:14,height:14,cursor:"pointer"}}/>
+                        Shipped
+                      </label>
+                      {o.shipped&&o.shippedBy&&(
+                        <span style={{fontSize:11,color:"#2F5BD9",fontWeight:600,paddingLeft:20}}>✓ by {o.shippedBy}{o.shippedAt?" · "+o.shippedAt:""}</span>
                       )}
                     </div>
                     {/* v715: Partially picked up (Keegan, 2026-11-30). Picked lines + note are kept when un-ticked, in case it was a mis-tap. */}
@@ -17684,6 +17726,7 @@ function JobOrdersSummary({job, onOrder, phases = ["rough","finish"]}) {
     .filter(o => o.po || o.source || poPlainLines(o.items).length);
   const state = (o) => o.pickedUp ? ["Picked Up","done",2] : o.deliveredToShop ? ["Delivered to Shop","done",2]
     : PoLines.isPartialPO(o) ? ["Partial","needs",0] // v715
+    : PoTrack.trackStatus(o, poTrackToday()) ? (t => [t.label, t.variant, t.late ? 0 : 1])(PoTrack.trackStatus(o, poTrackToday())) // v762
     : o.ordered ? ["Order Sent","inprogress",1] : o.needsOrder ? [o.source==="Shop"?"Needs to be Picked Up":"Need to Order","needs",0] : ["Saved","neutral",1];
   rows.sort((a,b) => (state(a)[2]-state(b)[2]) || ((Number(b.po)||0)-(Number(a.po)||0)));
   const open = rows.filter(o => !o.pickedUp && !o.deliveredToShop).length;
@@ -17726,6 +17769,10 @@ function JobOrdersSummary({job, onOrder, phases = ["rough","finish"]}) {
             </span>
             <span style={{gridColumn:"1/-1",fontSize:12.5,color:C.dim}}>
               {o._ph}{who ? ` · ${who}` : ""}{when ? ` · ${when}` : ""}{o.poSentVia==="app" ? (o.poSentMode==="test" ? " · test send from the app" : " · sent from the app") : ""}{o.simproPulled ? " · made in Simpro" : ""}
+              {/* v762: tracking number, linked when it's UPS / FedEx / USPS */}
+              {o.tracking && !o.pickedUp && !o.deliveredToShop ? (() => { const l = PoTrack.trackingLink(o.tracking);
+                return l ? <> · <a href={l.url} target="_blank" rel="noopener noreferrer" style={{color:C.accent,fontWeight:700}}>Track{l.carrier !== "Link" ? ` (${l.carrier})` : ""}</a></>
+                  : ` · Tracking ${o.tracking}`; })() : null}
             </span>
             {(() => {
               // v715: a partial PO shows what's still waiting instead of its first line.
@@ -42243,7 +42290,8 @@ function buildJobActivity(job, cfg) {
     if (o.needsOrder) return true;
     return false;
   }).map(o => {
-    const status = o.ordered ? "ordered — awaiting pickup" : "needs ordering";
+    const t = PoTrack.trackStatus(o, poTrackToday()); // v762: "Shipped · ETA Dec 15", "Late · ETA was Dec 5"
+    const status = t ? t.label : o.ordered ? "ordered — awaiting pickup" : "needs ordering";
     return {
       label: `${phase} · ${o.source || "Materials"} · ${status}`,
       detail: cleanText(o.items).slice(0,80),
@@ -51109,6 +51157,36 @@ function OdHBars({ rows, max, empty }) {
     </div>
   );
 }
+// v762: the dashboard's "Waiting on deliveries" rows. Every supplier PO card (Rough, Finish, commercial
+// Materials) that is ordered or shipped and not picked up / delivered to shop, on any live job. Late first
+// (ETA passed), then soonest ETA, then cards with no ETA. A partial card keeps its "waiting on" line.
+function odDeliveries(jobs) {
+  const today = poTrackToday(), out = [];
+  const PH = [["roughMaterials", "Rough"], ["finishMaterials", "Finish"], ["commMaterials", "Materials"]];
+  (jobs || []).forEach(j => {
+    if (!j) return;
+    PH.forEach(([k, ph]) => (Array.isArray(j[k]) ? j[k] : []).forEach(o => {
+      if (!o || o.source === "Shop" || o.pickedUp || o.deliveredToShop || o.simproVoided) return;
+      const partial = PoLines.isPartialPO(o);
+      const t = partial ? null : PoTrack.trackStatus(o, today);
+      if (!t && !partial) return;
+      const eta = PoTrack.parseDate(o.pickupDate);
+      const no = String(j.simproNo || "").replace(/^#/, "").trim();
+      const tl = PoTrack.trackingLink(o.tracking);
+      out.push({
+        job: j, section: "Bid Items", icon: "package",
+        color: t && t.late ? C.orange : OD_B,
+        title: [no, j.name].filter(Boolean).join(" "),
+        tag: partial ? "Partial · waiting on items" : t.label, tagColor: (partial || t.late) ? C.orange : OD_B,
+        sub: [o.po ? `PO ${o.po}` : "No PO # yet", o.source === "Other" && o.simproSupplier ? o.simproSupplier : o.source, ph,
+          o.tracking ? (tl && tl.carrier !== "Link" ? `${tl.carrier} ${PoTrack.cleanTracking(o.tracking)}` : `Tracking ${PoTrack.cleanTracking(o.tracking)}`) : ""].filter(Boolean).join(" · "),
+        right: eta ? PoTrack.shortDate(o.pickupDate, today) : "No ETA", rightColor: t && t.late ? C.orange : null,
+        _late: !!(t && t.late), _eta: eta ? Date.UTC(eta.y, eta.m - 1, eta.d) : Infinity,
+      });
+    }));
+  });
+  return out.sort((a, b) => (b._late - a._late) || (a._eta - b._eta) || a.title.localeCompare(b.title));
+}
 function OdItem({ color, icon, tag, tagColor, title, sub, when, onClick }) {
   return (
     <button type="button" className="od-item" onClick={onClick} disabled={!onClick}>
@@ -58753,6 +58831,18 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           </details>
         </>)}
       </div>
+      {(() => { // v762 (Koy 2026-12-08, "Add the list"): every supplier PO ordered or shipped and not picked up yet, all jobs, late first.
+        const rows = odDeliveries(d.live);
+        if (!rows.length) return null;
+        const late = rows.filter(r => r._late).length;
+        return (
+          <div className="od-white od-pad">
+            <div className="od-ct">Waiting on deliveries<small>{late ? `${late} late · ` : ""}ordered or shipped, not picked up · tap a line</small></div>
+            <Rows rows={rows.slice(0, 8)}/>
+            {rows.length > 8 && <button type="button" className="od-more" onClick={() => openList("Waiting on deliveries", odPlural(rows.length, "PO"), rows)}>See all {rows.length}</button>}
+          </div>
+        );
+      })()}
       <div className="od-row2">
         <div className="od-white od-pad">
           <div className="od-ct">Needs attention<small>{d.attn.length ? "chases · tap a line" : ""}</small></div>
@@ -69734,8 +69824,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-08 · App SW version: v759
+**Last manifest update:** 2026-12-09 · App SW version: v762
 ---
+
+- **PO order tracking: ETA, Shipped, Tracking # on supplier PO cards, and Waiting on deliveries on the dashboard** · 'built, not deployed 2026-12-09' · 'SW v762' · 'src/poTrack.js' · 'odDeliveries' · 'MaterialOrders' · 'JobOrdersSummary' · 'duetApi material.editCard / material.tick' · Koy, 2026-12-08 (after Justin said in the Weekly Scramble he keeps checking by hand whether lights shipped): *"I think a 'shipped' or an 'ordered' with an ETA date on POs would be good, like 'ordered on this day, waiting for it.' Maybe a spot to put the tracking number or something."* Then, on the all-jobs list: *"Add the list"*. **No second place to track the same thing:** Date Ordered ('date') stays; on supplier cards (not Shop) the Pick Up Date box is labeled **ETA** and is the same field ('pickupDate'), which Simpro's DueDate (simproPull) and the CED send's pickup date already fill. **New on a card:** a **Shipped** tick between Order sent and Partially picked up ('shipped' / 'shippedBy' / 'shippedAt', the same literal as the other ticks; ticking it also ticks Order sent when that wasn't) and a **Tracking #** box ('tracking', free text; 'PoTrack.trackingLink' turns UPS 1Z…, FedEx 12/15 digits, USPS 20–22 digits or a pasted https link into a **Track** button). **How it reads ('PoTrack.trackStatus'):** the card's tag says **Ordered Dec 8 · ETA Dec 15**, then **Shipped · ETA Dec 15**; once the ETA day has passed (Mountain time) and the card isn't picked up / delivered to shop, it turns orange (stripe, background, tag) and reads **Late · ETA was Dec 15**. A partial card keeps its own Partial line. The same label shows in the job's **Orders** list on Bid Items (with the Track link; late ones sort with the open ones), and in the job's Open Items Materials lines. **Dashboard Overview › Waiting on deliveries** (below Today, only when there is something): every supplier card ordered / shipped / partial, not picked up, not voided in Simpro, on every live job the dashboard's filters show; job number + name, the tag, PO · supplier · phase · tracking, ETA on the right; late first, then soonest ETA, then no ETA; 8 shown, **See all** for the rest; a tap opens the job on Bid Items. **Claude:** 'material.tick' takes 'shipped' (also ticks Order sent), 'material.editCard' takes 'tracking' (one line, 80 characters), and the card summary carries 'shipped' and 'tracking'; the ETA is the existing 'pickupDate'. Connector tool schemas (koywilk/homestead-connector) still need 'shipped' / 'tracking' added for Claude to send them. Gate 'scripts/po-track-test.js' (9) in prebuild; 'duet-materials-test' unchanged and passing. Guides materials.html, rough.html, finish.html, dashboard.html. **Why it won't lose data:** new fields on a PO card, saved through the same Material Tracking 'upd' path as the other ticks; the Duet writers and the Simpro pull spread '{...c, ...patch}', so they keep them; the dashboard list only reads; no loader, rules or job-field rename ('pickupDate' keeps its name).
 
 - **Claude can do the rest of the Contractors tab on a link: attach Simpro customers, add or remove contacts, turn emails on or off, send a test digest — each after a preview Koy says yes to** · 'built, not deployed 2026-12-08' · functions only (no SW change) · 'duetApi' · 'gcLinkEdit' · 'GL.planEdit' · 'gcUpdateLinkCore' · 'gcSendTestMailCore' · 'gcDeps' · connector v0.42.0 'cc_preview_portal_edit' / 'cc_edit_portal_link' · Koy (voice, 2026-12-08): *"Yes"* to Claude doing the Contractors-tab steps that needed his PIN. 'gcPortalUpdateLink' and 'gcPortalSendTestMail' bodies are factored out of their callables ('gcUpdateLinkCore', 'gcSendTestMailCore': one function, two callers, the callables unchanged behind 'requireAdmin') and handed to duetApi as 'gcDeps' with the test-mode state ('soakTo' + a yes/no for the key, never the key) and customer names from 'gc_config/customerMap'. Two actions, 'gcLink.previewEdit' (audited hash over the change, the link's current contacts / customers / welcomed and the test-mode state) and 'gcLink.edit' (only with that preview, 15 minutes, nothing changed since). Ops: 'attachCustomers' (the builder link's whole new list, ≤10; design and super links refused), 'addContacts' (appended; the app mints ids and sends its welcome), 'removeContact', 'setEmails' (on / off for chosen contacts, default every contact with an address; on sends the welcome through the app's own 'welcomeTargets'), 'testDigest' (the real weekday email once, ONLY to the test inbox; refused when test mode is off or email isn't set up). Every preview says in plain words where any email would go: test mode on → only the test inbox, naming who it would otherwise reach; test mode OFF → "TEST MODE IS OFF: … goes for real to <addresses>". Undo refuses (a sent email can't come back; the Contractors tab edits the rest). Gate: 'scripts/duet-gclinks-test.js' (18 checks); connector 'scripts/portal-links-test.ts'. **Why it won't lose data:** the change runs the Contractors tab's own save ('normalizeGcContacts', its 'ref.update' of only the fields sent, its rebuild), with no new write path; the callables behave exactly as before.
 
@@ -69768,7 +69860,7 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 - **FieldInk rooms land on the punch list by themselves** · 'in-flight 2026-12-07' · 'SW v735' · 'ccRoomsAutoPatch' · 'ccRoomsAuto' · Koy, 2026-12-07 (fieldink-helpers): *"We really need to make pushing the rooms to Command Center easier because I can never remember where it is"*. When a job's ccrooms doc (sent by FieldInk v831 on its own after rooms change) has rooms the punch list lacks, opening the job adds them as empty rooms on Rough and Finish for each floor, through the same ccRoomOffers / ccRoomPendingNames / ccRoomsAdoptPatch the FieldInk rooms button uses (ticked offers only, append-only, skips names already there, skips levels removed with Remove level, skips archived and commercial jobs). 'job.ccRoomsAuto[floor]' remembers every name key it has handled so a room Koy deletes is never added back. A toast says how many were added. The FieldInk rooms (N) button stays for leftovers (unticked offers). SOP rough.html / finish.html updated. Why it can't lose data: it only appends empty rooms through the existing adopt patch and one new memory field; nothing is renamed, moved or removed.
 
-- **Plan intake watches Simpro: new files on every active residential job and open quote are copied into its Drive folder, and new plan PDFs are sorted into MOST UPDATED with the older version moved to ARCHIVE (preview first)** · 'in-flight 2026-12-07' · 'functions only, no app change' · 'processWatch' · 'watchJob' · 'watchQuote' · 'queueSimproPdfs' · 'simpro_pdf' · 'currentListing' · 'archiveOld' · 'planIntakeState/simproWatch' · 'planIntakeState/config.simproWatch' · 'scripts/planintake-sim.js' scenario 17 · Koy, 2026-12-06: *"does plan intake check simpro for new plans as well?"* then *"Add Simpro to it"*; 2026-12-07: *"they could go to both as long as if it goes to most updated it archives the old version if its the same plan"* and *"deploy both when youre finished"*. **Before:** the watcher copied new Simpro attachments only for quotes it tracked from a calendar walk or an emailed plan (and the job each became), and stopped 180 days after the folder was made; jobs imported straight into Command Center got their Simpro files once, at Create Drive folder. **Now (planIntakeWatcher, every 30 min, each item every 2 h):** every app job that is residential, not archived or deleted, has a Simpro # and a Drive folder, and every open residential Simpro quote (any age: the file sits on the quote, so the number is exact and the 180-day email cutoff doesn't apply) is watched. One Simpro list call per item (columns give name, folder, size, DateAdded). **Where copies land:** the folder's own Simpro mirror: SIMPRO/ in plan-intake folders, or the folder root when the v413 import already mirrored Simpro's folders there, so each job has one Simpro copy; name dedupe looks in both layouts, md5 across the whole tree backs it up, and Simpro file ids are kept in a ledger. **Quotes:** the first look records the quote's files (no folder made); the first new file makes the usual _Quotes/Quote #N folder (or adopts the app quote's) and hands it to normal quote tracking, which copies everything and queues only the new files. Walk-tracked quotes no longer stop at 180 days: they stop when the quote closes or merges, or when the converted job is archived in the app; ones that aged out are watched again. **MOST UPDATED:** each new plan PDF (not take-offs; a job's first look only files added in the last 14 days) is queued as 'simpro_pdf' for the Plan Intake Routine, which reads it, picks the category, rev and date, and decides 'file' into the job or quote it sits on in Simpro (any other number is refused). The Simpro mirror keeps its copy; MOST UPDATED gets its own. A file whose exact bytes are already in MOST UPDATED is skipped. **Archive the old version (every filing, emailed or Simpro):** the Routine sees what MOST UPDATED holds ('current' on the item, 'api.mjs current job N', 'currentfile' to open one) and adds 'replaces' only when the new file is the same document for the same house (same category, same set and sheet numbers), a later rev or date, and covers everything the old one did (a partial reissue archives nothing). The function checks every 'replaces' id is in that MOST UPDATED before anything moves, then moves each old file into the job's ARCHIVE (never deleted) and logs it. **Pull from Simpro** now also counts what is under SIMPRO/, so it can't drop a second copy at the top of a plan-intake folder. **Rollout:** 'planIntakeState/config.simproWatch' = missing or 'dry' (preview: one Claude-tab finding per job, "Preview, not done yet: Simpro watch would copy N files … N PDFs would be sorted into MOST UPDATED", nothing copied or queued) → 'live' → 'off'. Runbook 'scripts/plan-routine/RUNBOOK.md' (simpro_pdf, archive rule) and 'api.mjs' ('current', 'currentfile'). Deploy-functions: planIntakeWatcher,planRoutineApi,pullJobDocsToDrive. **Why it won't lose data:** Simpro stays read-only; Drive is create, upload, copy and move only (no delete, trash or overwrite: the sim's Drive has no working delete); the archive is a move of a file the API confirmed is in that job's MOST UPDATED, checked before any move; no job write beyond plan intake's existing folder link; preview mode writes only findings and plan-intake state.
+- **Plan intake watches Simpro: new files on every active residential job and open quote are copied into its Drive folder, and new plan PDFs are sorted into MOST UPDATED with the older version moved to ARCHIVE (preview first)** · 'in-flight 2026-12-07' · 'functions only, no app change' · 'processWatch' · 'watchJob' · 'watchQuote' · 'queueSimproPdfs' · 'simpro_pdf' · 'currentListing' · 'archiveOld' · 'planIntakeState/simproWatch' · 'planIntakeState/config.simproWatch' · 'scripts/planintake-sim.js' scenario 17 · Koy, 2026-12-06: *"does plan intake check simpro for new plans as well?"* then *"Add Simpro to it"*; 2026-12-07: *"they could go to both as long as if it goes to most updated it archives the old version if its the same plan"* and *"deploy both when youre finished"*. **Before:** the watcher copied new Simpro attachments only for quotes it tracked from a calendar walk or an emailed plan (and the job each became), and stopped 180 days after the folder was made; jobs imported straight into Command Center got their Simpro files once, at Create Drive folder. **Now (planIntakeWatcher, every 30 min, each item every 2 h):** every app job that is residential, not archived or deleted, has a Simpro # and a Drive folder, and every open residential Simpro quote (any age: the file sits on the quote, so the number is exact and the 180-day email cutoff doesn't apply) is watched. One Simpro list call per item (columns give name, folder, size, DateAdded). **Where copies land:** the folder's own Simpro mirror: SIMPRO/ in plan-intake folders, or the folder root when the v413 import already mirrored Simpro's folders there, so each job has one Simpro copy; name dedupe looks in both layouts, md5 across the whole tree backs it up, and Simpro file ids are kept in a ledger. **Quotes:** the first look records the quote's files (no folder made); the first new file makes the usual _Quotes/Quote #N folder (or adopts the app quote's) and hands it to normal quote tracking, which copies everything and queues only the new files. Walk-tracked quotes no longer stop at 180 days: they stop when the quote closes or merges, or when the converted job is archived in the app; ones that aged out are watched again. **MOST UPDATED:** each new plan PDF (not take-offs; a job's first look only files added in the last 14 days) is queued as 'simpro_pdf' for the Plan Intake Routine, which reads it, picks the category, rev and date, and decides 'file' into the job or quote it sits on in Simpro (any other number is refused). The Simpro mirror keeps its copy; MOST UPDATED gets its own. A file whose exact bytes are already in MOST UPDATED is skipped. **Archive the old version (every filing, emailed or Simpro):** the Routine sees what MOST UPDATED holds ('current' on the item, 'api.mjs current job N', 'currentfile' to open one) and adds 'replaces' only when the new file is the same document for the same house (same category, same set and sheet numbers), a later rev or date, and covers everything the old one did (a partial reissue archives nothing). The function checks every 'replaces' id is in that MOST UPDATED before anything moves, then moves each old file into the job's ARCHIVE (never deleted) and logs it. **Pull from Simpro** now also counts what is under SIMPRO/, so it can't drop a second copy at the top of a plan-intake folder. **Rollout:** Koy, 2026-12-08: *"Turn copying on"* → missing now means 'live'. 'planIntakeState/config.simproWatch' = 'dry' (preview: one Claude-tab finding per job, "Preview, not done yet: Simpro watch would copy N files … N PDFs would be sorted into MOST UPDATED", nothing copied or queued), 'live' (default), 'off'. Runbook 'scripts/plan-routine/RUNBOOK.md' (simpro_pdf, archive rule) and 'api.mjs' ('current', 'currentfile'). Deploy-functions: planIntakeWatcher,planRoutineApi,pullJobDocsToDrive. **Why it won't lose data:** Simpro stays read-only; Drive is create, upload, copy and move only (no delete, trash or overwrite: the sim's Drive has no working delete); the archive is a move of a file the API confirmed is in that job's MOST UPDATED, checked before any move; no job write beyond plan intake's existing folder link; preview mode writes only findings and plan-intake state.
 
 - **Dashboard quote to job links the quote's Drive folder by itself** · 'in-flight 2026-12-07' · 'SW v733' · 'linkQuoteFolderWhenSaved' · 'linkUpcomingQuote' · Koy, 2026-12-06 (1484 Perkes Residence - Springville, converted on the dashboard, no Drive folder): *"what changes the job folder from the quote to the job in google drive?"*, then *"Yes, build it"* to the dashboard's convert linking the folder. **Make it job #N** and **Merge into job #N** (From Simpro: quotes to close out) now, once the job is on the server with its Simpro # (saveJob is debounced, so it waits), call the existing 'linkQuoteFolder' callable, the same one the Drive section's button calls first: Simpro's ConvertedFrom gives the quote, its plan-intake folder is renamed "#<job> - <name>" and moved out of _Quotes (same folder id) and stamped on the job only if the job has no folder. Merge skips a job that already has a folder. Link only: no new folder is made when there's no quote folder (residential stopped auto-creating them); a toast says so and points to Create Drive folder. Guide 'dashboard.html'. **Deploy:** hosting only. **Why it won't lose data:** the same server call the job card's button already makes; its transaction never replaces a folder already on a job; nothing is deleted or duplicated.
 

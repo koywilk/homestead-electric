@@ -51,7 +51,7 @@ const PHASES = Object.keys(LISTS);
 const SOURCES = ["", "Shop", "Home Depot", "CED", "Platt", "Amazon", "ACE", "Lowe's", "Other"];   // MaterialOrders ~L15175
 // SW v621: the dropdown also lists every other Simpro supplier (App.js PO_MORE_SUPPLIERS).
 const ALL_SOURCES = [...SOURCES, ...R.SIMPRO_SUPPLIERS];
-const TICK_FIELDS = ["ordered", "pickedUp", "deliveredToShop"];
+const TICK_FIELDS = ["ordered", "shipped", "pickedUp", "deliveredToShop"];   // v762: shipped (src/poTrack.js)
 const MAX_LINES = 200;
 const PREVIEW_TTL_MS = 15 * 60e3;
 const CARD_ID = /^[A-Za-z0-9_-]{1,40}$/;
@@ -113,7 +113,7 @@ const sourceArg = (v) => {
   return hit === undefined ? refuse(`source must be one of ${SOURCES.filter(Boolean).join(", ")}, any supplier in Simpro (${R.SIMPRO_SUPPLIERS.join(", ")}) (or "" for none).`) : { v: hit };
 };
 // {phase, list, card, patch-free summary} for answers and audits.
-const summary = (c) => ({ cardId: String(c.id), source: c.source || "", po: c.po || "", date: c.date || "", pickupDate: c.pickupDate || "", needsOrder: !!c.needsOrder, ordered: !!c.ordered, pickedUp: !!c.pickedUp, deliveredToShop: !!c.deliveredToShop, lines: R.itemsToLines(c.items).length });
+const summary = (c) => ({ cardId: String(c.id), source: c.source || "", po: c.po || "", date: c.date || "", pickupDate: c.pickupDate || "", needsOrder: !!c.needsOrder, ordered: !!c.ordered, shipped: !!c.shipped, tracking: c.tracking || "", pickedUp: !!c.pickedUp, deliveredToShop: !!c.deliveredToShop, lines: R.itemsToLines(c.items).length });
 
 // ── material.addCard ─────────────────────────────────────────────────────────
 // args: { jobId, phase, source?, items:[lines], appendToOpen?:bool }
@@ -143,7 +143,7 @@ function planAddCard(args, ctx) {
 }
 
 // ── material.editCard ────────────────────────────────────────────────────────
-// args: { jobId, cardId, source?, date?, pickupDate?, po?, items?:[lines] | appendLines?:[lines], needsOrder? }
+// args: { jobId, cardId, source?, date?, pickupDate? (the ETA on supplier cards, v762), po?, tracking?, items?:[lines] | appendLines?:[lines], needsOrder? }
 function planEditCard(args, ctx) {
   const job = ctx.job && ctx.job.data;
   const g = jobGate(ctx.job); if (g) return g;
@@ -162,11 +162,16 @@ function planEditCard(args, ctx) {
     if (c.simproPoId || c.simproPulled) return refuse(`Card ${cardId} carries a PO Simpro made (PO ${c.po || c.simproPoId}) — its number isn't retyped from Duet. Nothing was written.`);
     patch.po = cleanText(args.po).slice(0, 40);
   }
+  // v762: the Tracking # box — one line, 80 characters, like src/poTrack.js cleanTracking.
+  if (args.tracking !== undefined) {
+    if (typeof args.tracking !== "string" && typeof args.tracking !== "number") return refuse("tracking must be text.");
+    patch.tracking = cleanText(args.tracking).replace(/\s+/g, " ").trim().slice(0, 80);
+  }
   if (args.items !== undefined && args.appendLines !== undefined) return refuse("Give items (replace the list) or appendLines (add to it), not both.");
   if (args.items !== undefined) { const h = linesToHtml(args.items); if (h.refused) return h; patch.items = h.html; }
   if (args.appendLines !== undefined) { const h = linesToHtml(args.appendLines); if (h.refused) return h; patch.items = appendHtml(c.items, h.html); }
   if (args.needsOrder !== undefined) { if (typeof args.needsOrder !== "boolean") return refuse("needsOrder must be true or false."); patch.needsOrder = args.needsOrder; }
-  if (!Object.keys(patch).length) return refuse("Nothing to change: give source, date, pickupDate, po, items, appendLines and/or needsOrder.");
+  if (!Object.keys(patch).length) return refuse("Nothing to change: give source, date, pickupDate, po, tracking, items, appendLines and/or needsOrder.");
   const changed = Object.keys(patch).filter(k => String(patch[k] == null ? "" : patch[k]) !== String(c[k] == null ? "" : c[k]));
   if (!changed.length) return { noop: true, result: { cardId, phase: loc.phase, field: loc.list, card: summary(c) } };
   const next = { ...c, ...patch };
@@ -176,7 +181,7 @@ function planEditCard(args, ctx) {
 }
 
 // ── material.tick ────────────────────────────────────────────────────────────
-// args: { jobId, cardId, field: ordered|pickedUp|deliveredToShop, on: bool }
+// args: { jobId, cardId, field: ordered|shipped|pickedUp|deliveredToShop, on: bool }
 function planTick(args, ctx) {
   const job = ctx.job && ctx.job.data;
   const g = jobGate(ctx.job); if (g) return g;
@@ -189,6 +194,8 @@ function planTick(args, ctx) {
   if (!!c[field] === args.on) return { noop: true, result: { cardId, phase: loc.phase, field: loc.list, [field]: !!c[field], by: c[field + "By"] || "", at: c[field + "At"] || "" } };
   // The checkbox literal, name + toLocaleDateString("en-US") in Mountain time; untick clears to "".
   const patch = args.on ? { [field]: true, [field + "By"]: ME, [field + "At"]: todayMdy(ctx) } : { [field]: false, [field + "By"]: "", [field + "At"]: "" };
+  // v762: Shipped also ticks Order sent when it wasn't, as the card's checkbox does.
+  if (field === "shipped" && args.on && !c.ordered) Object.assign(patch, { ordered: true, orderedBy: ME, orderedAt: patch.shippedAt });
   const next = { ...c, ...patch };
   const list = loc.arr.map(o => (o && sameId(o.id, cardId) ? next : o));
   return { fields: { [loc.list]: list }, before: { [loc.list]: c }, after: { [loc.list]: next }, itemId: cardId,
