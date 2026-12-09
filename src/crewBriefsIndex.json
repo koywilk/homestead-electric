@@ -1,5 +1,61 @@
 [
  {
+  "v": 771,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**Builders and designers on the same job see each other's files.** When a job is on a builder's portal and a design team's portal, each side sees the other's uploads, marked Builder, Designer or Homes"
+   },
+   {
+    "h": "CHANGED",
+    "first": "**Hide a plan from the portals.** On a job's Plans list, each file has an \"On portals\" button. Tap it to hide that file from the builder and design portals; tap again to show it."
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "Builders and designers on the same job see each other's files",
+    "d": "When a job is on a builder's portal and a design team's portal, each side sees the other's uploads, marked Builder, Designer or Homestead. Send it once and everyone has it."
+   },
+   {
+    "h": "NEW",
+    "t": "Files open right inside the portals",
+    "d": "Tapping a plan or photo on a builder or design portal opens it full screen with zoom, Download and an X, instead of a new browser tab. The live plan opens the same way."
+   },
+   {
+    "h": "NEW",
+    "t": "Every plan shows the date it was added",
+    "d": "On the portals, each plan from our job's Plans list says \"Added Dec 9, 2026\" so builders and designers can tell if they have a newer set."
+   },
+   {
+    "h": "NEW",
+    "t": "Builders and designers add their own people",
+    "d": "Under Your team on their portal they can add someone with a name and email, and that person gets the portal emails right away. The Contractors tab shows who added them."
+   },
+   {
+    "h": "CHANGED",
+    "t": "Hide a plan from the portals",
+    "d": "On a job's Plans list, each file has an \"On portals\" button. Tap it to hide that file from the builder and design portals; tap again to show it."
+   }
+  ]
+ },
+ {
+  "v": 770,
+  "heads": [
+   {
+    "h": "CHANGED",
+    "first": "**Files from design teams get their own Drive folder.** Plans and files a design team sends from their portal now go into a \"Design uploads\" folder in the job's Drive folder, next to \"GC uploads\", so "
+   }
+  ],
+  "items": [
+   {
+    "h": "CHANGED",
+    "t": "Files from design teams get their own Drive folder",
+    "d": "Plans and files a design team sends from their portal now go into a \"Design uploads\" folder in the job's Drive folder, next to \"GC uploads\", so you can tell who sent what. Builders' files still go int"
+   }
+  ]
+ },
+ {
   "v": 769,
   "heads": [
    {
@@ -571,33 +627,6 @@
     "h": "NEW",
     "t": "Return trips on the Start calendar",
     "d": "A return trip with a date shows on its day with an RT badge. Tap it to see the work and who's booked."
-   }
-  ]
- },
- {
-  "v": 736,
-  "heads": [],
-  "items": [
-   {
-    "h": "FIXES",
-    "t": "Junk rooms from FieldInk",
-    "d": "Rooms coming over from FieldInk by themselves are now only the rooms drawn in FieldInk's Rooms tool with a real name. Names like ROOM 10, a bare number, QTY 2 or a note like Clothes steamer are no lon"
-   }
-  ]
- },
- {
-  "v": 735,
-  "heads": [
-   {
-    "h": "NEW (OFFICE)",
-    "first": "**FieldInk rooms come over by themselves.** When a job's plan is linked in FieldInk, its rooms now land on the job's Rough and Finish punch lists on their own the next time the job is open. No more Se"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW (OFFICE)",
-    "t": "FieldInk rooms come over by themselves",
-    "d": "When a job's plan is linked in FieldInk, its rooms now land on the job's Rough and Finish punch lists on their own the next time the job is open. No more Send rooms or FieldInk rooms + Add. Rooms alre"
    }
   ]
  }
