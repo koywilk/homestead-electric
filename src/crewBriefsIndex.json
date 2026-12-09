@@ -1,5 +1,16 @@
 [
  {
+  "v": 763,
+  "heads": [],
+  "items": [
+   {
+    "h": "FIXES",
+    "t": "Builders and design teams can send files from their portal on an iPhone",
+    "d": "On the portal's Send us plans box, and the Upload it box when we ask a builder or designer for plans, picking a file on an iPhone added nothing, so no file ever reached us. Picked files now show up an"
+   }
+  ]
+ },
+ {
   "v": 762,
   "heads": [
    {
@@ -580,10 +591,5 @@
     "d": "On the dashboard's Jobs › Calendar view, tap the Starts or Inspections tile at the top: a list opens under the tiles with every start and inspection that has a date, soonest first, late ones on top. A"
    }
   ]
- },
- {
-  "v": 730,
-  "heads": [],
-  "items": []
  }
 ]
