@@ -8368,13 +8368,17 @@ function gcPortalUrl(origin, token) {
 // this one funnel (digest + drain + test all flow through here) so a burst of
 // recipients can't trip 429s. 600ms floor ≈ 1.6 req/s.
 let _gcLastSendAt = 0;
-async function sendGcMail({ to, subject, html }) {
+// The one address a test may reach past the soak reroute (Koy 2026-12-09: "My work email is fine"): his own work
+// inbox, fixed here and in duetWrites/gcLinks.js KOY_WORK_INBOX. Only with direct:true AND exactly this address.
+const GC_KOY_WORK_INBOX = "koy@homesteadelectric.net";
+async function sendGcMail({ to, subject, html, direct }) {
   const cfg = await gcLoadMailConfig();
   if (!cfg.key) { functions.logger.info("[gcMail] gc_config/mail not set — email skipped", { to }); return false; }
   // SOAK: reroute every send to soakTo; prefix the subject with the intended
   // recipient so you can see who it WOULD have gone to. Belt-and-suspenders —
   // even a send path we didn't touch can't reach a real contractor while set.
-  if (cfg.soakTo && GC_EMAIL_RE.test(cfg.soakTo)) {
+  const toKoyWork = direct === true && String(to || "").trim().toLowerCase() === GC_KOY_WORK_INBOX;
+  if (cfg.soakTo && GC_EMAIL_RE.test(cfg.soakTo) && !toKoyWork) {
     subject = "[SOAK → " + String(to || "?").slice(0, 60) + "] " + String(subject || "");
     to = cfg.soakTo;
   }
@@ -8424,6 +8428,17 @@ async function gcSendTestMailCore(data) {
   const jobs = jobsSnap.docs.map((d) => d.data()).filter(Boolean);
   const pmeta = (await db.collection("gc_portal").doc(link.portalId).get()).data() || {};
   const isDesign = link.audience === "designer";   // v757
+  const direct = data.direct === true && to.toLowerCase() === GC_KOY_WORK_INBOX;   // Koy's work inbox only
+  if (data.welcome === true) {
+    // Koy 2026-12-09: a test of the welcome email (builder or design team), once, to this one address.
+    const jobCount = jobs.filter((j) => j && !gcNotify.isComplete(j)).length;
+    const w = isDesign
+      ? gcEmail.designWelcomeEmail(gcEmail.brandFor(link, cfg.origin), jobCount, gcPortalUrl(cfg.origin, link.token))
+      : gcEmail.welcomeEmail(gcEmail.brandFor(link, cfg.origin), jobCount, gcPortalUrl(cfg.origin, link.token));
+    const okW = await sendGcMail({ to, subject: "[TEST] " + w.subject, html: w.html, direct });
+    if (!okW) throw new functions.https.HttpsError("internal", "Send failed — check gc_config/mail (key/from/domain auth) and the function logs.");
+    return { ok: true, sentTo: to, soakedTo: direct ? null : (cfg.soakTo || null), jobCount, welcome: true };
+  }
   const dg = isDesign
     ? gcNotify.designDigestSections(jobs, { link, since: pmeta.lastDigestAt || "" })
     : gcNotify.digestSections(jobs, { link, since: pmeta.lastDigestAt || "" });   // v755: same as the real digest
@@ -8431,12 +8446,12 @@ async function gcSendTestMailCore(data) {
   const em = isDesign
     ? gcEmail.designDailyEmail(gcEmail.brandFor(link, cfg.origin), jobs, dg, gcPortalUrl(cfg.origin, link.token), gcDayIndex())
     : gcEmail.dailyEmail(gcEmail.brandFor(link, cfg.origin), jobs, dg, gcPortalUrl(cfg.origin, link.token), gcDayIndex());
-  const ok = await sendGcMail({ to, subject: "[TEST] " + em.subject, html: em.html });
+  const ok = await sendGcMail({ to, subject: "[TEST] " + em.subject, html: em.html, direct });
   if (!ok) throw new functions.https.HttpsError("internal", "Send failed — check gc_config/mail (key/from/domain auth) and the function logs.");
   // soakedTo tells the office where the mail ACTUALLY went (sendGcMail reroutes
   // every send while gc_config/mail.soakTo is set) — without it the UI says
   // "check <typed address>" and the office hunts the wrong inbox.
-  return { ok: true, sentTo: to, soakedTo: cfg.soakTo || null, jobCount: jobs.length };
+  return { ok: true, sentTo: to, soakedTo: direct ? null : (cfg.soakTo || null), jobCount: jobs.length };
 }
 
 // ─── Bounce/complaint webhook (Resend, Svix-signed) ──────────────────────────

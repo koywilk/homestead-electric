@@ -20,7 +20,10 @@
 const gcPortal = require("../gcPortal.js");
 
 const ACTIONS = ["gcLink.preview", "gcLink.create", "gcLink.previewEdit", "gcLink.edit"];
-const EDIT_OPS = ["attachCustomers", "addContacts", "removeContact", "setEmails", "testDigest"];
+const EDIT_OPS = ["attachCustomers", "addContacts", "removeContact", "setEmails", "testDigest", "testWelcome"];
+// Koy 2026-12-09 (voice): "a test welcome email and a test um, daily email. sent to my email" / "My work email is
+// fine." The one other inbox a test may go to: Koy's own work address, fixed here (never a caller's address).
+const KOY_WORK_INBOX = "koy@homesteadelectric.net";
 const PREVIEW_TTL_MS = 15 * 60 * 1000;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;   // index.js GC_EMAIL_RE
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -148,6 +151,9 @@ function previewMatches(prior, { hash, nowIso }) {
 //   setEmails        on true/false for contactIds (default: every contact with an address);
 //                    switching on sends the welcome (and from then on the weekday email + alerts)
 //   testDigest       the real weekday email, once, to the TEST INBOX only (refused when test mode is off)
+//   testWelcome      the real welcome email (builder or design team), once, the same way
+//   toWork: true     either test goes to Koy's work inbox (KOY_WORK_INBOX) instead of the test inbox; still
+//                    only while test mode is on, still nobody on the link
 // The preview says in plain words where any email would go: test mode on → only the
 // test inbox; test mode OFF → the real addresses, named.
 const gcNotify = require("../gcNotify.js");
@@ -216,13 +222,20 @@ function planEdit(args, link, mail, names) {
     after = { contacts: next };
     view.welcomeNow = emailWords(mail, welcome, "a welcome email, sent now,");
   } else {
-    if (!mail.soakTo) return { refused: "Test mode is off, so a test digest would go to a real inbox. Send it from the Contractors tab (Send test digest) if you mean to. Nothing was sent." };
+    const welcome = op === "testWelcome";
+    const what = welcome ? "test welcome email" : "test digest";
+    if (!mail.soakTo) return { refused: `Test mode is off, so a ${what} would go to a real inbox. Send it from the Contractors tab if you mean to. Nothing was sent.` };
     if (!mail.hasKey) return { refused: "Email isn't set up yet, so there's nothing to test. Nothing was sent." };
-    test = { token: link.token, to: mail.soakTo };
-    view = { ...base, change: "Send a test digest", to: mail.soakTo, note: `Today's real weekday email for this link, once, marked [TEST], only to the test inbox (${mail.soakTo}). Nobody on the link gets it.` };
+    if (welcome && isSuper) return { refused: "A super's link gets no welcome email; test it on the company link. Nothing was sent." };
+    const work = a.toWork === true;
+    const to = work ? KOY_WORK_INBOX : mail.soakTo;
+    const where = work ? `only to Koy's work inbox (${to})` : `only to the test inbox (${to})`;
+    test = { token: link.token, to, ...(welcome ? { welcome: true } : {}), ...(work ? { direct: true } : {}) };
+    view = { ...base, change: welcome ? "Send a test welcome email" : "Send a test digest", to,
+      note: `${welcome ? "The real welcome email" : "Today's real weekday email"} for this link, once, marked [TEST], ${where}. Nobody on the link gets it. Test mode stays on.` };
   }
   const hash = gcPortal.hashOf({ op, token: link.token, data, test, mail: { soakTo: mail.soakTo, hasKey: mail.hasKey }, now: { contacts: cur.map(stored), customers: link.simproCustomerIds || [], welcomed: link.welcomed || {} } });
-  return { op, data, test, view, hash, before: op === "attachCustomers" ? { simproCustomerIds: link.simproCustomerIds || [] } : op === "testDigest" ? null : { contacts: cur.map(stored) }, after };
+  return { op, data, test, view, hash, before: op === "attachCustomers" ? { simproCustomerIds: link.simproCustomerIds || [] } : op === "testDigest" || op === "testWelcome" ? null : { contacts: cur.map(stored) }, after };
 }
 
 function editPreviewMatches(prior, { hash, token, nowIso }) {
@@ -236,4 +249,4 @@ function editPreviewMatches(prior, { hash, token, nowIso }) {
 
 function portalUrl(token) { return `https://homestead-electric.vercel.app/p/${token}`; }   // App.js urlOf: /p/<token>
 
-module.exports = { ACTIONS, EDIT_OPS, planEdit, editPreviewMatches, PREVIEW_TTL_MS, normalizeContacts, planLink, previewHash, existingFor, buildDocs, previewView, previewMatches, portalUrl };
+module.exports = { ACTIONS, EDIT_OPS, KOY_WORK_INBOX, planEdit, editPreviewMatches, PREVIEW_TTL_MS, normalizeContacts, planLink, previewHash, existingFor, buildDocs, previewView, previewMatches, portalUrl };
