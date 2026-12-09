@@ -81495,6 +81495,7 @@ function GCPdfPage({ pdfRef, n, w, h, zoom, total }) {
   const [size, setSize] = useState({ w, h });
   const elRef = useRef(null);
   const drawnAt = useRef(0);
+  const srcRef = useRef("");
   useEffect(() => {
     const el = elRef.current; if (!el || near) return undefined;
     if (typeof IntersectionObserver === "undefined") { setNear(true); return undefined; }
@@ -81518,12 +81519,14 @@ function GCPdfPage({ pdfRef, n, w, h, zoom, total }) {
         const u = await renderPage(pdf, n, target);
         if (dead) { if (u) URL.revokeObjectURL(u); return; }
         drawnAt.current = target;
-        setSrc(prev => { if (prev) URL.revokeObjectURL(prev); return u; });
+        if (srcRef.current) URL.revokeObjectURL(srcRef.current);
+        srcRef.current = u;
+        setSrc(u);
       } catch (e) {}
     })();
     return () => { dead = true; };
   }, [near, zq, pdfRef, n]);
-  useEffect(() => () => { setSrc(prev => { if (prev) URL.revokeObjectURL(prev); return ""; }); }, []);
+  useEffect(() => () => { if (srcRef.current) { URL.revokeObjectURL(srcRef.current); srcRef.current = ""; } }, []);
   return (
     <div ref={elRef} style={{ position:"relative", width:"100%", aspectRatio: size.w + " / " + size.h, background:"#fff", borderRadius:4, boxShadow:"0 8px 24px rgba(0,0,0,.35)" }}>
       {src ? <img src={src} alt={"Page " + n} style={{ position:"absolute", inset:0, width:"100%", height:"100%", display:"block", borderRadius:4 }}/> :
