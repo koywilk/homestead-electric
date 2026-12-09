@@ -240,6 +240,7 @@ console.log("designed builder emails (v756):");
   t("daily: big number + open button first", /1<\/div>/.test(d.html) && d.html.indexOf("Open your portal") < d.html.indexOf("Your jobs</div>"));
   t("daily: job card escapes the name, deep-links the job", d.html.includes("Rose &lt;b&gt;") && d.html.includes("https://x/p/tok?job=J1"));
   t("daily: a tip of the day, rotates", d.html.includes(D.tipFor(3).title) && D.tipFor(3).title !== D.tipFor(4).title);
+  t("Dec 9 tips: builder tips cover Plans and files and Your team", D.TIPS.some(x => /Plans and files/.test(x.text)) && D.TIPS.some(x => x.title === "Add your team") && D.TIPS.every(x => typeof x.pic("#123456") === "string"));
   t("daily: Koy's phone in the footer", d.html.includes("801-709-3970"));
   t("daily: no green, yellow or brown in the colours", !/#(2C5C40|4A5D3A|B23A3A|[Ff][Ff][Cc]|8[Bb]4)/.test(d.html));
   const w = D.welcomeEmail(brand, 3, "https://x/p/tok");

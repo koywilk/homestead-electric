@@ -146,6 +146,13 @@ const TIPS = [
     pic: (a) => picBox(pill("Live plan", a, true) + pill("Plans folder", a) + pill("3D walkthrough", a)) },
   { title: "Approve change orders in one place", text: "Change orders waiting on your OK are counted on the job, next to the ones already done.",
     pic: (a) => picBox(pill("2 waiting on your OK", a, true) + pill("9 done", a)) },
+  // 2026-12-09 (Koy, "Yes, do both"): tips for the v771 shared jobs features (functions only, no SW change).
+  { title: "Every plan and file in one place", text: "Open a job, then Plans and files: our live plan, our plans with the date each was added, and every file sent on the job. Tap one and it opens right in the portal.",
+    pic: (a) => picBox('<div style="' + FONT + ';font-size:13px;font-weight:800;color:' + INK + '">Lighting plan Rev 2.pdf</div><div style="' + FONT + ';font-size:12px;color:' + MUTED + ';margin-top:2px">Added Dec 9, 2026</div>' + pill("Open", a, true) + pill("Download", a)) },
+  { title: "Send it once, your designer sees it too", text: "When your designer is on the same job, the files you send show on their portal and theirs show on yours, labeled by who sent them.",
+    pic: (a) => picBox(pill("Builder", a, true) + pill("Designer", a) + pill("Homestead", a)) },
+  { title: "Add your team", text: "At the bottom of the portal, tap + Add a person. Your super or PM gets our emails and alerts right away. You can take off anyone you added.",
+    pic: (a) => picBox(pill("+ Add a person", a, true)) },
 ];
 function tipFor(dayIndex) { const n = TIPS.length; return TIPS[((Number(dayIndex) || 0) % n + n) % n]; }
 function tipBlock(tip, accent, portalUrl) {
@@ -242,6 +249,13 @@ const DESIGN_TIPS = [
     pic: (a) => picBox('<div style="' + FONT + ';font-size:13px;font-weight:800;color:' + INK + '">We asked for: kitchen elevations</div>' + pill("Upload", a, true)) },
   { title: "The live electrical plan", text: "Each project's live plan shows our layout as it changes, labeled for your team.",
     pic: (a) => picBox(pill("Live plan", a, true) + pill("Plans folder", a)) },
+  // 2026-12-09: tips for the v771 shared jobs features.
+  { title: "Every plan and file in one place", text: "Open a project, then Plans and files: our live plan, our plans with the date each was added, and every file sent on it. Tap one and it opens right in the portal.",
+    pic: (a) => picBox('<div style="' + FONT + ';font-size:13px;font-weight:800;color:' + INK + '">Lighting plan Rev 2.pdf</div><div style="' + FONT + ';font-size:12px;color:' + MUTED + ';margin-top:2px">Added Dec 9, 2026</div>' + pill("Open", a, true) + pill("Download", a)) },
+  { title: "Send it once, the builder sees it too", text: "When a builder is on the same project, the plans you send show on their portal and theirs show on yours, labeled by who sent them.",
+    pic: (a) => picBox(pill("Designer", a, true) + pill("Builder", a) + pill("Homestead", a)) },
+  { title: "Add your team", text: "At the bottom of your portal, tap + Add a person. They get our emails right away. You can take off anyone you added.",
+    pic: (a) => picBox(pill("+ Add a person", a, true)) },
 ];
 function designTipFor(dayIndex) { const n = DESIGN_TIPS.length; return DESIGN_TIPS[((Number(dayIndex) || 0) % n + n) % n]; }
 function designDailyEmail(brand, jobs, dg, portalUrl, dayIndex) {
