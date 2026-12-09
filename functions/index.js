@@ -7364,6 +7364,89 @@ exports.fieldinkContractorNotice = functions.https.onRequest(async (req, res) =>
   }
 });
 
+// v776 ★CREW MARK ALERT★ (Koy 2026-12-09: "an alert would be nice"). A crew
+// member marking a plan from their FieldInk /crew link: one My Day "From Claude"
+// item per sitting (claude_flags) + one phone alert to Koy on its first post.
+// Identity is the phone's own field-ink sign-in: crewdevices/<uid> and its
+// crewroster row are read WITH the phone's ID token, so Firestore checks the
+// token and FieldInk's rules (self-read only). Nothing is written to field-ink.
+// Writes claude_flags/<flg_…> and fieldink_crew_notices/<shareId> (rate state;
+// server-only by the catch-all deny). Pure half: functions/fieldinkNotice.js.
+exports.fieldinkCrewNotice = functions.https.onRequest(async (req, res) => {
+  res.set("Access-Control-Allow-Origin", "*");
+  res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.set("Access-Control-Allow-Headers", "Content-Type");
+  res.set("Access-Control-Max-Age", "3600");
+  res.set("Cache-Control", "no-store");
+  if (req.method === "OPTIONS") { res.status(204).send(""); return; }
+  if (req.method !== "POST") { res.status(405).json({ ok: false, error: "POST only" }); return; }
+  try {
+    const parsed = _fiNotice.parseBody(req.body, req.rawBody);
+    if (parsed.error) { res.status(400).json({ ok: false, error: parsed.error }); return; }
+    const chk = _fiNotice.checkCrewBody(parsed.body);
+    if (chk.error) { res.status(400).json({ ok: false, error: chk.error }); return; }
+    const v = chk.v;
+    const uid = _fiNotice.tokenUid(v.idToken);
+    if (!uid) { res.status(200).json({ ok: false, why: "not signed in" }); return; }
+    const base = "https://firestore.googleapis.com/v1/projects/field-ink/databases/(default)/documents/";
+    const getFi = async (path, withToken) => {
+      const r = await fetch(base + path + "?key=" + FIELDINK_REST_KEY, { headers: { accept: "application/json", ...(withToken ? { authorization: "Bearer " + v.idToken } : {}) }, signal: AbortSignal.timeout(8000) });
+      if (r.status === 404) return null;
+      if (!r.ok) { const e = new Error("status " + r.status); e.status = r.status; throw e; }
+      return _fiNotice.decodeDoc(await r.json());
+    };
+    let device, row, shareDoc;
+    try {
+      device = await getFi("crewdevices/" + encodeURIComponent(uid), true);
+      row = device && device.crewId ? await getFi("crewroster/" + encodeURIComponent(String(device.crewId)), true) : null;
+      shareDoc = await getFi("shares/" + encodeURIComponent(v.shareId), false);
+    } catch (e) {
+      const st = e && e.status;
+      if (st === 401 || st === 403) { res.status(200).json({ ok: false, why: "not signed in" }); return; }
+      functions.logger.warn("[fieldinkCrewNotice] field-ink read failed", e && e.message);
+      res.status(200).json({ ok: false, why: "try again later" }); return;
+    }
+    const who = _fiNotice.checkCrewIdentity(device, row);
+    if (!who.ok) { res.status(200).json({ ok: false, why: who.why }); return; }
+    const sc = _fiNotice.checkCrewShare(shareDoc);
+    if (!sc.ok) { res.status(200).json({ ok: false, why: sc.why }); return; }
+    const share = sc.share;
+    const jobSnap = await db.collection("jobs").doc(share.ccJobId).get();
+    const raw = jobSnap.exists ? jobSnap.data() : null;
+    const job = raw && raw.data && typeof raw.data === "object" ? raw.data : null;
+    if (!job) { res.status(200).json({ ok: false, why: "no job" }); return; }
+
+    const flagId = require("./duetWrites/claudeWork.js").flagId(_fiNotice.crewSittingKey(v.shareId, v.session));
+    const flagRef = db.collection("claude_flags").doc(flagId);
+    const rateRef = db.collection("fieldink_crew_notices").doc(v.shareId);
+    const out = await db.runTransaction(async (tx) => {
+      const [flagSnap, rateSnap] = await tx.getAll(flagRef, rateRef);
+      const prior = flagSnap.exists ? flagSnap.data() : null;
+      const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
+      const rd = _fiNotice.rateDecision(rateSnap.exists ? rateSnap.data() : null, nowMs, !prior);
+      if (!rd.allowSitting) return { why: "busy" };
+      const n = _fiNotice.buildCrewNotice(v, who, share, job, prior, nowIso);
+      if (n.why) return { why: n.why };
+      if (n.flag.patch) tx.set(flagRef, n.flag.doc, { merge: true }); else tx.set(flagRef, n.flag.doc);
+      if (!prior) tx.set(rateRef, { ...rd.next, shareId: v.shareId, updatedAt: nowIso });
+      return { push: rd.push && !prior, notice: n };
+    });
+    if (out.why) { res.status(200).json({ ok: false, why: out.why }); return; }
+    let pushed = false;
+    if (out.push) {
+      try {
+        await sendToName("Koy", { title: out.notice.push.title, body: out.notice.push.body, jobId: share.ccJobId });
+        pushed = true;
+      } catch (e) { functions.logger.warn("[fieldinkCrewNotice] push failed", e && e.message); }
+    }
+    functions.logger.info("[fieldinkCrewNotice]", { share: v.shareId.slice(0, 8), marks: v.marks, pushed });
+    res.status(200).json({ ok: true, pushed });
+  } catch (e) {
+    functions.logger.error("[fieldinkCrewNotice]", e && e.message);
+    res.status(500).json({ ok: false, error: "try again later" });
+  }
+});
+
 exports.gcPortalSetRevoked = functions.runWith({ timeoutSeconds: 180, memory: "512MB" }).https.onCall(async (data) => {   // v744: rebuilds
   await requireAdmin(data);
   const token = String(data.token || "");

@@ -146,5 +146,31 @@ const app = fs.readFileSync(path.join(__dirname, "../src/App.js"), "utf8");
 const key2 = (app.match(/const fieldinkApp = initializeApp\(\{\s*apiKey: "([^"]+)"/) || [])[1];
 ok(key2 && idx.includes(`FIELDINK_REST_KEY = "${key2}"`), "REST key is field-ink's own web apiKey from App.js");
 
+console.log("v776 crew mark alert:");
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const TOK = "eyJhbGciOiJSUzI1NiJ9." + b64({ aud: "field-ink", sub: "crewUid123456" }) + ".c2ln";
+const CREW = { shareId: "AbC123_xyz-0987654321abcdef", session: "s3ss10n_ABCDEFGH1234", idToken: TOK, marks: 6, changes: 0, notes: 6, pages: [3, 1] };
+const cb = N.checkCrewBody(CREW);
+ok(cb.ok && cb.v.marks === 6 && cb.v.idToken === TOK && cb.v.pages.join() === "1,3" && !("name" in cb.v), "crew body checked; no name taken from the phone");
+ok(!!N.checkCrewBody({ ...CREW, name: "Fake" }).error, "a name in the body is refused (the roster names them)");
+ok(!!N.checkCrewBody({ ...CREW, idToken: "nope" }).error, "no sign-in token: refused");
+ok(!!N.checkCrewBody({ ...CREW, marks: 0 }).error, "zero marks refused");
+ok(N.tokenUid(TOK) === "crewUid123456", "uid read from a field-ink token");
+ok(N.tokenUid("x." + b64({ aud: "other-project", sub: "crewUid123456" }) + ".y") === "", "a token for another project gives no uid");
+ok(N.checkCrewIdentity({ crewId: "u1", crewName: "T" }, { name: "Trever Worley", role: "editor", active: true }).name === "Trever Worley", "the roster row names the person");
+ok(!!N.checkCrewIdentity({ crewId: "u1" }, { name: "T", role: "viewer", active: true }).why, "a Viewer gets no alert sent");
+ok(!!N.checkCrewIdentity(null, null).why && !!N.checkCrewIdentity({ crewId: "u1" }, null).why, "no binding or no roster row: nothing");
+ok(N.checkCrewShare({ ccJobId: "j1", planName: "Perkes Redlines.pdf" }).share.planName === "Perkes Redlines", "a plan's live link with a job");
+ok(!!N.checkCrewShare({ kind: "contractor", ccJobId: "j1" }).why && !!N.checkCrewShare({ ccJobId: "j1", revoked: true }).why && !!N.checkCrewShare({}).why, "contractor link, turned-off link, no job: nothing");
+const cn = N.buildCrewNotice(cb.v, { name: "Trever Worley" }, { ccJobId: "j1", planName: "Perkes Redlines" }, { name: "Perkes Residence", simproNo: "1484" }, null, "2026-12-09T16:00:00.000Z");
+ok(cn.flag && /^flg_/.test(cn.flag.id) && cn.first && cn.push.title === "Trever Worley added 6 marks", "one My Day item per sitting, alert says who and how many");
+ok(/#1484 Perkes Residence/.test(cn.push.body) && /Crew — Trever Worley/.test(cn.flag.doc.detail || JSON.stringify(cn.flag.doc)), "alert names the job by number and name; item names their layer");
+ok(!/\$/.test(JSON.stringify(cn)), "no dollar figures");
+const fnStart2 = idx.indexOf("exports.fieldinkCrewNotice");
+const fn2 = idx.slice(fnStart2, idx.indexOf("\n});", fnStart2));
+ok(fnStart2 > 0 && /authorization: "Bearer " \+ v\.idToken/.test(fn2) && /crewdevices\//.test(fn2) && /crewroster\//.test(fn2), "identity read from field-ink WITH the phone's token");
+ok(/collection\("claude_flags"\)/.test(fn2) && /collection\("fieldink_crew_notices"\)/.test(fn2) && /sendToName\("Koy"/.test(fn2), "writes the My Day item + rate doc, pushes to Koy");
+ok(!/\.(update|add|delete)\(/.test(fn2), "no other writes");
+
 if (fails) { console.error(`\n${fails} failure(s)`); process.exit(1); }
 console.log("\nfieldink-notice-test: all passed");

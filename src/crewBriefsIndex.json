@@ -1,5 +1,41 @@
 [
  {
+  "v": 776,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE ONLY",
+    "t": "New: an alert when a crew member marks a plan in FieldInk",
+    "d": "Koy gets one phone alert and one My Day item per sitting, like \"Trever Worley added 6 marks\", with the job number and name. It comes with FieldInk v844."
+   }
+  ]
+ },
+ {
+  "v": 774,
+  "heads": [
+   {
+    "h": "CHANGED",
+    "first": "**Panelized Lighting is now Lighting Control.** Same tab on every job, new name. Everything on it stays the same."
+   },
+   {
+    "h": "NEW (office only)",
+    "first": "**Design team on the job.** On a job's Info tab, under the GC contact, admins now see Design team. Pick a designer from \"+ Link a design team\" and the job shows on their portal right away. Tap the × o"
+   }
+  ],
+  "items": [
+   {
+    "h": "CHANGED",
+    "t": "Panelized Lighting is now Lighting Control",
+    "d": "Same tab on every job, new name. Everything on it stays the same."
+   },
+   {
+    "h": "NEW (office only)",
+    "t": "Design team on the job",
+    "d": "On a job's Info tab, under the GC contact, admins now see Design team. Pick a designer from \"+ Link a design team\" and the job shows on their portal right away. Tap the × on a team to take the job off"
+   }
+  ]
+ },
+ {
   "v": 773,
   "heads": [
    {
@@ -557,57 +593,6 @@
     "h": "CHANGED",
     "t": "The GC portal guide opens by itself the first time",
     "d": "When a GC opens their portal on a phone for the first time, the How it works guide pops up on its own. After they close it, it stays closed and the How it works button brings it back."
-   }
-  ]
- },
- {
-  "v": 742,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**\"How it works\" on the GC portal.** GCs now have a How it works button on their portal (and a link at the bottom). It opens a short picture guide: adding it to their phone, the front page boxes, a jo"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "\"How it works\" on the GC portal",
-    "d": "GCs now have a How it works button on their portal (and a link at the bottom). It opens a short picture guide: adding it to their phone, the front page boxes, a job card, suggesting a date, answering "
-   }
-  ]
- },
- {
-  "v": 741,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**GCs and designers get their own live plan link.** Koy's call: crews, GCs and designers are no longer on the same live link. A GC or designer opens their own link, types their name and email once on "
-   },
-   {
-    "h": "CHANGED",
-    "first": "**GC portal Live plan button.** It now opens the GC's own contractor link, not our crew link. A job with no GC link yet shows no Live plan button (the Plans folder and Matterport buttons stay). Our cr"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "GCs and designers get their own live plan link",
-    "d": "Koy's call: crews, GCs and designers are no longer on the same live link. A GC or designer opens their own link, types their name and email once on their phone, and marks up the plan on their own laye"
-   },
-   {
-    "h": "NEW",
-    "t": "One notice when a GC or designer marks up a plan",
-    "d": "Koy gets one phone alert and one My Day item per sitting, like \"Jordan Pratt (GC) added 12 marks\", not one for every mark. More marks in the same sitting just update the count."
-   },
-   {
-    "h": "CHANGED",
-    "t": "GC portal Live plan button",
-    "d": "It now opens the GC's own contractor link, not our crew link. A job with no GC link yet shows no Live plan button (the Plans folder and Matterport buttons stay). Our crew links work the same as before"
-   },
-   {
-    "h": "CHANGED",
-    "t": "GC portal tidy-ups",
-    "d": "Added floors show their real name (like Exterior), the home-screen icon name matches what the phone shows, and a job only reads Completed once no punch item is open."
    }
   ]
  }

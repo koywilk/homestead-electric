@@ -179,7 +179,76 @@ function rateDecision(state, nowMs, newSitting) {
   return { allowSitting: true, push, next: { pushes, sittings } };
 }
 
+// ── v776 ★CREW MARK ALERT★ (Koy 2026-12-09, voice: "an alert would be nice") ──
+// A crew member marking a plan from their /crew link gets Koy ONE notice per
+// sitting, like a contractor link: a phone alert on the sitting's first post and
+// a My Day "From Claude" item (claude_flags) whose count later posts update.
+// Who it is comes from the phone's own FieldInk sign-in: the body carries the
+// phone's field-ink ID token, and the function reads crewdevices/<uid> and the
+// crewroster row WITH that token (Firestore checks the token and the rules), so
+// a made-up name or a stranger's post gets nowhere.
+const CREW_ROUTINE = "FieldInk crew link";
+const CREW_BODY_FIELDS = ["shareId", "session", "idToken", "marks", "changes", "notes", "pages"];
+function checkCrewBody(b) {
+  if (!b || typeof b !== "object" || Array.isArray(b)) return { error: "body must be a JSON object" };
+  const extra = Object.keys(b).filter(k => !CREW_BODY_FIELDS.includes(k));
+  if (extra.length) return { error: "unknown field " + extra.slice(0, 3).join(", ") };
+  const idToken = typeof b.idToken === "string" ? b.idToken : "";
+  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(idToken) || idToken.length > 4000) return { error: "sign-in missing" };
+  const c = checkBody({ shareId: b.shareId, session: b.session, name: "crew", role: "gc", marks: b.marks, changes: b.changes, notes: b.notes, pages: b.pages });
+  if (c.error) return c;
+  const { name, role, ...v } = c.v;   // eslint-disable-line no-unused-vars
+  return { ok: true, v: { ...v, idToken } };
+}
+// The uid inside a field-ink ID token (NOT trusted on its own: the reads below
+// send the token to Firestore, which refuses a forged one).
+function tokenUid(idToken) {
+  try {
+    const part = String(idToken || "").split(".")[1] || "";
+    const o = JSON.parse(Buffer.from(part.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"));
+    if (!o || o.aud !== "field-ink") return "";
+    const uid = String(o.sub || o.user_id || "");
+    return /^[A-Za-z0-9_-]{6,128}$/.test(uid) ? uid : "";
+  } catch (e) { return ""; }
+}
+// The phone's binding + roster row → { ok, name } or { why }.
+function checkCrewIdentity(device, row) {
+  if (!device || !device.crewId) return { why: "not signed in as a crew member" };
+  if (!row) return { why: "not on the roster" };
+  if (row.role !== "editor" || row.active !== true) return { why: "markup is off for this person" };
+  const name = clean(row.name || device.crewName, 60);
+  return name ? { ok: true, name, crewId: String(device.crewId) } : { why: "no name" };
+}
+// A crew share is a plan's own live link (not a contractor link), on, tied to a job.
+function checkCrewShare(share) {
+  if (!share || typeof share !== "object") return { why: "not found" };
+  if (share.kind === "contractor") return { why: "a contractor link" };
+  if (share.revoked === true) return { why: "link is off" };
+  const ccJobId = share.ccJobId == null ? "" : String(share.ccJobId).trim();
+  if (!ccJobId || !/^[A-Za-z0-9_-]{1,80}$/.test(ccJobId)) return { why: "no job" };
+  return { ok: true, share: { ccJobId, planName: clean(String(share.planName || share.title || "").replace(/\.pdf$/i, ""), 120) } };
+}
+const crewSittingKey = (shareId, session) => `fi-crew-${String(shareId).slice(0, 20)}-${String(session).slice(0, 16)}`;
+function buildCrewNotice(v, who, share, job, prior, nowIso) {
+  const title = `${who.name} added ${plural(v.marks, "mark")}`;
+  const plan = share.planName ? `On "${share.planName}"` : "On the plan";
+  const sheets = v.pages.length ? ` ${v.pages.length === 1 ? "Sheet" : "Sheets"} ${v.pages.join(", ")}.` : "";
+  const detail = `${plan}, on their own layer (Crew — ${who.name}).${sheets} It already shows on the plan and the view link. Open the plan in FieldInk to check it, hide it or delete it.`;
+  const key = crewSittingKey(v.shareId, v.session);
+  const id = CW.flagId(key);
+  const p = CW.planFlags({ flags: [{ key, routine: CREW_ROUTINE, jobId: share.ccJobId, kind: "other", ask: "done", title, detail }] },
+    { [share.ccJobId]: job }, prior ? { [id]: prior } : {}, nowIso);
+  if (p.refused) return { why: p.refused };
+  if (p.skipped && p.skipped.length) return { why: p.skipped[0].why };
+  const d = p.docs[0];
+  return {
+    flag: { id: d.id, doc: d.doc, patch: !!d.patch },
+    first: !prior,
+    push: { title, body: `${jobLabel(job)} · ${share.planName ? share.planName + " · " : ""}open FieldInk to see their layer.` },
+  };
+}
+
 module.exports = {
   ROUTINE, ROLES, PUSH_PER_HOUR, PUSH_GAP_MS, SITTINGS_PER_HOUR, MAX_BODY,
-  clean, parseBody, checkBody, decodeValue, decodeDoc, checkShare, sittingKey, flagIdFor, buildNotice, rateDecision, jobLabel,
+  clean, parseBody, checkBody, CREW_ROUTINE, checkCrewBody, tokenUid, checkCrewIdentity, checkCrewShare, crewSittingKey, buildCrewNotice, decodeValue, decodeDoc, checkShare, sittingKey, flagIdFor, buildNotice, rateDecision, jobLabel,
 };
