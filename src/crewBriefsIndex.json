@@ -1,5 +1,21 @@
 [
  {
+  "v": 783,
+  "heads": [
+   {
+    "h": "REMOVED OR CHANGED",
+    "first": "Nothing removed. Send us files inside each job is still there and works the same."
+   }
+  ],
+  "items": [
+   {
+    "h": "BUILDER AND DESIGNER PORTALS",
+    "t": "Send us plans is now at the top of every builder and designer portal",
+    "d": "A big box right under the header: pick the job, then drag the files in on a computer or tap Choose files, and tap Send. A bar shows it sending, and it says Sent when we have it. Files land in the same"
+   }
+  ]
+ },
+ {
   "v": 782,
   "heads": [
    {
@@ -545,41 +561,6 @@
     "h": "CHANGED",
     "t": "Builder files go to a GC uploads folder",
     "d": "Plans, photos and files a builder sends from their portal now land in a \"GC uploads\" folder inside the job's Drive folder, to be sorted from there. Nothing goes into MOST UPDATED on its own anymore. T"
-   }
-  ]
- },
- {
-  "v": 749,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**GC Requests tab on every job.** Everything a builder sends us on a job is in one place now: messages, items, dates, inspections, files, and marks a GC or designer makes on a FieldInk contractor link"
-   },
-   {
-    "h": "CHANGED",
-    "first": "**Builders see their own words with our reply.** When you Reply to a builder, their portal shows what they said right above your answer."
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "GC Requests tab on every job",
-    "d": "Everything a builder sends us on a job is in one place now: messages, items, dates, inspections, files, and marks a GC or designer makes on a FieldInk contractor link. The number on the tab is how man"
-   },
-   {
-    "h": "NEW",
-    "t": "Ask a builder for plans or info",
-    "d": "On the GC Requests tab, tap + Ask the builder for plans or info and type what you need, like appliance specs or cabinet plans. It shows on their contractor portal with a box to upload."
-   },
-   {
-    "h": "NEW",
-    "t": "Builders can send us files",
-    "d": "Plans, photos and spec sheets, big plan sets included, from their portal. They show on GC Requests as Sent files. Tap Apply to job to put them on the job's Plans. PDFs also go into the job's Drive fol"
-   },
-   {
-    "h": "CHANGED",
-    "t": "Builders see their own words with our reply",
-    "d": "When you Reply to a builder, their portal shows what they said right above your answer."
    }
   ]
  }

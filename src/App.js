@@ -70828,9 +70828,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-10 · App SW version: v782
+**Last manifest update:** 2026-12-10 · App SW version: v783
 ---
 
+- **Send us plans at the top of the builder and design portals: pick the job, drop or choose files, with the upload bar** · 'shipped 2026-12-10' · 'SW v783' · 'GCSendPlansHome' · '_gcSendPlansJobs' · 'GCUploadBox home' · Koy, 2026-12-10 (voice): *"where they can send us plans, I feel like that should probably be like closer to the top and more obvious. And can they drag and drop plants in there?"* / *"let's put it there. And then just keep it where it's at inside of the job cards as well ... As long as they can drag and drop ... And it should have the file loading bar to show them that it's uploading."* A big **Send us plans** card sits above the tiles on the builder portal home and the design team portal home: **1. Which job?** (active jobs A to Z, the builder's with the job number; a lone job is picked for them), **2. Add your files**: a dashed **Drop files here** area with **Choose files**, note, **Send**. It is the same GCUploadBox the job's own **Send us files** uses (kept as is), so the same upload path ('_gcUploadOne', 20 GB a file, 10 at a time, resumes after a drop), the same moving bar with percent and "Keep this page open until it says Sent.", the same "upload" request (GC Requests) and the same Drive folder (GC uploads / Design uploads). Drag and drop comes from the app-wide drop layer ('installFileDrop'): a file dropped anywhere on the card goes to it; while a job is open on top, the card carries 'data-no-drop' so drops belong to the open job. The job picker is locked while sending. How it works (builder 'GC_HOW_STEPS', design steps) updated. Gate 'gc-send-plans-home-test' (new: pure job list, wiring, live drop layer in jsdom). Guide gcportal.html. **Deploy:** hosting only ('Deploy-functions: none'). **Why it won't lose data:** client-side only; no new request type, field, rule or function; uploads use the existing path and request.
 - **Every training at its own Homestead address: homestead-electric.vercel.app/trainings/…** · 'shipped 2026-12-10' · 'SW v782' · 'public/trainings/*.html' · 'TRAININGS_DEFAULT' · Koy, 2026-12-10: *"can we make the tutorial a different url"*, then *"can we do that for all the links?"*. Every training on the Trainings tab that was a claude.ai page now also lives on the app's own site, like the clock in training, so a builder, designer or crew member opens it with no sign-in and the address reads as Homestead's. Same words and pictures as the claude.ai pages on Dec 10; each page's files sit in a folder of the same name. **Pages:** 'builder-portal.html' (Builder training), 'contractor-live-link.html' (Contractor live link tutorial), 'crew-markup.html' (Crew markup guide), 'designer-tutorial.html' (Designer live link tutorial, also the Design portal entry), 'design-emails.html' and 'designer-live-link.html' (design mock-ups for admins), 'admin-dashboard.html', 'foreman-dashboard.html'; Builder portal emails already had 'builder-emails.html' (drawn by the real email code). The FieldInk tutorials stay on this site too, so every training sits in one place. The Trainings tab's starting list points at the new addresses (the GC portal tutorial left it, matching the saved list); the saved list ('settings/trainings') keeps its own copies, so its links are changed separately, one entry at a time. No email, portal or FieldInk screen hands out a claude.ai training link (the welcome email's **See how it works** opens the portal's own How it works), so nothing else changes. The claude.ai pages stay up. Guide 'dashboard.html'. Deploy: hosting ('Deploy-functions: none'). **Why it won't lose data:** new static pages and pictures plus the starting list's links; no data, function or rules change.
 - **Contractors tab: faster and simpler — one line per company, open one at a time, no second link for a company that has one** · 'shipped 2026-12-10' · 'SW v781' · 'GCPortalManager' · '_gcMgrCache' · '_gcCoverOf' · 'gcPortalListLinks lite / customersOnly / jobLinkToken' · Koy, 2026-12-10: *"we really need to make the contractors tab in the CC easier to use. its very slow and hard to understand it all"* and *"if a compnay has a link already i do not want the option to create a second one. they all show in the top sitll"*. **Speed:** the list call asks for '{ lite: true }' (skips the whole-jobs read behind the Simpro customer picker; digest times read in one 'getAll'); the customer picker's data, the suggested customers and 'jobLinkToken' (which live job already sits on which active builder link, by name, Simpro customer or added by hand, same rule as 'jobBelongsToLink') load after in '{ customersOnly: true }'; the last answers stay in memory for the session so the tab shows at once on a return visit; the mirror heal runs once per session (was every visit, followed by a second full list load); saving supers or customers shows at once and refreshes behind it; each link's jobs are worked out once per change ('jobsByLink'), and only the open card draws its parts (the customer picker, people, jobs and supers, emails). 'gcPortalHealStaleMirrors' reads the portal metas in one batch (was one at a time, in a row). An older server answers the full list as before, so the app works before and after the functions deploy. **Layout:** a line at the top says where emails go (test mode and its inbox, or live); Find box + **+ Add builder** / **+ Add design team** (folded until tapped); groups **Builders**, **Design teams**, and **turned-off links** folded at the bottom. Each company is one line (name, jobs, people and how many get emails, personal links, a note when no one gets emails or a design team has no jobs) with Copy link; Open shows Link (address, last daily email), Simpro customers, Who opened it (design), People (Gets emails / Email off, Make personal link), Jobs and their super (with how super picks steer emails), Emails (test daily email, welcome email), then Edit name, people, jobs · Refresh portal · Turn off · Delete. **No second link:** a builder drops off "Builders on your jobs with no link yet" when its name has an active builder link or any of its jobs already shows on one; a typed name that already has a link shows **Open <name>** instead of Create (design teams the same by name). Words: Revoke → Turn off, Rebuild → Refresh portal, digest → daily email, soak → test mode, super link → personal link, Label → Name, Accent → Color. No green (email on and Turn back on are blue). Guide 'gcportal.html'. **Deploy:** hosting + 'Deploy-functions: gcPortalListLinks,gcPortalHealMirrors'. **Why it won't lose data:** read and layout only; every save is the same call with the same fields as before; test mode and each person's email and text settings are untouched.
 - **Crew stats: Fri / Sat hours next to Fri / Sat days** · 'in-flight 2026-12-10' · 'SW v780' · 'functions/yearReview.js' · 'friSatHours' · 'src/YearReview.js COLS' · Koy, 2026-12-10 (main chat, for the year-end deck's Friday slide): add the hours worked on Fridays and Saturdays per person, next to the Friday days count, so a slide can read "39 days, 700 hours". The nightly build adds 'friSatHours' to each person (every counted hour on a Friday or Saturday they worked, rounded; lunch, PTO, holidays and sick stay out, same as the day count) and Crew stats shows a **Fri / Sat hours** column right after **Fri / Sat days**. Not ranked, no badge, not on the crew's Year in Review deck. The column reads 0 until the next build (2:30 AM, or Refresh now). Connector v0.46.0 returns it in cc_crew_stats. Test 'scripts/year-review-test.js' (+2). Guide 'dashboard.html'. Deploy-functions: yearReviewNightly,yearReviewAll,myYearReview. **Why it won't lose data:** one added number on each person in the server-only 'yearReview/<year>' doc; nothing else read or written changes.
@@ -80783,7 +80784,7 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
     </div>
     {howOpen ? card(<Fragment>
       {[["1", "Questions for you are at the top", "Type your answer and send it. It goes to our crew on that project right away."],
-        ["2", "Send us plans, any size", "Open a project, then Send us files. They land in the project's folder."],
+        ["2", "Send us plans, any size", "Send us plans is at the top: pick the project, then drop your files in (on a computer) or tap Choose files. You can also open a project and use Send us files. A bar shows it sending; keep the page open until it says Sent."],
         ["3", "When we ask for plans", "It shows under Needs you with an upload box right there."],
         ["4", "Send the questions to someone else", "Open a project, then Questions: tap Copy link next to a questions page."],
         ["5", "Open a project to see everything", "Where it stands, plans and files (ours with the date each was added, the builder's, yours), punch, return trips, our QC walk, change orders, your messages with our replies. Message the crew or + Add an item at the bottom."],
@@ -80794,6 +80795,8 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
         </div>))}
       <button onClick={() => setHowOpen(false)} style={_gcMiniBtn(P)}>Got it</button>
     </Fragment>) : null}
+    {/* v783: Send us plans, big and at the top (each project keeps its own Send us files too) */}
+    <GCSendPlansHome P={P} link={{ ...link, token }} jobs={actives} word="project" paused={!!openJ} onSubmit={submit}/>
     <div style={{ display:"flex", gap:8 }}>
       {tile(actives.length, actives.length === 1 ? "Project" : "Projects")}
       {tile(needs.length, "Need you")}
@@ -81238,6 +81241,15 @@ function GCPortalPage({ token, deepJobId }) {
           <span style={{fontSize:13,color:P.muted}}>Only the jobs your office has you on. Ask them to change it.</span>
         </div>
       ) : null}
+
+      {/* v783 (Koy 2026-12-10): Send us plans, big and at the top; each job keeps its own Send us files */}
+      <GCSendPlansHome P={{...P, accent}} link={{ ...link, token }} jobs={jobsV} isDone={isDone} withNo paused={!!detail}
+        onSubmit={(jobId, payload) => {
+          let who = ""; try { who = localStorage.getItem("gcportal_who_" + token) || (link.kind === "super" ? String(link.viewName || "") : ""); } catch (e) {}
+          const pr = httpsCallable(functions, "gcPortalSubmit")({ token, jobId, by: who, ...payload });
+          if (payload && payload.type === "upload" && refreshShared) pr.then(() => setTimeout(refreshShared, 1500)).catch(() => {});
+          return pr;
+        }}/>
 
       {/* summary tiles — v410: four; return trips fold into "Need your input" */}
       <div style={{display:"flex",gap:10,flexWrap:"wrap",margin:"16px 0"}}>
@@ -82028,6 +82040,11 @@ const GC_HOW_STEPS = [
     "Completed & closed: done, with nothing left on our punch list.",
     "Tap a super's name under the boxes to see only their jobs.",
   ]},
+  { t:"Send us plans", img:null, s:[
+    "Send us plans is at the top of your portal. Pick the job, then drop your files in (on a computer) or tap Choose files, and tap Send. Big plan sets are fine; a bar shows it sending, so keep the page open until it says Sent.",
+    "Inside a job, Send us files does the same for that job.",
+    "When we ask for something (appliance specs, cabinet plans), it shows in Needs your input with its own upload box.",
+  ]},
   { t:"A job card", img:"card.jpg", s:[
     "The two bars show how far along rough and finish are.",
     "The shaded buttons open in one tap: Live plan (once we share it with you), Plans folder, Matterport. Every live plan is also listed under Live plans at the top of the page.",
@@ -82059,10 +82076,6 @@ const GC_HOW_STEPS = [
   { t:"Change orders", img:"cos.jpg", s:[
     "Shows how many are done, approved and waiting on your OK.",
     "We send each one by email. Reply to that email to approve.",
-  ]},
-  { t:"Send us files", img:null, s:[
-    "Open a job, then Send us files. Choose plans, photos or spec sheets and tap Send. Big plan sets are fine; keep the page open until it says Sent.",
-    "When we ask for something (appliance specs, cabinet plans), it shows in Needs your input with its own upload box.",
   ]},
   { t:"Inspections", img:null, s:[
     "Open a job, then Inspections. Pick Rough (4-way) or Final.",
@@ -82672,8 +82685,50 @@ const _gcPickFiles = (prev, picked, max) => {
   });
   return { next, empty, over };
 };
-function GCUploadBox({ P, link, jobId, askId, label, onSubmit }) {
-  const [open, setOpen] = useState(false);
+// v783 (Koy 2026-12-10, voice: "where they can send us plans, I feel like that should probably be like
+// closer to the top and more obvious. And can they drag and drop ... And it should have the file loading
+// bar"): a big Send us plans card at the top of the builder and design portal homes. Pick the job, then
+// drop or choose files; it sends through the same GCUploadBox (same _gcUploadOne path, same "upload"
+// request, same GC uploads / Design uploads Drive folder) as each job's own Send us files box.
+// The jobs it offers, A to Z, with the one to pick first (only when there is just one). Pure;
+// scripts/gc-send-plans-home-test.js.
+const _gcSendPlansJobs = (jobs, isDone, withNo) => {
+  const list = (Array.isArray(jobs) ? jobs : []).filter(j => j && j.id && !(isDone && isDone(j)))
+    .map(j => ({ id: String(j.id), name: String(j.name || "Job"), label: ((withNo && j.simproNo) ? "#" + String(j.simproNo) + " " : "") + String(j.name || "Job") }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { list, pick: list.length === 1 ? list[0].id : "" };
+};
+function GCSendPlansHome({ P, link, jobs, isDone, withNo, word, paused, onSubmit }) {
+  const opts = _gcSendPlansJobs(jobs, isDone, withNo);
+  const [jobId, setJobId] = useState(opts.pick);
+  const [busy, setBusy] = useState(false);
+  const onBusy = useCallback((b) => setBusy(!!b), []);
+  useEffect(() => { if (!jobId && opts.pick) setJobId(opts.pick); }, [jobId, opts.pick]);
+  if (!opts.list.length) return null;
+  const w = word || "job";
+  return (
+    // paused: a job is open on top of the home page, so this box takes no dropped files (they belong to the open job)
+    <div data-no-drop={paused ? "" : undefined} style={{ background:P.card, border:"2px solid "+P.accent, borderRadius:14, padding:"14px 16px", margin:"14px 0" }}>
+      <div style={{ fontSize:19, fontWeight:900, color:P.ink }}>Send us plans</div>
+      <div style={{ fontSize:13.5, color:P.dim, margin:"2px 0 10px" }}>Plans, revisions, appliance or cabinet specs, photos. Any size. They go straight to that {w} on our side.</div>
+      <label style={{ fontSize:12.5, fontWeight:800, color:P.muted, textTransform:"uppercase", letterSpacing:".06em" }}>1. Which {w}?</label>
+      <select value={jobId} disabled={busy} onChange={e => setJobId(e.target.value)}
+        style={{ ..._gcField(P), fontSize:15, margin:"4px 0 10px", padding:"9px 10px", cursor: busy ? "default" : "pointer" }}>
+        {opts.pick ? null : <option value="">Pick a {w}</option>}
+        {opts.list.map(o => <option key={o.id} value={o.id}>{_gcTxt(o.label)}</option>)}
+      </select>
+      <div style={{ fontSize:12.5, fontWeight:800, color:P.muted, textTransform:"uppercase", letterSpacing:".06em" }}>2. Add your files</div>
+      {jobId ? (
+        <GCUploadBox key={jobId} home P={P} link={link} jobId={jobId} askId="" onBusy={onBusy} onSubmit={(p) => onSubmit(jobId, p)}/>
+      ) : (
+        <div style={{ border:"2px dashed "+P.line, borderRadius:12, padding:"16px 12px", textAlign:"center", marginTop:8, fontSize:14, color:P.muted }}>Pick the {w} first, then drop or choose your files.</div>
+      )}
+    </div>
+  );
+}
+function GCUploadBox({ P, link, jobId, askId, label, onSubmit, home, onBusy }) {
+  // v783 home: the portal front page's Send us plans box, open from the start with a drop area.
+  const [open, setOpen] = useState(!!home);
   const [files, setFiles] = useState([]);
   const [note, setNote] = useState("");
   const [state, setState] = useState(null);   // null | sending | done | error
@@ -82693,6 +82748,7 @@ function GCUploadBox({ P, link, jobId, askId, label, onSubmit }) {
   // a leave-page warning while sending, and a clear Sent box with the file count.
   const [prog, setProg] = useState(null);   // { pct, sent, total, i, n } while sending
   const [sentN, setSentN] = useState(0);
+  useEffect(() => { if (onBusy) onBusy(state === "sending"); }, [state, onBusy]);
   useEffect(() => {
     if (state !== "sending") return undefined;
     const warn = (e) => { e.preventDefault(); e.returnValue = ""; return ""; };
@@ -82750,15 +82806,30 @@ function GCUploadBox({ P, link, jobId, askId, label, onSubmit }) {
           ))}
         </div>
       ) : null}
+      {home ? (
+        // v783: a big dashed area; the app-wide drop layer (installFileDrop) hands a dropped file to this input.
+        <div data-gc-drop="home" style={{ border:"2px dashed "+P.accent+"88", borderRadius:12, background:P.accent+"0D", padding:"16px 12px", textAlign:"center", marginBottom:8,
+          opacity: (files.length>=10||state==="sending") ? 0.5 : 1 }}>
+          <div style={{ fontSize:15, fontWeight:800, color:P.ink }}>Drop files here</div>
+          <div style={{ fontSize:13, color:P.dim, margin:"2px 0 8px" }}>or</div>
+          <label style={{ ..._gcPrimaryBtn(P), display:"inline-block", padding:"9px 18px", fontSize:14.5, cursor: (files.length>=10||state==="sending")?"default":"pointer" }}>
+            {files.length ? "Add more files" : "Choose files"}
+            <input type="file" multiple disabled={files.length>=10||state==="sending"} style={{ display:"none" }} onChange={e => { add(e.target.files); e.target.value = ""; }}/>
+          </label>
+          <div style={{ fontSize:12.5, color:P.muted, marginTop:8 }}>Plans, revisions, specs, photos. Any size, up to 10 at a time.</div>
+        </div>
+      ) : null}
       <input value={note} onChange={e => setNote(e.target.value)} placeholder="Note (optional)" disabled={state==="sending"} style={_gcField(P)} />
       <div style={{ display:"flex", gap:8, alignItems:"center", marginTop:6, flexWrap:"wrap" }}>
+        {home ? null : (
         <label style={{ ..._gcMiniBtn(P), cursor: (files.length>=10||state==="sending")?"default":"pointer", opacity: (files.length>=10||state==="sending")?0.5:1 }}>
           {files.length ? "Add more" : "Choose files"}
           <input type="file" multiple disabled={files.length>=10||state==="sending"} style={{ display:"none" }} onChange={e => { add(e.target.files); e.target.value = ""; }}/>
-        </label>
+        </label>)}
         <button disabled={!files.length || state==="sending" || !!big.length} onClick={send}
           style={{ ..._gcPrimaryBtn(P), opacity: (!files.length || state==="sending" || big.length) ? 0.5 : 1 }}>{state==="sending" ? (msg || "Sending…") : "Send"}</button>
-        <button disabled={state==="sending"} onClick={() => { setOpen(false); setFiles([]); setNote(""); setErr(""); setState(null); }} style={{ ..._gcMiniBtn(P), opacity: state==="sending"?0.5:1 }}>Cancel</button>
+        {home && !files.length && !note ? null : (
+        <button disabled={state==="sending"} onClick={() => { if (!home) setOpen(false); setFiles([]); setNote(""); setErr(""); setState(null); }} style={{ ..._gcMiniBtn(P), opacity: state==="sending"?0.5:1 }}>{home ? "Clear" : "Cancel"}</button>)}
       </div>
       {state==="sending" ? (
         <div style={{ marginTop:8, border:"1px solid "+P.line, borderRadius:10, padding:"10px 12px", background:P.card }}>
