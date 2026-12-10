@@ -182,7 +182,7 @@ const JOB_SECTION_DEFS = [
   { key:"commUnderground", label:"Underground", commercial:true },
   { key:"commSubmittals", label:"Gear & Submittals", commercial:true },
   { key:"commRfis", label:"RFIs", commercial:true },
-  { key:"panelized", label:"Panelized Lighting", legacy:{ top:"noPanelizedLighting" } },
+  { key:"panelized", label:"Lighting Control", legacy:{ top:"noPanelizedLighting" } },
   { key:"keypads", label:"Keypads", parent:"panelized", legacy:{ pl:"noKeypadLoads" } },
   { key:"panelLoads", label:"Panel Loads", parent:"panelized" },
   { key:"techLighting", label:"Tech Lighting's link", parent:"panelized", legacy:{ pl:"excludeFromLutronHub" }, lutronOnly:true },
