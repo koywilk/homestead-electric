@@ -1,5 +1,21 @@
 [
  {
+  "v": 785,
+  "heads": [
+   {
+    "h": "REMOVED OR CHANGED",
+    "first": "Nothing removed."
+   }
+  ],
+  "items": [
+   {
+    "h": "OFFICE",
+    "t": "Designer training has real pictures now",
+    "d": "Every step of the design portal part shows the real screen: the front page, Send us plans, a project opened, plans and files, messages and the team list. Names are blurred."
+   }
+  ]
+ },
+ {
   "v": 784,
   "heads": [
    {
@@ -550,22 +566,6 @@
     "h": "NEW",
     "t": "Trainings on the dashboard",
     "d": "The office has one place for every training (builder, GC portal, crew markup, dashboard tutorials), with room to add more."
-   }
-  ]
- },
- {
-  "v": 751,
-  "heads": [
-   {
-    "h": "CHANGED",
-    "first": "**From Claude on My Day folds.** It starts closed with its count showing; tap the header to open it. Only Koy sees this section."
-   }
-  ],
-  "items": [
-   {
-    "h": "CHANGED",
-    "t": "From Claude on My Day folds",
-    "d": "It starts closed with its count showing; tap the header to open it. Only Koy sees this section."
    }
   ]
  }
