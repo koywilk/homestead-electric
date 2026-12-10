@@ -53,7 +53,7 @@ function stripHtml(s) {
 // hiddenPlanShares added (SW v406); v4 = punch lists added (SW v407);
 // v5 = completedAt added, changeOrders {count,done,approved,awaiting,open},
 // qc items lose fixedBy, updatedAt = the job envelope's real last save (v737).
-const PROJECTION_VERSION = 11;   // v11 (SW v771): plan files carry `at` (date added) and the office can hide one (portalHidden).
+const PROJECTION_VERSION = 12;   // v12 (SW v775): design team portals get the builder's whole job view.   // v11 (SW v771): plan files carry `at` (date added) and the office can hide one (portalHidden).
 // was: 10;   // v10 (SW v757): design-team portals (audience "designer": slim view, their questions, asks "to: designer"); builder asks skip "to: designer".
 // was: 9;   // v9 (SW v749): asks (what we asked the builder for). // v8 (SW v746): rough/finish inspectionTarget (the 4-way and final dates). // v7 (SW v740): added floors read their real name (punch.extras label), never the raw key. // v6 (SW v739): foreman {name, phone}
 
@@ -323,7 +323,9 @@ function questionsView(job, opts) {
     const known = ids.filter((i) => byId[i]);
     const answered = known.filter((i) => byId[i].done).length;
     const sid = String((sh && sh.id) || "");
-    const giveId = SHARE_ID.test(sid) && (forDesign || !forDesigner(sh));
+    // v775 (Koy 2026-12-09, voice: "the GC should have access to all the question links for everybody ... and
+    // who they need to push for answers"): the builder's portal now gets every share's id, the designer's too.
+    const giveId = SHARE_ID.test(sid);
     return {
       name: str(sh && sh.name, 60) || "Link",
       ...(giveId ? { id: sid } : {}),
@@ -986,28 +988,17 @@ function projectJobForPortal(jobId, job, opts) {
   if (!job || typeof job !== "object") return null;
   if (job.archived === true || job.deleted === true) return null;
   const updatedAt = opts && opts.updatedAt != null ? isoOf(opts.updatedAt) : isoOf(job.updated_at);
-  // v757: a design team's portal gets a slim view: where the job stands in
-  // plain words, plans, its own questions and what we asked it for. No punch,
-  // inspections, return trips, change orders or Matterport.
+  // v757: a design team's portal got a slim view. v775 (Koy 2026-12-09, voice:
+  // "basically everything the GC can do, the designers should be able to do
+  // through theirs as well"): it now gets the builder's whole view (status,
+  // punch, inspections, return trips, QC, change order counts, Matterport),
+  // with its OWN questions and asks in place of the builder's.
   if (opts && opts.audience === "designer") {
-    return {
-      id: String(jobId),
-      audience: "designer",
-      name: str(job.name, 80),
-      address: str(job.address, 120),
-      simproNo: str(job.simproNo, 20),
-      updatedAt: str(updatedAt, 40),
-      completedAt: completedAtOf(job),
-      foreman: foremanView(job, opts && opts.phoneBook),
-      quickJob: !!job.quickJobStatus,
-      quickJobStatus: str(job.quickJobStatus, 20),
-      rough: { stage: str(job.roughStage, 10), status: str(job.roughStatus, 20), projectedStart: str(job.roughProjectedStart, 30) },
-      finish: { stage: str(job.finishStage, 10), status: str(job.finishStatus, 20), projectedStart: str(job.finishProjectedStart, 30) },
-      plans: plansView(job),
-      hiddenPlanShares: cap((Array.isArray(job.hiddenPlanShares) ? job.hiddenPlanShares : []).filter((x) => typeof x === "string").map((x) => x.slice(0, 64)), 50),
+    const full = projectJobForPortal(jobId, job, { ...opts, audience: "" });
+    if (!full) return null;
+    return { ...full, audience: "designer",
       questions: questionsView(job, { audience: "designer", designerNames: opts.designerNames }),
-      asks: asksView(job, "designer"),
-    };
+      asks: asksView(job, "designer") };
   }
   return {
     id: String(jobId),

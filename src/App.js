@@ -70603,9 +70603,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-09 · App SW version: v774
+**Last manifest update:** 2026-12-09 · App SW version: v775
 ---
 
+- **Design team portals match the builder portal: a project opens the builder's full job view; the builder sees every questions link, the designer's too** · 'built, not deployed 2026-12-09' · 'SW v775' · 'GCPortalDetail' (design team) · 'projectJobForPortal' designer = builder view + own questions/asks · 'questionsView' share ids for all · 'PROJECTION_VERSION 12' · Koy, 2026-12-09 (voice): *"we need to be able to, um, request info, request plans ... Just like the GC portal"*, *"I think the GC should have access to all the question links for everybody ... and who they need to push for answers. And then the designers should get the questions link that is assigned to them"*, *"Just basically everything the GC can do, the designers should be able to do through theirs as well."* **Design team:** a project card opens the same full view a builder gets (GCPortalDetail): bars and status pills, Where it stands, Plans and files, Send us files, Needs your input (what we asked them for + their questions), Punch, Return trips, QC walk, change order counts ("waiting on approval"), Questions with Copy link per page, Your messages with our replies, and Message the crew / + Add an item. The mirror now carries the builder's whole projection with the team's own questions and asks (PROJECTION_VERSION 12, mirrors self-heal). Server lets a design link send 'punch' too. Dates (finish start, Matterport, return trips), inspections and per-job supers stay with the builder (shown, never asked). **Builder:** every questions link on the job now carries its share id, the designer's included, so Copy link works on all of them (each named for who it's for). Asking a designer for plans or info was already there (GC requests → + Ask the builder or designer, For: Designer); it shows under their Needs you with an upload box. Gate 'gcportal-test' (v767 + design view tests updated). Guide gcportal.html. **Deploy:** hosting + every function that projects a mirror. **Why it won't lose data:** read-only mirror shape change (rebuilt from jobs); one more request type allowed from design links, landing in GC requests for the office like a builder's.
 - **The Panelized Lighting tab is now called "Lighting Control"** · 'shipped 2026-12-10' · 'SW v774' · 'TAB_LABELS' / 'tabLabel' · Koy: *"i think it makes sense to call the panelized lighting tab, lighting control instead. Since ra3 isnt panelized but it is lighting control"*. Display only: the tab bar, the tab's page title, the Job Sections switch and its "where" lines, the Bid Items hint and the crew guide title now say Lighting Control. The tab id stays "Panelized Lighting", so deep links ('?tab=', Plan Changes, Tech Lighting, share-link routes), 'SECTION_TABS', 'hiddenSections.panelized', the 'noPanelizedLighting' legacy flag and the guide file 'panelizedlighting.html' are unchanged. Tech Lighting keeps its name. **Why it won't lose data:** no field, key, id or write path changes; only words on screen.
 - **Design team on the job: link a job to a designer's portal from the job itself** · 'shipped 2026-12-10' · 'SW v773' · 'JobDesignTeam' · 'gcPortalUpdateLink jobIdAdd / jobIdRemove' · 'gcPortalListLinks designTeamsOnly' · 'applyJobLinkChange' · Koy, 2026-12-09: *"Add it to the job"*. Job Info (admins only, under the GC contact boxes) shows **Design team**: the design teams this job is on as chips (× takes it off after a confirm), and **+ Link a design team** to put it on one. Same result as the Contractors tab's + Link a job: the job shows on that team's portal, shared with the builder when the builder has it. The server adds or removes the one job with array ops (no whole-list write), lifts a matching hide, and rebuilds the team's portal. The list call answers design teams only (name, color, jobs; no contacts) for this. Gate 'gcportal-test' (+6). Guides jobinfo.html, gcportal.html. **Deploy:** hosting + 'Deploy-functions: gcPortalUpdateLink,gcPortalListLinks,duetApi'. **Why it won't lose data:** one job id added to or taken off one design link's list per tap, behind the admin PIN check; nothing on the job itself changes.
 - **Trainings tab: every training shows "Updated <date>" (or "Added <date>")** · 'shipped 2026-12-09 (f601b94)' · 'SW v772' · 'trainingDateLine' · Koy, 2026-12-09: *"Add all the dates that each [training] was made, so I know for sure which one is the newest and most current. For all of those in that section"*. Saved trainings carry 'updatedAt' (set to the date the page behind it last changed; Claude sets it again whenever it updates a training page); the two built-in in-app trainings carry theirs in code; else 'addedAt' from + Add. **Deploy:** hosting. **Why it won't lose data:** display only, plus one optional field per training in settings/trainings.
@@ -80522,48 +80523,24 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
     const myNeeds = needs.filter(n => n.j === j).length;
     return (
       <div key={j.id} style={{ background:P.card, border:"1px solid "+(open ? P.accent+"88" : P.line), borderRadius:14, padding:"14px 16px", marginBottom:10 }}>
-        <div onClick={() => setOpenJob(open ? null : String(j.id))} style={{ cursor:"pointer" }}>
+        <div onClick={() => setOpenJob(String(j.id))} style={{ cursor:"pointer" }}>
           <div style={{ display:"flex", alignItems:"baseline", gap:8 }}>
             <div style={{ flex:1, fontSize:16, fontWeight:800, color:P.ink }}>{_gcTxt(j.name)}</div>
             {myNeeds ? <span style={{ fontSize:12, fontWeight:800, color:"#fff", background:P.accent, borderRadius:999, padding:"2px 9px" }}>{myNeeds} need{myNeeds===1?"s":""} you</span> : null}
-            <span style={{ color:P.accent, fontWeight:800 }}>{open ? "▾" : "›"}</span>
+            <span style={{ color:P.accent, fontWeight:800 }}>Open ›</span>
           </div>
           {j.address ? <div style={{ fontSize:13, color:P.muted }}>{_gcTxt(j.address)}</div> : null}
           <div style={{ fontSize:13.5, color:P.dim, marginTop:4 }}>{st.text}{st.start ? " · starts " + st.start : ""}</div>
           {_gcPartnerLine(_gcSharedFor(shared, j.id).partners) ? <div style={{ fontSize:13.5, fontWeight:700, color:P.accent, marginTop:2 }}>{_gcPartnerLine(_gcSharedFor(shared, j.id).partners)}</div> : null}
         </div>
         <div style={{ marginTop:8 }}><GCQuickLinks P={P} links={_gcQuickLinks(j, livePlans[j.id], link)} onView={onView}/></div>
-        {open ? (
-          <div style={{ marginTop:10, borderTop:"1px solid "+P.line, paddingTop:10 }}>
-            {/* v771: Homestead × builder × designer on a shared job; every file on it */}
-            <GCSharedHeader P={P} link={link} partners={_gcSharedFor(shared, j.id).partners}/>
-            <div style={{ fontSize:13.5, fontWeight:800, color:P.ink, margin:"12px 0 6px" }}>Plans and files</div>
-            <GCSharedFiles P={P} j={j} link={link} shared={shared} livePlans={livePlans[j.id]} onView={onView}/>
-            <div style={{ height:14 }}/>
-            {/* v767 (Koy 2026-12-09: "copy the link easily ... On both"): this project's questions pages for the team. */}
-            {(() => { const qls = ((j.questions && Array.isArray(j.questions.links)) ? j.questions.links : []).filter(L => L && L.id);
-              return qls.length ? (
-                <div style={{ marginBottom:12 }}>
-                  <div style={{ fontSize:13.5, fontWeight:800, color:P.ink }}>Questions page</div>
-                  <div style={{ fontSize:12.5, color:P.muted }}>Answer under Needs you and it reaches our crew right away. To send the questions to someone else, copy the link.</div>
-                  {qls.map((L, i) => (
-                    <div key={"ql" + i} style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", marginTop:6, fontSize:13, color:P.dim }}>
-                      <span style={{ flex:1, minWidth:150 }}>“{_gcTxt(L.name)}”: {Number(L.waiting)||0} waiting · {Number(L.answered)||0} answered</span>
-                      <GCCopyLinkBtn P={P} url={_gcQuestionsUrl(j.id, L.id)}/>
-                    </div>))}
-                </div>) : null; })()}
-            <div style={{ fontSize:13.5, fontWeight:800, color:P.ink }}>Send us updated plans</div>
-            <div style={{ fontSize:12.5, color:P.muted }}>Any size. They go straight into this project's folder.</div>
-            <GCUploadBox P={P} link={{ ...link, token }} jobId={j.id} label="Send us plans" onSubmit={(p) => submit(j.id, p)}/>
-            <div style={{ height:10 }}/>
-            <GCSendBox P={P} link={{ ...link, token }} label="Message our crew" cta="Send" allowFiles memoKey={token + "|" + j.id + "|dp_thread"}
-              placeholder="A note for our crew on this project" doneText="✓ Sent to Homestead."
-              onSend={(text, att) => submit(j.id, { type: "thread", text, attachments: att })}/>
-          </div>
-        ) : null}
       </div>
     );
   };
+  // v775 (Koy 2026-12-09, voice: "everything the GC can do, the designers should be able to do through theirs"):
+  // a project opens the builder's whole job view (status, plans and files, punch, return trips, QC, change orders,
+  // their questions with Copy link, what we asked for, their messages and our replies, Message the crew, + Add an item).
+  const openJ = openJob ? (jobs || []).find(x => x && String(x.id) === String(openJob)) : null;
   return wrap(<Fragment>
     {header}
     {shared && shared.preview ? <GCPreviewBanner/> : null}
@@ -80575,10 +80552,10 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
     </div>
     {howOpen ? card(<Fragment>
       {[["1", "Questions for you are at the top", "Type your answer and send it. It goes to our crew on that project right away."],
-        ["2", "Send us plans, any size", "Open a project and tap Send us plans. They land in the project's folder."],
+        ["2", "Send us plans, any size", "Open a project, then Send us files. They land in the project's folder."],
         ["3", "When we ask for plans", "It shows under Needs you with an upload box right there."],
-        ["4", "Send the questions to someone else", "Open a project and tap Copy link next to its questions page."],
-        ["5", "Plans and files", "Open a project to see our plans with the date each was added, the builder's files when they're on it too, and yours. Tap one to open it here."],
+        ["4", "Send the questions to someone else", "Open a project, then Questions: tap Copy link next to a questions page."],
+        ["5", "Open a project to see everything", "Where it stands, plans and files (ours with the date each was added, the builder's, yours), punch, return trips, our QC walk, change orders, your messages with our replies. Message the crew or + Add an item at the bottom."],
         ["6", "Your team", "At the bottom: + Add a person, and they get our emails right away."]].map(([n, t, d]) => (
         <div key={n} style={{ display:"flex", gap:10, marginBottom:10 }}>
           <div style={{ width:28, height:28, borderRadius:14, background:P.accent, color:"#fff", fontWeight:900, display:"flex", alignItems:"center", justifyContent:"center", flex:"none" }}>{n}</div>
@@ -80619,6 +80596,8 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
     {actives.length ? actives.map(projCard) : card(<div style={{ fontSize:14.5, color:P.dim }}>No active projects yet. We'll add them here as they start.</div>)}
     {dones.length ? <Fragment>{secTitle("Finished", dones.length)}{dones.slice(0, 30).map(projCard)}</Fragment> : null}
     <GCTeamSection P={P} link={link} token={token} byName={me.name} preview={shared && shared.preview}/>
+    {openJ ? <GCPortalDetail key={"dp" + openJ.id} job={openJ} link={{ ...link, token }} P={P} livePlans={livePlans[openJ.id] || []} me={me}
+      onClose={() => setOpenJob(null)} shared={shared} refreshShared={refreshShared} onView={onView}/> : null}
     {viewItem ? <GCFileViewer item={viewItem} onClose={() => onView(null)}/> : null}
     <div style={{ fontSize:13, color:P.muted, textAlign:"center", marginTop:22, lineHeight:1.6 }}>
       {_gcContactLine(P, "Questions?")}<br/>Built in-house by Homestead Electric for the teams we work with.
@@ -81228,6 +81207,7 @@ function _gcQuestionIsMine(who, link){
   const first = (s) => n(s).split(" ")[0];
   const w = n(who);
   if (!w || !link) return false;
+  if (link.audience === "designer") return true;   // v775: a design team's mirror only carries its own questions
   const names = [];
   (Array.isArray(link.contacts) ? link.contacts : []).forEach(c => { if (c && c.name) names.push(c.name); });
   [link.viewName, link.label, link.gc].forEach(x => { if (x) names.push(x); });
@@ -81240,11 +81220,13 @@ function _gcQuestionIsMine(who, link){
 // confirmed is shown but not counted.
 function _gcNeedsOf(j, link){
   const R = (j && j.rough) || {}, Fn = (j && j.finish) || {};
-  const finishAsk = !j.quickJob && R.status === "complete" && (!Fn.status || Fn.status === "waiting_date");
+  // v775: dates (finish start, Matterport, return trips) are the builder's to set; a design team sees them, never asked.
+  const isDesign = !!(link && link.audience === "designer");
+  const finishAsk = !isDesign && !j.quickJob && R.status === "complete" && (!Fn.status || Fn.status === "waiting_date");
   const finishSt = finishAsk ? _gcReqState(link, j.id, "finish_start", "date") : null;
-  const mpAsk = _gcMpNeedsDate(j);
+  const mpAsk = !isDesign && _gcMpNeedsDate(j);
   const mpSt = mpAsk ? _gcReqState(link, j.id, "matterport", "date") : null;
-  const rtRows = (Array.isArray(j.returnTrips) ? j.returnTrips : []).filter(rt => rt && rt.needsSchedule && !rt.signedOff)
+  const rtRows = (isDesign ? [] : Array.isArray(j.returnTrips) ? j.returnTrips : []).filter(rt => rt && rt.needsSchedule && !rt.signedOff)
     .map(rt => ({ rt, st: _gcReqState(link, j.id, rt.id, "date") }));
   const groups = (j.questions && Array.isArray(j.questions.byFor)) ? j.questions.byFor : [];
   const qMine = groups.filter(g => g && _gcQuestionIsMine(g.who, link));
@@ -82628,9 +82610,10 @@ function GCInspectionBox({ P, j, link, onSubmit }) {
   );
 }
 
-function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shared, refreshShared, onView }) {
+function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shared, refreshShared, onView, me }) {
   const j = job;
   const token = link && link.token;
+  const isDesign = !!(link && link.audience === "designer");   // v775: the design team portal opens this same view
   // v410: which sections are open — remembered per device + job so a super who
   // always wants Punch open gets it open. Defaults: "Where it stands" open,
   // "Needs your input" open while it has anything, everything else collapsed.
@@ -82652,13 +82635,13 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
   // Who's submitting — remembered per portal so the office sees a name on
   // requests. Optional; blank is fine (the GC company label is always on file).
   const _whoKey = "gcportal_who_" + (token || "");
-  const [who, setWho] = useState(() => { try { return localStorage.getItem(_whoKey) || (link && link.kind==="super" ? String(link.viewName||"") : ""); } catch(e){ return ""; } });
+  const [who, setWho] = useState(() => { try { return localStorage.getItem(_whoKey) || (link && link.kind==="super" ? String(link.viewName||"") : "") || (me && me.name ? String(me.name) : ""); } catch(e){ return (me && me.name) ? String(me.name) : ""; } });
   const setWhoP = (v) => { setWho(v); try { localStorage.setItem(_whoKey, v); } catch(e){} };
   // Fire a gcPortalSubmit. Never throws to the caller's render — GCSendBox
   // catches, but we also guard the token here.
   const gcSubmit = (payload) => {
     if (!token) return Promise.reject(new Error("no token"));
-    const pr = httpsCallable(functions, "gcPortalSubmit")({ token, jobId: j.id, by: who, ...payload });
+    const pr = httpsCallable(functions, "gcPortalSubmit")({ token, jobId: j.id, by: who, ...(me && me.email ? { email: me.email } : {}), ...payload });
     if (payload && payload.type === "upload" && refreshShared) pr.then(() => setTimeout(refreshShared, 1500)).catch(() => {});   // v771: their file shows in the list
     return pr;
   };
@@ -82772,7 +82755,7 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
         ), { count: String(n), open: true }); })()}
 
         {/* v746: the builder reports an inspection (date, passed, failed + report) */}
-        {sec("inspections", "Inspections", <GCInspectionBox P={P} j={j} link={link} onSubmit={gcSubmit}/>)}
+        {isDesign ? null : sec("inspections", "Inspections", <GCInspectionBox P={P} j={j} link={link} onSubmit={gcSubmit}/>)}
 
         {/* v749: plans, photos, spec sheets from the builder — any size */}
         {sec("files", "Send us files", (
@@ -82871,7 +82854,7 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
 
         {/* per-job super assignment (GC self-service — drives filter + email routing).
             A per-super link can't reassign (server refuses too) — read-only line. */}
-        {sec("team", "Your team on this job", link.kind==="super" ? (
+        {isDesign ? null : sec("team", "Your team on this job", link.kind==="super" ? (
           <div style={{display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}}>
             <span style={{border:"1px solid "+P.accent,background:P.accent+"14",color:P.accent,borderRadius:999,fontSize:13,fontWeight:700,padding:"5px 12px"}}>{_gcTxt(link.viewName||"You")}</span>
             <span style={{fontSize:13,color:P.muted}}>You're on this job. Your office sets who runs which job — ask them to change it.</span>
@@ -82943,7 +82926,7 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
             <div key={"rt"+i} style={{marginBottom:i<j.returnTrips.length-1?10:0}}>
               {line(<span><b style={{color:P.ink}}>{rt.signedOff?"Completed":rt.scheduled?"Scheduled"+(rt.scheduledDate?" "+_gcShortDate(rt.scheduledDate):""):rt.needsSchedule?"Needs scheduling":"Open"}</b>{rt.targetDate&&!rt.signedOff?" · target "+_gcShortDate(rt.targetDate):""}{req&&!rt.signedOff&&!rt.scheduled?" · date requested "+_gcShortDate(req):""}{rt.signedOff&&rt.signedOffDate?" "+_gcShortDate(rt.signedOffDate):""}</span>,"rts"+i)}
               {rt.scope ? <div style={{fontSize:13,color:P.dim,background:"#8A93A30D",borderLeft:"3px solid "+P.line,borderRadius:"0 6px 6px 0",padding:"7px 10px"}}>{rt.scope}</div> : null}
-              {!rt.signedOff ? (st && st.status==="new" ? reqLine(st) : (
+              {!rt.signedOff && !isDesign ? (st && st.status==="new" ? reqLine(st) : (
                 <Fragment>
                   {st ? reqLine(st, "Date requested — we'll set the day and let you know.") : null}
                   <GCSendBox P={P} link={link} multiline={false} dateMode memoKey={st ? "" : link.token+"|"+j.id+"|rt:"+rt.id}
@@ -82976,10 +82959,10 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
           const awaiting = v5 ? N(co.awaiting) : N(co.open);
           const approved = v5 ? N(co.approved) : 0;
           const done = v5 ? N(co.done) : Math.max(0, N(co.count) - N(co.open));
-          const parts = [done+" done"].concat(approved ? [approved+" approved"] : []).concat(awaiting ? [awaiting+" waiting on your OK"] : []);
+          const parts = [done+" done"].concat(approved ? [approved+" approved"] : []).concat(awaiting ? [awaiting+(isDesign ? " waiting on approval" : " waiting on your OK")] : []);
           return sec("co", "Change orders", line(
-            <span>{parts.join(" · ")}{awaiting ? " — we send these by email; reply there to approve." : ""}</span>
-          ), { count: done+" done"+(approved?" · "+approved+" approved":""), hot: awaiting ? "· "+awaiting+" waiting on your OK" : "", tone: "act" });
+            <span>{parts.join(" · ")}{awaiting && !isDesign ? " — we send these by email; reply there to approve." : ""}</span>
+          ), { count: done+" done"+(approved?" · "+approved+" approved":""), hot: awaiting ? "· "+awaiting+(isDesign ? " waiting on approval" : " waiting on your OK") : "", tone: "act" });
         })()}
 
         {/* v737: what came of their messages and added items — "Sent, we'll

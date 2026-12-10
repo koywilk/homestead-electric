@@ -189,7 +189,7 @@ t("plans: only label/kind/url/at cross (v771 at)", Object.keys(v.plans[1]).sort(
 t("plans: empty when the job has none", projectJobForPortal("x", { ...FIXTURE, planLink: "", planFiles: [] }).plans.length === 0);
 t("plans: http folder link dropped, missing fields safe", plansView({ planLink: "http://drive.google.com/x" }).length === 0 && plansView({}).length === 0);
 t("projection shape is stamped: PROJECTION_VERSION must be bumped when the top-level keys change",
-  PROJECTION_VERSION === 11 && Object.keys(v).sort().join(",") === "address,asks,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
+  PROJECTION_VERSION === 12 && Object.keys(v).sort().join(",") === "address,asks,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
   "keys=" + Object.keys(v).sort().join(",") + " version=" + PROJECTION_VERSION);
 t("hiddenPlanShares: string ids only, capped", (() => { const r = projectJobForPortal("x", { ...FIXTURE, hiddenPlanShares: ["s1", 7, null, "s2"] }).hiddenPlanShares; return r.length === 2 && r[0] === "s1" && projectJobForPortal("x", FIXTURE).hiddenPlanShares.length === 0; })());
 console.log("punch lists (v407):");
@@ -280,7 +280,7 @@ t("share with unknown id doesn't crash/count", (() => {
     questionShares: [{ id: "s_abc1234", name: "Mike", ids: ["q1"] }, { id: "s_des9999", name: "Designer", ids: ["q2"] }, { id: "s_pen0001", name: "Penny", ids: ["q3"] }, { id: "bad id!", name: "Homeowner", ids: [] }] };
   const b = G.questionsView(job).links, d = G.questionsView(job, { audience: "designer", designerNames: ["Penny Dille"] }).links;
   t("v767: builder links carry their share id", (b.find((l) => l.name === "Mike") || {}).id === "s_abc1234", JSON.stringify(b));
-  t("v767: a builder never gets a designer-named share's id, and a bad id is left off", !("id" in (b.find((l) => l.name === "Designer") || {})) && !("id" in (b.find((l) => l.name === "Homeowner") || {})), JSON.stringify(b));
+  t("v775: the builder gets every share's id, the designer's too (they copy it to whoever they chase); a bad id is left off", (b.find((l) => l.name === "Designer") || {}).id === "s_des9999" && (b.find((l) => l.name === "Penny") || {}).id === "s_pen0001" && !("id" in (b.find((l) => l.name === "Homeowner") || {})), JSON.stringify(b));
   t("v767: a design team gets only its own shares (designer words or its people), with ids", d.map((l) => l.name + ":" + l.id).join(",") === "Designer:s_des9999,Penny:s_pen0001", JSON.stringify(d));
 }
 t("CO counts only, no contents", v.changeOrders.count === 2 && v.changeOrders.open === 1 && v.changeOrders.done === 1 && v.changeOrders.awaiting === 1 && !json.includes("q-1"));
@@ -642,10 +642,10 @@ console.log("design-team portals (v757):");
   };
   const dv = projectJobForPortal("j1", DJ, { audience: "designer", designerNames: ["CopperHAUS", "Avery Lane"] });
   const gv = projectJobForPortal("j1", DJ, {});
-  t("design view: slim keys only (no punch, inspections, trips, COs, matterport, qc)",
-    Object.keys(dv).sort().join(",") === "address,asks,audience,completedAt,finish,foreman,hiddenPlanShares,id,name,plans,questions,quickJob,quickJobStatus,rough,simproNo,updatedAt",
+  t("v775: design view = the builder's whole view + audience (punch, inspections, trips, COs, matterport, qc)",
+    Object.keys(dv).sort().join(",") === Object.keys(gv).concat(["audience"]).sort().join(","),
     Object.keys(dv).sort().join(","));
-  t("design view: phases carry stage/status/projectedStart only", Object.keys(dv.rough).sort().join(",") === "projectedStart,stage,status" && !("inspection" in dv.finish));
+  t("v775: design view phases match the builder's", JSON.stringify(dv.rough) === JSON.stringify(gv.rough) && JSON.stringify(dv.punch) === JSON.stringify(gv.punch) && JSON.stringify(dv.changeOrders) === JSON.stringify(gv.changeOrders));
   const dq = (dv.questions.byFor || []).flatMap((g) => g.items.map((x) => x.id)).sort().join(",");
   t("design view: questions for Designer or the team's people, open only", dq === "d1,d2", dq);
   t("design view: no share-link stats", Array.isArray(dv.questions.links) && dv.questions.links.length === 0);
