@@ -8490,6 +8490,37 @@ exports.gcPortalHandleRequest = functions.https.onCall(async (data) => {
   return { ok: true };
 });
 
+// v781 (Koy 2026-12-10: "give them a way to see the designers info too. GC
+// contacts show but not designer"): the design team people on ONE job, for
+// anyone on the team (live PIN). Job Info shows them under "Designer contacts",
+// folded. Only name, role, phone and email per person and the team's name and
+// color: never the link token, the per-contact email/text settings, or who
+// opened the portal. A team counts when the job is on its + Link a job list and
+// the link isn't revoked or hidden for this job.
+exports.jobDesignContacts = functions.https.onCall(async (data) => {
+  await requireMember(data);
+  const jobId = String((data && data.jobId) || "").trim();
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(jobId)) throw new functions.https.HttpsError("invalid-argument", "Bad job id.");
+  const snap = await db.collection("gc_links").where("jobIdsInclude", "array-contains", jobId).get();
+  const teams = snap.docs.map((d) => d.data() || {})
+    .filter((l) => l.audience === "designer" && l.revoked !== true && l.kind !== "super"
+      && !(Array.isArray(l.jobIdsExclude) && l.jobIdsExclude.map(String).indexOf(jobId) !== -1))
+    .map((l) => ({
+      label: gcPortal.stripHtml(String(l.label || l.gc || "")).slice(0, 60) || "Design team",
+      accentColor: /^#[0-9a-fA-F]{6}$/.test(String(l.accentColor || "")) ? l.accentColor : "",
+      contacts: (Array.isArray(l.contacts) ? l.contacts : []).slice(0, 20)
+        .map((c) => ({
+          name: gcPortal.stripHtml(String((c && c.name) || "")).slice(0, 60),
+          role: gcPortal.stripHtml(String((c && c.role) || "")).slice(0, 40),
+          phone: gcPortal.stripHtml(String((c && c.phone) || "")).slice(0, 30),
+          email: GC_EMAIL_RE.test(String((c && c.emailAddr) || "").trim()) ? String(c.emailAddr).trim().slice(0, 120) : "",
+        }))
+        .filter((c) => c.name || c.phone || c.email),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  return { teams };
+});
+
 // Office link list. gc_links client-list is DENIED (token secrecy), so the
 // office reads via this admin-SDK callable. Returns tokens — that's fine, the
 // office app is trusted (requireAdmin); the secrecy invariant is about OUTSIDE

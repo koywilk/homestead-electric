@@ -3429,6 +3429,62 @@ function JobDesignTeam({ job, identity }) {
   );
 }
 
+// v781 (Koy 2026-12-10: "give them a way to see the designers info too. GC
+// contacts show but not designer, and they should both fold in the job info
+// section starting collapsed"): the people on the design team(s) this job is
+// linked to, for everyone on the job (functions:jobDesignContacts, live PIN).
+// Folded and closed every time the job opens, like GC contacts beside it.
+// Hidden when the job isn't on a design team. Read only: people are edited on
+// the dashboard's Contractors tab.
+const _designContactsCache = new Map();   // jobId -> { at, teams } (60s)
+function JobDesignContacts({ job, identity: identityIn }) {
+  const identity = identityIn || getIdentity();
+  const jobId = String((job && job.id) || "");
+  const hit = _designContactsCache.get(jobId);
+  const [teams, setTeams] = useState(hit && Date.now() - hit.at < 60000 ? hit.teams : null);
+  useEffect(() => {
+    if (!jobId || !identity) return undefined;
+    const h = _designContactsCache.get(jobId);
+    if (h && Date.now() - h.at < 60000) { setTeams(h.teams); return undefined; }
+    let live = true;
+    memberCallable("jobDesignContacts", identity)({ jobId })
+      .then((r) => { const t = Array.isArray(r && r.data && r.data.teams) ? r.data.teams : [];
+        _designContactsCache.set(jobId, { at: Date.now(), teams: t }); if (live) setTeams(t); })
+      .catch(() => { if (live) setTeams([]); });
+    return () => { live = false; };
+  }, [jobId]);   // eslint-disable-line
+  const list = (teams || []).filter((t) => t && Array.isArray(t.contacts));
+  if (!list.length) return null;
+  const count = list.reduce((n, t) => n + t.contacts.length, 0);
+  return (
+    <details style={{ gridColumn: "1 / -1" }}>
+      <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 700, color: C.accent, letterSpacing: "0.04em", listStyle: "revert" }}>
+        Designer contacts ({count}) · {list.map((t) => t.label).join(", ")}
+      </summary>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
+        {list.map((t) => (
+          <div key={t.label} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {list.length > 1 ? <div style={{ fontSize: 12, color: C.dim, fontWeight: 700 }}>{t.label}</div> : null}
+            {!t.contacts.length ? <div style={{ fontSize: 13, color: C.faint }}>No people on {t.label} yet. The office adds them on the Contractors tab.</div> : null}
+            {t.contacts.map((c, i) => (
+              <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", background: C.surface,
+                border: `1px solid ${C.border}`, borderRadius: 7, padding: "6px 9px", fontSize: 13 }}>
+                <span style={{ width: 9, height: 9, borderRadius: 999, flexShrink: 0, background: t.accentColor || C.accent }}/>
+                <span style={{ fontWeight: 700, color: C.text }}>{c.name || "(no name)"}</span>
+                {c.role ? <span style={{ color: C.dim, fontSize: 12.5 }}>{c.role}</span> : null}
+                <span style={{ flex: 1 }}/>
+                {c.phone ? <a href={safeUrl(`tel:${String(c.phone).replace(/[^\d+]/g, "")}`)} style={{ color: C.accent, fontWeight: 700, textDecoration: "none" }}>{c.phone}</a> : null}
+                {c.email ? <a href={safeUrl(`mailto:${c.email}`)} style={{ color: C.dim, textDecoration: "none" }}>{c.email}</a> : null}
+              </div>
+            ))}
+          </div>
+        ))}
+        <div style={{ fontSize: 12, color: C.faint }}>To ask the designer something, add a question on Rough or Finish and set it for Designer.</div>
+      </div>
+    </details>
+  );
+}
+
 function useSimproAutoPull(jobRef, u) {
   const [simproPulling, setSimproPulling] = useState(false);
   const lastPulledSimproRef = useRef("");
@@ -38754,10 +38810,14 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
                     (rank(b.k) - rank(a.k)) ||
                     (Number(!!b.c.primary) - Number(!!a.c.primary)) ||
                     String(a.c.name || "").localeCompare(String(b.c.name || "")));
+                // v781 (Koy 2026-12-10): folded, closed every time the job opens, beside Designer contacts.
                 return (
-                <div style={{gridColumn:"1 / -1"}}>
-                  <div style={{fontSize:12,color:C.dim,marginBottom:4}}>
-                    GC Contacts ({job.gcContacts.length}) · from Simpro · tap a name to mark who&apos;s running this job (up to two — e.g. on-site super + office PM)
+                <details style={{gridColumn:"1 / -1"}}>
+                  <summary style={{cursor:"pointer",fontSize:12,fontWeight:700,color:C.accent,letterSpacing:"0.04em",listStyle:"revert"}}>
+                    GC contacts ({job.gcContacts.length}){job.gc ? ` · ${String(job.gc).replace(/<[^>]*>/g,"").slice(0,60)}` : ""}
+                  </summary>
+                  <div style={{fontSize:12,color:C.dim,margin:"8px 0 4px"}}>
+                    From Simpro · tap a name to mark who&apos;s running this job (up to two — e.g. on-site super + office PM)
                   </div>
                   <div style={{display:"flex",flexDirection:"column",gap:6}}>
                     {rows.map(({ c, k }) => {
@@ -38836,9 +38896,12 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
                       );
                     })}
                   </div>
-                </div>
+                </details>
                 );
               })()}
+
+              {/* v781: the design team's people, for the whole crew (folded, closed). */}
+              <JobDesignContacts job={job} identity={identity}/>
 
               <div>
 
@@ -70685,9 +70748,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-10 · App SW version: v780
+**Last manifest update:** 2026-12-10 · App SW version: v781
 ---
 
+- **Job Info: Designer contacts for the whole crew, and GC contacts and Designer contacts both fold, closed when the job opens** · 'in-flight 2026-12-10' · 'SW v781' · 'JobDesignContacts' · 'functions:jobDesignContacts' · Koy, 2026-12-10: *"give them a way to see the designers info too. GC contacts show but not designer, and they should both fold in the job info section starting collapsed"*. The Simpro **GC contacts** list on Job Info is now a fold, closed each time the job opens; its header reads "GC contacts (N) · <GC>". Right under it, **Designer contacts (N) · <team>** (closed too) lists the people on every design team this job is linked to (Contractors tab or Job Info's Design team pick): name, role, tap-to-call phone, email. Everyone signed in sees it (same as GC contacts); it hides when the job is on no design team. New callable 'jobDesignContacts' (live PIN, 'requireMember') reads design links holding the job in 'jobIdsInclude' (not revoked, not hidden for the job) and returns only team name, color and each person's name, role, phone and email: never the token, email/text settings or portal opens. Read only, cached 60 s per job. Guide 'jobinfo.html'. Deploy-functions: jobDesignContacts. **Why it won't lose data:** display plus one read-only callable; nothing is written anywhere; no rule, loader or job field change.
 - **Crew stats: Fri / Sat hours next to Fri / Sat days** · 'in-flight 2026-12-10' · 'SW v780' · 'functions/yearReview.js' · 'friSatHours' · 'src/YearReview.js COLS' · Koy, 2026-12-10 (main chat, for the year-end deck's Friday slide): add the hours worked on Fridays and Saturdays per person, next to the Friday days count, so a slide can read "39 days, 700 hours". The nightly build adds 'friSatHours' to each person (every counted hour on a Friday or Saturday they worked, rounded; lunch, PTO, holidays and sick stay out, same as the day count) and Crew stats shows a **Fri / Sat hours** column right after **Fri / Sat days**. Not ranked, no badge, not on the crew's Year in Review deck. The column reads 0 until the next build (2:30 AM, or Refresh now). Connector v0.46.0 returns it in cc_crew_stats. Test 'scripts/year-review-test.js' (+2). Guide 'dashboard.html'. Deploy-functions: yearReviewNightly,yearReviewAll,myYearReview. **Why it won't lose data:** one added number on each person in the server-only 'yearReview/<year>' doc; nothing else read or written changes.
 - **Redline walk scheduled + the walk date, on the dashboard's job panel and the job card; one-tap Mark ready / Mark not ready / Clear request on a GC request** · 'in-flight 2026-12-10' · 'SW v779' · 'RedlineWalkBox' · 'UpModel.walkOf / walkPatch / walkClearPatch / readyPatch / clearRequestPatch' · Koy, 2026-12-09: *"also on the jobs tab of dashboard and probably the job card i fell like redline walk scheduled needs to be an option, and the date of the walk can be put in"*. One tick (**Redline walk scheduled**) and a **Walk date**, saved once as a new optional field 'redlineWalk {date YYYY-MM-DD, by, at}' on the job, or on an Upcoming board row (null = none). The same box sits in the dashboard's job panel (Jobs › Upcoming row fold, the rows under a crew, the job sheet) and in its own **Redline walk** card on the job card's Job Info (residential, not quotes; admins, foremen and jr. foremen can set it, everyone else reads it once set). The Upcoming list's **Coming up** column shows a blue **Redline walk M/D** pill (lighter once the date passes), and a **Redline walk** filter chip lists those rows. Setting or taking it off logs a dated "Changed" line in the GC notes log. Linking a board row to a job carries the walk over (never overwrites one already on the job). Not tied to the Change Orders board's redline walk cards (those stay as they are). **GC request: clear or change "not ready"** (Koy, 2026-12-09, on 1260 Colton: *"the only way to clear the 'not ready for us' was to move it off of 'on hold' or something. How do I clear the 'not ready' status, and how do I just make it easy to clear that status or change it?"*): before this the only control was Save new request (what, date and Ready / Not ready all over again); there was no way to clear a request, and the NOT READY flag dropped off the Upcoming list only because the job's phase started (Colton's finish moved to In Progress, so the row left the list; the request itself stayed on the job and still showed on the start calendar). Now, under the current request (same panel on the dashboard and the job card), **Mark ready** (when not ready), **Mark not ready** (asks what we push back on) and **Clear request** (sets 'gcRequest' to null), each a dated log line; the new-request form sits under them as "Or a new request". Test 'scripts/upcoming-model-test.js' (v779 checks). Guides 'dashboard.html', 'jobinfo.html'. **Why it won't lose data:** a new optional field inside 'data' (the loader spreads 'data', 'normalizeJob' keeps unknown fields) and on board rows (saved whole as before), written through the same job patch (version lock, Undo) and board save the panel already uses; it is never a rough / finish status or stage, so nothing about it goes to Simpro and no stage changes; no rule, loader or function changed.
 - **PO ETA shows only once the order is sent and shipped** · 'shipped 2026-12-10' · 'SW v778' · 'PoTrack.showsEta' · 'src/poTrack.js' · Koy, 2026-12-09: *"small tweak with the eta option. it should only show if the order was sent and it has to be brought in aka shipped"*. On a supplier PO card the date box reads **ETA** only when Order sent AND Shipped are ticked; otherwise it reads **Pick Up Date**, as before v762 (same 'pickupDate' field, nothing moved). The tag of an ordered, not-shipped card is just **Ordered Dec 8**: no ETA and never Late; Shipped cards keep **Shipped · ETA Dec 15** / orange **Late · ETA was Dec 15**. Same rule in the job's Orders list, Open Items and the dashboard's Waiting on deliveries (its right column reads "ETA Dec 15" for shipped, "Pick up Dec 15" otherwise). Gate 'po-track-test' (10). Guides materials, rough, finish, dashboard. **Why it won't lose data:** display only; no field, writer or rule change.
