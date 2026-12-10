@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<!--
+  Homestead Electric · training: Contractor live link tutorial (FieldInk GC link). SW v782, 2026-12-10.
+  Koy: "can we do that for all the links?" (after "can we make the tutorial a different url"). Copied from the claude.ai
+  page 2SD1NL2MPV3PKCYEx6vSk7 so anyone with this address opens it with no sign-in. Files in contractor-live-link/. Listed on the Trainings tab.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your Homestead live plan link</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700;9..40,800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain how-to for a builder's supers, short steps, most important first.
+   IDEA: the help card a sub hands a super on site: one card per thing you can do, the real phone screen beside it.
+   PICTURE: real screenshots of the live portal, phone frames for whole screens, close-ups for parts.
+   COLOUR and TYPE: Homestead navy blue on white and cool grey, DM Sans. No yellow, no brown.
+   LAYOUT: hero with phone shot; then one column of cards, steps left, picture right, stacked on phones. */
+:root{color-scheme:light dark;--bg:light-dark(#F2F4F8,#0f131b);--card:light-dark(#fff,#171c26);--ink:light-dark(#18202c,#E8ECF2);--dim:light-dark(#5A6372,#A3ACB9);--line:light-dark(#E1E5EB,#2a313d);--blue:light-dark(#1E4FAF,#86A9F0);--navy:#141a28;--soft:light-dark(#EAF0FC,#1d2638)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'DM Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;overflow-x:clip}
+html{scroll-padding-top:16px}
+.hero{background:var(--navy);color:#fff;padding:clamp(28px,5vw,60px) max(5vw,16px)}
+.hero .in{max-width:1080px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:clamp(20px,4vw,56px);align-items:center}
+.hero h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 14px;text-wrap:balance;letter-spacing:-.015em}
+.hero p{font-size:17px;color:#C9D3E6;margin:0 0 12px;max-width:52ch}
+.hero .lock{width:100%;max-width:420px;border-radius:12px;display:block;margin:0 0 20px}
+.hero ul{margin:0;padding:0;list-style:none;display:grid;gap:8px;font-size:16px}
+.hero li{display:flex;gap:10px;align-items:flex-start}
+.hero li::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#86A9F0;margin-top:9px}
+.phone{background:#0b0f18;border-radius:34px;padding:10px;box-shadow:0 24px 60px rgba(0,0,0,.45),inset 0 0 0 1px #2c3446;max-width:300px;margin:0 auto;width:100%}
+.phone img{display:block;width:100%;border-radius:25px}
+.wrap{max-width:1080px;margin:0 auto;padding:clamp(22px,4vw,44px) max(4vw,14px) 60px}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px;padding:0;list-style:none}
+.links a{display:inline-flex;align-items:center;gap:7px;min-height:42px;padding:6px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:700;font-size:14px}
+.links a b{color:var(--blue)}
+a:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+section{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:clamp(18px,3vw,30px);margin:0 0 20px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,3vw,34px);align-items:start}
+section.solo{grid-template-columns:minmax(0,1fr)}
+h2{font-size:clamp(22px,2.8vw,29px);line-height:1.12;margin:0 0 6px;display:flex;gap:12px;align-items:baseline;text-wrap:balance}
+h2 .n{color:var(--blue)}
+.why{color:var(--dim);margin:0 0 14px;font-size:15.5px}
+ol.steps{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:10px}
+ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:start}
+.b{width:25px;height:25px;border-radius:50%;background:#2563C9;color:#fff;font-weight:800;font-size:13px;display:grid;place-items:center;margin-top:1px}
+.tip{background:var(--soft);border-radius:12px;padding:10px 14px;font-size:15px;margin:6px 0 0}
+.tip b{color:var(--blue)}
+.pics{display:grid;gap:12px}
+.shot{all:unset;display:block;cursor:zoom-in;border-radius:14px;border:1px solid var(--line);overflow:hidden;background:#fff}
+.shot img{display:block;width:100%;height:auto}
+.cap{font-size:13px;color:var(--dim);margin:-4px 0 0}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:10px 0 12px}
+.two h3{font-size:16px;margin:0 0 6px}
+.two p{margin:0;font-size:15px}
+.two div{background:var(--soft);border-radius:12px;padding:12px 14px}
+.foot{font-size:13px;color:var(--dim);margin:8px 0 0}
+.lb{position:fixed;inset:0;z-index:50;background:rgba(10,14,22,.82);display:none;padding:16px;flex-direction:column}
+.lb.on{display:flex}
+.lb .bar{display:flex;justify-content:flex-end;margin-bottom:10px}
+.lb button{min-height:44px;padding:0 20px;border-radius:999px;border:0;background:#fff;color:#18202c;font:700 15px 'DM Sans',system-ui,sans-serif;cursor:pointer}
+.lb .sc{flex:1;overflow:auto;display:grid;place-items:start center}
+.lb img{max-width:min(100%,900px);height:auto;border-radius:12px;background:#fff}
+@media(max-width:760px){.hero .in,section{grid-template-columns:minmax(0,1fr)}.phone{max-width:270px}}
+@media(max-width:480px){.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="in">
+    <div>
+      <h1>Mark up our plan from your phone</h1>
+      <p>Your live plan link opens the plan we're building from. Anything you draw shows up for us right away, on its own layer with your name.</p>
+      <ul>
+        <li>Type your name and email once</li>
+        <li>Mark it as a Change or Just a note</li>
+        <li>Draw, type notes, measure, in any color</li>
+        <li>See what changed since you last looked</li>
+        <li>Tap pins for spec sheets, read the symbol legend</li>
+        <li>Download the plan as a PDF</li>
+        <li>Answer questions we share with you</li>
+      </ul>
+    </div>
+    <div class="phone"><img src="contractor-live-link/img/live.jpg" alt="The live plan link open on a phone"></div>
+  </div>
+</header>
+<main class="wrap">
+  <ul class="links">
+    <li><a href="#open"><b>1</b> Open your link</a></li>
+    <li><a href="#live"><b>2</b> The live plan</a></li>
+    <li><a href="#changes"><b>3</b> What changed</a></li>
+    <li><a href="#pins"><b>4</b> Pins</a></li>
+    <li><a href="#legend"><b>5</b> Symbol legend</a></li>
+    <li><a href="#layer"><b>6</b> Your layer</a></li>
+    <li><a href="#tag"><b>7</b> Change or note</a></li>
+    <li><a href="#tools"><b>8</b> Tools and color</a></li>
+    <li><a href="#note"><b>9</b> Add a note</a></li>
+    <li><a href="#questions"><b>10</b> Questions</a></li>
+    <li><a href="#download"><b>11</b> Download</a></li>
+    <li><a href="#done"><b>12</b> Done</a></li>
+  </ul>
+
+  <section id="open">
+    <div>
+      <h2><span class="n">1</span>Open your link</h2>
+      <p class="why">Do this once on each phone.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span>Tap the link we sent you.</span></li>
+        <li><span class="b">2</span><span>Type your <b>name</b> and <b>email</b>, then tap <b>Open plan</b>.</span></li>
+        <li><span class="b">3</span><span>Next time it opens straight to the plan. Tap <b>Not you?</b> if someone else is using the phone.</span></li>
+      </ol>
+      <p class="tip">The link opens <b>this plan only</b>. The first time, this guide opens by itself; after that, tap <b>How it works</b> at the top.</p>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="contractor-live-link/img/gate.jpg" alt="Name and email screen"></button></div>
+  </section>
+
+  <section id="live">
+    <div>
+      <h2><span class="n">2</span>This is our live plan</h2>
+      <p class="why">You see the same plan our crew builds from: every symbol, switch, tape light and note we've drawn.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span>It's <b>live</b>. When we change the plan, your screen updates by itself.</span></li>
+        <li><span class="b">2</span><span><b>Pinch</b> to zoom. Move around with two fingers, or one finger when <b>Select</b> is on.</span></li>
+        <li><span class="b">3</span><span>The arrows at the bottom flip sheets. The <b>Switching</b> and <b>Circuits</b> buttons show how the lights are switched and circuited.</span></li>
+      </ol>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="contractor-live-link/img/live.jpg" alt="A kitchen on the live plan, full of symbols"></button></div>
+  </section>
+
+  <section id="changes">
+    <div>
+      <h2><span class="n">3</span>See what changed</h2>
+      <p class="why">When we change something since you last looked, a bar near the bottom says how many changes are new.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span>The changes are <b>not highlighted</b> at first, so the plan stays clean.</span></li>
+        <li><span class="b">2</span><span>Tap <b>Highlight</b> to outline them on the plan. Tap <b>Hide highlight</b> to turn it off.</span></li>
+        <li><span class="b">3</span><span>Tap the count to see the list. Tap <b>Clear</b> when you're caught up and the bar goes away.</span></li>
+      </ol>
+      <p class="tip">The first time a phone opens the link, nothing shows as new.</p>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="contractor-live-link/img/changes.jpg" alt="The new-changes bar with Highlight and Clear"></button></div>
+  </section>
+
+  <section id="pins">
+    <div>
+      <h2><span class="n">4</span>Pins hold the spec sheets</h2>
+      <p class="why">The round numbered markers on the plan are pins. Each one holds the spec sheets, cabinet plans or photos for that spot, like the fixtures in a room.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span>Tap a pin to open it. Pinch to zoom in.</span></li>
+        <li><span class="b">2</span><span>When a pin holds more than one sheet, use the arrows at the bottom (<b>1 / 4</b>) to flip through them.</span></li>
+        <li><span class="b">3</span><span>Tap <b>Open full</b> to see it full size or save it. Tap <b>Close</b> to go back to the plan.</span></li>
+      </ol>
+      <p class="tip">Pins are ours. You can open them, but not move or delete them.</p>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="contractor-live-link/img/pins.jpg" alt="Pins next to switches, circuits and tape lights"></button></div>
+  </section>
+
+  <section id="legend">
+    <div>
+      <h2><span class="n">5</span>The symbol legend counts for you</h2>
+      <p class="why">Some sheets have a <b>Symbol legend</b> table: each symbol on that sheet, what it is, and how many there are.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span>FieldInk builds it from the plan itself, so it always matches what's drawn.</span></li>
+        <li><span class="b">2</span><span>When we add or remove a light or outlet, the count changes by itself. No one retypes it.</span></li>
+      </ol>
+      <p class="tip">The example here is built from this plan's main floor.</p>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="contractor-live-link/img/legend.jpg" alt="Symbol legend with symbols and counts"></button></div>
+  </section>
+
+  <section id="layer">
+    <div>
+      <h2><span class="n">6</span>Your own layer</h2>
+      <p class="why">Everything you draw goes on your own layer, shown at the top as <b>GC</b> or <b>Designer</b> and your name.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span>Our marks are locked. Try to move one and it tells you so.</span></li>
+        <li><span class="b">2</span><span>Our crew sees your layer on the plan, and can hide it while they work.</span></li>
+      </ol>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="contractor-live-link/img/locked.jpg" alt="Message: that's one of the office's marks"></button></div>
+  </section>
+
+  <section id="tag">
+    <div>
+      <h2><span class="n">7</span>Change or Just a note</h2>
+      <p class="why">Pick what your next marks are before you draw.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span><b>Change</b>: something you want done differently, like moving an outlet.</span></li>
+        <li><span class="b">2</span><span><b>Just a note</b>: a comment or heads-up. This is the default.</span></li>
+      </ol>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="contractor-live-link/img/tagbar.jpg" alt="New marks are Change or Just a note"></button></div>
+  </section>
+
+  <section id="tools">
+    <div>
+      <h2><span class="n">8</span>Pick a tool and a color</h2>
+      <ol class="steps">
+        <li><span class="b">1</span><span>Tools run down the left: <b>Pen</b>, <b>Text</b>, <b>Shape</b>, <b>Callout</b>, <b>Arrow</b>, <b>Measure</b> and more.</span></li>
+        <li><span class="b">2</span><span>Tap the gear at the bottom of the tools to pick any color and size.</span></li>
+      </ol>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="contractor-live-link/img/colors.jpg" alt="Color and size settings"></button></div>
+  </section>
+
+  <section id="note">
+    <div>
+      <h2><span class="n">9</span>Add a note</h2>
+      <ol class="steps">
+        <li><span class="b">1</span><span>Pick <b>Text</b>, tap the spot on the plan. <b>Callout</b> and <b>Arrow</b> point right at a device.</span></li>
+        <li><span class="b">2</span><span>Type it and tap <b>Add</b>. It shows for us right away.</span></li>
+        <li><span class="b">3</span><span><b>Undo</b> at the top takes back your last mark. The <b>Eraser</b> removes only your own marks.</span></li>
+      </ol>
+    </div>
+    <div class="pics">
+      <button class="shot" type="button"><img src="contractor-live-link/img/text.jpg" alt="Add text box"></button>
+      <button class="shot" type="button"><img src="contractor-live-link/img/note.jpg" alt="A note on the plan next to our marks"></button>
+    </div>
+  </section>
+
+  <section id="questions" class="solo">
+    <div>
+      <h2><span class="n">10</span>Questions for you</h2>
+      <p class="why">When our crew has a question for you, we can share it to your link.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span>A <b>Questions for you</b> button shows at the top right, with a count.</span></li>
+        <li><span class="b">2</span><span>Tap it, type your answer, tap <b>Send</b>. Tap <b>Sheet</b> on a question to jump to that spot on the plan.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="download" class="solo">
+    <div>
+      <h2><span class="n">11</span>Download the plan</h2>
+      <ol class="steps">
+        <li><span class="b">1</span><span>Tap <b>Download</b> at the top, pick <b>This sheet</b> or <b>All sheets</b>, then tap <b>Download PDF</b>.</span></li>
+        <li><span class="b">2</span><span>The PDF shows the plan the way it looks on your screen: our marks, yours, and anything you turned off stays off.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="done" class="solo">
+    <div>
+      <h2><span class="n">12</span>When you're done</h2>
+      <ol class="steps">
+        <li><span class="b">1</span><span>Tap <b>Done</b> at the top right. Your marks are saved and you can close the page.</span></li>
+        <li><span class="b">2</span><span>Open the same link any time to add more.</span></li>
+      </ol>
+      <p class="foot">Need help? Call the foreman on your job, or Koy Wilkinson: 801-709-3970, koy@homesteadelectric.net.</p>
+    </div>
+  </section>
+
+  <p class="foot">Screenshots are from a real live plan link, Dec 8, 2026, with the job name and our crew's names blurred. Tap any picture to see it bigger.</p>
+</main>
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Picture full size">
+  <div class="bar"><button type="button" id="lbx">Close</button></div>
+  <div class="sc"><img id="lbi" alt=""></div>
+</div>
+
+<script>
+{
+  const lb=document.getElementById('lb'),img=document.getElementById('lbi'),x=document.getElementById('lbx');
+  let last=null;
+  const close=()=>{lb.classList.remove('on');img.removeAttribute('src');if(last)last.focus();};
+  document.querySelectorAll('.shot').forEach(b=>{
+    const i=b.querySelector('img');
+    b.setAttribute('aria-label','Open '+(i.alt||'picture')+' full size');
+    b.addEventListener('click',()=>{last=b;img.src=i.src;img.alt=i.alt;lb.classList.add('on');x.focus();});
+  });
+  x.addEventListener('click',close);
+  lb.addEventListener('click',e=>{if(e.target===lb||e.target.classList.contains('sc'))close();});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&lb.classList.contains('on'))close();});
+}
+</script>
+</body>
+</html>

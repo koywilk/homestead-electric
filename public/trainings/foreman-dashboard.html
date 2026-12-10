@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<!--
+  Homestead Electric · training: Foreman dashboard tutorial. SW v782, 2026-12-10.
+  Koy: "can we do that for all the links?" (after "can we make the tutorial a different url"). Copied from the claude.ai
+  page SVedM4qAPUM4b3ayedZEh6 so anyone with this address opens it with no sign-in. Files in foreman-dashboard/. Listed on the Trainings tab.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foreman dashboard guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700;9..40,800&family=Bebas+Neue&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain how-to for Koy and the office, short steps, most important first.
+   IDEA: the app's own help guide, one card per change, the real screen beside the steps.
+   PICTURE: the real v727 dashboard, drawn live in the page, numbered blue markers match the steps.
+   COLOUR and TYPE: the dashboard's own navy blue on white and cool grey, DM Sans like the app. No yellow, no brown.
+   LAYOUT: one column of change cards, steps on top, picture under; a row of section links. */
+:root{color-scheme:light dark;--bg:light-dark(#F3F5F8,#10141c);--card:light-dark(#fff,#181d27);--ink:light-dark(#1C2029,#E8ECF2);--dim:light-dark(#5D6571,#A3ACB9);--line:light-dark(#E2E5EA,#2a313d);--blue:light-dark(#1E4FAF,#7FA6F0);--soft:light-dark(rgba(37,99,201,.08),rgba(127,166,240,.12))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'DM Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;overflow-x:clip}
+html{scroll-padding-top:20px}
+.wrap{max-width:1120px;margin:0 auto;padding:clamp(20px,4vw,44px) max(4vw,14px) 60px}
+.top{display:flex;gap:14px;align-items:center;margin-bottom:8px}
+.mk{width:44px;height:44px;border-radius:12px;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px;flex:none}
+h1{font-size:clamp(28px,4.4vw,42px);line-height:1.08;margin:0;text-wrap:balance;letter-spacing:-.01em}
+.lede{font-size:17px;color:var(--dim);margin:12px 0 4px;max-width:68ch}
+.note{font-size:13.5px;color:var(--dim);margin:6px 0 18px;max-width:80ch}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 26px;padding:0;list-style:none}
+.links a{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 13px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:700;font-size:14px}
+.links a b{color:var(--blue)}
+.links a:focus-visible,.zoom:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+section{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:clamp(18px,3vw,30px);margin:0 0 22px}
+h2{font-size:clamp(22px,2.8vw,30px);line-height:1.12;margin:0 0 6px;display:flex;gap:12px;align-items:baseline}
+h2 .n{color:var(--blue)}
+.where{font-size:14px;color:var(--dim);margin:0 0 14px}
+ol.steps{list-style:none;margin:0 0 18px;padding:0;display:grid;gap:9px;max-width:78ch}
+ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:start}
+.b{width:24px;height:24px;border-radius:50%;background:#2563C9;color:#fff;font-weight:800;font-size:12.5px;display:grid;place-items:center;margin-top:1px;box-shadow:0 0 0 2px var(--card)}
+.b.o{background:var(--soft);color:var(--blue);box-shadow:none}
+.cap{font-size:13.5px;font-weight:700;color:var(--dim);margin:14px 0 6px}
+.zoom{all:unset;display:block;width:100%;cursor:zoom-in;border-radius:14px;border:1px solid var(--line);background:#F3F5F8;overflow:hidden;position:relative}
+.zoom .host{display:block;width:100%}
+.zoom .hint{position:absolute;right:10px;bottom:8px;font-size:12px;font-weight:700;color:#1A3F8C;background:rgba(255,255,255,.92);border:1px solid #E2E5EA;border-radius:999px;padding:3px 10px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;max-width:620px}
+.pair .zoom{max-width:300px}
+.loading{padding:40px;text-align:center;color:#5D6571;font-size:14px}
+.lb{position:fixed;inset:0;z-index:50;background:rgba(16,20,28,.72);display:none;padding:18px}
+.lb.on{display:flex;flex-direction:column}
+.lb .bar{display:flex;justify-content:flex-end;margin-bottom:10px}
+.lb .bar button{min-height:44px;padding:0 18px;border-radius:999px;border:0;background:#fff;color:#1C2029;font:700 15px 'DM Sans',system-ui,sans-serif;cursor:pointer}
+.lb .sc{flex:1;overflow:auto;border-radius:14px;background:#F3F5F8}
+.foot{font-size:13px;color:var(--dim);margin-top:10px}
+@media(max-width:600px){.pair{grid-template-columns:minmax(0,1fr)}.pair .zoom{max-width:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div class="mk">HE</div><h1>The dashboard, for foremen</h1></div>
+  <p class="lede">How to use the office dashboard with your foreman login: your jobs, what's coming up, hours and margin %, all in one place.</p>
+  <p class="note">Every picture is the real dashboard (v727) as a foreman sees it, drawn with sample jobs, so nothing on a real job was touched. Job numbers and names are real; dates, hours and numbers are made up. Blue numbered markers match the steps. Tap a picture to see it full size.</p>
+  <ul class="links">
+    <li><a href="#start"><b>1</b> Getting in</a></li>
+    <li><a href="#jobs"><b>2</b> Your jobs</a></li>
+    <li><a href="#sheet"><b>3</b> A job's sheet</a></li>
+    <li><a href="#upcoming"><b>4</b> Coming up</a></li>
+    <li><a href="#row"><b>5</b> Open a row</a></li>
+    <li><a href="#calendar"><b>6</b> Calendar</a></li>
+    <li><a href="#costs"><b>7</b> Hours and margin</a></li>
+    <li><a href="#myjobs"><b>8</b> My Jobs</a></li>
+    <li><a href="#meetings"><b>9</b> Meetings</a></li>
+  </ul>
+  <section id="start">
+    <h2><span class="n">1</span>Getting in</h2>
+    <p class="where">In the app, tap the blue Dashboard button at the top. It opens in its own tab with your login.</p>
+    <ol class="steps"><li><span class="b">1</span><span>Your menu: <b>Today</b>, <b>Jobs</b>, <b>Money</b>, <b>Quality</b>, <b>Meetings</b>, <b>Claude</b> (share links only) and <b>My Day</b>.</span></li><li><span class="b">2</span><span>The blue <b>Foreman view</b> bar means no dollar amounts anywhere. You see hours, percent done and margin %.</span></li><li><span class="b">3</span><span><b>Decisions waiting</b> opens your My Day in the app.</span></li><li><span class="b o">•</span><span>The dashboard is for looking. To change a job, use the buttons that open the job card (step 3).</span></li></ol>
+    <button class="zoom" type="button" data-shot="1-menu" aria-label="Open the menu picture full size"><span class="host"></span><span class="hint">Tap to zoom</span></button>
+  </section>
+  <section id="jobs">
+    <h2><span class="n">2</span>Your jobs</h2>
+    <p class="where">Jobs. Your crew's jobs are grouped together.</p>
+    <ol class="steps"><li><span class="b">1</span><span>Tap your crew to open it. The header counts your jobs, upcoming ones and anything waiting.</span></li><li><span class="b">2</span><span>Each row shows where the job is, days in that stage, what it's waiting on, open COs, the next date and the last work logged. Tap a job to open its sheet.</span></li></ol>
+    <button class="zoom" type="button" data-shot="2-jobs" aria-label="Open the jobs picture full size"><span class="host"></span><span class="hint">Tap to zoom</span></button>
+  </section>
+  <section id="sheet">
+    <h2><span class="n">3</span>A job's sheet</h2>
+    <p class="where">Tap any job, here #1438 · Miller Residence - Alpine.</p>
+    <ol class="steps"><li><span class="b">1</span><span><b>+ Return trip</b>, <b>+ Change order</b>, <b>Inspections and punch</b> and <b>Open items</b> open the job card on that tab. Log an inspection result, punch, a trip or a CO there, same as always.</span></li><li><span class="b">2</span><span><b>Notes and log</b> shows GC requests, talks with the GC and notes, newest first.</span></li></ol>
+    <button class="zoom" type="button" data-shot="3-sheet" aria-label="Open the job sheet picture full size" style="max-width:520px"><span class="host"></span><span class="hint">Tap to zoom</span></button>
+  </section>
+  <section id="upcoming">
+    <h2><span class="n">4</span>What's coming up</h2>
+    <p class="where">Jobs › Upcoming, under the jobs table. Closest start first.</p>
+    <ol class="steps"><li><span class="b">1</span><span><b>Hours left</b> and the job's size: S, M, L or XL. No dollars.</span></li><li><span class="b">2</span><span><b>Contractor: NOT READY</b> in red means the GC isn't ready for us. The push-back shows under it.</span></li><li><span class="b">3</span><span>A pink <b>No GC check</b> pill means nobody has talked to the GC in 4+ weeks. If you have, tell the office.</span></li><li><span class="b">4</span><span>The <b>Key</b> names every color. The calendar uses the same ones.</span></li></ol>
+    <button class="zoom" type="button" data-shot="4-upcoming" aria-label="Open the upcoming list picture full size"><span class="host"></span><span class="hint">Tap to zoom</span></button>
+  </section>
+  <section id="row">
+    <h2><span class="n">5</span>Open a row</h2>
+    <p class="where">Tap any row in the Upcoming list. It opens right under it.</p>
+    <ol class="steps"><li><span class="b">1</span><span>The same job card buttons: <b>+ Return trip</b>, <b>+ Change order</b>, <b>Inspections and punch</b>, <b>Open items</b>.</span></li><li><span class="b">2</span><span>Status, start date and the GC request are set by the office. You can read them here.</span></li><li><span class="b">3</span><span><b>Open the job card</b> takes you to the full job.</span></li></ol>
+    <button class="zoom" type="button" data-shot="5-row" aria-label="Open the upcoming row picture full size"><span class="host"></span><span class="hint">Tap to zoom</span></button>
+  </section>
+  <section id="calendar">
+    <h2><span class="n">6</span>The calendar</h2>
+    <p class="where">Jobs › Calendar. It's a view. Scheduling still happens in Simpro.</p>
+    <ol class="steps"><li><span class="b">1</span><span>Tap <b>Calendar</b> next to Jobs. Every job sits on its start day with its number and name.</span></li><li><span class="b">2</span><span>The key: navy confirmed and booked, charcoal confirmed but nobody booked, teal and magenta in progress, gray estimated, light blue quote.</span></li><li><span class="b">3</span><span>A red <b>Not ready</b> badge means the contractor isn't ready. A purple <b>GC</b> badge means they asked for a date. Tap a bar for the details.</span></li></ol>
+    <button class="zoom" type="button" data-shot="6-calendar" aria-label="Open the calendar picture full size"><span class="host"></span><span class="hint">Tap to zoom</span></button>
+  </section>
+  <section id="costs">
+    <h2><span class="n">7</span>Hours and margin</h2>
+    <p class="where">Money opens Job Costs. Numbers come from Simpro every night.</p>
+    <ol class="steps"><li><span class="b o">•</span><span><b>Hours</b> shows rough and finish hours used against the estimate for every job. Orange is over.</span></li><li><span class="b">1</span><span>Tap <b>Margin</b> for rough, finish and whole-job margin %. Tap a job to see its cost centers.</span></li></ol>
+    <p class="cap">Hours</p><button class="zoom" type="button" data-shot="7a-costs-hours" aria-label="Open the job costs hours picture full size"><span class="host"></span><span class="hint">Tap to zoom</span></button><p class="cap">Margin</p><button class="zoom" type="button" data-shot="7b-costs-margin" aria-label="Open the job costs margin picture full size"><span class="host"></span><span class="hint">Tap to zoom</span></button>
+  </section>
+  <section id="myjobs">
+    <h2><span class="n">8</span>My Jobs</h2>
+    <p class="where">In the app: My Day › My jobs. You can also put My Jobs on your phone's home screen.</p>
+    <ol class="steps"><li><span class="b">1</span><span>Tap a job for its hours, margin % and reports. Your crew's jobs and your upcoming jobs are listed too.</span></li></ol>
+    <button class="zoom" type="button" data-shot="8-myjobs" aria-label="Open the My Jobs picture full size" style="max-width:700px"><span class="host"></span><span class="hint">Tap to zoom</span></button>
+  </section>
+  <section id="meetings">
+    <h2><span class="n">9</span>Meetings</h2>
+    <p class="where">Meetings shows the Lead Meeting and the Foreman Meeting.</p>
+    <ol class="steps"><li><span class="b o">•</span><span>Type into any section to add something. It stays on the list until someone checks it off.</span></li><li><span class="b o">•</span><span>Add a photo to any item. Pick the week at the top to look back at past meetings.</span></li></ol>
+    
+  </section>
+  <p class="foot">Made from the v727 code with sample jobs and a foreman login. No real job was opened, saved or changed to make these pictures.</p>
+</div>
+
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Full size picture">
+  <div class="bar"><button type="button" id="lbx">Close</button></div>
+  <div class="sc"><span class="host" id="lbh"></span></div>
+</div>
+
+<script>
+{
+  let SHOTS = null;
+  const frames = [...document.querySelectorAll('.zoom[data-shot]')];
+  const build = (host, key, fit) => {
+    const s = SHOTS && SHOTS[key]; if (!s) { host.innerHTML = '<div class="loading">Picture missing</div>'; return null; }
+    const sr = host.shadowRoot || host.attachShadow({ mode: 'open' });
+    sr.innerHTML = '<style>:host{all:initial;display:block;overflow:hidden}' + s.css +
+      ' .tb{width:' + s.w + 'px;background:#F3F5F8;font-family:"DM Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1C2029;pointer-events:none;user-select:none;padding:18px 10px 18px;transform-origin:0 0;font-size:16px;line-height:1.4}' +
+      ' .tut-hl{outline:3px solid #2563C9!important;outline-offset:3px;border-radius:8px;position:relative!important;box-shadow:0 0 0 6px rgba(37,99,201,.18)!important}' +
+      ' .tut-n{position:absolute;top:-13px;left:-13px;width:22px;height:22px;border-radius:50%;background:#2563C9;color:#fff;font:800 12.5px/22px "DM Sans",system-ui,sans-serif;text-align:center;z-index:50;box-shadow:0 0 0 2px #fff;text-transform:none;letter-spacing:0}' +
+      '</style><div class="tb">' + s.html + '</div>';
+    const tb = sr.querySelector('.tb');
+    if (fit) {
+      const size = () => { const w = host.clientWidth || host.parentElement.clientWidth; const k = Math.min(1, w / (s.w + 20)); tb.style.transform = 'scale(' + k + ')'; host.style.height = Math.ceil(tb.offsetHeight * k) + 'px'; };
+      size(); const ro = new ResizeObserver(size); ro.observe(host.parentElement);
+    }
+    return tb;
+  };
+  const lb = document.getElementById('lb'), lbh = document.getElementById('lbh');
+  let last = null;
+  const close = () => { lb.classList.remove('on'); if (last) last.focus(); };
+  frames.forEach(f => f.addEventListener('click', () => { last = f; build(lbh, f.dataset.shot, false); lb.classList.add('on'); document.getElementById('lbx').focus(); }));
+  document.getElementById('lbx').addEventListener('click', close);
+  lb.addEventListener('click', e => { if (e.target === lb) close(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && lb.classList.contains('on')) close(); });
+  frames.forEach(f => { f.querySelector('.host').innerHTML = '<div class="loading">Loading the picture…</div>'; });
+  fetch('foreman-dashboard/shots.json').then(r => r.json()).then(j => { SHOTS = j; frames.forEach(f => { const h = f.querySelector('.host'); h.innerHTML = ''; build(h, f.dataset.shot, true); }); })
+    .catch(() => frames.forEach(f => { f.querySelector('.host').innerHTML = '<div class="loading">The pictures could not load. Reload the page.</div>'; }));
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<!--
+  Homestead Electric · training: builder portal and live plan. SW v782, 2026-12-10.
+  Koy: "can we make the tutorial a different url". Moved here from the claude.ai page (artifact 2koi9sNHBA5F5rbkeRpWS3,
+  version of Dec 9) so builders open it at homestead-electric.vercel.app/trainings/builder-portal.html with no sign-in.
+  Listed on the dashboard's Trainings tab (src/Trainings.js, t_builder). Pictures in builder-portal/.
+  Keep it matching the portal: any change to the GC portal or the contractor live link updates this page in the same ship.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homestead builder training</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700;9..40,800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain how-to for a builder's supers, short steps, most important first.
+   IDEA: the help card a sub hands a super on site: one card per thing you can do, the real phone screen beside it.
+   PICTURE: real screenshots of the live portal, phone frames for whole screens, close-ups for parts.
+   COLOUR and TYPE: Homestead navy blue on white and cool grey, DM Sans. No yellow, no brown.
+   LAYOUT: hero with phone shot; then one column of cards, steps left, picture right, stacked on phones. */
+:root{color-scheme:light dark;--bg:light-dark(#F2F4F8,#0f131b);--card:light-dark(#fff,#171c26);--ink:light-dark(#18202c,#E8ECF2);--dim:light-dark(#5A6372,#A3ACB9);--line:light-dark(#E1E5EB,#2a313d);--blue:light-dark(#1E4FAF,#86A9F0);--navy:#141a28;--soft:light-dark(#EAF0FC,#1d2638)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'DM Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;overflow-x:clip}
+html{scroll-padding-top:16px}
+.hero{background:var(--navy);color:#fff;padding:clamp(28px,5vw,60px) max(5vw,16px)}
+.hero .in{max-width:1080px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:clamp(20px,4vw,56px);align-items:center}
+.hero h1{font-size:clamp(32px,5vw,50px);line-height:1.05;margin:0 0 14px;text-wrap:balance;letter-spacing:-.015em}
+.hero p{font-size:17px;color:#C9D3E6;margin:0 0 12px;max-width:52ch}
+.hero .lock{width:100%;max-width:420px;border-radius:12px;display:block;margin:0 0 20px}
+.hero ul{margin:0;padding:0;list-style:none;display:grid;gap:8px;font-size:16px}
+.hero li{display:flex;gap:10px;align-items:flex-start}
+.hero li::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#86A9F0;margin-top:9px}
+.phone{background:#0b0f18;border-radius:34px;padding:10px;box-shadow:0 24px 60px rgba(0,0,0,.45),inset 0 0 0 1px #2c3446;max-width:300px;margin:0 auto;width:100%}
+.phone img{display:block;width:100%;border-radius:25px}
+.wrap{max-width:1080px;margin:0 auto;padding:clamp(22px,4vw,44px) max(4vw,14px) 60px}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px;padding:0;list-style:none}
+.links a{display:inline-flex;align-items:center;gap:7px;min-height:42px;padding:6px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:700;font-size:14px}
+.links a b{color:var(--blue)}
+a:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+section{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:clamp(18px,3vw,30px);margin:0 0 20px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,3vw,34px);align-items:start}
+section.solo{grid-template-columns:minmax(0,1fr)}
+h2{font-size:clamp(22px,2.8vw,29px);line-height:1.12;margin:0 0 6px;display:flex;gap:12px;align-items:baseline;text-wrap:balance}
+h2 .n{color:var(--blue)}
+.why{color:var(--dim);margin:0 0 14px;font-size:15.5px}
+ol.steps{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:10px}
+ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:start}
+.b{width:25px;height:25px;border-radius:50%;background:#2563C9;color:#fff;font-weight:800;font-size:13px;display:grid;place-items:center;margin-top:1px}
+.tip{background:var(--soft);border-radius:12px;padding:10px 14px;font-size:15px;margin:6px 0 0}
+.tip b{color:var(--blue)}
+.pics{display:grid;gap:12px}
+.shot{all:unset;display:block;cursor:zoom-in;border-radius:14px;border:1px solid var(--line);overflow:hidden;background:#fff}
+.shot img{display:block;width:100%;height:auto}
+.cap{font-size:13px;color:var(--dim);margin:-4px 0 0}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:10px 0 12px}
+.two h3{font-size:16px;margin:0 0 6px}
+.two p{margin:0;font-size:15px}
+.two div{background:var(--soft);border-radius:12px;padding:12px 14px}
+.foot{font-size:13px;color:var(--dim);margin:8px 0 0}
+.lb{position:fixed;inset:0;z-index:50;background:rgba(10,14,22,.82);display:none;padding:16px;flex-direction:column}
+.lb.on{display:flex}
+.lb .bar{display:flex;justify-content:flex-end;margin-bottom:10px}
+.lb button{min-height:44px;padding:0 20px;border-radius:999px;border:0;background:#fff;color:#18202c;font:700 15px 'DM Sans',system-ui,sans-serif;cursor:pointer}
+.lb .sc{flex:1;overflow:auto;display:grid;place-items:start center}
+.lb img{max-width:min(100%,900px);height:auto;border-radius:12px;background:#fff}
+@media(max-width:760px){.hero .in,section{grid-template-columns:minmax(0,1fr)}.phone{max-width:270px}}
+@media(max-width:480px){.two{grid-template-columns:minmax(0,1fr)}}
+.part{margin:34px 0 14px;font-size:13px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--blue)}
+.phone.sm{max-width:260px}
+.sync{background:#1E4FAF;color:#fff;border-radius:14px;padding:12px 16px;margin:0 0 16px;font-size:16px;max-width:52ch}
+.sync b{color:#fff}
+.syncbox{background:var(--soft);border:2px solid var(--blue);border-radius:16px;padding:14px 18px;margin:0 0 20px;font-size:16px}
+.syncbox b{color:var(--blue)}
+</style>
+
+</head>
+<body>
+<header class="hero">
+  <div class="in">
+    <div>
+      <h1>Working with Homestead Electric: your portal and live plan</h1>
+      <p>Everything your team needs to follow your jobs with us, answer what we ask, send us files and mark up our plans.</p>
+      <p class="sync"><b>Everything you do here reaches us by itself.</b> No need to email or text it too.</p>
+      <ul>
+        <li>See where rough and finish stand on each job</li>
+        <li>Answer questions, suggest dates and send files</li>
+        <li>See our punch list and what it's waiting on</li>
+        <li>Mark up our live plan on your own layer</li>
+      </ul>
+    </div>
+    <div class="phone"><img src="builder-portal/home.jpg" alt="The portal's front page on a phone"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="syncbox"><b>Do it here once and you're done.</b> Answers, dates, files, inspection results, messages, items you add and your marks on the live plan all land on the job for our crew and office right away. You don't need to email, text or call to tell us you did it.</div>
+  <ul class="links"><li><a href="#phone"><b>1</b> Your link</a></li><li><a href="#front"><b>2</b> Front page</a></li><li><a href="#job"><b>3</b> Open a job</a></li><li><a href="#dates"><b>4</b> Suggest a date</a></li><li><a href="#questions"><b>5</b> Questions</a></li><li><a href="#punch"><b>6</b> Punch list</a></li><li><a href="#inspect"><b>7</b> Inspections</a></li><li><a href="#asks"><b>8</b> Plan requests</a></li><li><a href="#files"><b>9</b> Send us files</a></li><li><a href="#planfiles"><b>10</b> Plans and files</a></li><li><a href="#shared"><b>11</b> Shared with your designer</a></li><li><a href="#message"><b>12</b> Message the crew</a></li><li><a href="#plan"><b>13</b> Live plan</a></li><li><a href="#team"><b>14</b> Your team</a></li><li><a href="#help"><b>15</b> Help</a></li></ul>
+
+  <section id="phone">
+    <div>
+      <h2><span class="n">1</span>Your link and your phone</h2>
+      <p class="why">You get one link for your company. It shows every job we're doing for you and updates on its own as our crew works.</p>
+      <div class="two"><div><h3>iPhone</h3><p>It has to be <b>Safari</b>. Open the link in Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>.</p></div><div><h3>Android</h3><p>Open it in <b>Chrome</b>. Tap <b>Install</b>, or the <b>⋮</b> menu, then <b>Add to Home screen</b>.</p></div></div><p class="tip">The icon is the <b>Homestead longhorn</b>, named <b>Homestead ×</b> your company.</p><p class="foot">The first time you open it, <b>How this portal works</b> pops up with these same basics. Open it again any time with <b>How it works</b> at the top.</p>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="builder-portal/guide.jpg" alt="How this portal works, opened the first time" loading="lazy"></button></div>
+  </section>
+  <section id="front">
+    <div>
+      <h2><span class="n">2</span>The front page</h2>
+      <p class="why">The four boxes at the top tell you what needs you at a glance.</p>
+      <ol class="steps"><li><span class="b">1</span><span><b>Jobs with us</b>: every job we're on for you.</span></li><li><span class="b">2</span><span><b>Need your input</b>: questions, dates and files only you can give us. Start here.</span></li><li><span class="b">3</span><span><b>We're waiting on</b>: our punch items on hold for something else, like flooring or a mirror.</span></li><li><span class="b">4</span><span><b>Completed &amp; closed</b>: done, with nothing left on our punch list.</span></li><li><span class="b">5</span><span>Tap a super's name under the boxes to see only their jobs. <b>All jobs</b> shows everything again.</span></li><li><span class="b">6</span><span><b>Live plans</b> lists every job with a live plan. Tap <b>Live plan</b> to open it.</span></li></ol><p class="tip">Each job card shows the job number and name, how far <b>Rough</b> and <b>Finish</b> are, and chips like <b>Needs you · 1</b> or <b>Punch</b>. Tap a chip to open the job right on that part.</p>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="builder-portal/home.jpg" alt="The portal front page with names blurred" loading="lazy"></button></div>
+  </section>
+  <section id="job">
+    <div>
+      <h2><span class="n">3</span>Open a job</h2>
+      <p class="why">Tap a job card. Everything about that job is on one page, in folds you tap open.</p>
+      <ol class="steps"><li><span class="b">1</span><span>Up top: the status chips, then <b>Live plan</b> and <b>Matterport</b> (a 3D walkthrough of the walls before drywall).</span></li><li><span class="b">2</span><span><b>Our foreman on this job</b>: the Homestead lead and his phone number. Tap the number to call.</span></li><li><span class="b">3</span><span><b>Where it stands</b>: rough and finish, inspections and dates, in plain words.</span></li><li><span class="b">4</span><span>Tap any fold to open it. Tap <b>Close</b> to go back to all your jobs.</span></li></ol>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="builder-portal/job.jpg" alt="A job page with names blurred" loading="lazy"></button></div>
+  </section>
+  <section id="dates">
+    <div>
+      <h2><span class="n">4</span>Suggest a date</h2>
+      <p class="why">When we're ready to schedule, it shows under <b>Needs your input</b>, like "Ready to plan your finish start".</p>
+      <ol class="steps"><li><span class="b">1</span><span>Tap the button, like <b>Plan finish — suggest a start</b>.</span></li><li><span class="b">2</span><span>Pick the date.</span></li><li><span class="b">3</span><span>Pick <b>Any time that day</b>, <b>Morning</b>, <b>Afternoon</b> or <b>Pick a time</b>.</span></li><li><span class="b">4</span><span>Tap <b>Send date</b>. We confirm it with you.</span></li></ol>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="builder-portal/date.jpg" alt="Suggest a date picker" loading="lazy"></button></div>
+  </section>
+  <section id="questions" class="solo">
+    <div>
+      <h2><span class="n">5</span>Answer our questions</h2>
+      <p class="why">When our crew has a question for you, it shows under <b>Need your input</b> and in the job's <b>Questions</b> fold as <b>For you</b>.</p>
+      <ol class="steps"><li><span class="b">1</span><span>Type your answer in the box under the question and tap <b>Send answer</b>. Add a photo or file if it helps.</span></li><li><span class="b">2</span><span>That's it. Your answer lands on the job for our crew and office right away. <b>No need to email or text it too.</b></span></li><li><span class="b">3</span><span>Someone else should answer, like your super or the homeowner? In the <b>Questions</b> fold, tap <b>Copy link</b> next to the questions and send it to them. Their answers come straight to us too.</span></li><li><span class="b">4</span><span>Questions for someone else show as <b>Waiting on</b> and their name, so you know who to chase.</span></li><li><span class="b">5</span><span>Questions we asked on the live plan can be answered there too. See part 13.</span></li></ol>
+    </div>
+    
+  </section>
+  <section id="punch">
+    <div>
+      <h2><span class="n">6</span>Punch list and return trips</h2>
+      <p class="why">See what's left on our side, and what it's waiting on.</p>
+      <ol class="steps"><li><span class="b">1</span><span><b>Punch</b> shows how many items are done and open.</span></li><li><span class="b">2</span><span><b>Waiting</b> lists items on hold, with what they're waiting on and the room, like "Install vanity · Waiting on: mirror".</span></li><li><span class="b">3</span><span>Once the thing it waits on is there, tell us with <b>Message the crew</b> and we'll come back.</span></li><li><span class="b">4</span><span><b>Return trips</b> shows our trips back out, and <b>Homestead QC walk</b> shows our own quality walk.</span></li></ol>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="builder-portal/punch.jpg" alt="Punch list with waiting items" loading="lazy"></button><button class="shot" type="button"><img src="builder-portal/sections.jpg" alt="Questions, return trips, QC walk and change orders folds" loading="lazy"></button></div>
+  </section>
+  <section id="inspect">
+    <div>
+      <h2><span class="n">7</span>Inspections</h2>
+      <p class="why">Open <b>Inspections</b> to see rough and final, or to tell us about one.</p>
+      <ol class="steps"><li><span class="b">1</span><span>Under <b>Tell us about an inspection</b>, pick <b>Rough (4-way)</b> or <b>Final</b>.</span></li><li><span class="b">2</span><span>Tap <b>Inspection date</b>, <b>Passed</b> or <b>Failed</b>.</span></li><li><span class="b">3</span><span>If it failed, add the inspector's report as a photo or PDF with <b>Add photo or file</b>, then send it.</span></li></ol>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="builder-portal/inspect.jpg" alt="Inspections and Send us files folds" loading="lazy"></button></div>
+  </section>
+  <section id="asks">
+    <div>
+      <h2><span class="n">8</span>When we ask for a plan or file</h2>
+      <p class="why">Sometimes we need something from you, like the latest plan set or an appliance spec.</p>
+      <ol class="steps"><li><span class="b">1</span><span>It shows under <b>Needs your input</b> as <b>Homestead asked for:</b> and what we need.</span></li><li><span class="b">2</span><span>Tap the upload box right under it and pick the file. That answers it.</span></li></ol>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="builder-portal/ask.jpg" alt="Homestead asked for: Cabinet and Appliance specs, with Upload files" loading="lazy"></button></div>
+  </section>
+  <section id="files" class="solo">
+    <div>
+      <h2><span class="n">9</span>Send us files</h2>
+      <p class="why">Every job has a <b>Send us files</b> fold. Use it for anything we should have.</p>
+      <ol class="steps"><li><span class="b">1</span><span>Tap <b>Upload files</b> and pick them. Plans, revisions, appliance or cabinet specs, photos.</span></li><li><span class="b">2</span><span>Big plan sets are fine: up to 2 GB a file, up to 10 at a time.</span></li><li><span class="b">3</span><span>Your files go straight to our team for this job. If your designer is on the job too, they see your files on their portal, so you only send a file once.</span></li></ol>
+    </div>
+    
+  </section>
+  <section id="planfiles" class="solo">
+    <div>
+      <h2><span class="n">10</span>Plans and files</h2>
+      <p class="why">Every job has a <b>Plans and files</b> fold, right under <b>Where it stands</b>. Everything for the job is in one list.</p>
+      <ol class="steps"><li><span class="b">1</span><span><b>Our live plan</b> sits at the top. It shows the date we last updated it, so you can tell whether your plans are newer.</span></li><li><span class="b">2</span><span>Our plans show the date we added each one, like <b>Added Dec 9, 2026</b>.</span></li><li><span class="b">3</span><span>Every file sent on the job is listed too, yours included, with who sent it and when.</span></li><li><span class="b">4</span><span>Tap any file and it opens right in the portal. Pinch to zoom, tap <b>Download</b> to keep a copy, and tap <b>×</b> or your phone's back button to go back to the job.</span></li></ol>
+    </div>
+  </section>
+  <section id="shared" class="solo">
+    <div>
+      <h2><span class="n">11</span>Jobs you share with your designer</h2>
+      <p class="why">When your designer works with us on the same job, the job card says <b>Shared with</b> and their name.</p>
+      <ol class="steps"><li><span class="b">1</span><span>Open the job. The top shows our logo, yours and your designer's.</span></li><li><span class="b">2</span><span>Under <b>Plans and files</b>, each file is labeled <b>Builder</b>, <b>Designer</b> or <b>Homestead</b>, so you know who sent it.</span></li><li><span class="b">3</span><span>Anything you send on that job, your designer and our team see right away. Anything they send shows up here. Nobody has to send it twice.</span></li></ol>
+    </div>
+  </section>
+  <section id="message">
+    <div>
+      <h2><span class="n">12</span>Message the crew or add an item</h2>
+      <p class="why">The two buttons stay at the bottom of every job.</p>
+      <ol class="steps"><li><span class="b">1</span><span><b>Message the crew</b>: anything about this job. It goes straight to our office and the crew lead.</span></li><li><span class="b">2</span><span><b>+ Add an item</b>: something you need us to address, like a loose plate or a moved outlet.</span></li><li><span class="b">3</span><span>Add your name if you like, then send.</span></li><li><span class="b">4</span><span>When we reply, it shows on the job as <b>Homestead:</b> under what <b>You said</b>. <b>Your messages</b> lists everything you've sent.</span></li></ol><p class="tip"><b>Change orders</b> show on each job too. We send them by email, so reply to that email to approve.</p>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="builder-portal/message.jpg" alt="Message the crew box" loading="lazy"></button></div>
+  </section>
+  <section id="plan">
+    <div>
+      <h2><span class="n">13</span>The live plan</h2>
+      <p class="why">Our live plan for your job, where you can mark up changes and notes for us.</p>
+      <ol class="steps"><li><span class="b">1</span><span>Tap <b>Live plan</b> on a job. It opens right in the portal; tap <b>×</b> to go back, or <b>Open in a new tab</b> for more room. The first time on a phone, type your name and email, then tap <b>Open plan</b>.</span></li><li><span class="b">2</span><span>This is the same plan our crew works from: every symbol, switch, tape light and note. When we change it, your screen updates by itself. Pinch to zoom and flip sheets with the arrows at the bottom.</span></li><li><span class="b">3</span><span><b>See what changed</b>: a bar shows how many changes since you last looked. Changes aren't outlined at first. Tap <b>Highlight</b> to outline them, <b>Hide highlight</b> to turn it off, and <b>Clear</b> when you're caught up.</span></li><li><span class="b">4</span><span><b>Pins</b> are the round numbered markers. Tap one to open its spec sheets and photos, use the arrows to flip sheets, and <b>Close</b> when done. Pins are ours.</span></li><li><span class="b">5</span><span><b>The symbol legend counts for you</b>: each symbol on the sheet, what it is and how many. It updates as we add or remove devices.</span></li><li><span class="b">6</span><span>Everything you draw goes on <b>your own layer</b>, shown at the top with your name. Our marks are locked.</span></li><li><span class="b">7</span><span>Before you mark, pick <b>Change</b> (something you want done differently) or <b>Just a note</b>.</span></li><li><span class="b">8</span><span>Tools are down the left: Pen, Text, Shape, Callout, Arrow, Measure and more. Tap the gear to pick any color.</span></li><li><span class="b">9</span><span>With <b>Text</b>, tap the spot, type, then tap <b>Add</b>. We see it right away. Undo takes back your last mark.</span></li><li><span class="b">10</span><span>When we share a question with you, <b>Questions for you</b> shows at the top right. Type your answer and tap <b>Send</b>.</span></li><li><span class="b">11</span><span><b>Download</b> saves the plan as a PDF: this sheet or all sheets, as it shows on screen.</span></li><li><span class="b">12</span><span>Tap <b>Done</b> when you're finished. Open the same link any time to add more.</span></li></ol>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="builder-portal/ct/gate.jpg" alt="Name and email the first time" loading="lazy"></button><button class="shot" type="button"><img src="builder-portal/ct/live.jpg" alt="The live plan" loading="lazy"></button><button class="shot" type="button"><img src="builder-portal/ct/changes.jpg" alt="The changes bar with Highlight and Clear" loading="lazy"></button><button class="shot" type="button"><img src="builder-portal/ct/pins.jpg" alt="Pins on the plan" loading="lazy"></button><button class="shot" type="button"><img src="builder-portal/ct/legend.jpg" alt="The symbol legend" loading="lazy"></button><button class="shot" type="button"><img src="builder-portal/ct/tagbar.jpg" alt="Change or Just a note" loading="lazy"></button><button class="shot" type="button"><img src="builder-portal/ct/colors.jpg" alt="Color picker" loading="lazy"></button><button class="shot" type="button"><img src="builder-portal/ct/text.jpg" alt="Adding a note" loading="lazy"></button><button class="shot" type="button"><img src="builder-portal/ct/note.jpg" alt="A note on the plan" loading="lazy"></button></div>
+  </section>
+  <section id="team" class="solo">
+    <div>
+      <h2><span class="n">14</span>Your team</h2>
+      <p class="why">At the bottom of the front page. It lists everyone on your side who gets our emails and alerts.</p>
+      <ol class="steps"><li><span class="b">1</span><span>Tap <b>+ Add a person</b>. Type their name, email, and role and cell if you like, then your own name.</span></li><li><span class="b">2</span><span>Tap <b>Add to team</b>. They get our weekday email and alerts starting now. No need to ask us first.</span></li><li><span class="b">3</span><span>We see who you added and who added them.</span></li><li><span class="b">4</span><span>You can take off anyone you added with <b>Remove</b>. For someone we added, call us.</span></li></ol>
+    </div>
+  </section>
+  <section id="help" class="solo">
+    <div>
+      <h2><span class="n">15</span>Need help?</h2>
+      <p class="why">For anything urgent, call the foreman on the job (top of each job), or Koy Wilkinson: 801-709-3970, koy@homesteadelectric.net. It's at the bottom of every page.</p>
+      <p class="foot">Keep your link to yourself. It's made for your company. If you lose it or need one for a new super, ask us.</p>
+    </div>
+    
+  </section>
+
+  <p class="foot">Pictures are from the live portal and a real live plan link on Dec 8, 2026, with job names, addresses and people blurred. Tap any picture to see it bigger.</p>
+</main>
+
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Picture full size">
+  <div class="bar"><button type="button" id="lbx">Close</button></div>
+  <div class="sc"><img id="lbi" alt=""></div>
+</div>
+
+<script>
+{
+  const lb=document.getElementById('lb'),img=document.getElementById('lbi'),x=document.getElementById('lbx');
+  let last=null;
+  const close=()=>{lb.classList.remove('on');img.removeAttribute('src');if(last)last.focus();};
+  document.querySelectorAll('.shot').forEach(b=>{
+    const i=b.querySelector('img');
+    b.setAttribute('aria-label','Open '+(i.alt||'picture')+' full size');
+    b.addEventListener('click',()=>{last=b;img.src=i.src;img.alt=i.alt;lb.classList.add('on');x.focus();});
+  });
+  x.addEventListener('click',close);
+  lb.addEventListener('click',e=>{if(e.target===lb||e.target.classList.contains('sc'))close();});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&lb.classList.contains('on'))close();});
+}
+</script>
+</body>
+</html>

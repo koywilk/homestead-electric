@@ -1,0 +1,38 @@
+/* Shared look for the designer portal and emails: same family as the builder emails.
+   Navy header, Homestead blue #2F5BD9, soft blue panels, white cards. No yellow, red, green or brown. */
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#E9EEF5;color:#16202E;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+a{color:#2F5BD9}
+.wrap{max-width:600px;margin:0 auto;background:#fff}
+.mail{padding:18px 10px}.mail .wrap{border-radius:18px;overflow:hidden}
+.top{background:#0E2240;color:#fff;padding:24px 20px 20px;text-align:center}
+.logos{display:flex;align-items:center;justify-content:center;gap:14px}
+.logos img{height:44px;width:auto;display:block}
+.x{font-size:26px;font-weight:300;color:#8FA6CC}
+.ch{display:inline-flex;flex-direction:column;align-items:center;line-height:1;color:#fff}
+.chn{font-family:Georgia,"Times New Roman",serif;font-size:23px;letter-spacing:.06em}
+.cht{font-size:9px;letter-spacing:.32em;text-transform:uppercase;color:#B9C7E0;margin-top:5px}
+.kick{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#8FA6CC;margin-top:14px}
+.sec{padding:6px 20px 4px}
+.lbl{font-size:12px;letter-spacing:.12em;text-transform:uppercase;font-weight:800;color:#5E6A7A;margin:20px 0 10px}
+.big{font-size:64px;line-height:1.05;font-weight:900;color:#2F5BD9;text-align:center}
+.bigt{font-size:22px;font-weight:800;text-align:center;margin-top:4px}
+.mut{color:#5E6A7A}
+.btn{display:block;text-align:center;background:#2F5BD9;color:#fff;text-decoration:none;font-weight:800;font-size:17px;padding:15px 20px;border-radius:12px;border:0;width:100%;font-family:inherit;cursor:pointer}
+.btn2{display:inline-block;background:#EEF3FB;color:#0E2240;text-decoration:none;font-weight:800;font-size:14px;padding:10px 14px;border-radius:10px;border:0;font-family:inherit;cursor:pointer}
+.card{border:1px solid #E3E8F0;border-radius:14px;padding:14px 16px;margin:0 0 10px;background:#fff}
+.soft{background:#EEF3FB;border-radius:12px;padding:12px 14px}
+.job{font-weight:800;font-size:16px}
+.pill{display:inline-block;margin:6px 6px 0 0;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:#EEF3FB;color:#0E2240}
+.pill.on{background:#2F5BD9;color:#fff}
+.bar{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:11px;font-weight:800;letter-spacing:.08em;color:#5E6A7A}
+.bar b{width:52px}.bar i{flex:1;height:8px;border-radius:4px;background:#E3E8F0;overflow:hidden;display:block}
+.bar i s{display:block;height:100%;background:#2F5BD9;border-radius:4px}
+.bar em{width:40px;text-align:right;font-style:normal;color:#16202E;font-size:12px}
+.dot{display:flex;gap:10px;padding:3px 0 8px}.dot:before{content:"";flex:none;width:8px;height:8px;border-radius:4px;background:#2F5BD9;margin-top:7px}
+.q{font-size:15.5px;font-weight:700;margin:2px 0 4px}
+.who{font-size:13px;color:#5E6A7A}
+.foot{padding:20px;border-top:1px solid #E3E8F0;font-size:13px;line-height:1.6;color:#5E6A7A}
+.num{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:15px;background:#2F5BD9;color:#fff;font-weight:900;font-size:15px;flex:none}
+.logos img.chl{height:64px}
+.logo img.chl{height:44px}

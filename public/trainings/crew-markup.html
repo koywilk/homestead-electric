@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<!--
+  Homestead Electric · training: Crew markup guide (FieldInk /crew). SW v782, 2026-12-10.
+  Koy: "can we do that for all the links?" (after "can we make the tutorial a different url"). Copied from the claude.ai
+  page 8RJcPGsqFokQ3iTFBuvH41 so anyone with this address opens it with no sign-in. Files in crew-markup/. Listed on the Trainings tab.
+-->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crew markup guide</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;600&display=swap">
+<style>
+/* VOICE: plain field training card, short and direct
+   IDEA: a laminated how-to card a foreman hands out on site
+   PICTURE: real FieldInk screens from the 1443 Koplin main floor
+   COLOUR and TYPE: oxford blue band, white cards, blue accent; Red Hat Display + Text
+   LAYOUT: title band, numbered steps in one column with pictures */
+:root{color-scheme:light dark;--bg:light-dark(#f3f5fa,#070f26);--card:light-dark(#fff,#0f1a3a);--ink:light-dark(#121826,#e9edf7);--mute:light-dark(#4b5568,#a9b3c9);--line:light-dark(#dfe4ee,#22305a);--band:#0b1f4b;--acc:#2563c9}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Red Hat Text',system-ui,sans-serif;overflow-x:clip}
+header{background:var(--band);color:#fff;padding:clamp(28px,5vw,56px) max(5vw,16px)}
+header .in,main{max-width:760px;margin:0 auto}
+h1{font:700 clamp(30px,5vw,46px)/1.05 'Red Hat Display',sans-serif;margin:0 0 12px;text-wrap:balance}
+header p{margin:0;color:#c9d4f2;max-width:60ch}
+main{padding:24px max(4vw,14px) 56px;display:flex;flex-direction:column;gap:14px}
+.st{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.hd{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.n{width:30px;height:30px;border-radius:50%;background:var(--acc);color:#fff;font-weight:700;display:grid;place-items:center;flex:none}
+h2{font:700 19px/1.2 'Red Hat Display',sans-serif;margin:0}
+ul{margin:0;padding-left:22px}li{margin:3px 0}
+img{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line);margin-top:12px}
+img.nar{max-width:320px}img.rail{max-width:200px}
+.foot{color:var(--mute);font-size:14px}
+</style></head><body>
+<header><div class="in"><h1>Marking up plans from your FieldInk link</h1>
+<p>You already know the live link. This is just the markup part: what you can draw, where it goes, and how it gets to Koy.</p></div></header>
+<main id="m"></main>
+<script>{
+const S=[
+['Open a job from your link',['Open FieldInk from your home screen. That is your own link from the text Koy sent you.','Your jobs show in a list. My jobs at the top are the ones you’re on. Tap Other jobs to see the rest.','Tap a job to open its plan for markup.']],
+['You draw on your own layer',['The tag at the top says CREW and your name. Everything you draw goes on your own layer with your name on it.','Koy’s marks are locked. You can’t move or erase them, so you can’t mess up the plan.','Tap ? any time to see this guide again.'],'top.jpg'],
+['Your tools',['Your tools are down the left side. Koy picks which ones each person gets.','A tool with a small lock is turned off for you. Ask Koy if you need it.'],'rail.jpg',2],
+['Add a note',['Text: tap the spot, type, then tap Add.','Callout and Arrow point right at a device, so it’s clear what the note is about.'],'note.jpg'],
+['Homeruns and switching',['Circuits: mark homeruns and which circuit each run is on.','Switching: tie each switch to the lights it runs.','Both only show in your tools if Koy turned them on for you.'],'homerun.jpg'],
+['Show or hide them',['The Switching and Circuits buttons at the bottom right turn them on or off on the plan, so you can see the plan clean.'],'buttons.jpg',1],
+['Pins hold the spec sheets',['The round numbered markers on the plan are pins. Each one holds the spec sheets, cabinet plans or photos for that spot.','Tap a pin to open it. Pinch to zoom in. When a pin holds more than one sheet, use the arrows at the bottom (1 / 4) to flip through them.','Tap Close to go back to the plan. Koy’s pins are locked, so you can’t move or delete them.'],'pins.jpg'],
+['Photo pins and Measure',['Photo Pin: tap the spot and add a picture, so the office sees exactly what you see.','Measure: drag along what you want to measure. If it asks you to set the scale, ask Koy.']],
+['Fix a mistake',['Undo and Redo are at the top right.','Select moves your own marks. The Eraser only takes off your own marks.']],
+['Watch the line under the plan name',['Your marks sync live: Koy has them as you draw.','Offline: your marks are held on this phone and go in when you have signal again.','Having trouble saving: keep the page open until it clears.']],
+['When you’re done',['Tap Done. Your marks already went to Koy while you drew.','They show on the view link once Koy checks them and updates it.','Tap Keep marking to go back, or Leave to go back to your jobs.'],'done.jpg']];
+const m=document.getElementById('m');
+m.innerHTML=S.map((s,i)=>'<section class="st"><div class="hd"><span class="n">'+(i+1)+'</span><h2>'+s[0]+'</h2></div><ul>'+s[1].map(x=>'<li>'+x+'</li>').join('')+'</ul>'+(s[2]?'<img src="crew-markup/'+s[2]+'" alt=""'+(s[3]==2?' class="rail"':s[3]?' class="nar"':'')+'>':'')+'</section>').join('')+'<p class="foot">Pictures are from 1443 Koplin Residence - Mapleton and a test sign-in. The same guide opens from the ? button in FieldInk.</p>';
+}</script>
+</body></html>

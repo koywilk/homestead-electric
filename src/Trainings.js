@@ -8,12 +8,16 @@
 import React, { useEffect, useState } from "react";
 
 export const TRAININGS_DEFAULT = [
-  { id: "t_builder", title: "Builder training", desc: "For builders: how the whole GC portal and the live plan work.", url: "https://claude.ai/artifact/2koi9sNHBA5F5rbkeRpWS3", who: "Builders" },
-  { id: "t_contractor", title: "Contractor live link tutorial", desc: "How a contractor or designer marks up a plan on their live link.", url: "https://claude.ai/artifact/2SD1NL2MPV3PKCYEx6vSk7", who: "Builders and designers" },
-  { id: "t_gcportal", title: "GC portal tutorial", desc: "Step by step through the GC portal: jobs, questions, punch, change orders.", url: "https://claude.ai/artifact/RcFe3sGmimgoWNi1VkFyCd", who: "Builders" },
-  { id: "t_markup", title: "Crew markup guide", desc: "How the crew marks up plans in FieldInk.", url: "https://claude.ai/artifact/8RJcPGsqFokQ3iTFBuvH41", who: "Crew" },
-  { id: "t_admin", title: "Admin dashboard tutorial", desc: "A walk through the Command Center dashboard for the office.", url: "https://claude.ai/artifact/9sQJbd3zVfaun518nocfQC", who: "Office" },
-  { id: "t_foreman", title: "Foreman dashboard tutorial", desc: "What foremen see on the dashboard and how to use it.", url: "https://claude.ai/artifact/SVedM4qAPUM4b3ayedZEh6", who: "Foremen" },
+  // v782 (Koy 2026-12-10: "can we make the tutorial a different url", then "can we do that for all the links?"): every
+  // training lives in the app now (public/trainings/*.html), so anyone with the link opens it with no sign-in. Each was a
+  // claude.ai page: builder 2koi9sNHBA5F5rbkeRpWS3, contractor 2SD1NL2MPV3PKCYEx6vSk7, crew markup 8RJcPGsqFokQ3iTFBuvH41,
+  // admin 9sQJbd3zVfaun518nocfQC, foreman SVedM4qAPUM4b3ayedZEh6. The GC portal tutorial (RcFe3sGmimgoWNi1VkFyCd) left the
+  // starting list: Koy took it off the saved list on 2026-12-09 (the builder training covers the portal).
+  { id: "t_builder", title: "Builder training", desc: "For builders: how the whole GC portal and the live plan work.", url: "/trainings/builder-portal.html", who: "Builders", updatedAt: "2026-12-10T15:00:00Z" },
+  { id: "t_contractor", title: "Contractor live link tutorial", desc: "How a contractor or designer marks up a plan on their live link.", url: "/trainings/contractor-live-link.html", who: "Builders and designers", updatedAt: "2026-12-08T07:04:31Z" },
+  { id: "t_markup", title: "Crew markup guide", desc: "How the crew marks up plans in FieldInk.", url: "/trainings/crew-markup.html", who: "Crew", updatedAt: "2026-12-08T08:14:04Z" },
+  { id: "t_admin", title: "Admin dashboard tutorial", desc: "A walk through the Command Center dashboard for the office.", url: "/trainings/admin-dashboard.html", who: "Office", updatedAt: "2026-12-05T19:29:05Z" },
+  { id: "t_foreman", title: "Foreman dashboard tutorial", desc: "What foremen see on the dashboard and how to use it.", url: "/trainings/foreman-dashboard.html", who: "Foremen", updatedAt: "2026-12-05T21:39:27Z" },
   // v754: lives in the app (public/trainings), so anyone with the link can open it. builtin: shows even on a saved
   // list until someone removes it (then its id sits in the doc's removed list).
   { id: "t_clockin", title: "Clock in and out (test)", desc: "Clocking in and out in Command Center, for the crew and the office. In testing with Keegan only.", url: "/trainings/clock-in.html", who: "Crew and office", builtin: true, updatedAt: "2026-12-08T16:38:11Z" },
