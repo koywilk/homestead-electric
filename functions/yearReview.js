@@ -342,6 +342,7 @@ function build({ year, today, users, schedules, jobs, simJobs, jobsClosed, needs
       otWeeks: wk.filter(w => w.h > 40.01).length, otHours: Math.round(wk.reduce((a, w) => a + Math.max(0, w.h - 40), 0)),
       tenPlusDays: days.filter(d => p.day[d] >= 10).length,
       friSat: days.filter(d => dow(d) === 5 || dow(d) === 6).length,
+      friSatHours: Math.round(days.filter(d => dow(d) === 5 || dow(d) === 6).reduce((a, d) => a + p.day[d], 0)),   // v780 (Koy, Dec 10: Friday hours next to the Friday days)
       top: topJobs, longestJob: longest ? { n: longest[0], name: nameOf(longest[0]), days: longest[1].size } : null,
       firstJob: firstEntry ? { n: firstEntry.n, name: nameOf(firstEntry.n), date: firstEntry.d } : null,
       mates: mates.slice(0, 5), mateCount: mates.length, soloDays: solo,

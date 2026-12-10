@@ -62,6 +62,8 @@ const K = doc.people.k, A = doc.people.a, Koy = doc.people.koy;
 eq(Object.keys(doc.people).sort(), ["a", "k", "koy", "z"], "only eligible people with time");
 eq([K.hours, K.jobHours, K.days, K.jobs], [48, 48, 5, 2], "Keegan's hours skip lunch and PTO");
 eq([K.otWeeks, K.otHours, K.friSat], [1, 8, 1], "one 48-hour week, one Friday");
+eq(K.friSatHours, 4, "Friday hours: the 4 job hours on that Friday, lunch left out (v780)");
+eq(A.friSatHours, 0, "no Friday, no Friday hours");
 eq(K.daysOff, { total: 2, pto: 1, sick: 1, ptoH: 10, sickH: 11.5 }, "days off: PTO and sick count, a 1.5 h sick visit and the holiday don't");
 eq(K.top[0], { n: "1438", name: "Miller Residence - Alpine", h: 44, d: 4 }, "top job with its Simpro name");
 eq(K.mates[0], { id: "a", name: "Austin Schut", d: 2 }, "Austin, two days together");

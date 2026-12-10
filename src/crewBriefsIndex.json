@@ -1,5 +1,21 @@
 [
  {
+  "v": 780,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**Fri / Sat hours in Crew stats (office only).** The Crew stats table on the dashboard has a Fri / Sat hours column next to Fri / Sat days: the hours each person worked on Fridays and Saturdays this y"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "Fri / Sat hours in Crew stats (office only)",
+    "d": "The Crew stats table on the dashboard has a Fri / Sat hours column next to Fri / Sat days: the hours each person worked on Fridays and Saturdays this year. It fills in after the next nightly rebuild, "
+   }
+  ]
+ },
+ {
   "v": 779,
   "heads": [
    {
@@ -559,22 +575,6 @@
     "h": "NEW",
     "t": "Clock in, test run",
     "d": "Keegan is testing clocking in and out right in the app: Clock on, tap your job, Start work, Pause for lunch, Stop, Clock off, then send the week to Justin. Testers can fix a job's times with Edit; onl"
-   }
-  ]
- },
- {
-  "v": 746,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**Builders can send inspections from their portal.** A builder can send a rough (4-way) or final inspection date, say it passed, or send what failed with the inspector's report. It shows on the job un"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "Builders can send inspections from their portal",
-    "d": "A builder can send a rough (4-way) or final inspection date, say it passed, or send what failed with the inspector's report. It shows on the job under Open Items, From the GC, and on My Day."
    }
   ]
  }

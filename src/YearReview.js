@@ -289,7 +289,7 @@ const COLS = [
   ["days", "Days"], ["jobs", "Jobs"], ["avgDay", "Avg day"], ["bigDay", "Longest day", (p) => p.bigDay.h],
   ["off", "Days off", (p) => (p.daysOff ? p.daysOff.total : 0)], ["offPto", "PTO days", (p) => (p.daysOff ? p.daysOff.pto : 0)], ["offSick", "Sick / personal days", (p) => (p.daysOff ? p.daysOff.sick : 0)],
   ["tenPlusDays", "10+ h days"], ["weeksWorked", "Weeks worked"], ["weekStreak", "Weeks in a row"], ["otWeeks", "Weeks over 40"], ["otHours", "Hours past 40"],
-  ["friSat", "Fri / Sat days"], ["soloDays", "Solo days"], ["mateCount", "Crewmates"], ["cityCount", "Towns"],
+  ["friSat", "Fri / Sat days"], ["friSatHours", "Fri / Sat hours"], ["soloDays", "Solo days"], ["mateCount", "Crewmates"], ["cityCount", "Towns"],
   ["punch", "Punch checked"], ["pr", "Rough", (p) => p.punchPh.rough || 0], ["pf", "Finish", (p) => p.punchPh.finish || 0], ["pt", "Trip punch", (p) => p.punchPh.trip || 0], ["pq", "Legacy QC", (p) => p.punchPh.qc || 0],
   ["punchAdded", "Punch added"], ["punchPhotos", "Punch photos"], ["trips", "Trips finished"], ["tripJobs", "Trip jobs"], ["tripPhotos", "Trip photos"], ["tripsSigned", "Trips signed off"],
   ["rj", "Jobs ran", (p) => p.ran.jobs], ["rr", "Rough passed", (p) => p.ran.roughPass], ["rf", "Final passed", (p) => p.ran.finalPass], ["rx", "Insp. fails", (p) => p.ran.fails],
