@@ -328,7 +328,7 @@ await ok("planSetSection: hiddenSections spread + the legacy flag (top-level for
   assert.ok(JSU.planSetSection({ key: "panelized", hidden: true }, J(FORTH, { noPanelizedLighting: true })).noop, "legacy flag already set → noop even with no hiddenSections");
   assert.ok(JSU.planSetSection({ key: "generator", hidden: false }, J()).noop);
   // commercial vs residential lists
-  const bad = JSU.planSetSection({ key: "commPower", hidden: true }, J()); assert.ok(/residential job has: /.test(bad.refused) && /panelized \(Panelized Lighting\)/.test(bad.refused) && /keypads \(Keypads, under panelized\)/.test(bad.refused) && !/commPower/.test(bad.refused.split("has: ")[1]));
+  const bad = JSU.planSetSection({ key: "commPower", hidden: true }, J()); assert.ok(/residential job has: /.test(bad.refused) && /panelized \(Lighting Control\)/.test(bad.refused) && /keypads \(Keypads, under panelized\)/.test(bad.refused) && !/commPower/.test(bad.refused.split("has: ")[1]));
   assert.deepStrictEqual(fields(JSU.planSetSection({ key: "commPower", hidden: true }, J(COMM))), { hiddenSections: { commPower: true } });
   assert.ok(/commercial job has/.test(JSU.planSetSection({ key: "generator", hidden: true }, J(COMM)).refused));
   assert.ok(/hidden must be/.test(JSU.planSetSection({ key: "generator", hidden: "yes" }, J()).refused));
