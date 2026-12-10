@@ -1,5 +1,21 @@
 [
  {
+  "v": 782,
+  "heads": [
+   {
+    "h": "REMOVED OR CHANGED",
+    "first": "The old claude.ai links still work, but the Trainings tab now points at the new links. The GC portal tutorial is no longer on the starting list (the builder training covers the portal)."
+   }
+  ],
+  "items": [
+   {
+    "h": "EVERYONE",
+    "t": "Every training has its own Homestead link now",
+    "d": "The trainings live on our own site, so anyone you send one to can open it on their phone with no sign-in. The builder training is at homestead-electric.vercel.app/trainings/builder-portal.html. The cr"
+   }
+  ]
+ },
+ {
   "v": 781,
   "heads": [
    {
@@ -564,22 +580,6 @@
     "h": "CHANGED",
     "t": "Builders see their own words with our reply",
     "d": "When you Reply to a builder, their portal shows what they said right above your answer."
-   }
-  ]
- },
- {
-  "v": 748,
-  "heads": [
-   {
-    "h": "CHANGED",
-    "first": "**Clock in test: find your job by name.** Picking a job now shows today's booked jobs on top, then every job, with a search box for the job name or number. Only testers see Clock in."
-   }
-  ],
-  "items": [
-   {
-    "h": "CHANGED",
-    "t": "Clock in test: find your job by name",
-    "d": "Picking a job now shows today's booked jobs on top, then every job, with a search box for the job name or number. Only testers see Clock in."
    }
   ]
  }
