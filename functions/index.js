@@ -7019,9 +7019,15 @@ async function gcPortalHealStaleMirrors(activeLinks, opts) {
   const byPortal = new Map();
   (activeLinks || []).forEach((l) => { if (l && l.portalId && l.gcKey && l.revoked !== true && !byPortal.has(l.portalId)) byPortal.set(l.portalId, l); });
   const stale = [];
-  for (const [portalId, link] of [...byPortal.entries()].slice(0, 50)) {
+  const entries = [...byPortal.entries()].slice(0, 50);
+  // v781: one batched read of every portal's meta (was one round trip each, in a row).
+  let metas = null;
+  try { if (entries.length) metas = await db.getAll(...entries.map(([pid]) => db.collection("gc_portal").doc(pid))); }
+  catch (e) { console.error("gcPortalHealStaleMirrors metas", e && e.message); }
+  for (let i = 0; i < entries.length; i++) {
+    const [portalId, link] = entries[i];
     try {
-      const meta = (await db.collection("gc_portal").doc(portalId).get()).data() || {};
+      const meta = metas ? ((metas[i].exists && metas[i].data()) || {}) : ((await db.collection("gc_portal").doc(portalId).get()).data() || {});
       if (meta.projectionVersion !== gcPortal.PROJECTION_VERSION) stale.push({ portalId, link });
     } catch (e) { console.error("gcPortalHealStaleMirrors meta", portalId, e && e.message); }
   }
@@ -8506,17 +8512,26 @@ exports.gcPortalListLinks = functions.runWith({ timeoutSeconds: 120 }).https.onC
       .map((l) => ({ token: l.token, label: String(l.label || l.gc || ""), accentColor: l.accentColor || "",
         jobIdsInclude: Array.isArray(l.jobIdsInclude) ? l.jobIdsInclude.map(String) : [] })) };
   }
+  // v781 (Koy 2026-12-10: "its very slow"): the Contractors tab asks for
+  // { lite: true } first, which skips the whole-jobs read behind the Simpro
+  // customer picker, and then asks for { customersOnly: true } in the
+  // background (the picker, the suggested customers and which jobs already sit
+  // on a company link, so the tab never offers a second link for them).
+  const lite = !!(data && data.lite === true);
+  const customersOnly = !!(data && data.customersOnly === true);
   // v405.1: the mirror auto-heal does NOT run here (it blew this call's 60s
   // timeout on 2026-09-15) — the office calls gcPortalHealMirrors separately.
   // Digest observability (review finding): the office had no way to see when a
   // portal's digest last went out or that a run failed. Batch-read each unique
   // portal's meta + the run-health doc and return them alongside the links.
-  const portalIds = [...new Set(snap.docs.map((d) => d.data().portalId).filter(Boolean))].slice(0, 100);
+  const portalIds = customersOnly ? [] : [...new Set(snap.docs.map((d) => d.data().portalId).filter(Boolean))].slice(0, 100);
   const lastDigestByPortal = {};
-  await Promise.all(portalIds.map(async (pid) => {
-    try { const p = await db.collection("gc_portal").doc(pid).get(); lastDigestByPortal[pid] = ((p.data() || {}).lastDigestAt) || ""; }
-    catch (e) { lastDigestByPortal[pid] = ""; }
-  }));
+  if (portalIds.length) {
+    try {   // v781: one batched read instead of one round trip per portal
+      const metas = await db.getAll(...portalIds.map((pid) => db.collection("gc_portal").doc(pid)));
+      metas.forEach((p, i) => { lastDigestByPortal[portalIds[i]] = ((p.exists && p.data()) || {}).lastDigestAt || ""; });
+    } catch (e) { portalIds.forEach((pid) => { if (!(pid in lastDigestByPortal)) lastDigestByPortal[pid] = ""; }); }
+  }
   let mailHealth = null;
   try { const h = await db.collection("gc_config").doc("mail_health").get(); if (h.exists) mailHealth = h.data(); } catch (e) {}
   // LIVE soak state (review finding: keying the card badge off mail_health — a
@@ -8532,7 +8547,8 @@ exports.gcPortalListLinks = functions.runWith({ timeoutSeconds: 120 }).https.onC
   // the office still gets its links, with empty customer lists.
   let customers = [];
   const suggestedByToken = {};
-  try {
+  const jobLinkToken = {};   // v781: live job id -> the active builder company link it shows on (oldest first)
+  if (!lite) try {
     const byNo = await gcLoadCustomerMap(true);
     const js = await db.collection("jobs")
       .select("data.name", "data.simproNo", "data.gc", "data.archived", "data.deleted", "data.archivedAt", "data.type").get();
@@ -8572,7 +8588,18 @@ exports.gcPortalListLinks = functions.runWith({ timeoutSeconds: 120 }).https.onC
       });
       suggestedByToken[l.token] = [...ids].slice(0, 20);
     });
+    // v781: which jobs already sit on an active company link (same rule as the
+    // portal's own membership), so the office isn't offered a second link.
+    const companyLinks = snap.docs.map((d) => d.data())
+      .filter((l) => l && l.token && l.revoked !== true && l.kind !== "super" && l.audience !== "designer")   // builders only: a design team holding a job is not the builder's link
+      .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+    live.forEach((j) => {
+      const cid = gcPortal.customerIdFor(j, byNo);
+      const hit = companyLinks.find((l) => gcPortal.jobBelongsToLink(j.id, j, l, cid));
+      if (hit) jobLinkToken[j.id] = hit.token;
+    });
   } catch (e) { functions.logger.warn("[gcPortal] customer list failed (non-fatal)", e.message); }
+  if (customersOnly) return { customers, suggestedByToken, jobLinkToken };
   // v757: who opened each design team link (name + email, newest first). One
   // equality query per active design link (no composite index), sorted here.
   const openersByToken = {};
@@ -8590,7 +8617,7 @@ exports.gcPortalListLinks = functions.runWith({ timeoutSeconds: 120 }).https.onC
       openersByToken[l.token] = [...seen.values()].slice(0, 25);
     } catch (e) { openersByToken[l.token] = []; }
   }));
-  return { lastDigestByPortal, mailHealth, soakLive, customers, links: snap.docs.map((d) => {
+  return { lastDigestByPortal, mailHealth, soakLive, customers: lite ? null : customers, customersDeferred: lite, jobLinkToken, links: snap.docs.map((d) => {
     const l = d.data();
     return {
       audience: l.audience === "designer" ? "designer" : "builder",   // v757

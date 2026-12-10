@@ -66452,11 +66452,11 @@ function GCContactEditor({ contacts, onChange, defaultRole }) {   // v757: defau
                 honors it (emailRecipients skips email===false). */}
             <button onClick={()=>onChange(contacts.map((x,k)=> k===i ? {...x, email: x.email===false} : x))}
               title={c.email===false ? "Email updates are OFF for this contact — tap to turn on" : "Email updates are ON for this contact — tap to mute"}
-              style={{...B.gbtn,padding:"2px 8px",background:c.email===false?"transparent":"#EAF6EE",borderColor:c.email===false?"#CDD3DB":"#9CCFB0",color:c.email===false?C.faint:"#1E8A55"}}>
-              {c.email===false?"email off":"email on"}
+              style={{...B.gbtn,padding:"2px 8px",background:c.email===false?"transparent":C.steelBg,borderColor:c.email===false?C.muted:C.steelLine,color:c.email===false?C.faint:C.accent}}>
+              {c.email===false?"Email off":"Email on"}
             </button>
-            <button onClick={()=>startEditRow(i,c)} style={{...B.gbtn,padding:"2px 8px"}}>edit</button>
-            <button onClick={()=>onChange(contacts.filter((_,k)=>k!==i))} style={{...B.gbtn,padding:"2px 8px",borderColor:"#E5B4B4",color:"#8A2A2A"}}>remove</button>
+            <button onClick={()=>startEditRow(i,c)} style={{...B.gbtn,padding:"2px 8px"}}>Edit</button>
+            <button onClick={()=>onChange(contacts.filter((_,k)=>k!==i))} style={{...B.gbtn,padding:"2px 8px",borderColor:"#E5B4B4",color:"#8A2A2A"}}>Remove</button>
           </div>
         )
       ))}
@@ -66467,7 +66467,7 @@ function GCContactEditor({ contacts, onChange, defaultRole }) {   // v757: defau
         <input value={draft.phone} onChange={e=>setDraft({...draft,phone:e.target.value})} placeholder="Phone" style={{...B.field,width:120}}/>
         <button onClick={()=>{ if(draft.name.trim()){ onChange([...(contacts||[]),{name:draft.name.trim(),role:draft.role.trim()||defaultRole||"Super",emailAddr:draft.emailAddr.trim(),phone:draft.phone.trim(),email:true,text:true}]); setDraft({name:"",role:"",emailAddr:"",phone:""}); } }} style={B.gbtn}>+ Add</button>
       </div>
-      <div style={{fontSize:12.5,color:C.faint,marginTop:3}}>Email is where their daily 8 PM update + instant alerts go — use the per-contact "email on/off" to stage who receives them (turn people on one at a time as you hand the link over). Phone is for texts (coming soon).</div>
+      <div style={{fontSize:12.5,color:C.faint,marginTop:3}}>Each person with email on gets the weekday 6:30 AM update and instant alerts. Turn people on one at a time as you hand them the link. Phone is for texts, which aren't built yet.</div>
     </Fragment>
   );
 }
@@ -66676,6 +66676,17 @@ function _gcDuplicateLinks(links) {
   return out.sort((a, b) => b.extras.length - a.extras.length || a.gcKey.localeCompare(b.gcKey));
 }
 const GC_ACCENTS = [C.accent, "#1E3A8A", "#2E477D", "#0B6FA4", "#4A6FA5"];
+// v781: the active builder link a job already shows on, or null: the server's
+// answer (name, Simpro customer or added by hand) when it has one, else the
+// same name / added-by-hand rule worked out here.
+function _gcCoverOf(job, builderLinks, byToken, jobLinkToken) {
+  const t = jobLinkToken && jobLinkToken[job.id];
+  if (t && byToken.get(t)) return byToken.get(t);
+  const k = _gcKeyOf(job.gc);
+  return (builderLinks || []).find(l => !(l.jobIdsExclude || []).includes(job.id) && ((l.jobIdsInclude || []).includes(job.id) || (!!k && k === l.gcKey))) || null;
+}
+// v781: the Contractors tab's last answers, kept for the app session (memory only).
+const _gcMgrCache = { list: null, cust: null, custAt: 0, healed: false };
 function GCPortalManager({ jobs, identity, onCount }) {
   const [links, setLinks] = useState(null);   // null=loading
   const [err, setErr] = useState("");
@@ -66692,23 +66703,62 @@ function GCPortalManager({ jobs, identity, onCount }) {
   const [pullingKey, setPullingKey] = useState(""); // "edit:<token>" while an edit form's contacts are being pulled from Simpro
   const [digestInfo, setDigestInfo] = useState({ byPortal: {}, health: null }); // per-portal lastDigestAt + last digest-run health (from gcPortalListLinks)
   const [custList, setCustList] = useState(null); // v737: Simpro customers on our jobs ({id,name,jobs[]}) from gcPortalListLinks; null = older server
+  // v781: one card open at a time; the add box and the turned-off links stay folded until asked for.
+  const [open, setOpen] = useState(null);        // token of the card that is open
+  const [addMode, setAddMode] = useState(null);  // null | "builder" | "design"
+  const [search, setSearch] = useState("");
+  const [showOff, setShowOff] = useState(false);
 
   const gc = (name, payload) => gcAdminCallable(name, identity)(payload);
 
-  const refresh = () => gc("gcPortalListLinks",{})
-    .then(r => { setLinks(r.data.links||[]); setCustList(Array.isArray(r.data.customers) ? r.data.customers : null); if (onCount) onCount((r.data.links||[]).filter(l => l && !l.revoked).length); setDigestInfo({ byPortal: r.data.lastDigestByPortal||{}, health: r.data.mailHealth||null, soakLive: r.data.soakLive||null }); })
-    .catch(e => { setErr(e.message||"Failed to load links"); setLinks([]); });
+  // v781 (Koy 2026-12-10: "its very slow and hard to understand it all"):
+  // the list call asks for { lite: true }, which skips the server's whole-jobs
+  // read; the Simpro customer picker's data (and which jobs already sit on a
+  // link) loads after, in the background. The last answer is kept for the
+  // session, so coming back to the tab shows the list at once while it refreshes.
+  const [refreshing, setRefreshing] = useState(false);
+  const [custSuggest, setCustSuggest] = useState(null); // token -> suggested customer ids (from the background load)
+  const [jobLinkToken, setJobLinkToken] = useState(null); // live job id -> active company link token
+  const applyList = (d) => {
+    const ls = Array.isArray(d && d.links) ? d.links : [];
+    setLinks(ls);
+    if (Array.isArray(d.customers)) setCustList(d.customers);   // an older server answers everything at once
+    if (d.jobLinkToken && Object.keys(d.jobLinkToken).length) setJobLinkToken(d.jobLinkToken);
+    if (onCount) onCount(ls.filter(l => l && !l.revoked && l.kind !== "super").length);
+    setDigestInfo({ byPortal: d.lastDigestByPortal||{}, health: d.mailHealth||null, soakLive: d.soakLive||null });
+  };
+  const applyCust = (d) => {
+    if (Array.isArray(d.customers)) setCustList(d.customers);
+    if (d.suggestedByToken) setCustSuggest(d.suggestedByToken);
+    else if (Array.isArray(d.links)) { const m = {}; d.links.forEach(l => { m[l.token] = l.suggestedCustomerIds || []; }); setCustSuggest(m); }
+    if (d.jobLinkToken) setJobLinkToken(d.jobLinkToken);
+  };
+  const refresh = () => { setRefreshing(true); return gc("gcPortalListLinks",{ lite: true })
+    .then(r => { const d = (r && r.data) || {}; _gcMgrCache.list = d; applyList(d); setErr(""); })
+    .catch(e => { setErr(e.message||"Failed to load links"); setLinks(l => l || []); })
+    .finally(() => setRefreshing(false)); };
+  const loadCustomers = (force) => {
+    if (!force && _gcMgrCache.cust && Date.now() - _gcMgrCache.custAt < 300000) { applyCust(_gcMgrCache.cust); return Promise.resolve(); }
+    return gc("gcPortalListLinks",{ customersOnly: true })
+      .then(r => { const d = (r && r.data) || {}; _gcMgrCache.cust = d; _gcMgrCache.custAt = Date.now(); applyCust(d); })
+      .catch(() => {});
+  };
   // v405.1: mirror auto-heal runs AFTER the list loads, in its own long-timeout
   // callable (running it inside gcPortalListLinks timed that call out at 60s on
-  // first open after v405). Once per tab mount; toast + reload only if it
-  // actually rebuilt something. A failure here never touches the list.
+  // first open after v405). v781: once per app session, not on every visit to
+  // the tab. Toast + reload only if it actually rebuilt something.
   const healMirrors = () => gc("gcPortalHealMirrors",{})
     .then(r => {
       const n = Number((r.data && r.data.healed)||0), left = Number((r.data && r.data.remaining)||0);
-      if (n > 0) { toast.info("Refreshed " + n + " contractor portal" + (n===1?"":"s") + " to the current layout" + (left ? " — " + left + " more next time" : "")); return refresh(); }
+      if (n > 0) { toast.info("Refreshed " + n + " contractor portal" + (n===1?"":"s") + " to the current layout" + (left ? ", " + left + " more next time" : "")); return refresh(); }
     })
     .catch(() => {});
-  useEffect(() => { refresh().then(healMirrors); }, []);
+  useEffect(() => {
+    if (_gcMgrCache.list) applyList(_gcMgrCache.list);
+    if (_gcMgrCache.cust) applyCust(_gcMgrCache.cust);
+    refresh().then(() => { if (!_gcMgrCache.healed) { _gcMgrCache.healed = true; healMirrors(); } });
+    loadCustomers(false);
+  }, []);
 
   const activeJobs = (jobs||[]).filter(j => !j.archived && !j.deleted);
   const matched = gcName.trim() ? activeJobs.filter(j => _gcKeyOf(j.gc) === _gcKeyOf(gcName)) : [];
@@ -66731,8 +66781,9 @@ function GCPortalManager({ jobs, identity, onCount }) {
         jobIdsExclude: Array.from(prior), jobIdsInclude: [], by: identity?.name || "",
       });
       setCreated({ ...(r.data||{}), label: (r.data && r.data.existing && r.data.label) || name });
-      setGcName("");
-      await refresh();
+      setGcName(""); setAddMode(null);
+      await refresh(); loadCustomers(true);
+      if (r.data && r.data.token) setOpen(r.data.token);
     } catch(e) {
       // A timeout reads "internal"/"deadline-exceeded": the link may exist anyway.
       const code = String((e && e.code) || ""), msg = String((e && e.message) || "");
@@ -66756,8 +66807,8 @@ function GCPortalManager({ jobs, identity, onCount }) {
         jobIdsExclude: [], jobIdsInclude: [], by: identity?.name || "" });
       setCreated({ ...(r.data||{}), label: (r.data && r.data.existing && r.data.label) || name, design: true });
       setDesignName("");
-      const fresh = await gc("gcPortalListLinks", {}).then(x => x.data.links || []).catch(() => null);
-      if (fresh) { setLinks(fresh); const l = fresh.find(x => x.token === (r.data && r.data.token)); if (l && !l.revoked) startEdit(l); }
+      const fresh = await gc("gcPortalListLinks", { lite: true }).then(x => { _gcMgrCache.list = x.data; applyList(x.data); return x.data.links || []; }).catch(() => null);
+      if (fresh) { const l = fresh.find(x => x.token === (r.data && r.data.token)); if (l && !l.revoked) { setOpen(l.token); setAddMode(null); startEdit(l); } }
     } catch (e) { setErr((e && e.message) || "Couldn't add the design team"); refresh(); }
     setBusy("");
   };
@@ -66771,7 +66822,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
   // Revoke = the link stops working, can be turned back on. Delete = gone for
   // good (the server only deletes a revoked link, so an active one is revoked first).
   const revokeLink = (l) => {
-    if (!l.revoked && !window.confirm("Revoke the " + (l.label||"contractor") + " link? It stops working right away. You can turn it back on later.")) return;
+    if (!l.revoked && !window.confirm("Turn off the " + (l.label||"contractor") + " link? It stops working right away. You can turn it back on later.")) return;
     call("gcPortalSetRevoked", { token: l.token, revoked: !l.revoked }, l.token);
   };
   // v745 (Koy: "deleting jobs they dont dissapear, and there is no sign that it
@@ -66828,12 +66879,23 @@ function GCPortalManager({ jobs, identity, onCount }) {
   // v737: which Simpro customers this portal follows (full replace, ≤10).
   const saveCustomers = async (l, ids) => {
     setBusy(l.token+"_cust");
-    try { await gc("gcPortalUpdateLink", { token: l.token, simproCustomerIds: ids }); await refresh(); toast.success("Saved. The portal rebuilds with those customers' jobs."); }
+    try {
+      await gc("gcPortalUpdateLink", { token: l.token, simproCustomerIds: ids });
+      // v781: show the saved list now; the full list and job matches refresh behind it.
+      setLinks(ls => (ls||[]).map(x => x.token === l.token ? { ...x, simproCustomerIds: ids.map(String) } : x));
+      toast.success("Saved. The portal rebuilds with those customers' jobs.");
+      refresh(); loadCustomers(true);
+    }
     finally { setBusy(""); }
   };
   const saveSupers = async (l, jobId, ids) => {
     setBusy(l.token+"_super");
-    try { await gc("gcPortalUpdateLink", { token: l.token, supersByJobPatch: { [jobId]: ids } }); await refresh(); }
+    try {
+      await gc("gcPortalUpdateLink", { token: l.token, supersByJobPatch: { [jobId]: ids } });
+      // v781: show it now; the list refreshes behind it.
+      setLinks(ls => (ls||[]).map(x => x.token === l.token ? { ...x, supersByJob: { ...(x.supersByJob||{}), [jobId]: ids } } : x));
+      refresh();
+    }
     finally { setBusy(""); }
   };
 
@@ -66925,7 +66987,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
       // rerouted — saying "check <typed address>" sends the office hunting the
       // wrong inbox. Say where it ACTUALLY went.
       const soaked = r && r.data && r.data.soakedTo;
-      setTestSent(s => ({...s, [l.token]: soaked ? ("Soak mode is ON — delivered to " + soaked + " (addressed to " + to + ").") : ("Sent — check " + to + ".")}));
+      setTestSent(s => ({...s, [l.token]: soaked ? ("Test mode is on, so it went to " + soaked + " (addressed to " + to + ").") : ("Sent. Check " + to + ".")}));
     } catch(e) { setErr(e.message||"Test send failed"); }
     setBusy("");
   };
@@ -66952,16 +67014,19 @@ function GCPortalManager({ jobs, identity, onCount }) {
     btn:{border:"1px solid #2E477D",background:"#2E477D",color:"#fff",borderRadius:8,padding:"7px 13px",fontWeight:700,fontSize:13.5,cursor:"pointer",fontFamily:"inherit"},
     gbtn:{border:"1px solid #CDD9EC",background:"transparent",color:"#2E477D",borderRadius:8,padding:"6px 11px",fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit"} };
 
-  // ── Discovery: GCs on your jobs that don't have a portal yet ───────────────
+  // ── Discovery: builders on your jobs that don't have a link yet ────────────
   // Group live jobs by the SAME normalized key the portal membership rule uses
-  // (_gcKeyOf === server gcKeyOf in functions/gcPortal.js), drop keys that
-  // already have a non-revoked link, sort by job count so repeat GCs float up
-  // and one-off names sink. "Create portal" pre-fills the create form below;
-  // the new link then auto-matches these jobs via the same key. No new data,
-  // no backend change — reads the `gc` field already on every job.
+  // (_gcKeyOf === server gcKeyOf in functions/gcPortal.js), most jobs first.
+  // v781 (Koy 2026-12-10: "if a compnay has a link already i do not want the
+  // option to create a second one"): a builder drops off this list when its
+  // name has an active builder link OR any of its jobs already shows on one
+  // (matched by Simpro customer or added by hand), so a company that has a
+  // link under another spelling is never offered a second one.
   const discovery = useMemo(() => {
     if (!Array.isArray(jobs) || links === null) return [];
-    const linked = new Set((links || []).filter(l => !l.revoked).map(l => l.gcKey).filter(Boolean));
+    const builderLinks = (links || []).filter(l => l && !l.revoked && l.kind !== "super" && l.audience !== "designer");
+    const byToken = new Map(builderLinks.map(l => [l.token, l]));
+    const linked = new Set(builderLinks.map(l => l.gcKey).filter(Boolean));
     const groups = new Map();
     jobs.forEach(j => {
       if (!j || j.archived === true || j.deleted === true) return;
@@ -66970,248 +67035,187 @@ function GCPortalManager({ jobs, identity, onCount }) {
       const key = _gcKeyOf(raw);
       if (!key || linked.has(key)) return;
       let g = groups.get(key);
-      if (!g) { g = { key, names: new Map(), jobs: [], simproNos: [] }; groups.set(key, g); }
+      if (!g) { g = { key, names: new Map(), jobs: [], covered: false }; groups.set(key, g); }
       g.names.set(raw, (g.names.get(raw) || 0) + 1);
-      g.jobs.push(j.name || j.id);
-      const sn = String(j.simproNo || "").trim();
-      if (sn) g.simproNos.push(sn);
+      g.jobs.push((j.simproNo ? "#" + j.simproNo + " " : "") + (j.name || j.id));
+      if (_gcCoverOf(j, builderLinks, byToken, jobLinkToken)) g.covered = true;
     });
-    const arr = [...groups.values()].map(g => {
+    const arr = [...groups.values()].filter(g => !g.covered).map(g => {
       let best = "", bestN = -1;
       g.names.forEach((n, raw) => { if (n > bestN) { bestN = n; best = raw; } });
-      return { key: g.key, name: best, count: g.jobs.length, jobs: g.jobs, simproNos: [...new Set(g.simproNos)] };
+      return { key: g.key, name: best, count: g.jobs.length, jobs: g.jobs };
     });
     arr.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
     return arr;
-  }, [jobs, links]);
+  }, [jobs, links, jobLinkToken]);
 
-  return (
-    <div style={{fontSize:14,color:"#2E477D"}}>
-      {err ? <div style={{background:"#FBE9E9",border:"1px solid #E5B4B4",color:"#8A2A2A",borderRadius:8,padding:"7px 11px",marginBottom:10,fontSize:13.5}}>{err}</div> : null}
-      {/* v744: the link just made, at the top where the tap happened. */}
-      {created ? (
-        <div style={{background:"#EAEEF6",border:"1px solid #CDD9EC",borderRadius:10,padding:"10px 12px",marginBottom:12,fontSize:13.5,color:"#2E477D"}}>
-          <div style={{fontWeight:700,color:"#1B1F24",marginBottom:4}}>
-            {(created.label||"Portal") + (created.existing ? " already has a portal. Here's its link" : created.reused ? " was already made a moment ago" : created.design ? " design portal is ready. Add their people and link jobs below" : " portal is ready")}
-            {created.jobCount != null ? " · " + created.jobCount + " job" + (created.jobCount!==1?"s":"") : created.pending ? " · jobs load in a minute" : ""}
-          </div>
-          {Array.isArray(created.customers) && created.customers.length ? (
-            <div style={{marginBottom:6}}>Matched by Simpro customer: <b>{created.customers.map(c => c.name || ("#"+c.id)).join(", ")}</b>. Every job for them shows on it.</div>
-          ) : null}
-          <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
-            <code style={{background:"#fff",border:"1px solid #CDD9EC",borderRadius:6,padding:"3px 7px",fontSize:13,wordBreak:"break-all"}}>{urlOf(created.token)}</code>
-            <button onClick={()=>{ copy(urlOf(created.token)); toast.success("Link copied"); }} style={B.gbtn}>Copy link</button>
-            {(() => { const l = (links||[]).find(x => x.token === created.token); return l && !l.revoked ? <button onClick={()=>startEdit(l)} style={B.gbtn}>Edit</button> : null; })()}
-            <button onClick={()=>setCreated(null)} aria-label="Close" style={{...B.gbtn,marginLeft:"auto"}}>Done</button>
-          </div>
-        </div>
-      ) : null}
-      {/* Digest-run health banner (review finding: a failing digest run was
-          invisible — 403s never reach gc_bounces, only function logs). The
-          digest writes gc_config/mail_health each run; surface failures here. */}
-      {digestInfo.health && digestInfo.health.failed > 0 ? (
-        <div style={{background:"#FBE9E9",border:"1px solid #E5B4B4",color:"#8A2A2A",borderRadius:8,padding:"8px 11px",marginBottom:10,fontSize:13.5}}>
-          <b>Last digest run had {digestInfo.health.failed} failed send{digestInfo.health.failed===1?"":"s"}</b> ({digestInfo.health.lastRunAt ? _gcAgo(digestInfo.health.lastRunAt) : ""}, {digestInfo.health.sent||0} delivered). Failed sends were re-queued and retry automatically for ~25 minutes. If this persists, check the Resend dashboard and the gcPortalDailyDigest function logs.
-        </div>
-      ) : null}
+  // v781: each link's jobs worked out once per change, not on every draw.
+  // Name match or added by hand (as before), plus the jobs the server says
+  // sit on this link by Simpro customer.
+  const jobsByLink = useMemo(() => {
+    const m = new Map();
+    const keyed = (jobs || []).filter(j => j && !j.archived && !j.deleted).map(j => [j, _gcKeyOf(j.gc)]);
+    (links || []).filter(l => l && l.kind !== "super").forEach(l => {
+      const inc = new Set(l.jobIdsInclude || []), exc = new Set(l.jobIdsExclude || []);
+      m.set(l.token, keyed.filter(([j, k]) => !exc.has(j.id) && (inc.has(j.id) || k === l.gcKey || (jobLinkToken && jobLinkToken[j.id] === l.token))).map(([j]) => j));
+    });
+    return m;
+  }, [jobs, links, jobLinkToken]);
 
-      {/* ── Discovery: contractors on your jobs with no portal yet ── */}
-      {discovery.length > 0 && (
-        <div style={{background:"#F7F9FC",border:"1px solid #DCE4F0",borderRadius:10,padding:12,marginBottom:14}}>
-          <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:3}}>
-            <div style={{fontWeight:700,color:"#1B1F24"}}>On your jobs · no portal yet</div>
-            <span style={{marginLeft:"auto",fontSize:13,color:"#5E6670",fontWeight:700}}>{discovery.length} contractor{discovery.length===1?"":"s"}</span>
-          </div>
-          <div style={{fontSize:13,color:"#5E6670",marginBottom:10,lineHeight:1.5}}>
-            From the <b>GC</b> field on your jobs, most jobs first. Tap Create portal and the link is made in one step. Add contacts, a color or a logo after with Edit on its card.
-          </div>
-          <div style={{display:"flex",flexDirection:"column",gap:6,maxHeight:340,overflowY:"auto"}}>
-            {discovery.map(g => (
-              <div key={g.key} style={{display:"flex",alignItems:"center",gap:10,background:"#fff",border:"1px solid #E1E4E9",borderRadius:8,padding:"8px 11px"}}>
-                <div style={{minWidth:0,flex:1}}>
-                  <div style={{fontWeight:700,fontSize:14,color:"#1B1F24",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{g.name}</div>
-                  <div style={{fontSize:13,color:C.faint,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{g.jobs.slice(0,4).join(" · ")}{g.jobs.length>4?" · +"+(g.jobs.length-4)+" more":""}</div>
-                </div>
-                <span style={{fontSize:12.5,fontWeight:700,color:"#2E477D",background:"#EAEEF6",borderRadius:99,padding:"2px 9px",flexShrink:0}}>{g.count} job{g.count===1?"":"s"}</span>
-                <button disabled={!!busy} onClick={()=>create(g.name)}
-                  style={{border:"1px solid #2E477D",background:busy?"#8A93A3":"#2E477D",color:"#fff",borderRadius:8,padding:"6px 11px",fontWeight:700,fontSize:13,cursor:busy?"wait":"pointer",fontFamily:"inherit",flexShrink:0,whiteSpace:"nowrap"}}>{busy==="create:"+g.key?"Creating…":"Create portal"}</button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+  const builderLinksNow = (links || []).filter(l => l && !l.revoked && l.kind !== "super" && l.audience !== "designer");
+  const byTokenNow = new Map(builderLinksNow.map(l => [l.token, l]));
+  const typedKey = _gcKeyOf(gcName);
+  const typedHas = typedKey ? (builderLinksNow.find(l => l.gcKey === typedKey) || matched.map(j => _gcCoverOf(j, builderLinksNow, byTokenNow, jobLinkToken)).find(Boolean) || null) : null;
+  const designKey = _gcKeyOf(designName);
+  const designHas = designKey ? ((links || []).find(l => l && !l.revoked && l.kind !== "super" && l.audience === "designer" && _gcKeyOf(l.label) === designKey) || null) : null;
 
-      {/* create — v744: one step. Everything else is on Edit after. */}
-      <div style={{background:"#fff",border:"1px solid #E1E4E9",borderRadius:10,padding:12,marginBottom:14}}>
-        <div style={{fontWeight:700,marginBottom:8,color:"#1B1F24"}}>Or type a builder's name</div>
-        <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
-          <input value={gcName} onChange={e=>setGcName(e.target.value)} onKeyDown={e=>{ if (e.key==="Enter") create(); }}
-            placeholder="Builder name, as it is on the job's GC field" style={{...B.field,flex:"1 1 240px",marginBottom:0}}/>
-          <button onClick={()=>create()} disabled={!gcName.trim()||!!busy} style={{...B.btn,opacity:(!gcName.trim()||busy)?0.5:1}}>{busy==="create:"+_gcKeyOf(gcName)?"Creating…":"Create portal"}</button>
-          <HelpDot section="gcportal"/>
-        </div>
-        {gcName.trim() ? (
-          <div style={{marginTop:7,fontSize:13.5,color:"#5E6670"}}>
-            {matched.length
-              ? <span><b>{matched.length}</b> job{matched.length!==1?"s":""} under this name: {matched.slice(0,4).map(j=>(j.simproNo?"#"+j.simproNo+" ":"")+(j.name||"")).join(" · ")}{matched.length>4?" · +"+(matched.length-4)+" more":""}</span>
-              : <span>No jobs under this name yet. Jobs show up on the portal as they're added.</span>}
-          </div>
-        ) : null}
-      </div>
+  const q = search.trim().toLowerCase();
+  const hit = (l) => !q || [l.label, l.gc, ...(Array.isArray(l.contacts) ? l.contacts : []).map(c => (c && c.name || "") + " " + (c && c.emailAddr || ""))].join(" ").toLowerCase().includes(q);
+  const byName = (a, b) => String(a.label || "").localeCompare(String(b.label || ""));
+  const companyAll = (links || []).filter(l => l && l.kind !== "super");
+  const builders = companyAll.filter(l => !l.revoked && l.audience !== "designer" && hit(l)).sort(byName);
+  const designs = companyAll.filter(l => !l.revoked && l.audience === "designer" && hit(l)).sort(byName);
+  const offLinks = companyAll.filter(l => l.revoked && hit(l)).sort(byName);
+  const soakLive = digestInfo.soakLive;
+  const soak = !!(soakLive && soakLive.soak);
+  const ell = { whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" };
+  const panel = { background:C.card, border:"1px solid "+C.border, borderRadius:10, padding:12, marginBottom:12 };
+  const groupHead = { fontWeight:800, fontSize:13, letterSpacing:0.4, color:C.slateInk, margin:"16px 0 6px" };
+  const sec = (title, sub, body) => (
+    <div style={{marginTop:10,paddingTop:10,borderTop:"1px solid "+C.surface,fontSize:13.5}}>
+      <div style={{fontWeight:700,color:C.text}}>{title}</div>
+      {sub ? <div style={{fontSize:13,color:C.dim,margin:"1px 0 4px"}}>{sub}</div> : <div style={{height:4}}/>}
+      {body}
+    </div>
+  );
+  const openCard = (token) => {
+    if (editing && editing !== token) cancelEdit();
+    setOpen(o => o === token ? null : token);
+  };
+  const jumpTo = (l) => {
+    setSearch(""); setAddMode(null); setGcName(""); setDesignName("");
+    if (l.revoked) setShowOff(true);
+    setOpen(l.token);
+    setTimeout(() => { const el = document.getElementById("gcl-" + l.token); if (el && el.scrollIntoView) el.scrollIntoView({ behavior:"smooth", block:"start" }); }, 60);
+  };
 
-      {/* v757: design teams (CopperHAUS etc.). Their jobs come from "+ Link a job" on Edit. */}
-      <div style={{background:"#fff",border:"1px solid #E1E4E9",borderRadius:10,padding:12,marginBottom:14}}>
-        <div style={{fontWeight:700,marginBottom:3,color:"#1B1F24"}}>Add a design team</div>
-        <div style={{fontSize:13,color:"#5E6670",marginBottom:8}}>Their portal shows our crew's questions for them, the plans we ask for, and simple status on the jobs you link. Then add their people one row at a time.</div>
-        <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
-          <input value={designName} onChange={e=>setDesignName(e.target.value)} onKeyDown={e=>{ if (e.key==="Enter") createDesign(); }}
-            placeholder="Design team name, e.g. CopperHAUS" style={{...B.field,flex:"1 1 240px",marginBottom:0}}/>
-          <button onClick={createDesign} disabled={!designName.trim()||!!busy} style={{...B.btn,opacity:(!designName.trim()||busy)?0.5:1}}>{busy==="design:"+_gcKeyOf(designName)?"Adding…":"Add design team"}</button>
-        </div>
-      </div>
-
-      {/* v745: builders with more than one link → keep the oldest, delete the rest */}
-      {(() => {
-        const groups = _gcDuplicateLinks(links||[]);
-        if (!groups.length) return null;
-        return (
-          <div style={{background:"#EAEEF6",border:"1px solid #CDD9EC",borderRadius:10,padding:"10px 12px",marginBottom:12,fontSize:13.5,color:"#2E477D"}}>
-            <div style={{fontWeight:700,color:"#1B1F24",marginBottom:6}}>{groups.length} builder{groups.length===1?" has":"s have"} more than one link</div>
-            {groups.map(g => {
-              const working = g.extras.some(x => deleting[x.token]==="busy");
-              return (
-                <div key={g.gcKey} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"6px 0",borderTop:"1px solid #CDD9EC"}}>
-                  <div style={{flex:"1 1 220px",minWidth:0}}>
-                    <b style={{color:"#1B1F24"}}>{g.keep.label}</b>: {g.extras.length+1} links. Keeping the one made {_gcShortDate(g.keep.createdAt)}.
-                  </div>
-                  <button disabled={working} onClick={()=>deleteExtras(g)} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>{working?"Deleting…":"Delete the other "+g.extras.length}</button>
-                </div>
-              );
-            })}
-          </div>
-        );
-      })()}
-
-      {/* existing links */}
-      <div style={{fontWeight:700,marginBottom:6,color:"#1B1F24"}}>Existing links {links?"("+links.filter(x=>x.kind!=="super").length+")":""}</div>
-      {links===null ? <div style={{color:C.faint}}>Loading…</div> : null}
-      {links && links.length===0 ? <div style={{color:C.faint,fontSize:13.5}}>No portal links yet.</div> : null}
-      {(links||[]).filter(l=>l.kind!=="super").map(l=>{
-        const linkJobs = activeJobs.filter(j=>(_gcKeyOf(j.gc)===l.gcKey || (l.jobIdsInclude||[]).includes(j.id)) && !(l.jobIdsExclude||[]).includes(j.id));
-        const count = linkJobs.length;
-        const isEditing = editing===l.token;
-        // v407: per-super child links render nested under their company card
-        const kids = (links||[]).filter(x=>x.kind==="super" && x.gcKey===l.gcKey);
-        return (
-          <div key={l.token} style={{background:"#fff",border:"1px solid #E1E4E9",borderRadius:10,padding:"10px 12px",marginBottom:8,opacity:(l.revoked||deleting[l.token]==="busy")?0.6:1}}>
-            <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
-              <b style={{color:"#1B1F24"}}>{l.label}</b>
-              {l.audience === "designer" ? <span style={{fontSize:12,fontWeight:800,color:"#2E477D",background:"#E9EEF8",borderRadius:99,padding:"1px 8px"}}>DESIGN TEAM</span> : null}
-              <span style={{fontSize:13,color:C.faint}}>{count} job{count!==1?"s":""}</span>
-              {l.revoked ? <span style={{fontSize:12.5,fontWeight:700,color:"#8A2A2A",background:"#FBE9E9",borderRadius:99,padding:"1px 8px"}}>REVOKED</span> : <span style={{fontSize:12.5,fontWeight:700,color:"#2C5C40",background:"#ECF2EE",borderRadius:99,padding:"1px 8px"}}>ACTIVE</span>}
-              <span style={{marginLeft:"auto",display:"flex",gap:6,flexWrap:"wrap"}}>
-                {!l.revoked ? <button onClick={()=>copy(urlOf(l.token))} style={B.gbtn}>Copy link</button> : null}
-                {!l.revoked && !isEditing ? <button disabled={busy===l.token} onClick={()=>startEdit(l)} style={B.gbtn}>Edit</button> : null}
-                {!l.revoked ? <button disabled={busy===l.token} onClick={()=>call("gcPortalBackfill",{token:l.token},l.token)} style={B.gbtn}>{busy===l.token?"…":"Rebuild"}</button> : null}
-                <button disabled={busy===l.token} onClick={()=>revokeLink(l)} style={{...B.gbtn,borderColor:l.revoked?"#CDE6D7":"#E5B4B4",color:l.revoked?"#2C5C40":"#8A2A2A"}}>{l.revoked?"Turn back on":"Revoke"}</button>
-                <button disabled={busy===l.token||deleting[l.token]==="busy"} onClick={()=>deleteLink(l)} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>{deleting[l.token]==="busy"?"Deleting…":"Delete"}</button>
-              </span>
+  const renderLink = (l) => {
+    const linkJobs = jobsByLink.get(l.token) || [];
+    const count = linkJobs.length;
+    const isOpen = open === l.token;
+    const isEditing = editing === l.token;
+    const isDesign = l.audience === "designer";
+    // v407: per-super child links ("personal links") sit under their company card
+    const kids = (links||[]).filter(x => x.kind === "super" && x.gcKey === l.gcKey);
+    const liveKids = kids.filter(k => !k.revoked).length;
+    const people = (Array.isArray(l.contacts) ? l.contacts : []).filter(Boolean);
+    const emailOn = people.filter(c => c.email !== false && /@/.test(String(c.emailAddr || ""))).length;
+    const note = l.revoked ? "Turned off. This link doesn't open."
+      : !people.length ? "No people yet, so no one gets emails"
+      : !emailOn ? "No one gets emails yet"
+      : (isDesign && !count) ? "No jobs linked yet" : "";
+    return (
+      <div key={l.token} id={"gcl-" + l.token} style={{background:C.card,border:"1px solid "+(isOpen ? C.steelLine : C.border),borderRadius:10,marginBottom:8,opacity:deleting[l.token]==="busy"?0.6:1}}>
+        <div role="button" tabIndex={0} aria-expanded={isOpen} onClick={()=>openCard(l.token)} onKeyDown={e=>{ if (e.key==="Enter") openCard(l.token); }}
+          style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",cursor:"pointer"}}>
+          <div style={{minWidth:0,flex:1}}>
+            <div style={{fontWeight:700,fontSize:15,color:C.text,...ell}}>{l.label}</div>
+            <div style={{fontSize:13,color:C.dim,...ell}}>
+              {count} job{count===1?"":"s"} · {people.length} {people.length===1?"person":"people"}{people.length ? " (" + emailOn + " get" + (emailOn===1?"s":"") + " emails)" : ""}{liveKids ? " · " + liveKids + " personal link" + (liveKids===1?"":"s") : ""}
             </div>
-            {deleting[l.token] && deleting[l.token]!=="busy" ? <div style={{marginTop:6,background:"#FBE9E9",border:"1px solid #E5B4B4",color:"#8A2A2A",borderRadius:8,padding:"5px 9px",fontSize:13}}>{deleting[l.token]}</div> : null}
-            {!l.revoked ? <code style={{display:"block",marginTop:6,background:"#F4F6F8",borderRadius:6,padding:"3px 7px",fontSize:12.5,color:"#5E6670",wordBreak:"break-all"}}>{urlOf(l.token)}</code> : null}
-            {/* Digest observability (review finding): when this portal's digest
-                last actually went out — previously invisible everywhere. The
-                soak wording keys off LIVE config (soakLive), not the last-run
-                snapshot, so it's correct the moment soak flips either way. */}
-            {!l.revoked ? (
-              digestInfo.soakLive && digestInfo.soakLive.soak ? (
-                <div style={{marginTop:5,fontSize:13,color:C.slate}}>
-                  Digests: soak mode — nightly copy goes to {digestInfo.soakLive.soakTo || "the soak inbox"}; delivery to this contractor (and this timer) starts when the soak ends
-                </div>
-              ) : (
-                <div style={{marginTop:5,fontSize:13,color:C.faint}}>
-                  Last digest: {digestInfo.byPortal[l.portalId] ? _gcAgo(digestInfo.byPortal[l.portalId]) : "never"}
-                </div>
-              )
-            ) : null}
+            {note ? <div style={{fontSize:12.5,fontWeight:700,color:C.slate,marginTop:2}}>{note}</div> : null}
+          </div>
+          {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); copy(urlOf(l.token)); toast.success("Link copied"); }} style={{...B.gbtn,flexShrink:0}}>Copy link</button> : null}
+          <span aria-hidden="true" style={{color:C.accent,fontSize:13,fontWeight:700,flexShrink:0,minWidth:40,textAlign:"right"}}>{isOpen ? "Close" : "Open"}</span>
+        </div>
+
+        {isOpen ? (
+          <div style={{padding:"0 12px 12px"}}>
+            {deleting[l.token] && deleting[l.token]!=="busy" ? <div style={{marginBottom:6,background:"#FBE9E9",border:"1px solid #E5B4B4",color:"#8A2A2A",borderRadius:8,padding:"5px 9px",fontSize:13}}>{deleting[l.token]}</div> : null}
+            {!l.revoked ? sec("Link", soak
+                ? "Test mode is on, so this portal's emails go only to " + (soakLive.soakTo || "the test inbox") + "."
+                : "Last daily email: " + (digestInfo.byPortal[l.portalId] ? _gcAgo(digestInfo.byPortal[l.portalId]) : "not sent yet") + ".",
+              <code style={{display:"block",background:C.surface,borderRadius:6,padding:"3px 7px",fontSize:12.5,color:C.dim,wordBreak:"break-all"}}>{urlOf(l.token)}</code>) : null}
 
             {!isEditing ? (
               <Fragment>
                 {/* v737: match this portal by Simpro customer, not just the GC name */}
-                {!l.revoked && l.audience !== "designer" ? <GCCustomerEditor link={l} customers={custList} busy={busy===l.token+"_cust"} onSave={(ids)=>saveCustomers(l, ids)}/> : null}
+                {!l.revoked && !isDesign ? (
+                  <GCCustomerEditor link={{ ...l, suggestedCustomerIds: (custSuggest && custSuggest[l.token]) || l.suggestedCustomerIds || [] }}
+                    customers={custList} busy={busy===l.token+"_cust"} onSave={(ids)=>saveCustomers(l, ids)}/>
+                ) : null}
                 {/* v757: who opened a design team's link (name + email they typed, once per phone) */}
-                {l.audience === "designer" && !l.revoked ? (
-                  <div style={{marginTop:8,paddingTop:8,borderTop:"1px solid #F0F2F5",fontSize:13}}>
-                    <div style={{fontWeight:600,color:"#1B1F24",marginBottom:3}}>Who opened it {(l.openers||[]).length ? "("+(l.openers||[]).length+")" : ""}</div>
-                    {(l.openers||[]).length ? (l.openers||[]).map((o,i)=>(
-                      <div key={i} style={{color:"#5E6670"}}>{o.name}{o.email?" · "+o.email:""} · {o.lastAt?_gcAgo(o.lastAt):""}{o.count>1?" · "+o.count+" days":""}</div>
-                    )) : <div style={{color:C.faint}}>No one yet. They type their name and email the first time they open it.</div>}
-                    {count ? <div style={{marginTop:6,color:"#5E6670"}}>Jobs: {linkJobs.slice(0,6).map(j=>(j.simproNo?"#"+j.simproNo+" ":"")+(j.name||"")).join(" · ")}{count>6?" · +"+(count-6)+" more":""}</div>
-                      : <div style={{marginTop:6,color:C.faint}}>No jobs linked yet. Tap Edit, then + Link a job.</div>}
-                  </div>
-                ) : null}
-                {/* P0-7: contacts + per-job super assignments, previously invisible */}
-                <div style={{marginTop:8,paddingTop:8,borderTop:"1px solid #F0F2F5",fontSize:13}}>
-                  <div style={{fontWeight:600,color:"#1B1F24",marginBottom:3}}>Contacts {l.contacts&&l.contacts.length?"("+l.contacts.length+")":""}</div>
-                  {(l.contacts||[]).length ? (l.contacts||[]).map((c,i)=>{
-                    const isDesignTeam = l.audience === "designer";
-                    const kid = kids.find(k=>k.viewContactId===c.id && !k.revoked);
-                    const kb = l.token+"_super_"+c.id;
-                    return (
-                      <div key={c.id||i} style={{color:"#5E6670",display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
-                        <span>{c.name}{c.role?" · "+c.role:""}{c.emailAddr?" · "+c.emailAddr:""}{c.phone?" · "+c.phone:""}{c.email===false?" · (no email)":""}</span>
-                        {!l.revoked && c.id && !isDesignTeam ? (kid
-                          ? <span style={{fontSize:12.5,fontWeight:700,color:"#2E477D",background:"#E9EEF8",borderRadius:99,padding:"1px 7px"}}>has own link</span>
-                          : <button disabled={busy===kb} onClick={()=>makeSuperLink(l,c)} style={{...B.gbtn,padding:"2px 9px",fontSize:13}}>{busy===kb?"…":"Their own link"}</button>) : null}
-                      </div>
-                    );
-                  }) : <div style={{color:C.faint}}>No contacts yet — click Edit to add.</div>}
-                  {kids.length ? (
-                    <div style={{marginTop:6,display:"flex",flexDirection:"column",gap:6}}>
-                      {kids.map(k=>(
-                        <div key={k.token} style={{background:"#F7F9FC",border:"1px solid #CDD9EC",borderRadius:8,padding:"7px 10px",opacity:k.revoked?0.6:1}}>
-                          <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
-                            <b style={{color:"#1B1F24"}}>{k.viewName} — own link</b>
-                            <span style={{fontSize:12.5,fontWeight:700,color:"#2E477D",background:"#E9EEF8",borderRadius:99,padding:"1px 7px"}}>SUPER LINK</span>
-                            {k.revoked
-                              ? <span style={{fontSize:12.5,fontWeight:700,color:"#8A2A2A",background:"#FBE9E9",borderRadius:99,padding:"1px 8px"}}>REVOKED</span>
-                              : <span style={{fontSize:13,color:C.faint}}>shows {(k.jobIdsView||[]).length} job{(k.jobIdsView||[]).length===1?"":"s"} · no email</span>}
-                            <span style={{marginLeft:"auto",display:"flex",gap:6,flexWrap:"wrap"}}>
-                              {!k.revoked ? <button onClick={()=>copy(urlOf(k.token))} style={B.gbtn}>Copy link</button> : null}
-                              <button disabled={busy===k.token} onClick={()=>revokeLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:k.revoked?"#CDE6D7":"#E5B4B4",color:k.revoked?"#2C5C40":"#8A2A2A"}}>{k.revoked?"Turn back on":"Revoke"}</button>
-                              <button disabled={busy===k.token} onClick={()=>deleteLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} disabled={deleting[k.token]==="busy"} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>{deleting[k.token]==="busy"?"Deleting…":deleting[k.token]?"Try again":"Delete"}</button>
-                            </span>
-                          </div>
-                          {!k.revoked ? <code style={{display:"block",marginTop:6,background:"#F4F6F8",borderRadius:6,padding:"3px 7px",fontSize:12.5,color:"#5E6670",wordBreak:"break-all"}}>{urlOf(k.token)}</code> : null}
-                          {!k.revoked ? <div style={{fontSize:13,color:"#5E6670",marginTop:4}}>Follows the assignments below — assign or unassign {k.viewName} on a job and this link updates by itself.</div> : null}
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-                  {/* v405: per-job supers are SET here, not just listed — what the office picks is what the portal shows */}
-                  {l.audience !== "designer" ? (<Fragment>
-                  <div style={{fontWeight:600,color:"#1B1F24",margin:"8px 0 4px"}}>Their super on each job <span style={{fontWeight:400,color:C.faint}}>— what you set here is what their portal shows</span></div>
-                  <GCOfficeSuperAssign link={l} jobs={linkJobs} allJobs={jobs} busy={busy===l.token+"_super"} onSave={(jobId, ids)=>saveSupers(l, jobId, ids)}/>
-                  </Fragment>) : null}
-                </div>
+                {isDesign && !l.revoked ? sec("Who opened it" + ((l.openers||[]).length ? " (" + (l.openers||[]).length + ")" : ""), "", (l.openers||[]).length
+                  ? (l.openers||[]).map((o,i)=>(<div key={i} style={{color:C.dim}}>{o.name}{o.email?" · "+o.email:""} · {o.lastAt?_gcAgo(o.lastAt):""}{o.count>1?" · "+o.count+" days":""}</div>))
+                  : <div style={{color:C.faint}}>No one yet. They type their name and email the first time they open it.</div>) : null}
 
-                {/* P0-3: send a real test digest before any contractor sees one */}
-                {!l.revoked ? (
-                  <div style={{marginTop:8,paddingTop:8,borderTop:"1px solid #F0F2F5",display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
-                    <input value={testTo[l.token]||""} onChange={e=>setTestTo(s=>({...s,[l.token]:e.target.value}))} placeholder="your email — send a test digest" style={{...B.field,width:200}}/>
-                    <button disabled={busy===l.token+"_test" || !(testTo[l.token]||"").trim()} onClick={()=>sendTest(l)} style={B.gbtn}>{busy===l.token+"_test"?"Sending…":"Send test digest"}</button>
-                    {testSent[l.token] ? <span style={{fontSize:13,color:"#2C5C40"}}>{testSent[l.token]}</span> : null}
-                    {/* v756: the one-time welcome email (also sent on its own when a contact's email is switched on) */}
-                    {l.kind !== "super" ? (
-                      <button disabled={busy===l.token+"_welcome"} onClick={()=>sendWelcome(l)} style={B.gbtn}>{busy===l.token+"_welcome"?"Sending…":"Send welcome email"}</button>
+                {sec(isDesign ? "People on the team" : "People", "Everyone with email on gets the weekday 6:30 AM update and instant alerts.",
+                  <Fragment>
+                    {people.length ? people.map((c,i)=>{
+                      const kid = kids.find(k=>k.viewContactId===c.id && !k.revoked);
+                      const kb = l.token+"_super_"+c.id;
+                      const mailOn = c.email !== false && /@/.test(String(c.emailAddr || ""));
+                      return (
+                        <div key={c.id||i} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"3px 0"}}>
+                          <span style={{color:C.text,flex:"1 1 220px",minWidth:0}}>
+                            <b>{c.name}</b>{c.role?" · "+c.role:""}{c.emailAddr?" · "+c.emailAddr:""}{c.phone?" · "+c.phone:""}
+                          </span>
+                          <span style={{fontSize:12.5,fontWeight:700,color:mailOn?C.accent:C.faint}}>{mailOn ? "Gets emails" : (c.emailAddr ? "Email off" : "No email address")}</span>
+                          {!l.revoked && c.id && !isDesign ? (kid
+                            ? <span style={{fontSize:12.5,fontWeight:700,color:"#2E477D",background:"#E9EEF8",borderRadius:99,padding:"1px 7px"}}>Has a personal link</span>
+                            : <button disabled={busy===kb} onClick={()=>makeSuperLink(l,c)} title="A link that shows only the jobs where this person is set as the super" style={{...B.gbtn,padding:"2px 9px",fontSize:13}}>{busy===kb?"…":"Make personal link"}</button>) : null}
+                        </div>
+                      );
+                    }) : <div style={{color:C.faint}}>No one yet. Tap Edit to add people.</div>}
+                    {kids.length ? (
+                      <div style={{marginTop:6,display:"flex",flexDirection:"column",gap:6}}>
+                        {kids.map(k=>(
+                          <div key={k.token} style={{background:"#F7F9FC",border:"1px solid #CDD9EC",borderRadius:8,padding:"7px 10px",opacity:k.revoked?0.6:1}}>
+                            <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                              <b style={{color:C.text}}>{k.viewName}'s personal link</b>
+                              <span style={{fontSize:13,color:C.faint}}>{k.revoked ? "Turned off" : "shows " + (k.jobIdsView||[]).length + " job" + ((k.jobIdsView||[]).length===1?"":"s") + ", sends no email"}</span>
+                              <span style={{marginLeft:"auto",display:"flex",gap:6,flexWrap:"wrap"}}>
+                                {!k.revoked ? <button onClick={()=>{ copy(urlOf(k.token)); toast.success("Link copied"); }} style={B.gbtn}>Copy link</button> : null}
+                                <button disabled={busy===k.token} onClick={()=>revokeLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:k.revoked?"#CDD9EC":"#E5B4B4",color:k.revoked?"#2E477D":"#8A2A2A"}}>{k.revoked?"Turn back on":"Turn off"}</button>
+                                <button disabled={busy===k.token||deleting[k.token]==="busy"} onClick={()=>deleteLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>{deleting[k.token]==="busy"?"Deleting…":deleting[k.token]?"Try again":"Delete"}</button>
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     ) : null}
-                  </div>
-                ) : null}
+                  </Fragment>)}
+
+                {/* v405: per-job supers are SET here; what the office picks is what the portal shows */}
+                {!isDesign ? sec("Jobs and their super", "A person set as the super on a job gets that job's emails. A person not set on any job gets emails for every job.",
+                  <GCOfficeSuperAssign link={l} jobs={linkJobs} allJobs={jobs} busy={busy===l.token+"_super"} onSave={(jobId, ids)=>saveSupers(l, jobId, ids)}/>)
+                : sec("Jobs", "", count
+                  ? <div style={{color:C.dim}}>{linkJobs.map(j=>(j.simproNo?"#"+j.simproNo+" ":"")+(j.name||"")).join(" · ")}</div>
+                  : <div style={{color:C.faint}}>No jobs linked yet. Tap Edit, then + Link a job.</div>)}
+
+                {/* P0-3: send a real test daily email before any contractor sees one */}
+                {!l.revoked ? sec("Emails", soak ? "Test mode is on: these go only to " + (soakLive.soakTo || "the test inbox") + "." : "",
+                  <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+                    <input value={testTo[l.token]||""} onChange={e=>setTestTo(s=>({...s,[l.token]:e.target.value}))} placeholder="Your email" style={{...B.field,width:200}}/>
+                    <button disabled={busy===l.token+"_test" || !(testTo[l.token]||"").trim()} onClick={()=>sendTest(l)} style={B.gbtn}>{busy===l.token+"_test"?"Sending…":"Send me a test daily email"}</button>
+                    {/* v756: the one-time welcome email (also sent on its own when a contact's email is switched on) */}
+                    <button disabled={busy===l.token+"_welcome"} onClick={()=>sendWelcome(l)} style={B.gbtn}>{busy===l.token+"_welcome"?"Sending…":"Send welcome email"}</button>
+                    {testSent[l.token] ? <div style={{flexBasis:"100%",fontSize:13,color:C.accent}}>{testSent[l.token]}</div> : null}
+                  </div>) : null}
+
+                <div style={{marginTop:12,paddingTop:10,borderTop:"1px solid "+C.surface,display:"flex",gap:6,flexWrap:"wrap"}}>
+                  {!l.revoked ? <button disabled={busy===l.token} onClick={()=>startEdit(l)} style={B.btn}>Edit name, people, jobs</button> : null}
+                  {!l.revoked ? <button disabled={busy===l.token} onClick={()=>call("gcPortalBackfill",{token:l.token},l.token)} title="Rebuilds what the portal shows. Only needed when a job is missing or shouldn't be there." style={B.gbtn}>{busy===l.token?"Refreshing…":"Refresh portal"}</button> : null}
+                  <span style={{marginLeft:"auto",display:"flex",gap:6,flexWrap:"wrap"}}>
+                    <button disabled={busy===l.token} onClick={()=>revokeLink(l)} style={{...B.gbtn,borderColor:l.revoked?"#CDD9EC":"#E5B4B4",color:l.revoked?"#2E477D":"#8A2A2A"}}>{l.revoked?"Turn back on":"Turn off"}</button>
+                    <button disabled={busy===l.token||deleting[l.token]==="busy"} onClick={()=>deleteLink(l)} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>{deleting[l.token]==="busy"?"Deleting…":"Delete"}</button>
+                  </span>
+                </div>
               </Fragment>
             ) : (
               <div style={{marginTop:10,paddingTop:10,borderTop:"1px solid #F0F2F5"}}>
                 <div style={{display:"flex",alignItems:"center",gap:8,margin:"0 0 8px"}}>
-                  <span style={{fontSize:13.5,color:"#1B1F24",fontWeight:600,whiteSpace:"nowrap"}}>Label:</span>
+                  <span style={{fontSize:13.5,color:"#1B1F24",fontWeight:600,whiteSpace:"nowrap"}}>Name:</span>
                   <input value={editDraft.label} onChange={e=>setEditDraft({...editDraft,label:e.target.value})} style={{...B.field,flex:1}}/>
                 </div>
 
@@ -67258,7 +67262,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
                 </div>
 
                 <div style={{display:"flex",alignItems:"center",gap:8,margin:"0 0 12px"}}>
-                  <span style={{fontSize:13.5,color:"#1B1F24",fontWeight:600}}>Accent:</span>
+                  <span style={{fontSize:13.5,color:"#1B1F24",fontWeight:600}}>Color:</span>
                   {GC_ACCENTS.map(c=>(
                     <button key={c} onClick={()=>setEditDraft({...editDraft,accentColor:c})} title={c} style={{width:22,height:22,borderRadius:"50%",background:c,border:editDraft.accentColor===c?"3px solid #1B1F24":"2px solid #CDD9EC",cursor:"pointer"}}/>
                   ))}
@@ -67277,11 +67281,150 @@ function GCPortalManager({ jobs, identity, onCount }) {
               </div>
             )}
           </div>
+        ) : null}
+      </div>
+    );
+  };
+
+  return (
+    <div style={{fontSize:14,color:C.text}}>
+      {err ? <div style={{background:"#FBE9E9",border:"1px solid #E5B4B4",color:"#8A2A2A",borderRadius:8,padding:"7px 11px",marginBottom:10,fontSize:13.5}}>{err}</div> : null}
+
+      {/* v781: where every portal email goes, in one line at the top */}
+      {soakLive ? (
+        <div style={{background:soak?C.slateBg:C.steelBg,border:"1px solid "+(soak?C.slateLine:C.steelLine),borderRadius:10,padding:"8px 12px",marginBottom:12,fontSize:13.5,color:C.slateInk,lineHeight:1.45}}>
+          {soak
+            ? <span><b>Test mode is on.</b> Every portal email goes only to {soakLive.soakTo || "the test inbox"}. No builder or designer gets anything yet.</span>
+            : <span><b>Emails are live.</b> Each person with email on gets the weekday 6:30 AM update and instant alerts.</span>}
+        </div>
+      ) : null}
+
+      {/* Digest-run health banner (review finding: a failing run was invisible). */}
+      {digestInfo.health && digestInfo.health.failed > 0 ? (
+        <div style={{background:"#FBE9E9",border:"1px solid #E5B4B4",color:"#8A2A2A",borderRadius:8,padding:"8px 11px",marginBottom:10,fontSize:13.5}}>
+          <b>The last daily email run had {digestInfo.health.failed} failed send{digestInfo.health.failed===1?"":"s"}</b> ({digestInfo.health.lastRunAt ? _gcAgo(digestInfo.health.lastRunAt) : ""}, {digestInfo.health.sent||0} delivered). Failed sends retry on their own for about 25 minutes. If this keeps showing, check the Resend dashboard and the gcPortalDailyDigest function logs.
+        </div>
+      ) : null}
+
+      {/* v744: the link just made, at the top where the tap happened. */}
+      {created ? (
+        <div style={{background:C.steelBg,border:"1px solid "+C.steelLine,borderRadius:10,padding:"10px 12px",marginBottom:12,fontSize:13.5,color:"#2E477D"}}>
+          <div style={{fontWeight:700,color:C.text,marginBottom:4}}>
+            {(created.label||"Portal") + (created.existing ? " already has a link. Here it is" : created.reused ? " was already made a moment ago" : created.design ? " design team link is ready. Add their people and link jobs below" : " link is ready")}
+            {created.jobCount != null ? " · " + created.jobCount + " job" + (created.jobCount!==1?"s":"") : created.pending ? " · jobs load in a minute" : ""}
+          </div>
+          {Array.isArray(created.customers) && created.customers.length ? (
+            <div style={{marginBottom:6}}>Matched by Simpro customer: <b>{created.customers.map(c => c.name || ("#"+c.id)).join(", ")}</b>. Every job for them shows on it.</div>
+          ) : null}
+          <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+            <button onClick={()=>{ copy(urlOf(created.token)); toast.success("Link copied"); }} style={B.gbtn}>Copy link</button>
+            {(() => { const l = (links||[]).find(x => x.token === created.token); return l ? <button onClick={()=>jumpTo(l)} style={B.gbtn}>Open it</button> : null; })()}
+            <button onClick={()=>setCreated(null)} aria-label="Close" style={{...B.gbtn,marginLeft:"auto"}}>Done</button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* v781: find + add in one row; the add boxes stay folded until asked for */}
+      <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",marginBottom:12}}>
+        <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Find a builder, design team or person" style={{...B.field,flex:"1 1 220px"}}/>
+        <button onClick={()=>setAddMode(m => m==="builder" ? null : "builder")} style={addMode==="builder" ? B.btn : B.gbtn}>+ Add builder</button>
+        <button onClick={()=>setAddMode(m => m==="design" ? null : "design")} style={addMode==="design" ? B.btn : B.gbtn}>+ Add design team</button>
+        <HelpDot section="gcportal"/>
+      </div>
+
+      {addMode === "builder" ? (
+        <div style={panel}>
+          <div style={{fontWeight:700,marginBottom:8,color:C.text}}>Add a builder</div>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+            <input value={gcName} onChange={e=>setGcName(e.target.value)} onKeyDown={e=>{ if (e.key==="Enter" && !typedHas) create(); }}
+              placeholder="Builder name, as it is on the job's GC field" style={{...B.field,flex:"1 1 240px",marginBottom:0}}/>
+            {typedHas
+              ? <button onClick={()=>jumpTo(typedHas)} style={B.btn}>Open {typedHas.label}</button>
+              : <button onClick={()=>create()} disabled={!gcName.trim()||!!busy} style={{...B.btn,opacity:(!gcName.trim()||busy)?0.5:1}}>{busy==="create:"+_gcKeyOf(gcName)?"Creating…":"Create link"}</button>}
+          </div>
+          {gcName.trim() ? (
+            <div style={{marginTop:7,fontSize:13.5,color:C.dim}}>
+              {typedHas ? <span><b>{typedHas.label}</b> already has a link, so there's nothing to create.</span>
+                : matched.length
+                ? <span><b>{matched.length}</b> job{matched.length!==1?"s":""} under this name: {matched.slice(0,4).map(j=>(j.simproNo?"#"+j.simproNo+" ":"")+(j.name||"")).join(" · ")}{matched.length>4?" · +"+(matched.length-4)+" more":""}</span>
+                : <span>No jobs under this name yet. Jobs show up on the portal as they're added.</span>}
+            </div>
+          ) : null}
+          <div style={{fontWeight:700,color:C.text,margin:"14px 0 3px"}}>Builders on your jobs with no link yet {discovery.length ? "(" + discovery.length + ")" : ""}</div>
+          {discovery.length ? (
+            <Fragment>
+              <div style={{fontSize:13,color:C.dim,marginBottom:8}}>From the GC field on your jobs, most jobs first. One tap makes the link. Builders that already have one aren't listed.</div>
+              <div style={{display:"flex",flexDirection:"column",gap:6,maxHeight:340,overflowY:"auto"}}>
+                {discovery.map(g => (
+                  <div key={g.key} style={{display:"flex",alignItems:"center",gap:10,background:C.card,border:"1px solid "+C.border,borderRadius:8,padding:"8px 11px"}}>
+                    <div style={{minWidth:0,flex:1}}>
+                      <div style={{fontWeight:700,fontSize:14,color:C.text,...ell}}>{g.name}</div>
+                      <div style={{fontSize:13,color:C.faint,...ell}}>{g.jobs.slice(0,4).join(" · ")}{g.jobs.length>4?" · +"+(g.jobs.length-4)+" more":""}</div>
+                    </div>
+                    <span style={{fontSize:12.5,fontWeight:700,color:"#2E477D",background:"#EAEEF6",borderRadius:99,padding:"2px 9px",flexShrink:0}}>{g.count} job{g.count===1?"":"s"}</span>
+                    <button disabled={!!busy} onClick={()=>create(g.name)} style={{...B.btn,padding:"6px 11px",fontSize:13,flexShrink:0,whiteSpace:"nowrap",opacity:busy?0.6:1}}>{busy==="create:"+g.key?"Creating…":"Create link"}</button>
+                  </div>
+                ))}
+              </div>
+            </Fragment>
+          ) : <div style={{fontSize:13,color:C.faint}}>{links===null ? "Loading…" : "Every builder on your jobs already has a link."}</div>}
+        </div>
+      ) : null}
+
+      {addMode === "design" ? (
+        <div style={panel}>
+          <div style={{fontWeight:700,marginBottom:3,color:C.text}}>Add a design team</div>
+          <div style={{fontSize:13,color:C.dim,marginBottom:8}}>Their portal shows our crew's questions for them, the plans we ask for, and simple status on the jobs you link. Add their people next.</div>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+            <input value={designName} onChange={e=>setDesignName(e.target.value)} onKeyDown={e=>{ if (e.key==="Enter" && !designHas) createDesign(); }}
+              placeholder="Design team name, e.g. CopperHAUS" style={{...B.field,flex:"1 1 240px",marginBottom:0}}/>
+            {designHas
+              ? <button onClick={()=>jumpTo(designHas)} style={B.btn}>Open {designHas.label}</button>
+              : <button onClick={createDesign} disabled={!designName.trim()||!!busy} style={{...B.btn,opacity:(!designName.trim()||busy)?0.5:1}}>{busy==="design:"+_gcKeyOf(designName)?"Adding…":"Add design team"}</button>}
+          </div>
+          {designHas ? <div style={{marginTop:7,fontSize:13.5,color:C.dim}}><b>{designHas.label}</b> already has a link, so there's nothing to add.</div> : null}
+        </div>
+      ) : null}
+
+      {/* v745: builders with more than one link → keep the oldest, delete the rest */}
+      {(() => {
+        const groups = _gcDuplicateLinks(links||[]);
+        if (!groups.length) return null;
+        return (
+          <div style={{background:C.steelBg,border:"1px solid "+C.steelLine,borderRadius:10,padding:"10px 12px",marginBottom:12,fontSize:13.5,color:"#2E477D"}}>
+            <div style={{fontWeight:700,color:C.text,marginBottom:6}}>{groups.length} builder{groups.length===1?" has":"s have"} more than one link</div>
+            {groups.map(g => {
+              const working = g.extras.some(x => deleting[x.token]==="busy");
+              return (
+                <div key={g.gcKey} style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"6px 0",borderTop:"1px solid "+C.steelLine}}>
+                  <div style={{flex:"1 1 220px",minWidth:0}}>
+                    <b style={{color:C.text}}>{g.keep.label}</b>: {g.extras.length+1} links. Keeping the one made {_gcShortDate(g.keep.createdAt)}.
+                  </div>
+                  <button disabled={working} onClick={()=>deleteExtras(g)} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>{working?"Deleting…":"Delete the other "+g.extras.length}</button>
+                </div>
+              );
+            })}
+          </div>
         );
-      })}
+      })()}
+
+      {links===null ? <div style={{color:C.faint}}>Loading…</div> : null}
+      {links && !companyAll.length ? <div style={{color:C.faint,fontSize:13.5}}>No links yet. Tap + Add builder or + Add design team.</div> : null}
+      {links && companyAll.length && q && !builders.length && !designs.length && !offLinks.length ? <div style={{color:C.faint,fontSize:13.5}}>Nothing matches "{search.trim()}".</div> : null}
+
+      {builders.length ? <Fragment><div style={groupHead}>BUILDERS ({builders.length})</div>{builders.map(renderLink)}</Fragment> : null}
+      {designs.length ? <Fragment><div style={groupHead}>DESIGN TEAMS ({designs.length})</div>{designs.map(renderLink)}</Fragment> : null}
+      {offLinks.length ? (
+        <Fragment>
+          <button onClick={()=>setShowOff(v => !v)} style={{...B.gbtn,marginTop:12,border:"none",padding:"6px 0",color:C.slateInk}}>{showOff ? "Hide" : "Show"} turned-off links ({offLinks.length})</button>
+          {showOff ? offLinks.map(renderLink) : null}
+        </Fragment>
+      ) : null}
+      {refreshing && links ? <div style={{fontSize:12.5,color:C.faint,marginTop:6}}>Checking for changes…</div> : null}
     </div>
   );
 }
+
 
 function SettingsPage({ COLOR_OPTIONS, onSave, onSaveUsers, users, colorOverrides, jobs, upcoming, onRestoreFromBackup, onRestoreFromFile, identity, onUpdateJob, divisionMismatches = [], onScanDivisions }) {
   const [colors, setColors] = useState({...colorOverrides});
@@ -70685,9 +70828,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-10 · App SW version: v780
+**Last manifest update:** 2026-12-10 · App SW version: v781
 ---
 
+- **Contractors tab: faster and simpler — one line per company, open one at a time, no second link for a company that has one** · 'in-flight 2026-12-10' · 'SW v781' · 'GCPortalManager' · '_gcMgrCache' · '_gcCoverOf' · 'gcPortalListLinks lite / customersOnly / jobLinkToken' · Koy, 2026-12-10: *"we really need to make the contractors tab in the CC easier to use. its very slow and hard to understand it all"* and *"if a compnay has a link already i do not want the option to create a second one. they all show in the top sitll"*. **Speed:** the list call asks for '{ lite: true }' (skips the whole-jobs read behind the Simpro customer picker; digest times read in one 'getAll'); the customer picker's data, the suggested customers and 'jobLinkToken' (which live job already sits on which active builder link, by name, Simpro customer or added by hand, same rule as 'jobBelongsToLink') load after in '{ customersOnly: true }'; the last answers stay in memory for the session so the tab shows at once on a return visit; the mirror heal runs once per session (was every visit, followed by a second full list load); saving supers or customers shows at once and refreshes behind it; each link's jobs are worked out once per change ('jobsByLink'), and only the open card draws its parts (the customer picker, people, jobs and supers, emails). 'gcPortalHealStaleMirrors' reads the portal metas in one batch (was one at a time, in a row). An older server answers the full list as before, so the app works before and after the functions deploy. **Layout:** a line at the top says where emails go (test mode and its inbox, or live); Find box + **+ Add builder** / **+ Add design team** (folded until tapped); groups **Builders**, **Design teams**, and **turned-off links** folded at the bottom. Each company is one line (name, jobs, people and how many get emails, personal links, a note when no one gets emails or a design team has no jobs) with Copy link; Open shows Link (address, last daily email), Simpro customers, Who opened it (design), People (Gets emails / Email off, Make personal link), Jobs and their super (with how super picks steer emails), Emails (test daily email, welcome email), then Edit name, people, jobs · Refresh portal · Turn off · Delete. **No second link:** a builder drops off "Builders on your jobs with no link yet" when its name has an active builder link or any of its jobs already shows on one; a typed name that already has a link shows **Open <name>** instead of Create (design teams the same by name). Words: Revoke → Turn off, Rebuild → Refresh portal, digest → daily email, soak → test mode, super link → personal link, Label → Name, Accent → Color. No green (email on and Turn back on are blue). Guide 'gcportal.html'. **Deploy:** hosting + 'Deploy-functions: gcPortalListLinks,gcPortalHealMirrors'. **Why it won't lose data:** read and layout only; every save is the same call with the same fields as before; test mode and each person's email and text settings are untouched.
 - **Crew stats: Fri / Sat hours next to Fri / Sat days** · 'in-flight 2026-12-10' · 'SW v780' · 'functions/yearReview.js' · 'friSatHours' · 'src/YearReview.js COLS' · Koy, 2026-12-10 (main chat, for the year-end deck's Friday slide): add the hours worked on Fridays and Saturdays per person, next to the Friday days count, so a slide can read "39 days, 700 hours". The nightly build adds 'friSatHours' to each person (every counted hour on a Friday or Saturday they worked, rounded; lunch, PTO, holidays and sick stay out, same as the day count) and Crew stats shows a **Fri / Sat hours** column right after **Fri / Sat days**. Not ranked, no badge, not on the crew's Year in Review deck. The column reads 0 until the next build (2:30 AM, or Refresh now). Connector v0.46.0 returns it in cc_crew_stats. Test 'scripts/year-review-test.js' (+2). Guide 'dashboard.html'. Deploy-functions: yearReviewNightly,yearReviewAll,myYearReview. **Why it won't lose data:** one added number on each person in the server-only 'yearReview/<year>' doc; nothing else read or written changes.
 - **Redline walk scheduled + the walk date, on the dashboard's job panel and the job card; one-tap Mark ready / Mark not ready / Clear request on a GC request** · 'in-flight 2026-12-10' · 'SW v779' · 'RedlineWalkBox' · 'UpModel.walkOf / walkPatch / walkClearPatch / readyPatch / clearRequestPatch' · Koy, 2026-12-09: *"also on the jobs tab of dashboard and probably the job card i fell like redline walk scheduled needs to be an option, and the date of the walk can be put in"*. One tick (**Redline walk scheduled**) and a **Walk date**, saved once as a new optional field 'redlineWalk {date YYYY-MM-DD, by, at}' on the job, or on an Upcoming board row (null = none). The same box sits in the dashboard's job panel (Jobs › Upcoming row fold, the rows under a crew, the job sheet) and in its own **Redline walk** card on the job card's Job Info (residential, not quotes; admins, foremen and jr. foremen can set it, everyone else reads it once set). The Upcoming list's **Coming up** column shows a blue **Redline walk M/D** pill (lighter once the date passes), and a **Redline walk** filter chip lists those rows. Setting or taking it off logs a dated "Changed" line in the GC notes log. Linking a board row to a job carries the walk over (never overwrites one already on the job). Not tied to the Change Orders board's redline walk cards (those stay as they are). **GC request: clear or change "not ready"** (Koy, 2026-12-09, on 1260 Colton: *"the only way to clear the 'not ready for us' was to move it off of 'on hold' or something. How do I clear the 'not ready' status, and how do I just make it easy to clear that status or change it?"*): before this the only control was Save new request (what, date and Ready / Not ready all over again); there was no way to clear a request, and the NOT READY flag dropped off the Upcoming list only because the job's phase started (Colton's finish moved to In Progress, so the row left the list; the request itself stayed on the job and still showed on the start calendar). Now, under the current request (same panel on the dashboard and the job card), **Mark ready** (when not ready), **Mark not ready** (asks what we push back on) and **Clear request** (sets 'gcRequest' to null), each a dated log line; the new-request form sits under them as "Or a new request". Test 'scripts/upcoming-model-test.js' (v779 checks). Guides 'dashboard.html', 'jobinfo.html'. **Why it won't lose data:** a new optional field inside 'data' (the loader spreads 'data', 'normalizeJob' keeps unknown fields) and on board rows (saved whole as before), written through the same job patch (version lock, Undo) and board save the panel already uses; it is never a rough / finish status or stage, so nothing about it goes to Simpro and no stage changes; no rule, loader or function changed.
 - **PO ETA shows only once the order is sent and shipped** · 'shipped 2026-12-10' · 'SW v778' · 'PoTrack.showsEta' · 'src/poTrack.js' · Koy, 2026-12-09: *"small tweak with the eta option. it should only show if the order was sent and it has to be brought in aka shipped"*. On a supplier PO card the date box reads **ETA** only when Order sent AND Shipped are ticked; otherwise it reads **Pick Up Date**, as before v762 (same 'pickupDate' field, nothing moved). The tag of an ordered, not-shipped card is just **Ordered Dec 8**: no ETA and never Late; Shipped cards keep **Shipped · ETA Dec 15** / orange **Late · ETA was Dec 15**. Same rule in the job's Orders list, Open Items and the dashboard's Waiting on deliveries (its right column reads "ETA Dec 15" for shipped, "Pick up Dec 15" otherwise). Gate 'po-track-test' (10). Guides materials, rough, finish, dashboard. **Why it won't lose data:** display only; no field, writer or rule change.

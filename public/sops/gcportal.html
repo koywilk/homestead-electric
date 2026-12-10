@@ -60,7 +60,7 @@
   </div>
 
   <div class="rules"><b>Link rules (same as every link):</b> one portal per GC company ·
-  send once, jobs flow onto it automatically · revoke kills it instantly · everything the
+  send once, jobs flow onto it automatically · Turn off kills it instantly · everything the
   GC submits waits on the job until its foreman or lead, or the office, Applies it.</div>
 
   <h2 class="sec">Creating one</h2>
@@ -68,21 +68,25 @@
   <div class="step">
     <div class="num">1</div>
     <div class="body">
-      <h3>Tap Create portal next to the builder</h3>
-      <p>"On your jobs · no portal yet" lists every builder on your jobs. Tap
-      <b>Create portal</b> on the row and the link is made in one step. Builder not in
-      that list? Type the name under "Or type a builder's name" (as it is on the job's GC
-      field) and tap Create portal. If every job for that builder is billed to the same
+      <h3>Tap + Add builder, then Create link next to the builder</h3>
+      <p>The Contractors tab lists every link, one line per company: <b>Builders</b>,
+      then <b>Design teams</b>, with turned-off links folded at the bottom. Use the Find box
+      to jump to a company or a person. Tap <b>+ Add builder</b>: "Builders on your jobs with
+      no link yet" lists the builders from your jobs' GC field, and <b>Create link</b> on the
+      row makes it in one step. Builder not in that list? Type the name (as it is on the
+      job's GC field) and tap Create link. If every job for that builder is billed to the same
       Simpro customer, the link follows that customer, so all their jobs land on it.
-      Each builder gets one link: if they already have one, Create shows that link
-      instead of making a second.</p>
+      Each builder gets one link: a builder that already has one (under any spelling, or
+      through its Simpro customer) isn't listed, and typing its name shows <b>Open</b> it
+      instead of Create.</p>
     </div>
   </div>
   <div class="step">
     <div class="num">2</div>
     <div class="body">
       <h3>Copy the link and send it to their office</h3>
-      <p>The new link shows at the top with <b>Copy link</b>. It's a company-level link:
+      <p>The new link shows at the top with <b>Copy link</b>, and every company's line has
+      Copy link too. It's a company-level link:
       send it to whoever runs their jobs, once. New jobs with this builder show up on the
       portal without anyone doing anything.</p>
     </div>
@@ -90,10 +94,12 @@
   <div class="step">
     <div class="num">3</div>
     <div class="body">
-      <h3>Contacts, color, logo, hidden jobs: Edit on the card</h3>
-      <p>Tap <b>Edit</b> on the link's card to add contacts (or "+ Pull contacts from
-      Simpro"), pick a color, add their logo, hide a job, or add a job filed under a
-      different spelling. Under Simpro customers you can pick which customers' jobs show.</p>
+      <h3>People, color, logo, hidden jobs: Open, then Edit</h3>
+      <p>Tap a company's line to open it. You'll see the link, its Simpro customers, its
+      People (and who gets emails), its Jobs and their super, and the Emails buttons. Tap
+      <b>Edit name, people, jobs</b> to add people (or "+ Pull contacts from Simpro"), pick a
+      color, add their logo, hide a job, or add a job filed under a different spelling.
+      Under Simpro customers you can pick which customers' jobs show.</p>
     </div>
   </div>
 
@@ -188,8 +194,9 @@
   <div class="step">
     <div class="num">·</div>
     <div class="body">
-      <h3>Revoke or delete</h3>
-      <p><b>Revoke</b> turns the link off right away; <b>Turn back on</b> brings it back.
+      <h3>Turn off or delete</h3>
+      <p><b>Turn off</b> (at the bottom of an open company) stops the link right away; it
+      moves to the turned-off links at the bottom of the tab, and <b>Turn back on</b> brings it back.
       <b>Delete</b> removes it for good and can't be undone: the button reads Deleting…
       and the card drops off the list when it's done. Requests the builder already sent
       stay on the jobs either way. A builder with more than one link shows at the top
@@ -361,10 +368,11 @@
     <div class="num">·</div>
     <div class="body">
       <h3>You set their super per job — the office is the source of truth</h3>
-      <p>On each link card, under Contacts, every job on that portal lists its super.
-      Hit <b>Assign</b> (or <b>Change</b>), tap the contacts who run that job — two or
-      more is fine — and <b>Save</b>. Their portal updates the moment it lands, and
-      that's who gets that job's emails. A GC can also set it from their side; whatever
+      <p>Open the builder: under <b>Jobs and their super</b>, every job on that portal lists its super.
+      Hit <b>Assign</b> (or <b>Change</b>), tap the people who run that job — two or
+      more is fine — and <b>Save</b>. Their portal updates the moment it lands. Emails follow
+      it: a person set as the super on a job gets that job's emails, and a person not set on
+      any job gets emails for every job (as long as their email is on). A GC can also set it from their side; whatever
       you set last is what shows. A grey-blue "old entry" chip is a leftover from before
       contacts had ids — untick it and pick the right person.</p>
     </div>
@@ -375,31 +383,31 @@
     <p>The portal shows what the job's Plans &amp; Links tab holds: the plans folder
     link and any uploaded plan PDFs. If the tab is empty, the portal is empty. Add the
     link or upload the PDF there and the portal picks it up on save. Portals also
-    refresh themselves to the current layout whenever you open the Contractors tab, so
-    <b>Rebuild</b> is only for membership fixes (a job that should or shouldn't be on
+    refresh themselves to the current layout on their own, so
+    <b>Refresh portal</b> is only for membership fixes (a job that should or shouldn't be on
     the link).</p>
   </div>
 
   <div class="step">
     <div class="num">·</div>
     <div class="body">
-      <h3>A link for each super — "Their own link"</h3>
-      <p>Next to any contact on the link card, hit <b>Their own link</b>. That makes a
+      <h3>A personal link for each super</h3>
+      <p>Next to any person on an open builder, tap <b>Make personal link</b>. That makes a
       second URL that shows <b>only the jobs that person is assigned to</b> (the
-      per-job supers you set on the same card) — assign or unassign them and their
-      link follows on its own. Super links get no email; the company link keeps
+      supers you set under Jobs and their super) — assign or unassign them and their
+      link follows on its own. Personal links send no email; the company link keeps
       handling that, so nobody is emailed twice. The URL is copied when you create it —
-      text it to them. Revoking the company link revokes every super link under it;
-      revoking a super link touches only that person.</p>
+      text it to them. Turning off the company link turns off every personal link under it;
+      turning off a personal link touches only that person.</p>
     </div>
   </div>
 
   <div class="step">
     <div class="num">·</div>
     <div class="body">
-      <h3>Revoke is the kill switch — Reactivate is the way back</h3>
-      <p>Revoking a portal link kills it immediately — the old URL shows nothing. When
-      they're back in good standing, hit Reactivate: the same link comes back live with
+      <h3>Turn off is the kill switch — Turn back on is the way back</h3>
+      <p>Turning off a portal link kills it immediately — the old URL shows nothing. When
+      they're back in good standing, open it under the turned-off links and tap Turn back on: the same link comes back live with
       their jobs on it. No need to create and re-send a fresh one.</p>
     </div>
   </div>
