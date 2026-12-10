@@ -1,5 +1,21 @@
 [
  {
+  "v": 778,
+  "heads": [
+   {
+    "h": "CHANGED",
+    "first": "**ETA only on shipped orders.** On a supplier PO card the date box says ETA only after Order sent and Shipped are ticked. Before that it says Pick Up Date again, and the card just reads \"Ordered Dec 8"
+   }
+  ],
+  "items": [
+   {
+    "h": "CHANGED",
+    "t": "ETA only on shipped orders",
+    "d": "On a supplier PO card the date box says ETA only after Order sent and Shipped are ticked. Before that it says Pick Up Date again, and the card just reads \"Ordered Dec 8\"."
+   }
+  ]
+ },
+ {
   "v": 777,
   "heads": [
    {
@@ -568,36 +584,6 @@
     "h": "CHANGED",
     "t": "Live plans on the contractor portal's home page",
     "d": "Builders see every live plan for their jobs in one list at the top of their portal."
-   }
-  ]
- },
- {
-  "v": 744,
-  "heads": [
-   {
-    "h": "FIXED",
-    "first": "**Making a contractor portal works again.** Creating a portal could take a long time and then show \"internal\". It now takes a few seconds."
-   },
-   {
-    "h": "CHANGED",
-    "first": "**Contractor portals take one tap to make.** On the Contractors screen, tap Create portal next to a builder and the link is ready to copy. Contacts, color and logo are set after with Edit."
-   }
-  ],
-  "items": [
-   {
-    "h": "FIXED",
-    "t": "Making a contractor portal works again",
-    "d": "Creating a portal could take a long time and then show \"internal\". It now takes a few seconds."
-   },
-   {
-    "h": "CHANGED",
-    "t": "Contractor portals take one tap to make",
-    "d": "On the Contractors screen, tap Create portal next to a builder and the link is ready to copy. Contacts, color and logo are set after with Edit."
-   },
-   {
-    "h": "CHANGED",
-    "t": "Contractor portal links can be deleted",
-    "d": "Each link has Revoke (turn it off, can turn back on) and Delete (gone for good)."
    }
   ]
  }

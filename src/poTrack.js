@@ -9,7 +9,7 @@
 //
 // No second place to track the same thing: the card already has
 //   o.date        — Date Ordered (the send fills it; Simpro's DateIssued for pulled POs)
-//   o.pickupDate  — now labeled ETA on supplier cards (Simpro's DueDate and the CED
+//   o.pickupDate  — labeled ETA on a supplier card once it's sent and shipped (v778; Pick Up Date before that) (Simpro's DueDate and the CED
 //                   pickup date already land here)
 //   o.ordered     — the Order sent tick
 // New on the card:
@@ -59,17 +59,21 @@ function trackStatus(o, today) {
   if (!o || o.source === "Shop") return null;
   if (o.pickedUp || o.deliveredToShop) return null;
   if (!o.ordered && !o.shipped) return null;
+  if (!showsEta(o)) {
+    const on = shortDate(o.date, today) || shortDate(o.orderedAt, today);
+    return { stage: "ordered", late: false, variant: "inprogress", label: `Ordered${on ? ` ${on}` : ""}` };
+  }
   const eta = shortDate(o.pickupDate, today);
   const late = !!eta && isLate(o.pickupDate, today);
   const etaBit = eta ? (late ? `Late · ETA was ${eta}` : `ETA ${eta}`) : "";
-  if (o.shipped) {
-    return { stage: "shipped", late, variant: late ? "needs" : "inprogress",
-      label: late ? etaBit : `Shipped${etaBit ? ` · ${etaBit}` : ""}` };
-  }
-  const on = shortDate(o.date, today) || shortDate(o.orderedAt, today);
-  return { stage: "ordered", late, variant: late ? "needs" : "inprogress",
-    label: late ? etaBit : `Ordered${on ? ` ${on}` : ""}${etaBit ? ` · ${etaBit}` : ""}` };
+  return { stage: "shipped", late, variant: late ? "needs" : "inprogress",
+    label: late ? etaBit : `Shipped${etaBit ? ` · ${etaBit}` : ""}` };
 }
+
+// v778 (Koy 2026-12-09: "it should only show if the order was sent and it has to be brought in aka shipped"):
+// the ETA shows only on a supplier card whose order was sent AND that ships in. Before that the same date box
+// (pickupDate) reads Pick Up Date, as it did before v762, and the tag gives no ETA and is never Late.
+const showsEta = (o) => !!(o && o.source !== "Shop" && o.ordered && o.shipped);
 
 // Tracking number → { carrier, url } for UPS / FedEx / USPS, or a pasted https link;
 // null for anything else (the number still shows as plain text).
@@ -87,4 +91,4 @@ function trackingLink(raw) {
 // Clean what someone typed into the Tracking # box (one line, 80 characters).
 const cleanTracking = (raw) => String(raw == null ? "" : raw).replace(/\s+/g, " ").trim().slice(0, 80);
 
-module.exports = { parseDate, shortDate, isLate, trackStatus, trackingLink, cleanTracking };
+module.exports = { parseDate, shortDate, isLate, showsEta, trackStatus, trackingLink, cleanTracking };

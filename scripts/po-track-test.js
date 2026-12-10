@@ -36,9 +36,12 @@ check("nothing to track: shop, done, not ordered", () => {
   assert.strictEqual(T.trackStatus({ source: "CED", needsOrder: true }, today), null);
 });
 
-check("ordered with a date and an ETA", () => {
+check("ordered, not shipped: no ETA and never late (v778)", () => {
   const s = T.trackStatus({ source: "CED", ordered: true, date: "12/8/2026", pickupDate: "12/15/2026" }, today);
-  assert.strictEqual(s.label, "Ordered Dec 8 · ETA Dec 15");
+  assert.strictEqual(s.label, "Ordered Dec 8");
+  const old = T.trackStatus({ source: "CED", ordered: true, date: "12/1/2026", pickupDate: "12/5/2026" }, today);
+  assert.strictEqual(old.label, "Ordered Dec 1");
+  assert.strictEqual(old.late, false);
   assert.strictEqual(s.variant, "inprogress");
   assert.strictEqual(s.stage, "ordered");
 });
@@ -48,8 +51,15 @@ check("ordered falls back to the tick's date, then to no date", () => {
   assert.strictEqual(T.trackStatus({ source: "CED", ordered: true }, today).label, "Ordered");
 });
 
+check("ETA shows only when sent and shipped (v778)", () => {
+  assert.strictEqual(T.showsEta({ source: "CED", ordered: true, shipped: true }), true);
+  assert.strictEqual(T.showsEta({ source: "CED", ordered: true }), false);
+  assert.strictEqual(T.showsEta({ source: "CED", shipped: true }), false);
+  assert.strictEqual(T.showsEta({ source: "Shop", ordered: true, shipped: true }), false);
+});
+
 check("shipped", () => {
-  assert.strictEqual(T.trackStatus({ source: "Other", shipped: true, pickupDate: "12/15/2026" }, today).label, "Shipped · ETA Dec 15");
+  assert.strictEqual(T.trackStatus({ source: "Other", ordered: true, shipped: true, pickupDate: "12/15/2026" }, today).label, "Shipped · ETA Dec 15");
   assert.strictEqual(T.trackStatus({ source: "Amazon", ordered: true, shipped: true }, today).label, "Shipped");
 });
 
@@ -58,7 +68,7 @@ check("late turns orange and says so", () => {
   assert.strictEqual(s.label, "Late · ETA was Dec 5");
   assert.strictEqual(s.variant, "needs");
   assert.strictEqual(s.late, true);
-  assert.strictEqual(T.trackStatus({ source: "CED", ordered: true, pickupDate: "12/5/2026" }, today).label, "Late · ETA was Dec 5");
+  assert.strictEqual(T.trackStatus({ source: "CED", ordered: true, pickupDate: "12/5/2026" }, today).label, "Ordered");
 });
 
 check("carrier links", () => {
