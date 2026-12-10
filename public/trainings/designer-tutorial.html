@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Homestead Electric · training: Designer live link and design portal tutorial. SW v782, 2026-12-10.
+  Homestead Electric · training: design team portal and live plan. SW v782, 2026-12-10; v784 redone to match the builder training (Koy 2026-12-10: "redo the designer one to look like the builder one"): Part 1 the design portal, Part 2 the live plan link.
   Koy: "can we do that for all the links?" (after "can we make the tutorial a different url"). Copied from the claude.ai
   page 29BHY9Jie3iWPfFrmHAq3H so anyone with this address opens it with no sign-in. Files in designer-tutorial/. Listed on the Trainings tab.
 -->
@@ -8,7 +8,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Your designer live plan link</title>
+<title>Homestead design team training</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700;9..40,800&display=swap" rel="stylesheet">
 <style>
@@ -63,7 +63,14 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
 .sync b{color:#fff}
 .syncbox{background:var(--soft);border:2px solid var(--blue);border-radius:16px;padding:14px 18px;margin:0 0 20px;font-size:16px}
 .syncbox b{color:var(--blue)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:10px 0 12px}
+.two h3{font-size:16px;margin:0 0 6px}
+.two p{margin:0;font-size:15px}
+.two div{background:var(--soft);border-radius:12px;padding:12px 14px}
+.part{margin:34px 0 14px;font-size:13px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--blue)}
+.tip a{color:var(--blue)}
 @media(max-width:760px){.hero .in,section{grid-template-columns:minmax(0,1fr)}.phone{max-width:270px}}
+@media(max-width:480px){.two{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -71,48 +78,166 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
   <div class="in">
     <div>
       <div class="lock"><img class="hs" src="designer-tutorial/hs.png" alt="Homestead Electric"><span>&times;</span><img class="ch" src="designer-tutorial/ch-mark.png" alt="CopperHAUS"></div>
-      <h1>Your design notes, right on our plan</h1>
-      <p>Your designer live link opens the plan our crew builds from. Anything you draw shows up for us right away, on its own layer with your name.</p>
-      <p class="sync"><b>Everything you do here and on your design portal reaches us by itself.</b> No need to email or text it too.</p>
+      <h1>Working with Homestead Electric: your design portal and live plan</h1>
+      <p>Everything your team needs to follow your projects with us, send us plans, answer what we ask and mark up our plan.</p>
+      <p class="sync"><b>Everything you do on your portal and live plan reaches us by itself.</b> No need to email or text it too.</p>
       <ul>
-        <li>Type your name and email once</li>
-        <li>Mark it as a Change or Just a note</li>
-        <li>Draw, type notes, measure, in any color</li>
-        <li>Answer the crew's questions: heights, placement, fixtures</li>
-        <li>See what changed since you last looked</li>
-        <li>Tap pins for spec sheets, read the symbol legend</li>
-        <li>Download the plan as a PDF</li>
-        <li>On your design portal, open a project to see everything on it: where it stands, punch, return trips and our replies</li>
+        <li>Send us plans from the top of your portal, any size</li>
+        <li>Answer our questions and send what we ask for</li>
+        <li>Open a project: where it stands, punch, return trips and our replies</li>
+        <li>A short email from us each weekday morning</li>
+        <li>Mark up our live plan on your own layer</li>
       </ul>
     </div>
-    <div class="phone"><img src="designer-tutorial/img/live.jpg" alt="The live plan link open on a phone"></div>
+    <div class="phone"><img src="designer-tutorial/img/dp-gate.jpg" alt="Your design portal on a phone, the first time you open it"></div>
   </div>
 </header>
 <main class="wrap">
-  <div class="syncbox"><b>Do it once and you're done.</b> Your answers, the plans you send, your messages and your marks on the plan all land on the project for our crew right away. You don't need to email, text or call to tell us you did it.</div>
-  <ul class="links">
-    <li><a href="#open"><b>1</b> Open your link</a></li>
-    <li><a href="#live"><b>2</b> The live plan</a></li>
-    <li><a href="#questions"><b>3</b> Questions for you</a></li>
-    <li><a href="#layer"><b>4</b> Your layer</a></li>
-    <li><a href="#tag"><b>5</b> Change or note</a></li>
-    <li><a href="#tools"><b>6</b> Tools and color</a></li>
-    <li><a href="#note"><b>7</b> Add a note</a></li>
-    <li><a href="#changes"><b>8</b> What changed</a></li>
-    <li><a href="#pins"><b>9</b> Pins and legend</a></li>
-    <li><a href="#download"><b>10</b> Download</a></li>
-    <li><a href="#plans"><b>11</b> New plans</a></li>
-    <li><a href="#planfiles"><b>12</b> Open a project</a></li>
-    <li><a href="#team"><b>13</b> Your team</a></li>
-    <li><a href="#done"><b>14</b> Done</a></li>
-  </ul>
+  <div class="syncbox"><b>Do it here once and you're done.</b> Your answers, the plans you send, your messages, items you add and your marks on the live plan all land on the project for our crew and office right away. You don't need to email, text or call to tell us you did it.</div>
+  <ul class="links"><li><a href="#portal"><b>1</b> Your link</a></li><li><a href="#front"><b>2</b> Front page</a></li><li><a href="#files"><b>3</b> Send us plans</a></li><li><a href="#needs"><b>4</b> Needs you</a></li><li><a href="#project"><b>5</b> Open a project</a></li><li><a href="#planfiles"><b>6</b> Plans and files</a></li><li><a href="#messages"><b>7</b> Messages</a></li><li><a href="#emails"><b>8</b> Emails</a></li><li><a href="#shared"><b>9</b> Shared with the builder</a></li><li><a href="#team"><b>10</b> Your team</a></li><li><a href="#liveopen"><b>11</b> Live plan link</a></li><li><a href="#live"><b>12</b> The live plan</a></li><li><a href="#questions"><b>13</b> Questions on the plan</a></li><li><a href="#layer"><b>14</b> Your layer</a></li><li><a href="#tag"><b>15</b> Change or note</a></li><li><a href="#tools"><b>16</b> Tools and color</a></li><li><a href="#note"><b>17</b> Add a note</a></li><li><a href="#changes"><b>18</b> What changed</a></li><li><a href="#pins"><b>19</b> Pins and legend</a></li><li><a href="#download"><b>20</b> Download</a></li><li><a href="#done"><b>21</b> Done</a></li></ul>
 
-  <section id="open">
+  <div class="part">Part 1 · Your design portal</div>
+
+  <section id="portal">
     <div>
-      <h2><span class="n">1</span>Open your link</h2>
+      <h2><span class="n">1</span>Open your portal link</h2>
+      <p class="why">You get one link for your design team. It shows every project we're doing with you and updates on its own as our crew works.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span>Tap the link we sent you.</span></li>
+        <li><span class="b">2</span><span>Type your <b>name</b> and <b>email</b> once on each phone or computer, then tap <b>Open my portal</b>. That's how our crew knows who they're talking to.</span></li>
+        <li><span class="b">3</span><span>Next time it opens straight to your projects. Tap <b>Not you?</b> if someone else on your team is using it.</span></li>
+      </ol>
+      <div class="two"><div><h3>iPhone</h3><p>It has to be <b>Safari</b>. Open the link in Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>.</p></div><div><h3>Android</h3><p>Open it in <b>Chrome</b>. Tap <b>Install</b>, or the <b>⋮</b> menu, then <b>Add to Home screen</b>.</p></div></div>
+      <p class="tip">Tap <b>How it works</b> at the top any time for a short guide.</p>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="designer-tutorial/img/dp-gate.jpg" alt="Type your name and email once, then Open my portal" loading="lazy"></button></div>
+  </section>
+
+  <section id="front" class="solo">
+    <div>
+      <h2><span class="n">2</span>The front page</h2>
+      <p class="why">Everything that needs you is near the top.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span><b>Send us plans</b>: the big box at the top. More on it in the next step.</span></li>
+        <li><span class="b">2</span><span>The three boxes: your <b>Projects</b>, how many <b>Need you</b>, and what's <b>New since last visit</b>.</span></li>
+        <li><span class="b">3</span><span><b>New since your last visit</b>: projects with updates, our replies and anything we asked for. Tap one to open that project.</span></li>
+        <li><span class="b">4</span><span><b>Needs you</b>: our questions for you and the plans or files we asked for, each with its own box right there.</span></li>
+        <li><span class="b">5</span><span><b>Your projects</b>: each one with where it stands, like "Rough in progress", and its live plan. Tap <b>Open</b> to see everything.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="files" class="solo">
+    <div>
+      <h2><span class="n">3</span>Send us plans</h2>
+      <p class="why">The big <b>Send us plans</b> box sits at the top of your portal. Use it for every new plan or revision: lighting plans, elevations, fixture schedules, specs, photos.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span>Under <b>1. Which project?</b>, pick the project.</span></li>
+        <li><span class="b">2</span><span>On a computer, drag your files into the dashed box. On a phone, tap <b>Choose files</b>.</span></li>
+        <li><span class="b">3</span><span>Add a note if you like, then tap <b>Send</b>.</span></li>
+        <li><span class="b">4</span><span>A bar shows it sending. Keep the page open until it says <b>Sent</b>.</span></li>
+      </ol>
+      <p class="tip">Big plan sets are fine: up to <b>20 GB a file</b>, 10 at a time. If your connection drops, it waits and carries on by itself. Inside a project, <b>Send us files</b> does the same for that project.</p>
+      <p class="foot">Your files go straight to our team for that project. When the builder is on the project too, they see your files on their portal, so you only send a file once. The live plan link is for looking and marking up; it doesn't take uploads.</p>
+    </div>
+  </section>
+
+  <section id="needs" class="solo">
+    <div>
+      <h2><span class="n">4</span>Needs you</h2>
+      <p class="why">When our crew needs something from you, it shows under <b>Needs you</b> on the front page.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span><b>A question</b>, like an outlet height or where the sconces go: type your answer in the box under it and tap <b>Send answer</b>. Add a photo or file if it helps.</span></li>
+        <li><span class="b">2</span><span><b>We asked for</b> a plan or file: tap <b>Upload it</b> right under it and pick the file. That answers it.</span></li>
+        <li><span class="b">3</span><span>Someone else on your team should answer? Tap <b>Copy link</b> on the question and send it to them. Their answers come straight to us too.</span></li>
+      </ol>
+      <p class="tip"><b>That's all.</b> Your answer lands on the project for our crew right away. No need to email or text it too.</p>
+    </div>
+  </section>
+
+  <section id="project" class="solo">
+    <div>
+      <h2><span class="n">5</span>Open a project</h2>
+      <p class="why">Tap a project and it opens everything we have on it, the same view the builder gets. Each part opens and closes with a tap.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span><b>Where it stands</b>: rough and finish progress bars, inspections passed, and the dates we're planning. Our foreman's name and phone are at the top.</span></li>
+        <li><span class="b">2</span><span><b>Needs your input</b>: what we asked you for, with an upload box, and your questions.</span></li>
+        <li><span class="b">3</span><span><b>Punch</b>, <b>Return trips</b>, our <b>QC walk</b> and <b>Change orders</b> show where the work stands. The builder sets the dates; you can see them.</span></li>
+        <li><span class="b">4</span><span><b>Send us files</b>: send plans for this project from inside it.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="planfiles" class="solo">
+    <div>
+      <h2><span class="n">6</span>Plans and files</h2>
+      <p class="why">Inside a project, <b>Plans and files</b> lists everything for it in one place.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span><b>Our live plan</b> sits at the top, with the date we last updated it. Tap <b>Open live plan</b> and it opens right in the portal.</span></li>
+        <li><span class="b">2</span><span>Our plans show the date we added each one, like <b>Added Dec 9, 2026</b>, so you can tell whether yours are newer.</span></li>
+        <li><span class="b">3</span><span>Every file sent on the project is listed too, yours included.</span></li>
+        <li><span class="b">4</span><span>Tap any file to open it full screen. Pinch to zoom, <b>Download</b> to keep a copy, <b>×</b> to go back.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="messages" class="solo">
+    <div>
+      <h2><span class="n">7</span>Messages</h2>
+      <p class="why">Two buttons stay at the bottom of every project.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span><b>Message the crew</b>: anything about this project. It goes straight to our office and the crew lead.</span></li>
+        <li><span class="b">2</span><span><b>+ Add an item</b>: something you need us to come back for or fix.</span></li>
+        <li><span class="b">3</span><span><b>Your messages</b> lists what you sent, with our reply under each one. Our replies also show under <b>New since your last visit</b>.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="emails" class="solo">
+    <div>
+      <h2><span class="n">8</span>Our emails</h2>
+      <p class="why">You don't have to check the portal every day. We email you.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span><b>Welcome email</b>: when we add you, a short email with your link and three steps to get set up.</span></li>
+        <li><span class="b">2</span><span><b>Weekday email</b>: early each weekday morning, your projects with us, where each one stands, and how many things need you. Tap the button in it to open your portal.</span></li>
+      </ol>
+      <p class="tip">See what they look like: <a href="design-emails.html"><b>our design team emails</b></a>.</p>
+    </div>
+  </section>
+
+  <section id="shared" class="solo">
+    <div>
+      <h2><span class="n">9</span>Projects you share with the builder</h2>
+      <p class="why">When the builder works with us on the same project, the project card says <b>Shared with</b> and their name.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span>Open the project. The top shows our logo, the builder's and yours.</span></li>
+        <li><span class="b">2</span><span>Under <b>Plans and files</b>, each file is labeled <b>Builder</b>, <b>Designer</b> or <b>Homestead</b>, so you know who sent it.</span></li>
+        <li><span class="b">3</span><span>Anything you send on that project, the builder and our team both see. Send it once.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="team" class="solo">
+    <div>
+      <h2><span class="n">10</span>Your team</h2>
+      <p class="why">At the bottom of the front page. It lists everyone on your side who gets our emails.</p>
+      <ol class="steps">
+        <li><span class="b">1</span><span>Tap <b>+ Add a person</b>, type their name and email (role and cell if you like) and your own name, then tap <b>Add to team</b>.</span></li>
+        <li><span class="b">2</span><span>They get our emails and alerts right away. We see who you added.</span></li>
+        <li><span class="b">3</span><span>You can take off anyone you added with <b>Remove</b>. For anyone else, call us.</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <div class="part">Part 2 · Your live plan link</div>
+  <p class="why" style="margin:-6px 0 16px">Each project's live plan opens the plan our crew builds from. Anything you draw shows up for us right away, on its own layer with your name.</p>
+
+  <section id="liveopen">
+    <div>
+      <h2><span class="n">11</span>Open your live plan link</h2>
       <p class="why">Do this once on each phone, iPad or computer.</p>
       <ol class="steps">
-        <li><span class="b">1</span><span>Tap the link we sent you, or <b>Open live plan</b> on your design portal.</span></li>
+        <li><span class="b">1</span><span>Tap the link we sent you, or <b>Live plan</b> on a project in your design portal.</span></li>
         <li><span class="b">2</span><span>Type your <b>name</b> and <b>email</b>, then tap <b>Open plan</b>.</span></li>
         <li><span class="b">3</span><span>Next time it opens straight to the plan. Tap <b>Not you?</b> if someone else on your team is using it.</span></li>
       </ol>
@@ -123,7 +248,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
 
   <section id="live">
     <div>
-      <h2><span class="n">2</span>This is our live plan</h2>
+      <h2><span class="n">12</span>This is our live plan</h2>
       <p class="why">You see the same plan our crew wires from: every light, switch, outlet, tape light and note we've drawn from your design.</p>
       <ol class="steps">
         <li><span class="b">1</span><span>It's <b>live</b>. When we change the plan, your screen updates by itself.</span></li>
@@ -137,7 +262,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
 
   <section id="questions" class="solo">
     <div>
-      <h2><span class="n">3</span>Questions for you</h2>
+      <h2><span class="n">13</span>Questions for you</h2>
       <p class="why">When our crew needs a design answer, like an outlet height or where the sconces go, we share the question to your link.</p>
       <ol class="steps">
         <li><span class="b">1</span><span>A <b>Questions for you</b> button shows at the top right, with a count.</span></li>
@@ -151,7 +276,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
 
   <section id="layer">
     <div>
-      <h2><span class="n">4</span>Your own layer</h2>
+      <h2><span class="n">14</span>Your own layer</h2>
       <p class="why">Everything you draw goes on your own layer, shown at the top as <b>Designer</b> and your name.</p>
       <ol class="steps">
         <li><span class="b">1</span><span>Our marks are locked. Try to move one and it tells you so.</span></li>
@@ -163,7 +288,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
 
   <section id="tag">
     <div>
-      <h2><span class="n">5</span>Change or Just a note</h2>
+      <h2><span class="n">15</span>Change or Just a note</h2>
       <p class="why">Pick what your next marks are before you draw.</p>
       <ol class="steps">
         <li><span class="b">1</span><span><b>Change</b>: something you want done differently, like moving a pendant or adding an outlet.</span></li>
@@ -175,7 +300,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
 
   <section id="tools">
     <div>
-      <h2><span class="n">6</span>Pick a tool and a color</h2>
+      <h2><span class="n">16</span>Pick a tool and a color</h2>
       <ol class="steps">
         <li><span class="b">1</span><span>Tools run down the left: <b>Pen</b>, <b>Text</b>, <b>Shape</b>, <b>Callout</b>, <b>Arrow</b>, <b>Measure</b> and more.</span></li>
         <li><span class="b">2</span><span>Tap the gear at the bottom of the tools to pick any color and size.</span></li>
@@ -186,7 +311,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
 
   <section id="note">
     <div>
-      <h2><span class="n">7</span>Add a note</h2>
+      <h2><span class="n">17</span>Add a note</h2>
       <ol class="steps">
         <li><span class="b">1</span><span>Pick <b>Text</b>, tap the spot on the plan. <b>Callout</b> and <b>Arrow</b> point right at a fixture.</span></li>
         <li><span class="b">2</span><span>Type it and tap <b>Add</b>. It shows for us right away.</span></li>
@@ -201,7 +326,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
 
   <section id="changes">
     <div>
-      <h2><span class="n">8</span>See what changed</h2>
+      <h2><span class="n">18</span>See what changed</h2>
       <p class="why">When we change something since you last looked, a bar near the bottom says how many changes are new.</p>
       <ol class="steps">
         <li><span class="b">1</span><span>The changes are <b>not highlighted</b> at first, so the plan stays clean.</span></li>
@@ -214,7 +339,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
 
   <section id="pins">
     <div>
-      <h2><span class="n">9</span>Pins and the symbol legend</h2>
+      <h2><span class="n">19</span>Pins and the symbol legend</h2>
       <p class="why">The round numbered markers are pins. Each one holds the spec sheets or photos for that spot, like the fixtures you picked for a room.</p>
       <ol class="steps">
         <li><span class="b">1</span><span>Tap a pin to open it. Use the arrows (<b>1 / 4</b>) to flip sheets, <b>Open full</b> to save one.</span></li>
@@ -230,7 +355,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
 
   <section id="download" class="solo">
     <div>
-      <h2><span class="n">10</span>Download the plan</h2>
+      <h2><span class="n">20</span>Download the plan</h2>
       <ol class="steps">
         <li><span class="b">1</span><span>Tap <b>Download</b> at the top, pick <b>This sheet</b> or <b>All sheets</b>, then tap <b>Download PDF</b>.</span></li>
         <li><span class="b">2</span><span>The PDF shows the plan the way it looks on your screen: our marks, yours, and anything you turned off stays off.</span></li>
@@ -238,62 +363,18 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
     </div>
   </section>
 
-  <section id="plans" class="solo">
-    <div>
-      <h2><span class="n">11</span>New plans go through your design portal</h2>
-      <p class="why">The live link is for looking and marking up. It doesn't take uploads.</p>
-      <ol class="steps">
-        <li><span class="b">1</span><span>New revision? Open your design portal, open the project and use <b>Send us files</b>. Any size. It goes straight to our team, and to the builder too when they're on the project, so you only send it once.</span></li>
-        <li><span class="b">2</span><span>When we ask you for a plan, it shows under <b>Needs you</b> on the portal with an <b>Upload it</b> box right there.</span></li>
-      </ol>
-    </div>
-  </section>
-
-  <section id="planfiles" class="solo">
-    <div>
-      <h2><span class="n">12</span>Open a project on your design portal</h2>
-      <p class="why">Tap a project and it opens everything we have on it, the same view the builder gets. Each part opens and closes with a tap.</p>
-      <ol class="steps">
-        <li><span class="b">1</span><span><b>Where it stands</b>: rough and finish progress bars, inspections passed, and the dates we're planning. Our foreman's name and phone are at the top.</span></li>
-        <li><span class="b">2</span><span><b>Needs your input</b>: what we asked you for, with an upload box, and your questions.</span></li>
-        <li><span class="b">3</span><span><b>Punch</b>, <b>Return trips</b>, our <b>QC walk</b> and <b>Change orders</b> show where the work stands. The builder sets the dates; you can see them.</span></li>
-        <li><span class="b">4</span><span><b>Your messages</b> lists what you sent, with our reply under each one.</span></li>
-        <li><span class="b">5</span><span>At the bottom, <b>Message the crew</b> sends a note, and <b>+ Add an item</b> asks us to come back for or fix something. Both reach the project right away.</span></li>
-      </ol>
-      <p class="why" style="margin-top:10px"><b>Plans and files</b> lists everything for the project in one place:</p>
-      <ol class="steps">
-        <li><span class="b">1</span><span><b>Our live plan</b> sits at the top, with the date we last updated it. Tap <b>Open live plan</b> and it opens right in the portal.</span></li>
-        <li><span class="b">2</span><span>Our plans show the date we added each one, like <b>Added Dec 9, 2026</b>, so you can tell whether yours are newer.</span></li>
-        <li><span class="b">3</span><span>When a builder is on the same project, the top shows our logo, the builder's and yours. Each file is labeled <b>Builder</b>, <b>Designer</b> or <b>Homestead</b>.</span></li>
-        <li><span class="b">4</span><span>Tap any file to open it full screen. Pinch to zoom, <b>Download</b> to keep a copy, <b>×</b> to go back.</span></li>
-      </ol>
-    </div>
-  </section>
-
-  <section id="team" class="solo">
-    <div>
-      <h2><span class="n">13</span>Your team</h2>
-      <p class="why">At the bottom of your design portal's front page.</p>
-      <ol class="steps">
-        <li><span class="b">1</span><span>Tap <b>+ Add a person</b>, type their name and email (role and cell if you like) and your own name, then tap <b>Add to team</b>.</span></li>
-        <li><span class="b">2</span><span>They get our emails and alerts right away. We see who you added.</span></li>
-        <li><span class="b">3</span><span>You can take off anyone you added with <b>Remove</b>. For anyone else, call us.</span></li>
-      </ol>
-    </div>
-  </section>
-
   <section id="done" class="solo">
     <div>
-      <h2><span class="n">14</span>When you're done</h2>
+      <h2><span class="n">21</span>When you're done</h2>
       <ol class="steps">
         <li><span class="b">1</span><span>Tap <b>Done</b> at the top right. Your marks are saved and you can close the page.</span></li>
         <li><span class="b">2</span><span>Open the same link any time to add more.</span></li>
       </ol>
-      <p class="foot">Need help? Call the foreman on your job, or Koy Wilkinson: 801-709-3970.</p>
+      <p class="foot">Need help? Call the foreman on your project (top of each project), or Koy Wilkinson: 801-709-3970, koy@homesteadelectric.net.</p>
     </div>
   </section>
 
-  <p class="foot">Screenshots are from a real live plan link, Dec 8, 2026, with the job name and our crew's names blurred. A designer link looks the same; your layer says Designer. Tap any picture to see it bigger.</p>
+  <p class="foot">The design portal picture is from Dec 10, 2026. Pictures of the live plan are from a real live plan link, Dec 8, 2026, with the job name and our crew's names blurred; a designer link looks the same and your layer says Designer. Tap any picture to see it bigger.</p>
 </main>
 <div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Picture full size">
   <div class="bar"><button type="button" id="lbx">Close</button></div>

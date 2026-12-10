@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Homestead Electric · training: builder portal and live plan. SW v782, 2026-12-10.
+  Homestead Electric · training: builder portal and live plan. SW v782, 2026-12-10; v784: Send us plans at the top of the front page.
   Koy: "can we make the tutorial a different url". Moved here from the claude.ai page (artifact 2koi9sNHBA5F5rbkeRpWS3,
   version of Dec 9) so builders open it at homestead-electric.vercel.app/trainings/builder-portal.html with no sign-in.
   Listed on the dashboard's Trainings tab (src/Trainings.js, t_builder). Pictures in builder-portal/.
@@ -84,7 +84,8 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
       <p class="sync"><b>Everything you do here reaches us by itself.</b> No need to email or text it too.</p>
       <ul>
         <li>See where rough and finish stand on each job</li>
-        <li>Answer questions, suggest dates and send files</li>
+        <li>Send us plans from the top of your front page, any size</li>
+        <li>Answer questions and suggest dates</li>
         <li>See our punch list and what it's waiting on</li>
         <li>Mark up our live plan on your own layer</li>
       </ul>
@@ -95,7 +96,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
 
 <main class="wrap">
   <div class="syncbox"><b>Do it here once and you're done.</b> Answers, dates, files, inspection results, messages, items you add and your marks on the live plan all land on the job for our crew and office right away. You don't need to email, text or call to tell us you did it.</div>
-  <ul class="links"><li><a href="#phone"><b>1</b> Your link</a></li><li><a href="#front"><b>2</b> Front page</a></li><li><a href="#job"><b>3</b> Open a job</a></li><li><a href="#dates"><b>4</b> Suggest a date</a></li><li><a href="#questions"><b>5</b> Questions</a></li><li><a href="#punch"><b>6</b> Punch list</a></li><li><a href="#inspect"><b>7</b> Inspections</a></li><li><a href="#asks"><b>8</b> Plan requests</a></li><li><a href="#files"><b>9</b> Send us files</a></li><li><a href="#planfiles"><b>10</b> Plans and files</a></li><li><a href="#shared"><b>11</b> Shared with your designer</a></li><li><a href="#message"><b>12</b> Message the crew</a></li><li><a href="#plan"><b>13</b> Live plan</a></li><li><a href="#team"><b>14</b> Your team</a></li><li><a href="#help"><b>15</b> Help</a></li></ul>
+  <ul class="links"><li><a href="#phone"><b>1</b> Your link</a></li><li><a href="#front"><b>2</b> Front page</a></li><li><a href="#files"><b>3</b> Send us plans</a></li><li><a href="#job"><b>4</b> Open a job</a></li><li><a href="#dates"><b>5</b> Suggest a date</a></li><li><a href="#questions"><b>6</b> Questions</a></li><li><a href="#punch"><b>7</b> Punch list</a></li><li><a href="#inspect"><b>8</b> Inspections</a></li><li><a href="#asks"><b>9</b> Plan requests</a></li><li><a href="#planfiles"><b>10</b> Plans and files</a></li><li><a href="#shared"><b>11</b> Shared with your designer</a></li><li><a href="#message"><b>12</b> Message the crew</a></li><li><a href="#plan"><b>13</b> Live plan</a></li><li><a href="#team"><b>14</b> Your team</a></li><li><a href="#help"><b>15</b> Help</a></li></ul>
 
   <section id="phone">
     <div>
@@ -108,14 +109,24 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
   <section id="front">
     <div>
       <h2><span class="n">2</span>The front page</h2>
-      <p class="why">The four boxes at the top tell you what needs you at a glance.</p>
+      <p class="why">Right under <b>Send us plans</b>, the four boxes tell you what needs you at a glance.</p>
       <ol class="steps"><li><span class="b">1</span><span><b>Jobs with us</b>: every job we're on for you.</span></li><li><span class="b">2</span><span><b>Need your input</b>: questions, dates and files only you can give us. Start here.</span></li><li><span class="b">3</span><span><b>We're waiting on</b>: our punch items on hold for something else, like flooring or a mirror.</span></li><li><span class="b">4</span><span><b>Completed &amp; closed</b>: done, with nothing left on our punch list.</span></li><li><span class="b">5</span><span>Tap a super's name under the boxes to see only their jobs. <b>All jobs</b> shows everything again.</span></li><li><span class="b">6</span><span><b>Live plans</b> lists every job with a live plan. Tap <b>Live plan</b> to open it.</span></li></ol><p class="tip">Each job card shows the job number and name, how far <b>Rough</b> and <b>Finish</b> are, and chips like <b>Needs you · 1</b> or <b>Punch</b>. Tap a chip to open the job right on that part.</p>
     </div>
     <div class="pics"><button class="shot" type="button"><img src="builder-portal/home.jpg" alt="The portal front page with names blurred" loading="lazy"></button></div>
   </section>
+  <section id="files">
+    <div>
+      <h2><span class="n">3</span>Send us plans</h2>
+      <p class="why">The big <b>Send us plans</b> box sits at the top of your front page. Use it for anything we should have: plans, revisions, appliance or cabinet specs, photos.</p>
+      <ol class="steps"><li><span class="b">1</span><span>Under <b>1. Which job?</b>, pick the job.</span></li><li><span class="b">2</span><span>On a computer, drag your files into the dashed box. On a phone, tap <b>Choose files</b>.</span></li><li><span class="b">3</span><span>Add a note if you like, then tap <b>Send</b>.</span></li><li><span class="b">4</span><span>A bar shows it sending. Keep the page open until it says <b>Sent</b>.</span></li></ol>
+      <p class="tip">Big plan sets are fine: up to <b>20 GB a file</b>, 10 at a time. If your connection drops, it waits and carries on by itself. Inside a job, <b>Send us files</b> does the same for that job.</p>
+      <p class="foot">Your files go straight to our team for that job. If your designer is on the job too, they see your files on their portal, so you only send a file once.</p>
+    </div>
+    <div class="pics"><button class="shot" type="button"><img src="builder-portal/sendplans.jpg" alt="Send us plans at the top of the front page: pick the job, then drop or choose files" loading="lazy"></button></div>
+  </section>
   <section id="job">
     <div>
-      <h2><span class="n">3</span>Open a job</h2>
+      <h2><span class="n">4</span>Open a job</h2>
       <p class="why">Tap a job card. Everything about that job is on one page, in folds you tap open.</p>
       <ol class="steps"><li><span class="b">1</span><span>Up top: the status chips, then <b>Live plan</b> and <b>Matterport</b> (a 3D walkthrough of the walls before drywall).</span></li><li><span class="b">2</span><span><b>Our foreman on this job</b>: the Homestead lead and his phone number. Tap the number to call.</span></li><li><span class="b">3</span><span><b>Where it stands</b>: rough and finish, inspections and dates, in plain words.</span></li><li><span class="b">4</span><span>Tap any fold to open it. Tap <b>Close</b> to go back to all your jobs.</span></li></ol>
     </div>
@@ -123,7 +134,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
   </section>
   <section id="dates">
     <div>
-      <h2><span class="n">4</span>Suggest a date</h2>
+      <h2><span class="n">5</span>Suggest a date</h2>
       <p class="why">When we're ready to schedule, it shows under <b>Needs your input</b>, like "Ready to plan your finish start".</p>
       <ol class="steps"><li><span class="b">1</span><span>Tap the button, like <b>Plan finish — suggest a start</b>.</span></li><li><span class="b">2</span><span>Pick the date.</span></li><li><span class="b">3</span><span>Pick <b>Any time that day</b>, <b>Morning</b>, <b>Afternoon</b> or <b>Pick a time</b>.</span></li><li><span class="b">4</span><span>Tap <b>Send date</b>. We confirm it with you.</span></li></ol>
     </div>
@@ -131,7 +142,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
   </section>
   <section id="questions" class="solo">
     <div>
-      <h2><span class="n">5</span>Answer our questions</h2>
+      <h2><span class="n">6</span>Answer our questions</h2>
       <p class="why">When our crew has a question for you, it shows under <b>Need your input</b> and in the job's <b>Questions</b> fold as <b>For you</b>.</p>
       <ol class="steps"><li><span class="b">1</span><span>Type your answer in the box under the question and tap <b>Send answer</b>. Add a photo or file if it helps.</span></li><li><span class="b">2</span><span>That's it. Your answer lands on the job for our crew and office right away. <b>No need to email or text it too.</b></span></li><li><span class="b">3</span><span>Someone else should answer, like your super or the homeowner? In the <b>Questions</b> fold, tap <b>Copy link</b> next to the questions and send it to them. Their answers come straight to us too.</span></li><li><span class="b">4</span><span>Questions for someone else show as <b>Waiting on</b> and their name, so you know who to chase.</span></li><li><span class="b">5</span><span>Questions we asked on the live plan can be answered there too. See part 13.</span></li></ol>
     </div>
@@ -139,7 +150,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
   </section>
   <section id="punch">
     <div>
-      <h2><span class="n">6</span>Punch list and return trips</h2>
+      <h2><span class="n">7</span>Punch list and return trips</h2>
       <p class="why">See what's left on our side, and what it's waiting on.</p>
       <ol class="steps"><li><span class="b">1</span><span><b>Punch</b> shows how many items are done and open.</span></li><li><span class="b">2</span><span><b>Waiting</b> lists items on hold, with what they're waiting on and the room, like "Install vanity · Waiting on: mirror".</span></li><li><span class="b">3</span><span>Once the thing it waits on is there, tell us with <b>Message the crew</b> and we'll come back.</span></li><li><span class="b">4</span><span><b>Return trips</b> shows our trips back out, and <b>Homestead QC walk</b> shows our own quality walk.</span></li></ol>
     </div>
@@ -147,7 +158,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
   </section>
   <section id="inspect">
     <div>
-      <h2><span class="n">7</span>Inspections</h2>
+      <h2><span class="n">8</span>Inspections</h2>
       <p class="why">Open <b>Inspections</b> to see rough and final, or to tell us about one.</p>
       <ol class="steps"><li><span class="b">1</span><span>Under <b>Tell us about an inspection</b>, pick <b>Rough (4-way)</b> or <b>Final</b>.</span></li><li><span class="b">2</span><span>Tap <b>Inspection date</b>, <b>Passed</b> or <b>Failed</b>.</span></li><li><span class="b">3</span><span>If it failed, add the inspector's report as a photo or PDF with <b>Add photo or file</b>, then send it.</span></li></ol>
     </div>
@@ -155,19 +166,11 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
   </section>
   <section id="asks">
     <div>
-      <h2><span class="n">8</span>When we ask for a plan or file</h2>
+      <h2><span class="n">9</span>When we ask for a plan or file</h2>
       <p class="why">Sometimes we need something from you, like the latest plan set or an appliance spec.</p>
       <ol class="steps"><li><span class="b">1</span><span>It shows under <b>Needs your input</b> as <b>Homestead asked for:</b> and what we need.</span></li><li><span class="b">2</span><span>Tap the upload box right under it and pick the file. That answers it.</span></li></ol>
     </div>
     <div class="pics"><button class="shot" type="button"><img src="builder-portal/ask.jpg" alt="Homestead asked for: Cabinet and Appliance specs, with Upload files" loading="lazy"></button></div>
-  </section>
-  <section id="files" class="solo">
-    <div>
-      <h2><span class="n">9</span>Send us files</h2>
-      <p class="why">Every job has a <b>Send us files</b> fold. Use it for anything we should have.</p>
-      <ol class="steps"><li><span class="b">1</span><span>Tap <b>Upload files</b> and pick them. Plans, revisions, appliance or cabinet specs, photos.</span></li><li><span class="b">2</span><span>Big plan sets are fine: up to 2 GB a file, up to 10 at a time.</span></li><li><span class="b">3</span><span>Your files go straight to our team for this job. If your designer is on the job too, they see your files on their portal, so you only send a file once.</span></li></ol>
-    </div>
-    
   </section>
   <section id="planfiles" class="solo">
     <div>
@@ -215,7 +218,7 @@ ol.steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align
     
   </section>
 
-  <p class="foot">Pictures are from the live portal and a real live plan link on Dec 8, 2026, with job names, addresses and people blurred. Tap any picture to see it bigger.</p>
+  <p class="foot">Pictures are from the live portal and a real live plan link on Dec 8 and Dec 10, 2026, with job names, addresses and people blurred. Tap any picture to see it bigger.</p>
 </main>
 
 <div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Picture full size">

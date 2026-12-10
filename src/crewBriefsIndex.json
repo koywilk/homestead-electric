@@ -1,5 +1,26 @@
 [
  {
+  "v": 784,
+  "heads": [
+   {
+    "h": "REMOVED OR CHANGED",
+    "first": "The builder training's old \"Send us files\" step is now part of Send us plans, and the file limit there now says 20 GB (it said 2 GB)."
+   }
+  ],
+  "items": [
+   {
+    "h": "OFFICE",
+    "t": "Builder training shows the new Send us plans box",
+    "d": "Step 3 now walks a builder through it: pick the job, drag files in or tap Choose files, Send. The front page picture is new too."
+   },
+   {
+    "h": "OFFICE",
+    "t": "Designer training redone to match the builder one",
+    "d": "Same link as before. Part 1 is the design portal (signing in once, Send us plans, Needs you, opening a project, messages, our emails, your team). Part 2 is the live plan link."
+   }
+  ]
+ },
+ {
   "v": 783,
   "heads": [
    {
@@ -545,22 +566,6 @@
     "h": "CHANGED",
     "t": "From Claude on My Day folds",
     "d": "It starts closed with its count showing; tap the header to open it. Only Koy sees this section."
-   }
-  ]
- },
- {
-  "v": 750,
-  "heads": [
-   {
-    "h": "CHANGED",
-    "first": "**Builder files go to a GC uploads folder.** Plans, photos and files a builder sends from their portal now land in a \"GC uploads\" folder inside the job's Drive folder, to be sorted from there. Nothing"
-   }
-  ],
-  "items": [
-   {
-    "h": "CHANGED",
-    "t": "Builder files go to a GC uploads folder",
-    "d": "Plans, photos and files a builder sends from their portal now land in a \"GC uploads\" folder inside the job's Drive folder, to be sorted from there. Nothing goes into MOST UPDATED on its own anymore. T"
    }
   ]
  }
