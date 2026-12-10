@@ -70828,10 +70828,11 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-10 · App SW version: v785
+**Last manifest update:** 2026-12-10 · App SW version: v786
 ---
 
-- **Designer training: real pictures of the design portal all the way through** · 'built 2026-12-10' · 'SW v785' · 'public/trainings/designer-tutorial.html' · 'designer-tutorial/img/dp-*.jpg' · Koy, 2026-12-10: *"The general contractor one has real screenshots, and the designer one doesn't."* Then, on the test link: *"Make it"*. Pictures taken from a test design team link, **Homestead Test Design** (made in the Contractors tab through Duet on his yes: no contacts, so no emails; linked to #1438 Miller Residence - Alpine and #1394 Pieroth Residence - Hideout; opened as "Sample Designer"), so no real team's link logs a visit. New pictures: the front page (also the top picture), Send us plans with a project picked, the project cards, a project opened, its folds, Plans and files, Message the crew, Your team. Job, builder and people names blurred. Needs you, emails and shared-with-the-builder parts have no picture (nothing on the test link needs the designer). **Deploy:** hosting only ('Deploy-functions: none'). **Why it won't lose data:** a static training page and pictures only.
+- **Redline walk date on the builder and design team portals** · 'shipped 2026-12-10' · 'SW v786' · '_gcRedlineWalkWhen' · 'projectJobForPortal redlineWalk' · 'PROJECTION_VERSION 13' · Koy, 2026-12-10, after 1331 Becker's walk (Thu Dec 17) didn't show on the portal: *"Oh yes, it should for sure be in there."* and *"As soon as that is in, go ahead and deploy it."* The walk date the office sets in the Redline walk box (CC v779, 'redlineWalk {date, by, at}') now crosses to the portal mirror as 'redlineWalk' ("YYYY-MM-DD" or ""), date only, never who set it. Both portals show it read only: a line on the job card ("Redline walk: **Thu, Dec 17**") and first in the opened job's Where it stands dates. It shows while the walk is today or coming up and drops off once the date has passed (picked over "Walked M/D", since a passed date doesn't prove the walk happened). The portal decides past or coming up, so the mirror hash stays time-independent. Branch previews show a marked "(sample)" date on jobs whose mirror lacks the field. Mirrors self-heal on the new projection version (Contractors tab, nightly digest, or any job save). Tests: 'gcportal-test' (+4), 'gc-send-plans-home-test' (+6). Guide 'gcportal.html'. **Deploy:** hosting + every function that projects a mirror. **Why it won't lose data:** read-only mirror shape change (one optional key, rebuilt from jobs); no job field, rule or link setting changes.
+- **Designer training: real pictures of the design portal all the way through** · 'shipped 2026-12-10' · 'SW v785' · 'public/trainings/designer-tutorial.html' · 'designer-tutorial/img/dp-*.jpg' · Koy, 2026-12-10: *"The general contractor one has real screenshots, and the designer one doesn't."* Then, on the test link: *"Make it"*. Pictures taken from a test design team link, **Homestead Test Design** (made in the Contractors tab through Duet on his yes: no contacts, so no emails; linked to #1438 Miller Residence - Alpine and #1394 Pieroth Residence - Hideout; opened as "Sample Designer"), so no real team's link logs a visit. New pictures: the front page (also the top picture), Send us plans with a project picked, the project cards, a project opened, its folds, Plans and files, Message the crew, Your team. Job, builder and people names blurred. Needs you, emails and shared-with-the-builder parts have no picture (nothing on the test link needs the designer). **Deploy:** hosting only ('Deploy-functions: none'). **Why it won't lose data:** a static training page and pictures only.
 - **Builder training shows Send us plans; the designer training redone to match the builder one** · 'shipped 2026-12-10' · 'SW v784' · 'public/trainings/builder-portal.html' · 'public/trainings/designer-tutorial.html' · Koy, 2026-12-10 (voice): *"when you're done with that, update the builder um, tutorial with that. And then, yes, redo the designer one to look like the builder one is now."* **Builder training:** new step 3 **Send us plans** (pick the job, drag files in on a computer or tap Choose files, Send, the bar, keep the page open until Sent; 20 GB a file, 10 at a time, carries on after a dropped connection; Send us files inside a job does the same), the old Send us files step folded into it (it said 2 GB; now 20 GB), steps renumbered 1 to 15, front page picture retaken with the new box (names blurred), new picture sendplans.jpg. **Designer training** (same address): same layout as the builder one: Part 1, the design portal (open your link with name and email once, the front page, Send us plans, Needs you, open a project, plans and files, messages, our emails with a link to the design emails page, projects shared with the builder, your team), then Part 2, the live plan link (the existing 10 steps, now 11 to 20) and When you're done. Real picture of the design portal's first screen (dp-gate.jpg); the rest of the design portal isn't pictured, since opening it past that screen logs a visit on the team's link. Trainings tab default date for the builder training moved. **Deploy:** hosting only ('Deploy-functions: none'). **Why it won't lose data:** static training pages and pictures only.
 - **Send us plans at the top of the builder and design portals: pick the job, drop or choose files, with the upload bar** · 'shipped 2026-12-10' · 'SW v783' · 'GCSendPlansHome' · '_gcSendPlansJobs' · 'GCUploadBox home' · Koy, 2026-12-10 (voice): *"where they can send us plans, I feel like that should probably be like closer to the top and more obvious. And can they drag and drop plants in there?"* / *"let's put it there. And then just keep it where it's at inside of the job cards as well ... As long as they can drag and drop ... And it should have the file loading bar to show them that it's uploading."* A big **Send us plans** card sits above the tiles on the builder portal home and the design team portal home: **1. Which job?** (active jobs A to Z, the builder's with the job number; a lone job is picked for them), **2. Add your files**: a dashed **Drop files here** area with **Choose files**, note, **Send**. It is the same GCUploadBox the job's own **Send us files** uses (kept as is), so the same upload path ('_gcUploadOne', 20 GB a file, 10 at a time, resumes after a drop), the same moving bar with percent and "Keep this page open until it says Sent.", the same "upload" request (GC Requests) and the same Drive folder (GC uploads / Design uploads). Drag and drop comes from the app-wide drop layer ('installFileDrop'): a file dropped anywhere on the card goes to it; while a job is open on top, the card carries 'data-no-drop' so drops belong to the open job. The job picker is locked while sending. How it works (builder 'GC_HOW_STEPS', design steps) updated. Gate 'gc-send-plans-home-test' (new: pure job list, wiring, live drop layer in jsdom). Guide gcportal.html. **Deploy:** hosting only ('Deploy-functions: none'). **Why it won't lose data:** client-side only; no new request type, field, rule or function; uploads use the existing path and request.
 - **Every training at its own Homestead address: homestead-electric.vercel.app/trainings/…** · 'shipped 2026-12-10' · 'SW v782' · 'public/trainings/*.html' · 'TRAININGS_DEFAULT' · Koy, 2026-12-10: *"can we make the tutorial a different url"*, then *"can we do that for all the links?"*. Every training on the Trainings tab that was a claude.ai page now also lives on the app's own site, like the clock in training, so a builder, designer or crew member opens it with no sign-in and the address reads as Homestead's. Same words and pictures as the claude.ai pages on Dec 10; each page's files sit in a folder of the same name. **Pages:** 'builder-portal.html' (Builder training), 'contractor-live-link.html' (Contractor live link tutorial), 'crew-markup.html' (Crew markup guide), 'designer-tutorial.html' (Designer live link tutorial, also the Design portal entry), 'design-emails.html' and 'designer-live-link.html' (design mock-ups for admins), 'admin-dashboard.html', 'foreman-dashboard.html'; Builder portal emails already had 'builder-emails.html' (drawn by the real email code). The FieldInk tutorials stay on this site too, so every training sits in one place. The Trainings tab's starting list points at the new addresses (the GC portal tutorial left it, matching the saved list); the saved list ('settings/trainings') keeps its own copies, so its links are changed separately, one entry at a time. No email, portal or FieldInk screen hands out a claude.ai training link (the welcome email's **See how it works** opens the portal's own How it works), so nothing else changes. The claude.ai pages stay up. Guide 'dashboard.html'. Deploy: hosting ('Deploy-functions: none'). **Why it won't lose data:** new static pages and pictures plus the starting list's links; no data, function or rules change.
@@ -80766,6 +80767,7 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
           {j.address ? <div style={{ fontSize:13, color:P.muted }}>{_gcTxt(j.address)}</div> : null}
           <div style={{ fontSize:13.5, color:P.dim, marginTop:4 }}>{st.text}{st.start ? " · starts " + st.start : ""}</div>
           {_gcPartnerLine(_gcSharedFor(shared, j.id).partners) ? <div style={{ fontSize:13.5, fontWeight:700, color:P.accent, marginTop:2 }}>{_gcPartnerLine(_gcSharedFor(shared, j.id).partners)}</div> : null}
+          {_gcRedlineWalkWhen(j) ? <div data-gc-redline="" style={{ fontSize:13.5, color:P.dim, marginTop:2 }}>Redline walk: <b style={{ color:P.ink }}>{_gcRedlineWalkWhen(j)}</b></div> : null}
         </div>
         <div style={{ marginTop:8 }}><GCQuickLinks P={P} links={_gcQuickLinks(j, livePlans[j.id], link)} onView={onView}/></div>
       </div>
@@ -81188,6 +81190,7 @@ function GCPortalPage({ token, deepJobId }) {
           </div>
         ) : null}
         {_gcPartnerLine(_gcSharedFor(shared, j.id).partners) ? <div style={{fontSize:13.5,fontWeight:700,color:accent}}>{_gcPartnerLine(_gcSharedFor(shared, j.id).partners)}</div> : null}
+        {_gcRedlineWalkWhen(j) ? <div data-gc-redline="" style={{fontSize:13.5,color:P.dim}}>Redline walk: <b style={{color:P.ink}}>{_gcRedlineWalkWhen(j)}</b></div> : null}
         <GCQuickLinks P={{...P, accent}} links={_gcQuickLinks(j, livePlans[j.id], link)} onView={setViewItem}/>
         {chips.length ? (
           <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
@@ -81647,6 +81650,29 @@ function GCPartnerMark({ x, logo }) {
   if (logo && !bad) return <img src={logo} alt={_gcTxt(x.label)} onError={() => setBad(true)} style={{ height:34, width:"auto", maxWidth:120, objectFit:"contain" }}/>;
   return <span style={{ fontSize:15, fontWeight:800, color:"#fff" }}>{_gcTxt(x.label)}</span>;
 }
+// v786 (Koy 2026-12-10: "Oh yes, it should for sure be in there."): the job's
+// redline walk date (CC v779's redlineWalk, projected as "YYYY-MM-DD" or "")
+// on both portals, read only. Shows while the walk is today or still coming
+// up, as "Thu, Dec 17"; gone once the date has passed. A branch preview talks
+// to the live server, whose mirror has no redlineWalk until this ships, so a
+// preview shows a marked sample one week out on jobs that lack the field.
+const _gcRedlineWalkWhen = (j, nowMs) => {
+  let ymd = j && typeof j.redlineWalk === "string" ? j.redlineWalk : "";
+  let sample = false;
+  if (!ymd && j && j.redlineWalk === undefined && _gcIsBranchPreview()) {
+    const d = new Date(Date.now() + 7 * 864e5);
+    ymd = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    sample = true;
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return "";
+  const t = new Date(+m[1], +m[2] - 1, +m[3]).getTime();
+  const now = new Date(nowMs == null ? Date.now() : nowMs);
+  if (t < new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) return "";
+  let word = "";
+  try { word = new Date(t).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }); } catch (e) { word = (+m[2]) + "/" + (+m[3]); }
+  return word + (sample ? " (sample)" : "");
+};
 // "Shared with CopperHAUS (designer)" for a job card.
 const _gcPartnerLine = (partners) => {
   const ps = Array.isArray(partners) ? partners : [];
@@ -82976,6 +83002,7 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
     </div>
   );
   const dates = [];
+  if(_gcRedlineWalkWhen(j)) dates.push(["Redline walk", _gcRedlineWalkWhen(j)]);   // v786
   if(j.rough && j.rough.projectedStart) dates.push(["Rough projected", j.rough.projectedStart]);
   if(j.rough && j.rough.scheduledEnd) dates.push(["Rough scheduled through", j.rough.scheduledEnd]);
   if(j.finish && j.finish.projectedStart) dates.push(["Finish projected", j.finish.projectedStart]);
