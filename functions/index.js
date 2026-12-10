@@ -8153,7 +8153,9 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
   const ALLOWED = ["date", "thread", "punch", "answer", "file", "rsvp", "inspection", "upload"];   // v746: inspection · v749: upload
   if (ALLOWED.indexOf(type) === -1) throw new functions.https.HttpsError("invalid-argument", "bad type");
   // v757: a design team answers questions, sends notes and plans; it can't move dates or inspections.
-  if (isDesignLink && ["thread", "answer", "file", "upload"].indexOf(type) === -1) throw new functions.https.HttpsError("permission-denied", "not on a design team link");
+  // v777: design teams can add an item for us too (lands as a request, like the builder's). Dates,
+  // inspections and per-job super picks stay with the builder, who runs the site.
+  if (isDesignLink && ["thread", "answer", "file", "upload", "punch"].indexOf(type) === -1) throw new functions.https.HttpsError("permission-denied", "not on a design team link");
   let insp = null;
   if (type === "inspection") {
     insp = gcPortal.inspectionRequestFrom(data);
