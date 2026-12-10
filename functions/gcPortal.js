@@ -468,6 +468,29 @@ function cleanCustomerIds(arr) {
   return out.length > 10 ? null : out;
 }
 
+// v773 (Koy 2026-12-09, "Add it to the job"): the job card's Design team pick
+// links one job to a design team portal (or unlinks it) without resending the
+// whole list, so two quick taps can't undo each other. Applies one add and/or
+// one remove to a link's include + exclude lists. A bad id → null (refused).
+// → { include, exclude, changed }.
+function jobIdIsClean(id) { return typeof id === "string" && id.length > 0 && id.length <= 64 && !/[\/.~*\[\]#$]/.test(id); }
+function applyJobLinkChange(include, exclude, addId, removeId) {
+  const inc = (Array.isArray(include) ? include : []).map(String).filter(Boolean);
+  const exc = (Array.isArray(exclude) ? exclude : []).map(String).filter(Boolean);
+  const add = addId == null || addId === "" ? null : String(addId);
+  const rem = removeId == null || removeId === "" ? null : String(removeId);
+  if ((add !== null && !jobIdIsClean(add)) || (rem !== null && !jobIdIsClean(rem))) return null;
+  let nextInc = inc.slice(), nextExc = exc.slice();
+  if (rem !== null) nextInc = nextInc.filter((x) => x !== rem);
+  if (add !== null) {
+    if (nextInc.indexOf(add) === -1) nextInc.push(add);
+    nextExc = nextExc.filter((x) => x !== add);
+  }
+  nextInc = nextInc.slice(0, 500);
+  const changed = nextInc.join("\u0000") !== inc.join("\u0000") || nextExc.join("\u0000") !== exc.join("\u0000");
+  return { include: nextInc, exclude: nextExc, changed };
+}
+
 // ── One-tap create (v744) ────────────────────────────────────────────────────
 // Koy, 2026-12-07: "anything robison should be them" and "can you simplify the
 // creating of a contractor portal". A new link picks up the builder's Simpro
@@ -1181,6 +1204,7 @@ module.exports = {
   customerFromSimproJob,
   customerMapTodo,
   cleanCustomerIds,
+  applyJobLinkChange, jobIdIsClean,   // v773
   customerNameMatchesGc,   // v744
   autoCustomerIdsFor,      // v744
   oldestCompanyLink,       // v745

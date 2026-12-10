@@ -1,5 +1,21 @@
 [
  {
+  "v": 773,
+  "heads": [
+   {
+    "h": "NEW (office only)",
+    "first": "**Design team on the job.** On a job's Info tab, under the GC contact, admins now see Design team. Pick a designer from \"+ Link a design team\" and the job shows on their portal right away. Tap the × o"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW (office only)",
+    "t": "Design team on the job",
+    "d": "On a job's Info tab, under the GC contact, admins now see Design team. Pick a designer from \"+ Link a design team\" and the job shows on their portal right away. Tap the × on a team to take the job off"
+   }
+  ]
+ },
+ {
   "v": 772,
   "heads": [
    {
@@ -592,36 +608,6 @@
     "h": "CHANGED",
     "t": "GC portal tidy-ups",
     "d": "Added floors show their real name (like Exterior), the home-screen icon name matches what the phone shows, and a job only reads Completed once no punch item is open."
-   }
-  ]
- },
- {
-  "v": 739,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**GC requests on the job and in My Day.** When a contractor sends a date, an answer, a message or an item from their portal, it now shows at the top of the job's Open Items tab (\"From the GC\") and in "
-   },
-   {
-    "h": "CHANGED",
-    "first": "**Accepting a contractor's date only sets the date.** It no longer changes the job's status, and a return trip isn't marked scheduled. Book it like normal."
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "GC requests on the job and in My Day",
-    "d": "When a contractor sends a date, an answer, a message or an item from their portal, it now shows at the top of the job's Open Items tab (\"From the GC\") and in My Day (\"From GCs\"). Everyone can see them"
-   },
-   {
-    "h": "CHANGED",
-    "t": "Accepting a contractor's date only sets the date",
-    "d": "It no longer changes the job's status, and a return trip isn't marked scheduled. Book it like normal."
-   },
-   {
-    "h": "CHANGED",
-    "t": "Contractors tab",
-    "d": "the requests inbox is gone (requests live on the job now). Each contractor link now lists its Simpro customers, so every job for that customer shows on their portal on its own."
    }
   ]
  }

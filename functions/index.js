@@ -7539,8 +7539,34 @@ async function gcUpdateLinkCore(data) {
   }
   const cleanIds = (a) => a.map(String).filter(Boolean).slice(0, 500);
   let membershipChanged = false;
+  let jobOpUsed = false;   // v773: lists changed by array ops → rebuild from a fresh read
   if (Array.isArray(data.jobIdsInclude)) { patch.jobIdsInclude = cleanIds(data.jobIdsInclude); membershipChanged = true; }
   if (Array.isArray(data.jobIdsExclude)) { patch.jobIdsExclude = cleanIds(data.jobIdsExclude); membershipChanged = true; }
+  // v773: the job card's Design team pick sends one job to add or remove, so
+  // it works from the link as stored now (no whole-list resend from the job).
+  if ((data.jobIdAdd != null && data.jobIdAdd !== "") || (data.jobIdRemove != null && data.jobIdRemove !== "")) {
+    if (snap.data().kind === "super") throw new functions.https.HttpsError("failed-precondition", "per-super links follow their company link");
+    const base = snap.data();
+    const next = gcPortal.applyJobLinkChange(patch.jobIdsInclude || base.jobIdsInclude, patch.jobIdsExclude || base.jobIdsExclude, data.jobIdAdd, data.jobIdRemove);
+    if (!next) throw new functions.https.HttpsError("invalid-argument", "jobIdAdd / jobIdRemove: one job id");
+    if (next.changed) {
+      membershipChanged = true;
+      const fullLists = Array.isArray(data.jobIdsInclude) || Array.isArray(data.jobIdsExclude);
+      const oneOp = !(data.jobIdAdd != null && data.jobIdAdd !== "" && data.jobIdRemove != null && data.jobIdRemove !== "");
+      if (!fullLists && oneOp) {
+        // Array ops, not a whole-list write: two quick taps (or the office's
+        // Link a job at the same moment) can't undo each other.
+        const FV = admin.firestore.FieldValue;
+        if (data.jobIdAdd != null && data.jobIdAdd !== "") {
+          patch.jobIdsInclude = FV.arrayUnion(String(data.jobIdAdd));
+          patch.jobIdsExclude = FV.arrayRemove(String(data.jobIdAdd));
+        } else {
+          patch.jobIdsInclude = FV.arrayRemove(String(data.jobIdRemove));
+        }
+        jobOpUsed = true;
+      } else { patch.jobIdsInclude = next.include; patch.jobIdsExclude = next.exclude; }
+    }
+  }
   // v737: Simpro customer ids — full replace, validated (≤10, digits only).
   const isDesignLink = snap.data().audience === "designer";   // v757: design teams follow no Simpro customer
   if (!isDesignLink && data.simproCustomerIds !== undefined && data.simproCustomerIds !== null) {
@@ -7567,7 +7593,8 @@ async function gcUpdateLinkCore(data) {
   if (isDesignLink && (patch.contacts || patch.label)) membershipChanged = true;
   // membership change (include/exclude) → rebuild so the mirror reflects it now
   if (membershipChanged && snap.data().revoked !== true) {
-    await gcPortalRebuildMirror({ ...snap.data(), ...patch });
+    if (jobOpUsed) await gcPortalRebuildMirror({ ...((await ref.get()).data() || {}) });
+    else await gcPortalRebuildMirror({ ...snap.data(), ...patch });
   }
   return { ok: true, welcome };
 }
@@ -8385,6 +8412,15 @@ exports.gcPortalHandleRequest = functions.https.onCall(async (data) => {
 exports.gcPortalListLinks = functions.runWith({ timeoutSeconds: 120 }).https.onCall(async (data) => {
   await requireAdmin(data);
   const snap = await db.collection("gc_links").orderBy("createdAt", "desc").limit(300).get();
+  // v773: the job card's Design team pick asks for design teams only (name,
+  // color and their job list), so it skips the digest, customer and opener
+  // reads below and answers fast. Never returns contacts.
+  if (data && data.designTeamsOnly === true) {
+    return { designTeams: snap.docs.map((d) => d.data())
+      .filter((l) => l.audience === "designer" && l.revoked !== true && l.kind !== "super")
+      .map((l) => ({ token: l.token, label: String(l.label || l.gc || ""), accentColor: l.accentColor || "",
+        jobIdsInclude: Array.isArray(l.jobIdsInclude) ? l.jobIdsInclude.map(String) : [] })) };
+  }
   // v405.1: the mirror auto-heal does NOT run here (it blew this call's 60s
   // timeout on 2026-09-15) — the office calls gcPortalHealMirrors separately.
   // Digest observability (review finding): the office had no way to see when a

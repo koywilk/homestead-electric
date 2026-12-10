@@ -3335,6 +3335,87 @@ function GcSecondContact({ job, u }) {
   );
 }
 
+// v773 (Koy 2026-12-09, "Add it to the job"): Design team on the job's Info
+// tab. Admins link the job to a design team's portal right here, the same
+// thing the Contractors tab's + Link a job does: the job shows on that team's
+// portal, and shared with the builder when the builder has it too. One job is
+// added or taken off per tap (server array ops), so it can't undo a change
+// made on the Contractors tab a moment earlier. Never shown to the crew.
+let _designTeamsCache = null;   // { at, teams } for this session (30s)
+function loadDesignTeams(identity, force) {
+  if (!force && _designTeamsCache && Date.now() - _designTeamsCache.at < 30000) return Promise.resolve(_designTeamsCache.teams);
+  return gcAdminCallable("gcPortalListLinks", identity)({ designTeamsOnly: true }).then((r) => {
+    const teams = Array.isArray(r && r.data && r.data.designTeams) ? r.data.designTeams : null;
+    if (!teams) throw new Error("old server");
+    _designTeamsCache = { at: Date.now(), teams };
+    return teams;
+  });
+}
+function JobDesignTeam({ job, identity }) {
+  const isAdmin = MyJobsModel.isAdminRec(identity);
+  const [teams, setTeams] = useState(null);   // null = loading
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState("");
+  const [pick, setPick] = useState("");
+  const jobId = String((job && job.id) || "");
+  useEffect(() => {
+    if (!isAdmin || !jobId) return undefined;
+    let live = true;
+    loadDesignTeams(identity, false).then((t) => { if (live) { setTeams(t); setErr(""); } })
+      .catch(() => { if (live) { setTeams([]); setErr("Couldn't load design teams. Try again in a minute."); } });
+    return () => { live = false; };
+  }, [isAdmin, jobId]);
+  if (!isAdmin || !jobId) return null;
+  const linked = (teams || []).filter((t) => (t.jobIdsInclude || []).indexOf(jobId) !== -1);
+  const open = (teams || []).filter((t) => (t.jobIdsInclude || []).indexOf(jobId) === -1);
+  const jobName = String(job.name || "this job").replace(/<[^>]*>/g, "");
+  const change = async (team, add) => {
+    if (!add && !window.confirm(`Take ${jobName} off ${team.label}'s portal? They won't see it or its files anymore.`)) return;
+    setBusy(team.token);
+    try {
+      await gcAdminCallable("gcPortalUpdateLink", identity)(add ? { token: team.token, jobIdAdd: jobId } : { token: team.token, jobIdRemove: jobId });
+      const t = await loadDesignTeams(identity, true).catch(() => null);
+      if (t) setTeams(t);
+      else setTeams((cur) => (cur || []).map((x) => x.token !== team.token ? x
+        : { ...x, jobIdsInclude: add ? [...(x.jobIdsInclude || []), jobId] : (x.jobIdsInclude || []).filter((y) => y !== jobId) }));
+      setPick("");
+      showToast(add ? `Linked. ${team.label} sees this job on their portal now.` : `Taken off ${team.label}'s portal.`);
+    } catch (e) {
+      showToast(`Couldn't change ${team.label}. ${String((e && e.message) || "Try again.")}`);
+    } finally { setBusy(""); }
+  };
+  return (
+    <div style={{ gridColumn: "1 / -1" }}>
+      <div style={{ fontSize: 12, color: C.dim, marginBottom: 3 }}>Design team <span style={{ color: C.faint }}>· sees this job on their portal</span></div>
+      {teams === null ? <div style={{ fontSize: 13, color: C.faint, padding: "6px 0" }}>Loading design teams…</div> : (
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          {linked.map((t) => (
+            <span key={t.token} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: C.steelBg, border: `1px solid ${C.steelLine}`,
+              borderRadius: 999, padding: "4px 6px 4px 10px", fontSize: 13, fontWeight: 700, color: C.text }}>
+              <span style={{ width: 9, height: 9, borderRadius: 999, background: /^#[0-9a-fA-F]{6}$/.test(t.accentColor || "") ? t.accentColor : C.accent }}/>
+              {t.label}
+              <button type="button" disabled={!!busy} onClick={() => change(t, false)} aria-label={`Take this job off ${t.label}'s portal`}
+                style={{ background: "none", border: "none", cursor: busy ? "wait" : "pointer", color: C.dim, fontSize: 15, lineHeight: 1, padding: "0 4px", fontFamily: "inherit" }}>
+                {busy === t.token ? "…" : "×"}
+              </button>
+            </span>
+          ))}
+          {open.length ? (
+            <select value={pick} disabled={!!busy} onChange={(e) => { const tk = e.target.value; setPick(tk); const t = open.find((x) => x.token === tk); if (t) change(t, true); }}
+              style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 7, color: C.accent, fontWeight: 700,
+                padding: "6px 10px", fontSize: 13, fontFamily: "inherit", outline: "none", maxWidth: 260 }}>
+              <option value="">{linked.length ? "+ Add another design team" : "+ Link a design team"}</option>
+              {open.map((t) => <option key={t.token} value={t.token}>{t.label}</option>)}
+            </select>
+          ) : null}
+          {!teams.length && !err ? <span style={{ fontSize: 13, color: C.faint }}>No design teams yet. Add one on the dashboard's Contractors tab.</span> : null}
+          {err ? <span style={{ fontSize: 13, color: C.orange }}>{err}</span> : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function useSimproAutoPull(jobRef, u) {
   const [simproPulling, setSimproPulling] = useState(false);
   const lastPulledSimproRef = useRef("");
@@ -38624,6 +38705,9 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
                   the Simpro list, or any job before its first pull. */}
               <GcSecondContact job={job} u={u}/>
 
+              {/* v773: Design team — link this job to a designer's portal (admins only). */}
+              <JobDesignTeam job={job} identity={identity}/>
+
               {/* Every contact on the GC in Simpro, with per-JOB overrides.
                   `gcContacts` itself is a mirror that the Simpro pull REPLACES
                   wholesale, so nothing editable may live on it — Koy's labels
@@ -70502,11 +70586,12 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-09 · App SW version: v772
+**Last manifest update:** 2026-12-09 · App SW version: v773
 ---
 
-- **Trainings tab: every training shows "Updated <date>" (or "Added <date>")** · 'built, not deployed 2026-12-09' · 'SW v772' · 'trainingDateLine' · Koy, 2026-12-09: *"Add all the dates that each [training] was made, so I know for sure which one is the newest and most current. For all of those in that section"*. Saved trainings carry 'updatedAt' (set to the date the page behind it last changed; Claude sets it again whenever it updates a training page); the two built-in in-app trainings carry theirs in code; else 'addedAt' from + Add. **Deploy:** hosting. **Why it won't lose data:** display only, plus one optional field per training in settings/trainings.
-- **Portal tip of the day covers the shared jobs features: Plans and files, sending once to the builder or designer, Your team (builder and design team weekday emails)** · 'built, not deployed 2026-12-09' · 'SW v772' · 'TIPS' · 'DESIGN_TIPS' · Koy, 2026-12-09: *"Yes, do both"*.
+- **Design team on the job: link a job to a designer's portal from the job itself** · 'built, not deployed 2026-12-09' · 'SW v773' · 'JobDesignTeam' · 'gcPortalUpdateLink jobIdAdd / jobIdRemove' · 'gcPortalListLinks designTeamsOnly' · 'applyJobLinkChange' · Koy, 2026-12-09: *"Add it to the job"*. Job Info (admins only, under the GC contact boxes) shows **Design team**: the design teams this job is on as chips (× takes it off after a confirm), and **+ Link a design team** to put it on one. Same result as the Contractors tab's + Link a job: the job shows on that team's portal, shared with the builder when the builder has it. The server adds or removes the one job with array ops (no whole-list write), lifts a matching hide, and rebuilds the team's portal. The list call answers design teams only (name, color, jobs; no contacts) for this. Gate 'gcportal-test' (+6). Guides jobinfo.html, gcportal.html. **Deploy:** hosting + 'Deploy-functions: gcPortalUpdateLink,gcPortalListLinks,duetApi'. **Why it won't lose data:** one job id added to or taken off one design link's list per tap, behind the admin PIN check; nothing on the job itself changes.
+- **Trainings tab: every training shows "Updated <date>" (or "Added <date>")** · 'shipped 2026-12-09 (f601b94)' · 'SW v772' · 'trainingDateLine' · Koy, 2026-12-09: *"Add all the dates that each [training] was made, so I know for sure which one is the newest and most current. For all of those in that section"*. Saved trainings carry 'updatedAt' (set to the date the page behind it last changed; Claude sets it again whenever it updates a training page); the two built-in in-app trainings carry theirs in code; else 'addedAt' from + Add. **Deploy:** hosting. **Why it won't lose data:** display only, plus one optional field per training in settings/trainings.
+- **Portal tip of the day covers the shared jobs features: Plans and files, sending once to the builder or designer, Your team (builder and design team weekday emails)** · 'shipped 2026-12-09 (f601b94)' · 'SW v772' · 'TIPS' · 'DESIGN_TIPS' · Koy, 2026-12-09: *"Yes, do both"*.
 - **Shared builder + designer jobs on the portals: each side sees the other's files, files open full screen in the portal, every plan says when it was added, Your team** · 'shipped 2026-12-09 (fb76500)' · 'SW v771' · 'gcPortalShared' · 'GCSharedFiles' · 'GCSharedHeader' · 'GCFileViewer' · 'GCTeamSection' · 'partnerLinksFor' · 'sharedFilesView' · 'teamAddContact' · 'planFiles[].portalHidden' · Koy, 2026-12-09 (voice, mock-up claude.ai/artifact/GmRn4j8CQM9nEpUmALrvtz): link through the job, not portal to portal; when a builder and a designer are on the same job, each sees it on their own portal with each other's uploads labeled by who sent them, *"so nobody has to send anything twice"*; then *"show the exact date that the plan was put in there. Easily visible"* and *"the GC live plan and the designer live plan ... should show up automatically if they're assigned to that job"* with a way to take one off. **Shared job:** 'gcPortalShared' (token, read-only) answers per job on the portal: the partner (a builder portal's design teams from their include lists; a design team's builder by the mirrors' own membership, 'gcPortalGcKeysForJob'), as label + logo only ('partnerView', never a token or contacts), and every side's files ('gc_requests' type upload from this company or a partner holding the job now, 'sharedFilesView', newest first, ≤80). Unlink a side the usual way (design team: take the job off its link; builder: hide the job) and the job and the partner's files drop off. Job card: "Shared with CopperHAUS (designer)". Open job: Homestead × builder × designer header (portal home stays two-way), **Plans and files** open by default: the live plan box (Open live plan, "Updated <date> by our crew"), Homestead's plans with **Added <date>** (planFiles[].uploadedAt, else Storage's upload time from gcPortalShared), the partner's files and the builder's own files listed back ("From you"), each with Builder / Designer / Homestead badge. **Viewer:** any file opens full screen in the portal ('GCFileViewer'): PDFs drawn with pdf.js ('src/pdfView.js', pdfjs-dist 3.11.174 like FieldInk, loaded on first open, pages drawn as they scroll in and sharper after a zoom), pictures, two-finger pinch or +/− zoom, Download, × / Back / Escape close it (never the job under it); the live plan opens in it too with Open in a new tab. Plans folder and Matterport stay links. **Hide:** the job's Plans list rows (full and quick jobs) get **On portals / Hidden from portals** ('portalHidden'); plans keep showing by themselves otherwise. Live plans still show by themselves once the job's contractor link exists; the job's Live plans Hide takes one off (unchanged). PROJECTION_VERSION 11 (plan files carry 'at'; mirrors self-heal). **Your team:** both portals list the link's people (daily email + instant alerts, added by) with **+ Add a person** (name, role, email, cell, your name): 'gcPortalSubmit' type 'team' op add writes the contact straight onto the link with 'addedBy {name, via:"portal", at}' (no office approval, Koy's call) and sends the welcome (email test mode reroutes it); op remove takes off only people added on the portal (default picked for open question 7; Homestead's adds stay until the office removes them). Super links can't change the team. The Contractors tab contact list shows "Added on their portal by X, <date>"; 'normalizeGcContacts' keeps 'addedBy'. Alerts: each person added gets the daily email and instant alerts (default picked for open question 8; the office's email on/off still works). How it works: builder steps 11-12, design steps 5-6. Branch previews show sample partners and files on the first two jobs (the live server gets gcPortalShared only with this deploy) and '&as=designer' shows a builder test link as a design team. Gate 'gcportal-test' (+23). Guides gcportal.html, planslinks.html. **Deploy:** hosting and 'Deploy-functions: gcPortalShared,gcPortalSubmit,gcPortalUpdateLink,gcPortalHandleRequest,onJobUpdate,gcPortalHealMirrors,gcPortalCreateLink,gcPortalSetRevoked,gcPortalBackfill,gcPortalListLinks,gcPortalDailyDigest,gcPortalRefreshCustomers,gcPortalCustomerMapDaily,duetApi' (every function that projects a mirror or saves contacts). **Why it won't lose data:** new read-only callable; the mirror gains one optional key per plan file; a plan file gains an optional 'portalHidden' through the job's own save; a portal add appends one contact in a transaction (dup email and the 20-person cap refused); nothing is deleted except a contact the portal itself added, on its own tap.
 - **Design team files go into a "Design uploads" folder, next to "GC uploads"** · 'shipped 2026-12-09 (fb76500)' · 'SW v770' · 'uploadsFolderFor' · 'uploadsStatusFor' · 'DESIGN_UPLOADS_FOLDER' · Koy, 2026-12-09 (voice), asked "Want separate folders?" since Drive can't show who sent a file: *"Your recommendation."* Before: files sent from a design portal (gc_requests type upload, audience "designer") went into the job's "GC uploads" folder with the builders' files. Now '_gcDriveCopyRun' picks the folder from the request's audience: design team files go to '<job Drive folder>/Design uploads' (made when missing), or top-level '_Design uploads' with the job number in the name when the job has no Drive folder; builder files unchanged. driveSync status 'design_uploads' / 'design_uploads_nojob'; the crew card reads "→ Design uploads folder". Files sent before this stay in GC uploads. Gate: 'gcportal-test' (+4). Guides gcrequests.html, gcportal.html. **Deploy:** hosting and 'Deploy-functions: gcUploadToDrive,gcDriveCopyContinue'. **Why it won't lose data:** only which Drive folder a new copy lands in changes; the file stays in Storage and on the request as before.
 - **One upload status for every upload in the app: bar, percent, keep-this-page-open, leave warning, Uploaded** · 'shipped 2026-12-09' · 'SW v769' · 'trackedUpload' · 'trackedTask' · '_upView' · '_upStart' · Koy, 2026-12-09 (voice): *"I want you to like any upload anywhere in the app. Basically, I want something like that, like a status or something."* / *"and then you know what you find on the other upload paths and photo paths, like its status on everything."* 'trackedUpload(ref, data, metadata, name)' replaces 'uploadBytes' (same result) through 'uploadBytesResumable', and 'trackedTask(name, size, run)' wraps the receipt photo (sent through attachStoreReceipt, no byte count). A small card at the top of the screen (plain DOM, works on every page, signed in or not) shows the file, a moving blue bar, percent and size sent, file N done, "Uploading. Keep this page open until it says Uploaded.", the browser's leave-page warning while anything is still sending, and then "✓ Uploaded N files. Saved. You can leave this page." for 3 s (or "Couldn't upload <name>" with what did go). Files sent one after another count as one batch (0.9 s settle, so no Uploaded flash between files). Tracked: PhotoAttacher (punch area photos, CO photos x2, rough + final inspection reports, question photos x2, question answers, Upcoming photos, commercial phase photos, job start docs + photos, broadcasts + replies), job note photos, punch item photos, QC walk photos, return trip photos, job Plans files, Quick job photos, Temp ped photos, meeting photos and files (Lead / Foreman / Scramble), meeting item photos, portal message attachments (GCSendBox), task (needs) photos, store receipt photo. Left as they are: the background move of old in-page photos to Storage (not a person's upload) and the portal Send us plans box (its own v768 bar). Each screen's own Uploading… wording stays. Test: 'upload-status-test' (new). **Deploy:** hosting only ('Deploy-functions: none'). **Why it won't lose data:** the same Storage paths, metadata and saved records; only how the bytes are sent (resumable) and what the screen shows change.

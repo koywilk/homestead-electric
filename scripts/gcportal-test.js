@@ -703,5 +703,17 @@ console.log("design-team portals (v757):");
   t("cleanAddedBy: only portal adds keep it", GP.cleanAddedBy({ via: "portal", name: "M", at: "x" }).via === "portal" && GP.cleanAddedBy({ via: "office" }) === null && GP.cleanAddedBy(null) === null);
 }
 
+// v773: job card Design team pick — one add / one remove on a link's lists
+{
+  const a = GP.applyJobLinkChange(["j1"], ["j9"], "j9", null);
+  t("job pick: add puts it on and lifts an exclude", a.include.join(",") === "j1,j9" && a.exclude.length === 0 && a.changed);
+  const r = GP.applyJobLinkChange(["j1", "j2"], [], null, "j1");
+  t("job pick: remove takes only that job off", r.include.join(",") === "j2" && r.changed);
+  t("job pick: adding one already on is no change", GP.applyJobLinkChange(["j1"], [], "j1", null).changed === false);
+  t("job pick: removing one not on is no change", GP.applyJobLinkChange(["j1"], [], null, "j5").changed === false);
+  t("job pick: bad ids refused", GP.applyJobLinkChange([], [], "a/b", null) === null && GP.applyJobLinkChange([], [], "x".repeat(65), null) === null && GP.applyJobLinkChange([], [], null, "a.b") === null);
+  t("job pick: missing lists are fine", GP.applyJobLinkChange(undefined, undefined, "1774401797681", null).include.join(",") === "1774401797681");
+}
+
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");
 process.exit(failures ? 1 : 0);
