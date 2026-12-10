@@ -1,5 +1,30 @@
 [
  {
+  "v": 781,
+  "heads": [
+   {
+    "h": "NEW",
+    "first": "**Designer contacts on Job Info.** When a job is linked to a design team, Job Info now shows Designer contacts: the designer's people with tap-to-call phone and email."
+   },
+   {
+    "h": "CHANGED",
+    "first": "**GC contacts and Designer contacts start closed.** Both lists on Job Info are now folds that start closed, so the tab is shorter. Tap the name to open it."
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW",
+    "t": "Designer contacts on Job Info",
+    "d": "When a job is linked to a design team, Job Info now shows Designer contacts: the designer's people with tap-to-call phone and email."
+   },
+   {
+    "h": "CHANGED",
+    "t": "GC contacts and Designer contacts start closed",
+    "d": "Both lists on Job Info are now folds that start closed, so the tab is shorter. Tap the name to open it."
+   }
+  ]
+ },
+ {
   "v": 780,
   "heads": [
    {
@@ -559,22 +584,6 @@
     "h": "CHANGED",
     "t": "Clock in test: find your job by name",
     "d": "Picking a job now shows today's booked jobs on top, then every job, with a search box for the job name or number. Only testers see Clock in."
-   }
-  ]
- },
- {
-  "v": 747,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**Clock in, test run.** Keegan is testing clocking in and out right in the app: Clock on, tap your job, Start work, Pause for lunch, Stop, Clock off, then send the week to Justin. Testers can fix a jo"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "Clock in, test run",
-    "d": "Keegan is testing clocking in and out right in the app: Clock on, tap your job, Start work, Pause for lunch, Stop, Clock off, then send the week to Justin. Testers can fix a job's times with Edit; onl"
    }
   ]
  }
