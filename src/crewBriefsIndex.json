@@ -1,5 +1,26 @@
 [
  {
+  "v": 781,
+  "heads": [
+   {
+    "h": "CHANGED NAMES",
+    "first": "Revoke is now Turn off. Rebuild is now Refresh portal. Super links are now personal links. Turned-off links are folded at the bottom of the tab."
+   }
+  ],
+  "items": [
+   {
+    "h": "OFFICE ONLY",
+    "t": "Contractors tab is faster and simpler",
+    "d": "Each builder and design team is one line showing its jobs, its people and how many of them get emails. Tap a line to open it. Adding a new one is behind + Add builder or + Add design team, and a Find "
+   },
+   {
+    "h": "OFFICE ONLY",
+    "t": "No second link for a builder",
+    "d": "A builder that already has a link is no longer offered Create Link, even under another spelling. Typing their name shows Open instead."
+   }
+  ]
+ },
+ {
   "v": 780,
   "heads": [
    {
@@ -559,22 +580,6 @@
     "h": "CHANGED",
     "t": "Clock in test: find your job by name",
     "d": "Picking a job now shows today's booked jobs on top, then every job, with a search box for the job name or number. Only testers see Clock in."
-   }
-  ]
- },
- {
-  "v": 747,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**Clock in, test run.** Keegan is testing clocking in and out right in the app: Clock on, tap your job, Start work, Pause for lunch, Stop, Clock off, then send the week to Justin. Testers can fix a jo"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "Clock in, test run",
-    "d": "Keegan is testing clocking in and out right in the app: Clock on, tap your job, Start work, Pause for lunch, Stop, Clock off, then send the week to Justin. Testers can fix a job's times with Edit; onl"
    }
   ]
  }
