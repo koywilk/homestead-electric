@@ -82694,8 +82694,8 @@ const _gcPickFiles = (prev, picked, max) => {
 // scripts/gc-send-plans-home-test.js.
 const _gcSendPlansJobs = (jobs, isDone, withNo) => {
   const list = (Array.isArray(jobs) ? jobs : []).filter(j => j && j.id && !(isDone && isDone(j)))
-    .map(j => ({ id: String(j.id), label: ((withNo && j.simproNo) ? "#" + String(j.simproNo) + " " : "") + String(j.name || "Job") }))
-    .sort((a, b) => a.label.localeCompare(b.label));
+    .map(j => ({ id: String(j.id), name: String(j.name || "Job"), label: ((withNo && j.simproNo) ? "#" + String(j.simproNo) + " " : "") + String(j.name || "Job") }))
+    .sort((a, b) => a.name.localeCompare(b.name));
   return { list, pick: list.length === 1 ? list[0].id : "" };
 };
 function GCSendPlansHome({ P, link, jobs, isDone, withNo, word, paused, onSubmit }) {

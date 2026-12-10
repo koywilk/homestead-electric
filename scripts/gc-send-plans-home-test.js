@@ -62,6 +62,8 @@ t("builder labels carry the job number; design labels don't", () => {
   const jobs = [{ id: "1", name: "Becker", simproNo: "1331" }];
   assert.strictEqual(_gcSendPlansJobs(jobs, done, true).list[0].label, "#1331 Becker");
   assert.strictEqual(_gcSendPlansJobs(jobs, done, false).list[0].label, "Becker");
+  const two = _gcSendPlansJobs([{ id: "1", name: "Smith", simproNo: "12" }, { id: "2", name: "Anderson", simproNo: "7" }], done, true);
+  assert.deepStrictEqual(two.list.map(x => x.label), ["#7 Anderson", "#12 Smith"], "A to Z by name, not by number text");
 });
 t("a lone job is picked for them; none gives an empty list", () => {
   assert.strictEqual(_gcSendPlansJobs([{ id: "9", name: "Only" }], done, true).pick, "9");
