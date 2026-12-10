@@ -3345,8 +3345,14 @@ let _designTeamsCache = null;   // { at, teams } for this session (30s)
 function loadDesignTeams(identity, force) {
   if (!force && _designTeamsCache && Date.now() - _designTeamsCache.at < 30000) return Promise.resolve(_designTeamsCache.teams);
   return gcAdminCallable("gcPortalListLinks", identity)({ designTeamsOnly: true }).then((r) => {
-    const teams = Array.isArray(r && r.data && r.data.designTeams) ? r.data.designTeams : null;
-    if (!teams) throw new Error("old server");
+    const d = (r && r.data) || {};
+    // Older server (before this ship): it ignores designTeamsOnly and sends the
+    // whole list, so pick the design teams out of it the same way.
+    const teams = Array.isArray(d.designTeams) ? d.designTeams
+      : Array.isArray(d.links) ? d.links.filter((l) => l && l.audience === "designer" && !l.revoked && l.kind !== "super")
+        .map((l) => ({ token: l.token, label: String(l.label || l.gc || ""), accentColor: l.accentColor || "", jobIdsInclude: (l.jobIdsInclude || []).map(String) }))
+      : null;
+    if (!teams) throw new Error("no list");
     _designTeamsCache = { at: Date.now(), teams };
     return teams;
   });
@@ -3375,10 +3381,17 @@ function JobDesignTeam({ job, identity }) {
     try {
       await gcAdminCallable("gcPortalUpdateLink", identity)(add ? { token: team.token, jobIdAdd: jobId } : { token: team.token, jobIdRemove: jobId });
       const t = await loadDesignTeams(identity, true).catch(() => null);
-      if (t) setTeams(t);
-      else setTeams((cur) => (cur || []).map((x) => x.token !== team.token ? x
-        : { ...x, jobIdsInclude: add ? [...(x.jobIdsInclude || []), jobId] : (x.jobIdsInclude || []).filter((y) => y !== jobId) }));
       setPick("");
+      if (t) {
+        setTeams(t);
+        // Check the saved link, not the tap: say it worked only if it did.
+        const now = t.find((x) => x.token === team.token);
+        const on = !!(now && (now.jobIdsInclude || []).indexOf(jobId) !== -1);
+        if (on !== add) { showToast(`That didn't save on ${team.label}. Try again, or use + Link a job on the Contractors tab.`); return; }
+      } else {
+        setTeams((cur) => (cur || []).map((x) => x.token !== team.token ? x
+          : { ...x, jobIdsInclude: add ? [...(x.jobIdsInclude || []), jobId] : (x.jobIdsInclude || []).filter((y) => y !== jobId) }));
+      }
       showToast(add ? `Linked. ${team.label} sees this job on their portal now.` : `Taken off ${team.label}'s portal.`);
     } catch (e) {
       showToast(`Couldn't change ${team.label}. ${String((e && e.message) || "Try again.")}`);
