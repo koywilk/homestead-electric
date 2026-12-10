@@ -12,6 +12,11 @@
     "h": "NEW",
     "t": "Redline walk on the job card",
     "d": "In Job Info there's a new Redline walk card. Tick Redline walk scheduled, pick the walk date and tap Save walk. Foremen, jr. foremen and the office can set it; everyone sees it once it's set. The offi"
+   },
+   {
+    "h": "NEW",
+    "t": "Clear a GC request in one tap",
+    "d": "Under a job's GC request (Job Info), there's now Mark ready, Mark not ready and Clear request. No more re-entering the whole request to take off a Not ready."
    }
   ]
  },

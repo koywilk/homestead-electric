@@ -233,6 +233,14 @@ function readyPatch(rec, { ready, pushback = "", by, src, now = new Date() }) {
   const gcRequest = { ...cur, ready, pushback: pb };
   return { gcRequest, gcLog: capLog([...(rec.gcLog || []), logEntry({ kind: "request", text: ready === "ready" ? "Now ready" : "Not ready, pushing back: " + pb, by, src, now })]) };
 }
+// v779 (Koy 2026-12-09: "How do I clear the 'not ready' status, and how do I just make it easy to clear that status or
+// change it?"). Clear takes the current request off the job or board row (it stays in the log, dated).
+function clearRequestPatch(rec, { by, src, now = new Date() }) {
+  const cur = rec && rec.gcRequest;
+  if (!cur) return { error: "No GC request to clear." };
+  const text = `GC request cleared${cur.what ? ` (was: ${String(cur.what).slice(0, 120)}${cur.ready === "not_ready" ? ", not ready" : ""})` : ""}`;
+  return { gcRequest: null, gcLog: capLog([...(Array.isArray(rec.gcLog) ? rec.gcLog : []), logEntry({ kind: "change", text, by, src, now })]) };
+}
 function notePatch(rec, { kind = "note", text, by, src, now = new Date() }) {
   const t = String(text || "").trim();
   if (!t) return { error: "Write the note first." };
@@ -556,6 +564,6 @@ function crewUpcoming(rows, people) {
 
 module.exports = {
   UP_STATUSES, statusLabel, sameName, rowNo, rowTitle, toDate, ymd, mdy, short, sizeBand, phaseOf, startOf,
-  statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, STATUS_KINDS, statusText, statusFromEntry, withGcStatus, isStatusOf, lastTouched, statusOf, gcCheckPatch, gcTouched, GC_CHECK_TEXT, archivePatch, liveLog, walkOf, walkPatch, walkClearPatch,
+  statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, STATUS_KINDS, statusText, statusFromEntry, withGcStatus, isStatusOf, lastTouched, statusOf, gcCheckPatch, gcTouched, GC_CHECK_TEXT, archivePatch, liveLog, clearRequestPatch, walkOf, walkPatch, walkClearPatch,
   bookedText, buildUpcoming, FILTERS, LOST_REASON_IDS, isLossReason, quoteOutcome, linkedJobNos, linkPlan, closedEntry, hoursByForeman, crewUpcoming, LOG_CAP, STALE_DAYS, staleDays,
 };

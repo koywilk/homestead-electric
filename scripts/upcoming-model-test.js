@@ -290,6 +290,20 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
     const lp2 = M.linkPlan({ u: { id: "bw", name: "#3300 - Smith", redlineWalk: { date: "2026-12-15" } }, jobNo: "1500", appJob: { id: "x", redlineWalk: { date: "2026-12-20" } }, now: at });
     ok(!("redlineWalk" in lp2.patch), "v779: never overwrites a walk already on the job");
   }
+  // v779: clear or flip "not ready" in one tap (Koy on 1260 Colton).
+  {
+    const at = new Date(2026, 11, 9, 23, 0);
+    const job = { id: "jc", name: "Colton Residence", simproNo: "1260", finishStatus: "waiting", gcRequest: { askedAt: "2026-12-01T10:00:00Z", by: "Koy", what: "Finish", wantsOn: "2026-12-08", ready: "not_ready", pushback: "Paint not done" }, gcLog: [] };
+    const r = M.readyPatch(job, { ready: "ready", by: "Koy", src: "dashboard", now: at });
+    ok(r.gcRequest.ready === "ready" && r.gcRequest.pushback === "" && r.gcRequest.what === "Finish" && !Object.keys(r).some(k => /Status|Stage/.test(k)), "v779: Mark ready flips the request only, no status");
+    ok(M.readyPatch({ ...job, gcRequest: { ...job.gcRequest, ready: "ready" } }, { ready: "not_ready", pushback: "", by: "Koy", src: "dashboard", now: at }).error, "v779: Mark not ready still asks what we push back on");
+    const c = M.clearRequestPatch(job, { by: "Koy", src: "app", now: at });
+    ok(c.gcRequest === null && c.gcLog.length === 1 && /GC request cleared \(was: Finish, not ready\)/.test(c.gcLog[0].text) && !Object.keys(c).some(k => /Status|Stage/.test(k)), "v779: Clear request takes it off, logged, no status");
+    ok(M.clearRequestPatch({ gcLog: [] }, { by: "Koy", src: "app", now: at }).error, "v779: nothing to clear says so");
+    const m = M.buildUpcoming({ upcoming: [], jobs: [{ ...job, ...c }], now: at });
+    const row = m.rows.find(x => x.key === "jjc");
+    ok(row && row.gcRequest === null && !M.FILTERS.find(x => x[0] === "notready")[2](row), "v779: a cleared row leaves the GC not ready chip");
+  }
   if (fails) { console.error(`\n${fails} FAILED`); process.exit(1); }
   console.log("\nupcoming-model-test: all passed");
 })().catch(e => { console.error(e); process.exit(1); });
