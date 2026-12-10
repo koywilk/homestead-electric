@@ -106,6 +106,7 @@ function linkPlan({ u, jobNo, jobName = "", quoteNo = "", appJob = null, now = n
     if (u && u.startConfirmed && u.projectedStart) f.roughStartConfirmed = true;
     if (u && Array.isArray(u.photos) && u.photos.length) f.photos = u.photos;
     if (u && u.gcRequest) f.gcRequest = u.gcRequest;
+    if (walkOf(u)) f.redlineWalk = u.redlineWalk;   // v778
     return { create: f, patch: null };
   }
   const j = appJob, patch = {};
@@ -116,6 +117,7 @@ function linkPlan({ u, jobNo, jobName = "", quoteNo = "", appJob = null, now = n
   if (u.address && blank(j.address)) patch.address = u.address;
   if (qn && blank(j.simproQuoteNo)) patch.simproQuoteNo = qn;
   if (u.gcRequest && !j.gcRequest) patch.gcRequest = u.gcRequest;
+  if (walkOf(u) && !walkOf(j)) patch.redlineWalk = u.redlineWalk;   // v778
   if (Array.isArray(u.photos) && u.photos.length) {
     const have = new Set((Array.isArray(j.photos) ? j.photos : []).map(p => p && (p.url || p.id)));
     const add = u.photos.filter(p => p && !have.has(p.url || p.id));
@@ -286,6 +288,24 @@ const isStatusOf = (rec, e) => !!(rec && e && rec.statusUpdate && String(rec.sta
 function changeEntry(rec, { text, by, src, now = new Date() }) {
   return { gcLog: capLog([...(Array.isArray(rec && rec.gcLog) ? rec.gcLog : []), logEntry({ kind: "change", text, by, src, now })]) };
 }
+// v778 (Koy 2026-12-09: "on the jobs tab of dashboard and probably the job card i fell like redline walk scheduled
+// needs to be an option, and the date of the walk can be put in"). Its own field on the job or the Upcoming board row,
+// never a rough / finish status or stage (those copy to Simpro each morning; this doesn't):
+//   redlineWalk: { date: "YYYY-MM-DD", by, at } · null / absent = no walk scheduled.
+function walkOf(rec) {
+  const w = rec && rec.redlineWalk;
+  const date = w && typeof w === "object" ? toDate(w.date) : null;
+  return date ? { date, by: String(w.by || "").trim(), at: String(w.at || "") } : null;
+}
+function walkPatch(rec, { date, by, src, now = new Date() }) {
+  const d = toDate(date);
+  if (!d) return { error: "Pick the walk date." };
+  const redlineWalk = { date: ymd(d), by: String(by || "").trim(), at: now.toISOString() };
+  return { redlineWalk, ...changeEntry(rec, { text: `Redline walk scheduled ${short(d)}`, by, src, now }) };
+}
+function walkClearPatch(rec, { by, src, now = new Date() }) {
+  return { redlineWalk: null, ...changeEntry(rec, { text: "Redline walk taken off", by, src, now }) };
+}
 // v738 (Koy 2026-12-07: "i think we need the status up date easily visible from this page"): the row's status
 // update. A job or board row's own statusUpdate (the job card's status note, which the panel's status entries also
 // write) with its date and who; a board row with none falls back to its "where it stands" notes and last follow-up.
@@ -415,7 +435,7 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
       name: convertedJob && convertedJob.name ? convertedJob.name : (/^#?\s*\d{3,6}\s*$/.test(String(u.name || "").trim()) && ((q && q.name) || (sj && sj.name))) || rowTitle(u.name), gc: u.customer || (q && q.gc) || "",
       kind, simproStatus: archNote || (q ? q.status : sj ? sj.status : ""), archNote, convert: convertedJob ? { jobNo: String(convertedJob.id), jobName: convertedJob.name || "", quoteNo: no } : null, phase: "rough", statusVal: "", start, confirmed: !!(u.startConfirmed && start),
       hrsLeft: hrs, total: total == null ? null : total, foreman: String(u.foreman || "").trim(), notes: u.notes || "",
-      gcRequest: u.gcRequest || null, gcLog: Array.isArray(u.gcLog) ? u.gcLog : [], last: lastTouched(u), gcLast: gcTouched(u), status: statusOf(u, { board: true }),
+      gcRequest: u.gcRequest || null, gcLog: Array.isArray(u.gcLog) ? u.gcLog : [], last: lastTouched(u), gcLast: gcTouched(u), status: statusOf(u, { board: true }), walk: walkOf(u),
     });
   });
   (jobs || []).forEach(j => {
@@ -430,7 +450,7 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
       onHold: String(j[ph + "Status"] || "") === "waiting" || !!j[ph + "OnHold"],
       hrsLeft: sj && sj.hrsEst != null ? Math.round((sj.hrsEst - (sj.hrsUsed || 0)) * 10) / 10 : null, total: sj ? sj.total : null,
       foreman: String(j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "",
-      gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j), gcLast: gcTouched(j), status: statusOf(j),
+      gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j), gcLast: gcTouched(j), status: statusOf(j), walk: walkOf(j),
     });
   });
   // Quick jobs not started yet, and every open return trip (Koy 2026-12-04: "i dont see any return trips ... those
@@ -449,7 +469,7 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
         key: "q" + j.id, src: "quick", u: null, j, no, fromQuote: "", name: String(j.name || "").trim(), gc: String(j.gc || "").trim(),
         kind: "quick", simproStatus: sj ? sj.status : "", phase: "quick", statusVal: String(j.quickJobStatus || ""), start: st, confirmed: !!(st && j.quickJobStatus === "scheduled"),
         hrsLeft: sj && sj.hrsEst != null ? Math.round((sj.hrsEst - (sj.hrsUsed || 0)) * 10) / 10 : null, total: sj ? sj.total : null,
-        foreman: String(j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "", gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j), gcLast: gcTouched(j), status: statusOf(j),
+        foreman: String(j.foreman || "").trim().replace(/^Unassigned$/i, ""), notes: "", gcRequest: j.gcRequest || null, gcLog: Array.isArray(j.gcLog) ? j.gcLog : [], last: lastTouched(j), gcLast: gcTouched(j), status: statusOf(j), walk: walkOf(j),
       });
     }
     (Array.isArray(j.returnTrips) ? j.returnTrips : []).forEach((rt, i) => {
@@ -512,6 +532,7 @@ const FILTERS = [
   ["verbal", "Verbal win", r => r.kind === "verbal"],
   ["gcreq", "Contractor request", r => !!r.gcRequest],   // v727 round 2
   ["notready", "GC not ready", r => !!(r.gcRequest && r.gcRequest.ready === "not_ready")],
+  ["walk", "Redline walk", r => !!r.walk],   // v778
   ["nofm", "No foreman", r => !r.foreman && r.kind !== "rt"],   // v738: a trip with nobody on it says so on its row
   ["rt", "Return trips", r => r.kind === "rt"],
   ["quick", "Quick jobs", r => r.kind === "quick"],
@@ -535,6 +556,6 @@ function crewUpcoming(rows, people) {
 
 module.exports = {
   UP_STATUSES, statusLabel, sameName, rowNo, rowTitle, toDate, ymd, mdy, short, sizeBand, phaseOf, startOf,
-  statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, STATUS_KINDS, statusText, statusFromEntry, withGcStatus, isStatusOf, lastTouched, statusOf, gcCheckPatch, gcTouched, GC_CHECK_TEXT, archivePatch, liveLog,
+  statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, STATUS_KINDS, statusText, statusFromEntry, withGcStatus, isStatusOf, lastTouched, statusOf, gcCheckPatch, gcTouched, GC_CHECK_TEXT, archivePatch, liveLog, walkOf, walkPatch, walkClearPatch,
   bookedText, buildUpcoming, FILTERS, LOST_REASON_IDS, isLossReason, quoteOutcome, linkedJobNos, linkPlan, closedEntry, hoursByForeman, crewUpcoming, LOG_CAP, STALE_DAYS, staleDays,
 };

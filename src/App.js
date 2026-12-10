@@ -38959,6 +38959,29 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
               </div>
               </JobCard>
 
+              {/* v778 Redline walk scheduled + its date (Koy 2026-12-09). Same field and box as the dashboard's job panel.
+                  Admins, foremen and jr. foremen can set it; everyone else reads it once it's set. */}
+              {job.type !== "quote" && !isCommercial(job) && (()=>{
+                const ttl = identity ? (identity.title || identity.role || "") : "";
+                const canWalk = !!identity && (getAccess(identity) === "admin" || ttl === "foreman" || ttl === "jrforeman");
+                if (!canWalk && !UpModel.walkOf(job)) return null;
+                return (
+                  <JobCard>
+                    <div>
+                      <div style={{fontSize:12,color:C.dim,marginBottom:6,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+                        <span style={JC_LABEL}>Redline walk</span>
+                        <span style={{color:C.faint,fontWeight:400,textTransform:"none",letterSpacing:"normal"}}>shows on the dashboard too</span>
+                      </div>
+                      <div className="upn" style={{"--up-bg":C.card,"--up-ink":C.text,"--up-dim":C.dim,"--up-line":C.border,"--up-inset":C.surface,"--up-acc":C.accent,"--up-blue":C.blue,"--up-red":C.red}}>
+                        <style>{UP_PANEL_CSS}</style>
+                        <RedlineWalkBox key={(job.redlineWalk && job.redlineWalk.at) || "none"} rec={job} canEdit={canWalk}
+                          by={(identity && identity.name) || ""} src="app" onPatch={(p) => u(p)}/>
+                      </div>
+                    </div>
+                  </JobCard>
+                );
+              })()}
+
               {/* v722 GC request + dated notes log (Koy 2026-12-03: "the gc asked and the not ready or ready need to go hand in
                   hand"). The same record the dashboard's Upcoming view reads and writes (job.gcRequest / job.gcLog), so a
                   note added in either place shows in both. Admins, foremen and jr. foremen can add; everyone else reads. */}
@@ -38973,7 +38996,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
                         <span style={JC_LABEL}>GC request and notes</span>
                         <span style={{color:C.faint,fontWeight:400,textTransform:"none",letterSpacing:"normal"}}>dated · shows on the dashboard too</span>
                       </div>
-                      <UpPanel rec={job} isJob phase="rough" showStart={false} canEdit={false} canGc={canGc}
+                      <UpPanel rec={job} isJob phase="rough" showStart={false} showWalk={false} canEdit={false} canGc={canGc}
                         by={(identity && identity.name) || ""} src="app" onPatch={(p) => u(p)}
                         style={{"--up-bg":C.card,"--up-ink":C.text,"--up-dim":C.dim,"--up-line":C.border,"--up-inset":C.surface,"--up-acc":C.accent,"--up-blue":C.blue,"--up-red":C.red}}/>
                     </div>
@@ -57946,9 +57969,40 @@ const UP_PANEL_CSS = `
 .upn .dim{color:var(--udim);font-size:12.5px}
 `;
 const UP_KIND_LABEL = { request: "GC request", note: "Note", contact: "Talked to GC", change: "Changed", check: "Checked with GC", snooze: "Not needed right now" };
+// v778 (Koy 2026-12-09: "redline walk scheduled needs to be an option, and the date of the walk can be put in"): one
+// tick + the walk date, saved once on the job (or the Upcoming board row) as redlineWalk. Its own field, never a rough /
+// finish status or stage, so nothing about it goes to Simpro. The same box on the dashboard and on the job card.
+function RedlineWalkBox({ rec, canEdit, by, src, onPatch }) {
+  const w = UpModel.walkOf(rec);
+  const [on, setOn] = useState(!!w);
+  const [dt, setDt] = useState(w ? UpModel.ymd(w.date) : "");
+  const [err, setErr] = useState("");
+  const name = String((rec && rec.name) || "").trim() || "this job";
+  const dirty = on !== !!w || (on && dt !== (w ? UpModel.ymd(w.date) : ""));
+  const save = () => {
+    setErr("");
+    if (!on) { if (w) onPatch(UpModel.walkClearPatch(rec, { by, src }), `${name}: redline walk taken off`); return; }
+    const r = UpModel.walkPatch(rec, { date: dt, by, src });
+    if (r.error) { setErr(r.error); return; }
+    onPatch(r, `${name}: redline walk scheduled ${UpModel.short(UpModel.toDate(dt))}`);
+  };
+  const past = w && UpModel.ymd(w.date) < UpModel.ymd(new Date());
+  return (
+    <div className="box rlw">
+      {w ? <div className="cur"><b>Redline walk {odDow(w.date)} {UpModel.short(w.date)}</b> {past ? <span className="tag est">Date passed</span> : <span className="tag cnf">Scheduled</span>}
+        {w.by ? <small>Set by {w.by}</small> : null}</div> : !canEdit ? <span className="dim">No redline walk scheduled.</span> : null}
+      {canEdit ? <>
+        <label className="ck"><input type="checkbox" checked={on} onChange={e => { setOn(e.target.checked); setErr(""); }}/>Redline walk scheduled</label>
+        {on ? <label>Walk date<input type="date" value={dt} onChange={e => { setDt(e.target.value); setErr(""); }}/></label> : null}
+        {err ? <span className="err">{err}</span> : null}
+        <button type="button" className="go" disabled={!dirty} onClick={save}>{!on && w ? "Take off the walk" : "Save walk"}</button>
+      </> : null}
+    </div>
+  );
+}
 // rec: the job or the Upcoming board row. isJob: rec is a job (status fields exist). phase: "rough" | "finish".
 // showStart: the status-and-start box (off on the job card, which has its own). onPatch(patch, label).
-function UpPanel({ rec, isJob, phase, canEdit, canGc, by, src, onPatch, showStart = true, showStatus = true, wide = false, style = null }) {
+function UpPanel({ rec, isJob, phase, canEdit, canGc, by, src, onPatch, showStart = true, showStatus = true, showWalk = true, wide = false, style = null }) {
   const P = (k) => phase + k;
   const s0 = isJob ? UpModel.startOf(rec, phase) : { date: UpModel.toDate(rec && rec.projectedStart), confirmed: !!(rec && rec.startConfirmed) };
   const [st, setSt] = useState(isJob ? String((rec && rec[P("Status")]) || "") : "");
@@ -58023,6 +58077,7 @@ function UpPanel({ rec, isJob, phase, canEdit, canGc, by, src, onPatch, showStar
           </>}
         </div>
       </>}
+      {showWalk ? <><h4>Redline walk</h4><RedlineWalkBox key={(rec && rec.redlineWalk && rec.redlineWalk.at) || "none"} rec={rec} canEdit={canEdit} by={by} src={src} onPatch={onPatch}/></> : null}
       <h4>GC request</h4>
       <div className="box">
         {gq ? <div className="cur"><b>{gq.what}{wantsOn ? `, wants us ${UpModel.short(wantsOn)}` : ""}</b> <span className={"tag " + (gq.ready === "ready" ? "rd" : "nr")}>{gq.ready === "ready" ? "Ready" : "Not ready"}</span>
@@ -58717,7 +58772,7 @@ function odDashCss() {
         .odash .od-table.upc .dim{color:var(--cdim);font-weight:500}
         .odash .od-table.upc small.who{display:block;color:var(--cink);font-size:12px}.odash .od-table.upc small.who em{font-style:normal;color:var(--cdim);font-size:11px}
         .odash .od-table.upc small.pill2{display:inline-block;width:max-content;margin-top:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800}
-        .odash .od-table.upc small.pill2.est{background:rgba(169,178,190,.35);color:#3D4452}.odash .od-table.upc small.pill2.ok{background:rgba(37,99,201,.16);color:${OD_B}}.odash .od-table.upc small.pill2.past{background:#F2811D;color:#1C2029}
+        .odash .od-table.upc small.pill2.est{background:rgba(169,178,190,.35);color:#3D4452}.odash .od-table.upc small.pill2.ok{background:rgba(37,99,201,.16);color:${OD_B}}.odash .od-table.upc small.pill2.past{background:#F2811D;color:#1C2029}.odash .od-table.upc small.pill2.rlw{background:#1E4FAF;color:#fff}.odash .od-table.upc small.pill2.rlw.done{background:rgba(30,79,175,.14);color:#1E4FAF}
         .odash .od-upfm{width:100%;border:1px solid var(--cline);background:var(--card);border-radius:999px;padding:6px 10px;font:inherit;font-size:12.5px;font-weight:700;color:var(--cink);cursor:pointer;color-scheme:light}
         .odash .od-upfm.none{color:#2B2F3A;border-color:rgba(43,47,58,.5);background:rgba(43,47,58,.07)}
         .odash .od-upfm:focus-visible{outline:2px solid var(--o);outline-offset:2px}
@@ -59847,7 +59902,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const upComing = (r) => {
       const ph = r.phase === "finish" ? "Finish" : "Rough";
       const head = r.src === "job" ? `${ph}: ${UpModel.statusLabel(r.statusVal)}` : r.kind === "rt" ? (r.scope || "Return trip") : r.kind === "quick" ? ((getStatusDef(QUICK_JOB_STATUSES, r.statusVal) || {}).label || "Not started") : r.kind === "signed" ? `${ph} next` : "";
-      const extra = null;
+      // v778: a scheduled redline walk shows with its date (Koy 2026-12-09). Its own field, not the status.
+      const extra = r.walk ? <small className={"pill2 rlw" + (UpModel.ymd(r.walk.date) < UpModel.ymd(d.t0) ? " done" : "")}>Redline walk {odShort(r.walk.date)}</small> : null;
       // v727 (Friday strategy meeting, Dec 4): a phase already On hold has started, so it reads that way, never "Passed".
       if (r.onHold) return <><b>{r.phase === "finish" ? "Finish" : "Rough"}</b><small className="pill2 hold">Started, on hold</small>{r.start ? <small>{r.confirmed ? "Was set for" : "Was estimated"} {odShort(r.start)}</small> : null}</>;
       if (!r.start) return <>{head ? <b>{head}</b> : null}{extra}<small className={r.kind === "rt" ? "red" : "dim"}>{r.kind === "rt" ? "Needs scheduling" : "No start date"}</small></>;
@@ -70603,9 +70659,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-09 · App SW version: v777
+**Last manifest update:** 2026-12-10 · App SW version: v778
 ---
 
+- **Redline walk scheduled + the walk date, on the dashboard's job panel and the job card** · 'in-flight 2026-12-10' · 'SW v778' · 'RedlineWalkBox' · 'UpModel.walkOf / walkPatch / walkClearPatch' · Koy, 2026-12-09: *"also on the jobs tab of dashboard and probably the job card i fell like redline walk scheduled needs to be an option, and the date of the walk can be put in"*. One tick (**Redline walk scheduled**) and a **Walk date**, saved once as a new optional field 'redlineWalk {date YYYY-MM-DD, by, at}' on the job, or on an Upcoming board row (null = none). The same box sits in the dashboard's job panel (Jobs › Upcoming row fold, the rows under a crew, the job sheet) and in its own **Redline walk** card on the job card's Job Info (residential, not quotes; admins, foremen and jr. foremen can set it, everyone else reads it once set). The Upcoming list's **Coming up** column shows a blue **Redline walk M/D** pill (lighter once the date passes), and a **Redline walk** filter chip lists those rows. Setting or taking it off logs a dated "Changed" line in the GC notes log. Linking a board row to a job carries the walk over (never overwrites one already on the job). Not tied to the Change Orders board's redline walk cards (those stay as they are). Test 'scripts/upcoming-model-test.js' (v778 checks). Guides 'dashboard.html', 'jobinfo.html'. **Why it won't lose data:** a new optional field inside 'data' (the loader spreads 'data', 'normalizeJob' keeps unknown fields) and on board rows (saved whole as before), written through the same job patch (version lock, Undo) and board save the panel already uses; it is never a rough / finish status or stage, so nothing about it goes to Simpro and no stage changes; no rule, loader or function changed.
 - **Design team portals match the builder portal: a project opens the builder's full job view; the builder sees every questions link, the designer's too** · 'shipped 2026-12-10' · 'SW v777' · 'GCPortalDetail' (design team) · 'projectJobForPortal' designer = builder view + own questions/asks · 'questionsView' share ids for all · 'PROJECTION_VERSION 12' · Koy, 2026-12-09 (voice): *"we need to be able to, um, request info, request plans ... Just like the GC portal"*, *"I think the GC should have access to all the question links for everybody ... and who they need to push for answers. And then the designers should get the questions link that is assigned to them"*, *"Just basically everything the GC can do, the designers should be able to do through theirs as well."* **Design team:** a project card opens the same full view a builder gets (GCPortalDetail): bars and status pills, Where it stands, Plans and files, Send us files, Needs your input (what we asked them for + their questions), Punch, Return trips, QC walk, change order counts ("waiting on approval"), Questions with Copy link per page, Your messages with our replies, and Message the crew / + Add an item. The mirror now carries the builder's whole projection with the team's own questions and asks (PROJECTION_VERSION 12, mirrors self-heal). Server lets a design link send 'punch' too. Dates (finish start, Matterport, return trips), inspections and per-job supers stay with the builder (shown, never asked). **Builder:** every questions link on the job now carries its share id, the designer's included, so Copy link works on all of them (each named for who it's for). Asking a designer for plans or info was already there (GC requests → + Ask the builder or designer, For: Designer); it shows under their Needs you with an upload box. Gate 'gcportal-test' (v767 + design view tests updated). Guide gcportal.html. **Deploy:** hosting + every function that projects a mirror. **Why it won't lose data:** read-only mirror shape change (rebuilt from jobs); one more request type allowed from design links, landing in GC requests for the office like a builder's.
 - **FieldInk crew mark alert: one My Day item + one phone alert when a crew member marks a plan** · 'built 2026-12-09' · 'SW v776' · 'fieldinkCrewNotice' · 'checkCrewBody' · 'buildCrewNotice' · Koy, 2026-12-09 (voice): *"an alert would be nice"*. FieldInk v844's /crew session posts one summary per sitting (3 quiet minutes or page hidden) to the new public 'fieldinkCrewNotice' with the phone's own field-ink sign-in token. The function reads 'crewdevices/<uid>' and the 'crewroster' row from field-ink WITH that token (Firestore checks it; self-read only), so the name comes from the roster, never the phone; a Viewer, an unbound phone, a contractor link or a plan with no CC job gets nothing. Writes one 'claude_flags' item per sitting (My Day From Claude: "Trever Worley added 6 marks", the plan, their layer, sheets; later posts update the count) and 'fieldink_crew_notices/<shareId>' rate state (≤6 pushes an hour, ≤1 per 3 min, ≤12 sittings an hour); one push to Koy on a sitting's first post, job by number and name. Gate 'fieldink-notice-test' (+17). Deploy: hosting + 'Deploy-functions: fieldinkCrewNotice'. **Why it won't lose data:** a new function and two server-only collections; nothing written to field-ink; no job, user or loader change.
 - **The Panelized Lighting tab is now called "Lighting Control"** · 'shipped 2026-12-10' · 'SW v774' · 'TAB_LABELS' / 'tabLabel' · Koy: *"i think it makes sense to call the panelized lighting tab, lighting control instead. Since ra3 isnt panelized but it is lighting control"*. Display only: the tab bar, the tab's page title, the Job Sections switch and its "where" lines, the Bid Items hint and the crew guide title now say Lighting Control. The tab id stays "Panelized Lighting", so deep links ('?tab=', Plan Changes, Tech Lighting, share-link routes), 'SECTION_TABS', 'hiddenSections.panelized', the 'noPanelizedLighting' legacy flag and the guide file 'panelizedlighting.html' are unchanged. Tech Lighting keeps its name. **Why it won't lose data:** no field, key, id or write path changes; only words on screen.
