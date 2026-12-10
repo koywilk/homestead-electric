@@ -53,7 +53,7 @@ function stripHtml(s) {
 // hiddenPlanShares added (SW v406); v4 = punch lists added (SW v407);
 // v5 = completedAt added, changeOrders {count,done,approved,awaiting,open},
 // qc items lose fixedBy, updatedAt = the job envelope's real last save (v737).
-const PROJECTION_VERSION = 12;   // v12 (SW v777): design team portals get the builder's whole job view.   // v11 (SW v771): plan files carry `at` (date added) and the office can hide one (portalHidden).
+const PROJECTION_VERSION = 13;   // v13 (SW v786): the job's redline walk date (redlineWalk, "YYYY-MM-DD" or "").   // v12 (SW v777): design team portals get the builder's whole job view.   // v11 (SW v771): plan files carry `at` (date added) and the office can hide one (portalHidden).
 // was: 10;   // v10 (SW v757): design-team portals (audience "designer": slim view, their questions, asks "to: designer"); builder asks skip "to: designer".
 // was: 9;   // v9 (SW v749): asks (what we asked the builder for). // v8 (SW v746): rough/finish inspectionTarget (the 4-way and final dates). // v7 (SW v740): added floors read their real name (punch.extras label), never the raw key. // v6 (SW v739): foreman {name, phone}
 
@@ -1007,6 +1007,11 @@ function projectJobForPortal(jobId, job, opts) {
     simproNo: str(job.simproNo, 20),
     updatedAt: str(updatedAt, 40),
     completedAt: completedAtOf(job),
+    // v786 (Koy 2026-12-10: "Oh yes, it should for sure be in there."): the redline walk
+    // date the office sets on the job (CC v779, data.redlineWalk {date, by, at}). Date only,
+    // never who set it. The portal decides whether it is still coming up, so the hash stays
+    // time-independent.
+    redlineWalk: ymdOf(job.redlineWalk && typeof job.redlineWalk === "object" ? job.redlineWalk.date : ""),
     foreman: foremanView(job, opts && opts.phoneBook),
     quickJob: !!job.quickJobStatus,
     quickJobStatus: str(job.quickJobStatus, 20),

@@ -189,7 +189,7 @@ t("plans: only label/kind/url/at cross (v771 at)", Object.keys(v.plans[1]).sort(
 t("plans: empty when the job has none", projectJobForPortal("x", { ...FIXTURE, planLink: "", planFiles: [] }).plans.length === 0);
 t("plans: http folder link dropped, missing fields safe", plansView({ planLink: "http://drive.google.com/x" }).length === 0 && plansView({}).length === 0);
 t("projection shape is stamped: PROJECTION_VERSION must be bumped when the top-level keys change",
-  PROJECTION_VERSION === 12 && Object.keys(v).sort().join(",") === "address,asks,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,returnTrips,rough,simproNo,tempPed,updatedAt",
+  PROJECTION_VERSION === 13 && Object.keys(v).sort().join(",") === "address,asks,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,redlineWalk,returnTrips,rough,simproNo,tempPed,updatedAt",
   "keys=" + Object.keys(v).sort().join(",") + " version=" + PROJECTION_VERSION);
 t("hiddenPlanShares: string ids only, capped", (() => { const r = projectJobForPortal("x", { ...FIXTURE, hiddenPlanShares: ["s1", 7, null, "s2"] }).hiddenPlanShares; return r.length === 2 && r[0] === "s1" && projectJobForPortal("x", FIXTURE).hiddenPlanShares.length === 0; })());
 console.log("punch lists (v407):");
@@ -713,6 +713,15 @@ console.log("design-team portals (v757):");
   t("job pick: removing one not on is no change", GP.applyJobLinkChange(["j1"], [], null, "j5").changed === false);
   t("job pick: bad ids refused", GP.applyJobLinkChange([], [], "a/b", null) === null && GP.applyJobLinkChange([], [], "x".repeat(65), null) === null && GP.applyJobLinkChange([], [], null, "a.b") === null);
   t("job pick: missing lists are fine", GP.applyJobLinkChange(undefined, undefined, "1774401797681", null).include.join(",") === "1774401797681");
+}
+
+// v786: redline walk date on the portals — date only, never who set it
+{
+  const rw = (val) => projectJobForPortal("x", { ...FIXTURE, redlineWalk: val });
+  t("redline walk: the date crosses as YYYY-MM-DD", rw({ date: "2026-12-17", by: "Koy", at: "2026-12-10T20:00:00Z" }).redlineWalk === "2026-12-17");
+  t("redline walk: who set it never crosses", !JSON.stringify(rw({ date: "2026-12-17", by: "Koy Wilkinson", at: "2026-12-10T20:00:00Z" })).includes("Koy Wilkinson"));
+  t("redline walk: none, null, junk -> empty", projectJobForPortal("x", FIXTURE).redlineWalk === "" && rw(null).redlineWalk === "" && rw("2026-12-17").redlineWalk === "" && rw({ date: "soon" }).redlineWalk === "");
+  t("redline walk: design team view carries it too", projectJobForPortal("x", { ...FIXTURE, redlineWalk: { date: "2026-12-17" } }, { audience: "designer" }).redlineWalk === "2026-12-17");
 }
 
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");

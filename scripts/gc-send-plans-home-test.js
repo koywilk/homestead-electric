@@ -154,4 +154,26 @@ t("a paused card (a job open on top) takes no dropped file", () => {
   assert.ok(!changed.some(c => c.id === "inA"), "the paused card must not take the file");
 });
 
+// v786: redline walk date on the portal cards and the opened job
+{
+  const m = src.match(/const _gcRedlineWalkWhen = \(j, nowMs\) => \{[\s\S]*?\n\};\n/);
+  assert.ok(m, "_gcRedlineWalkWhen not found");
+  const mk = (preview) => new Function("_gcIsBranchPreview", m[0] + "return _gcRedlineWalkWhen;")(() => preview);
+  const f = mk(false);
+  const DEC10 = new Date(2026, 11, 10, 14, 0).getTime();
+  t("redline walk: a coming-up date shows as Thu, Dec 17", () => { assert.strictEqual(f({ redlineWalk: "2026-12-17" }, DEC10), "Thu, Dec 17"); });
+  t("redline walk: today still shows", () => { assert.strictEqual(f({ redlineWalk: "2026-12-10" }, DEC10), "Thu, Dec 10"); });
+  t("redline walk: a past date is hidden", () => { assert.strictEqual(f({ redlineWalk: "2026-12-09" }, DEC10), ""); });
+  t("redline walk: none or junk shows nothing (live site)", () => { assert.strictEqual(f({ redlineWalk: "" }, DEC10), ""); assert.strictEqual(f({}, DEC10), ""); assert.strictEqual(f({ redlineWalk: "soon" }, DEC10), ""); });
+  t("redline walk: branch preview marks a sample only when the field is missing", () => {
+    const p = mk(true);
+    assert.ok(/\(sample\)$/.test(p({})), "missing field should get a marked sample");
+    assert.strictEqual(p({ redlineWalk: "" }), "", "an empty field from a live mirror is not a sample");
+  });
+  t("redline walk: on both job cards and in the opened job's dates", () => {
+    assert.strictEqual((src.match(/data-gc-redline=""/g) || []).length, 2);
+    assert.ok(/dates\.push\(\["Redline walk", _gcRedlineWalkWhen\(j\)\]\)/.test(src));
+  });
+}
+
 console.log(`gc-send-plans-home-test: ${pass} passed`);
