@@ -267,28 +267,28 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
     ok(/exports\.upcomingPullDaily = functions[\s\S]{0,120}\.pubsub\.schedule\("\*\/15 5-21 \* \* \*"\)/.test(idx2), "v760: the pull runs every 15 minutes, 5 AM to 9:45 PM");
     ok(/exports\.upcomingPullOnBoard = functions[\s\S]{0,160}\.firestore\.document\("settings\/upcoming_jobs"\)[\s\S]{0,200}\.onWrite/.test(idx2), "v760: a board save that adds a number pulls right away");
   }
-  // v778: redline walk scheduled + its date, its own field (never a status or stage).
+  // v779: redline walk scheduled + its date, its own field (never a status or stage).
   {
     const at = new Date(2026, 11, 9, 22, 0);
     const job = { id: "jw", name: "Koplin Residence", simproNo: "1443", roughStatus: "waiting_date", gcLog: [] };
-    ok(M.walkOf(job) === null, "v778: no walk set reads none");
-    ok(M.walkPatch(job, { date: "", by: "Koy", src: "dashboard", now: at }).error, "v778: a walk needs a date");
+    ok(M.walkOf(job) === null, "v779: no walk set reads none");
+    ok(M.walkPatch(job, { date: "", by: "Koy", src: "dashboard", now: at }).error, "v779: a walk needs a date");
     const p = M.walkPatch(job, { date: "2026-12-12", by: "Koy", src: "dashboard", now: at });
-    ok(p.redlineWalk && p.redlineWalk.date === "2026-12-12" && p.redlineWalk.by === "Koy" && !("roughStatus" in p) && !Object.keys(p).some(k => /Status|Stage/.test(k)), "v778: the patch writes redlineWalk + the log only, no status or stage");
-    ok(p.gcLog.length === 1 && p.gcLog[0].kind === "change" && p.gcLog[0].text === "Redline walk scheduled 12/12", "v778: the walk is logged, dated");
+    ok(p.redlineWalk && p.redlineWalk.date === "2026-12-12" && p.redlineWalk.by === "Koy" && !("roughStatus" in p) && !Object.keys(p).some(k => /Status|Stage/.test(k)), "v779: the patch writes redlineWalk + the log only, no status or stage");
+    ok(p.gcLog.length === 1 && p.gcLog[0].kind === "change" && p.gcLog[0].text === "Redline walk scheduled 12/12", "v779: the walk is logged, dated");
     const j2 = { ...job, ...p };
-    ok(M.ymd(M.walkOf(j2).date) === "2026-12-12", "v778: walkOf reads it back");
+    ok(M.ymd(M.walkOf(j2).date) === "2026-12-12", "v779: walkOf reads it back");
     const c = M.walkClearPatch(j2, { by: "Koy", src: "app", now: at });
-    ok(c.redlineWalk === null && c.gcLog.length === 2 && c.gcLog[1].text === "Redline walk taken off", "v778: taking it off clears the field and logs it");
+    ok(c.redlineWalk === null && c.gcLog.length === 2 && c.gcLog[1].text === "Redline walk taken off", "v779: taking it off clears the field and logs it");
     const m = M.buildUpcoming({ upcoming: [{ id: "bw", name: "#2701 - Smith Residence", redlineWalk: { date: "2026-12-15", by: "Koy" } }], jobs: [j2], now: at });
     const jr = m.rows.find(r => r.key === "jjw"), br = m.rows.find(r => r.key === "ubw");
-    ok(jr && jr.walk && M.ymd(jr.walk.date) === "2026-12-12" && br && br.walk && M.ymd(br.walk.date) === "2026-12-15", "v778: job and board rows carry the walk");
+    ok(jr && jr.walk && M.ymd(jr.walk.date) === "2026-12-12" && br && br.walk && M.ymd(br.walk.date) === "2026-12-15", "v779: job and board rows carry the walk");
     const f = M.FILTERS.find(x => x[0] === "walk");
-    ok(f && f[2](jr) && !f[2]({ walk: null }), "v778: Redline walk filter chip");
+    ok(f && f[2](jr) && !f[2]({ walk: null }), "v779: Redline walk filter chip");
     const lp = M.linkPlan({ u: { id: "bw", name: "#3300 - Smith", redlineWalk: { date: "2026-12-15", by: "Koy" } }, jobNo: "1500", now: at });
-    ok(lp.create && lp.create.redlineWalk && lp.create.redlineWalk.date === "2026-12-15", "v778: linking a board row to a job carries the walk");
+    ok(lp.create && lp.create.redlineWalk && lp.create.redlineWalk.date === "2026-12-15", "v779: linking a board row to a job carries the walk");
     const lp2 = M.linkPlan({ u: { id: "bw", name: "#3300 - Smith", redlineWalk: { date: "2026-12-15" } }, jobNo: "1500", appJob: { id: "x", redlineWalk: { date: "2026-12-20" } }, now: at });
-    ok(!("redlineWalk" in lp2.patch), "v778: never overwrites a walk already on the job");
+    ok(!("redlineWalk" in lp2.patch), "v779: never overwrites a walk already on the job");
   }
   if (fails) { console.error(`\n${fails} FAILED`); process.exit(1); }
   console.log("\nupcoming-model-test: all passed");

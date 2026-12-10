@@ -106,7 +106,7 @@ function linkPlan({ u, jobNo, jobName = "", quoteNo = "", appJob = null, now = n
     if (u && u.startConfirmed && u.projectedStart) f.roughStartConfirmed = true;
     if (u && Array.isArray(u.photos) && u.photos.length) f.photos = u.photos;
     if (u && u.gcRequest) f.gcRequest = u.gcRequest;
-    if (walkOf(u)) f.redlineWalk = u.redlineWalk;   // v778
+    if (walkOf(u)) f.redlineWalk = u.redlineWalk;   // v779
     return { create: f, patch: null };
   }
   const j = appJob, patch = {};
@@ -117,7 +117,7 @@ function linkPlan({ u, jobNo, jobName = "", quoteNo = "", appJob = null, now = n
   if (u.address && blank(j.address)) patch.address = u.address;
   if (qn && blank(j.simproQuoteNo)) patch.simproQuoteNo = qn;
   if (u.gcRequest && !j.gcRequest) patch.gcRequest = u.gcRequest;
-  if (walkOf(u) && !walkOf(j)) patch.redlineWalk = u.redlineWalk;   // v778
+  if (walkOf(u) && !walkOf(j)) patch.redlineWalk = u.redlineWalk;   // v779
   if (Array.isArray(u.photos) && u.photos.length) {
     const have = new Set((Array.isArray(j.photos) ? j.photos : []).map(p => p && (p.url || p.id)));
     const add = u.photos.filter(p => p && !have.has(p.url || p.id));
@@ -288,7 +288,7 @@ const isStatusOf = (rec, e) => !!(rec && e && rec.statusUpdate && String(rec.sta
 function changeEntry(rec, { text, by, src, now = new Date() }) {
   return { gcLog: capLog([...(Array.isArray(rec && rec.gcLog) ? rec.gcLog : []), logEntry({ kind: "change", text, by, src, now })]) };
 }
-// v778 (Koy 2026-12-09: "on the jobs tab of dashboard and probably the job card i fell like redline walk scheduled
+// v779 (Koy 2026-12-09: "on the jobs tab of dashboard and probably the job card i fell like redline walk scheduled
 // needs to be an option, and the date of the walk can be put in"). Its own field on the job or the Upcoming board row,
 // never a rough / finish status or stage (those copy to Simpro each morning; this doesn't):
 //   redlineWalk: { date: "YYYY-MM-DD", by, at } · null / absent = no walk scheduled.
@@ -532,7 +532,7 @@ const FILTERS = [
   ["verbal", "Verbal win", r => r.kind === "verbal"],
   ["gcreq", "Contractor request", r => !!r.gcRequest],   // v727 round 2
   ["notready", "GC not ready", r => !!(r.gcRequest && r.gcRequest.ready === "not_ready")],
-  ["walk", "Redline walk", r => !!r.walk],   // v778
+  ["walk", "Redline walk", r => !!r.walk],   // v779
   ["nofm", "No foreman", r => !r.foreman && r.kind !== "rt"],   // v738: a trip with nobody on it says so on its row
   ["rt", "Return trips", r => r.kind === "rt"],
   ["quick", "Quick jobs", r => r.kind === "quick"],
