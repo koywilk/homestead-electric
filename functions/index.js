@@ -9611,21 +9611,26 @@ exports.dailyJobsMailMorning = functions
   .pubsub.schedule("0 6 * * 1-5").timeZone(TZ)
   .onRun(() => stampAutoRun("dailyJobsMail", () => runDailyJobsMail({ send: true })));
 // Koy, 2026-12-11: "send a first one now and then everyday after". Runs every 5 minutes but sends only until the
-// first email has gone out (no lastSentTest / lastSentLive in the log), at most 3 tries; after that it only reads
-// the log doc and stops. Same mode and recipients as the morning run (test = Koy only).
+// first LIVE email has gone out (lastSentLive in the log), at most 3 tries; after that it only reads two docs and stops.
+// Same mode and recipients as the morning run.
 exports.dailyJobsMailFirst = functions
   .runWith({ timeoutSeconds: 120, memory: "512MB" })
   .pubsub.schedule("every 5 minutes").timeZone(TZ)
   .onRun(async () => {
     const ref = db.doc("gc_config/daily_jobs_mail_log");
     let go = false;
+    // Koy, 2026-12-11 21:15: "will you send the daily update email to everybody? now? Today? It looks good, and then we
+    // can continue at the 6 a.m. scheduled run" / "Yes, send it." So: one first LIVE send too (Koy, Josh, Brady, Justin),
+    // only while the mode is live and no live email has gone out yet; it stops once lastSentLive is set (max 3 tries).
+    const cfgRef = db.doc("gc_config/daily_jobs_mail");
     await db.runTransaction(async (tx) => {
-      const s = await tx.get(ref);
+      const [s, c] = await Promise.all([tx.get(ref), tx.get(cfgRef)]);
       const log = s.exists ? (s.data() || {}) : {};
-      if (log.lastSentTest || log.lastSentLive || (log.firstTries || 0) >= 3) return;
-      const claimed = Date.parse(log.firstClaimAt || "");
+      const live = _djMail.configOf(c.exists ? c.data() : null, {}).mode === "live";
+      if (!live || log.lastSentLive || (log.firstLiveTries || 0) >= 3) return;
+      const claimed = Date.parse(log.firstLiveClaimAt || "");
       if (isFinite(claimed) && Date.now() - claimed < 4 * 60e3) return;
-      tx.set(ref, { firstClaimAt: new Date().toISOString(), firstTries: (log.firstTries || 0) + 1 }, { merge: true });
+      tx.set(ref, { firstLiveClaimAt: new Date().toISOString(), firstLiveTries: (log.firstLiveTries || 0) + 1 }, { merge: true });
       go = true;
     });
     if (!go) return null;
