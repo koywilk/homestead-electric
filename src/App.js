@@ -66831,7 +66831,10 @@ function GCPortalManager({ jobs, identity, onCount }) {
   const activeJobs = (jobs||[]).filter(j => !j.archived && !j.deleted);
   const matched = gcName.trim() ? activeJobs.filter(j => _gcKeyOf(j.gc) === _gcKeyOf(gcName)) : [];
   const origin = (typeof window!=="undefined" && window.location && window.location.origin) || "";
-  const urlOf = (token) => origin + "/p/" + token; // v410: /p/<token> (server-rendered, own manifest)
+  // v793: portal links always hand out the Vercel address, the one whose /p/<token>
+  // is server-rendered with the link card (Firebase Hosting has no /p rewrite, so a
+  // link copied from homestead-electric.web.app showed no card). Same as the server's GC_APP_ORIGIN.
+  const urlOf = (token) => GC_PORTAL_ORIGIN + "/p/" + token; // v410: /p/<token> (server-rendered, own manifest)
 
   // v744: one tap. nameArg = a builder from "On your jobs" (or the typed name).
   // Jobs hidden on any earlier link for this builder stay hidden (P0-8: the
@@ -67194,7 +67197,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
             {note ? <div style={{fontSize:12.5,fontWeight:700,color:C.slate,marginTop:2}}>{note}</div> : null}
           </div>
           {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); setPreviewOf(l); }} style={{...B.gbtn,flexShrink:0}}>Preview</button> : null}
-          {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); copy(gcWelcomeText({ link: l, url: urlOf(l.token), origin, sender: identity?.name })); toast.success("Welcome text copied"); }} style={{...B.gbtn,flexShrink:0}}>Copy welcome text</button> : null}
+          {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); copy(gcWelcomeText({ link: l, url: urlOf(l.token), sender: identity?.name })); toast.success("Welcome text copied"); }} style={{...B.gbtn,flexShrink:0}}>Copy welcome text</button> : null}
           {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); copy(urlOf(l.token)); toast.success("Link copied"); }} style={{...B.gbtn,flexShrink:0}}>Copy link</button> : null}
           <span aria-hidden="true" style={{color:C.accent,fontSize:13,fontWeight:700,flexShrink:0,minWidth:40,textAlign:"right"}}>{isOpen ? "Close" : "Open"}</span>
         </div>
@@ -67246,7 +67249,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
                               <span style={{fontSize:13,color:C.faint}}>{k.revoked ? "Turned off" : "shows " + (k.jobIdsView||[]).length + " job" + ((k.jobIdsView||[]).length===1?"":"s") + ", sends no email"}</span>
                               <span style={{marginLeft:"auto",display:"flex",gap:6,flexWrap:"wrap"}}>
                                 {!k.revoked ? <button onClick={()=>setPreviewOf(k)} style={B.gbtn}>Preview</button> : null}
-                                {!k.revoked ? <button onClick={()=>{ copy(gcWelcomeText({ link: k, url: urlOf(k.token), origin, sender: identity?.name })); toast.success("Welcome text copied"); }} style={B.gbtn}>Copy welcome text</button> : null}
+                                {!k.revoked ? <button onClick={()=>{ copy(gcWelcomeText({ link: k, url: urlOf(k.token), sender: identity?.name })); toast.success("Welcome text copied"); }} style={B.gbtn}>Copy welcome text</button> : null}
                                 {!k.revoked ? <button onClick={()=>{ copy(urlOf(k.token)); toast.success("Link copied"); }} style={B.gbtn}>Copy link</button> : null}
                                 <button disabled={busy===k.token} onClick={()=>revokeLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:k.revoked?"#CDD9EC":"#E5B4B4",color:k.revoked?"#2E477D":"#8A2A2A"}}>{k.revoked?"Turn back on":"Turn off"}</button>
                                 <button disabled={busy===k.token||deleting[k.token]==="busy"} onClick={()=>deleteLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>{deleting[k.token]==="busy"?"Deleting…":deleting[k.token]?"Try again":"Delete"}</button>
@@ -67361,7 +67364,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
   return (
     <div style={{fontSize:14,color:C.text}}>
       {err ? <div style={{background:"#FBE9E9",border:"1px solid #E5B4B4",color:"#8A2A2A",borderRadius:8,padding:"7px 11px",marginBottom:10,fontSize:13.5}}>{err}</div> : null}
-      {previewOf ? <GCLinkPreviewSheet link={previewOf} url={urlOf(previewOf.token)} onClose={()=>setPreviewOf(null)}/> : null}
+      {previewOf ? <GCLinkPreviewSheet link={previewOf} url={origin + "/p/" + previewOf.token} onClose={()=>setPreviewOf(null)}/> : null}
 
       {/* v781: where every portal email goes, in one line at the top */}
       {soakLive ? (
@@ -70901,9 +70904,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-11 · App SW version: v792
+**Last manifest update:** 2026-12-11 · App SW version: v793
 ---
 
+- **Copy welcome text shows the link card when pasted into a text** · 'built 2026-12-11' · 'SW v793' · 'gcWelcomeText' · 'GC_PORTAL_ORIGIN' · Koy, 2026-12-11: *"When I copy the text "welcome link," it doesn't give me the cool-looking text link preview like we built, just his words."* An iPhone draws a link card only when the message holds ONE link at its very start or end; the v792 text had two (portal mid-message, training after it). Now the portal link is the only link and the last line; the words point to the portal's **How it works** for the training (it opens the newest training since v792). A personal link's text names the company by its label, not its key ("robison"). Every copied portal link (Copy link, Copy welcome text, the new-link card) now uses 'https://homestead-electric.vercel.app/p/<token>' wherever the office has the app open: Firebase Hosting has no '/p/' rewrite, so a link copied on homestead-electric.web.app got no card. The Preview sheet still opens the portal on the office's own address. Gate 'gcportal-test' (+6). Guide 'gcportal.html'. **Deploy:** hosting only ('Deploy-functions: none'). **Why it won't lose data:** clipboard words and the copied address only; no write, no function, rules or loader change.
 - **Daily updates on the builder portal: a dropdown under the rough and finish bars with each day's crew update and the punch closed that day** · 'built 2026-12-11' · 'SW v792' · 'gcPortal.dailyView' · 'GCDailyUpdates' · '_gcPreviewDaily' · 'roughUpdates[].portalHidden' · 'finishUpdates[].portalHidden' · Koy, 2026-12-11 (voice): *"The daily job update that is put in the app on the rough and finish sections. We want those to show on the contractor portal ... under the progress bar, maybe a drop down with daily updates, and then they can see them all there"* and *"Kind of just like the it does in the app. Maybe the punch list that were closed that day, and the daily update."* **Mirror:** 'projectJobForPortal' gains 'daily' (PROJECTION_VERSION 14, mirrors self-heal): one entry per day, newest first, up to 40 days: '{ date, updates: [{ phase, text }] (≤8), closed: [{ phase, zone, where, text }] (≤40), closedCount }'. An update's day is its 'date' (YYYY-MM-DD or M/D/YYYY), else the day it was saved; a closed punch item's day is its 'checkedAt'. Never who wrote or checked anything, ids, photos, notes; voided items and updates the office hid ('portalHidden') never cross. Design team portals get 'daily: []' (builder only for now). **Portal:** job detail, right under the Rough / Finish bars: a collapsed **Daily updates** section ("Latest Thu, Dec 10"); each day a card with the updates (Rough / Finish tag) and **✓ Punch closed · N** (tap to show the items with floor · room); 7 days, then "N earlier days · show them". A branch preview shows marked sample days on jobs whose mirror has no 'daily' yet. **App:** each daily update row (Rough and Finish) gets an **On builder portal / Hidden from builder** chip that writes 'portalHidden' on that update through the job's own save. Gate 'gcportal-test' (+13). Guides gcportal.html, rough.html, finish.html. **Deploy:** hosting and 'Deploy-functions: onJobUpdate,gcPortalHealMirrors,gcPortalCreateLink,gcPortalSetRevoked,gcPortalBackfill,gcPortalListLinks,gcPortalUpdateLink,gcPortalDailyDigest,gcPortalSubmit,gcPortalShared,gcPortalHandleRequest,gcPortalRefreshCustomers,gcPortalCustomerMapDaily,duetApi' (every function that projects a mirror). **Why it won't lose data:** the mirror gains one derived key; an update gains one optional flag through the job's normal save; nothing is deleted or rewritten.
 
 - **Copy welcome text on the Contractors tab; How it works in both portals opens the newest training** · 'built 2026-12-11' · 'SW v792' · 'gcWelcomeText' · 'GC_TRAINING_PATH' · '_gcOpenTraining' · Koy, 2026-12-11 (voice): *"we should set up a welcome text, like a pre-built one that I could just copy and send to people"*, *"does that have the training in it?"* and *"inside of their link, does it have the most up to date training link?"*. **Welcome text:** every company and super line gets **Copy welcome text**: hi (the super's first name on a super link), who it's from (the signed-in office person's first name), their portal link, what it does, the training link (builders /trainings/builder-portal.html, design teams /trainings/designer-tutorial.html) and add it to the home screen. Copies only; nothing is sent from the app. **How it works:** the builder portal's top button and footer link and the design portal's top button open the newest training in a new tab; the short guides (first visit, ?how=1 from the welcome email) gain **Open the full training with pictures**. **Welcome emails** (builder and design): the See how it works button opens the same newest training ('trainingUrlFor', Koy: *"Yes. New training."*). **Logo card fix** (Koy: *"It just made a square, white square behind the green leaf"*, Aspen Lane): 'whiteMask' also takes out a white or colored box pasted inside a see-through picture, so every logo is only its own shape in white; the Preview sheet asks for a fresh picture each time and a bare '/gc/card/<token>' is cached 5 minutes, not a day. **Logo card:** Robison and CopperHAUS use our own logo copies ('cardLogoFor'; Robison's stored logo is its site's favicon, CopperHAUS has none); a round or rounded plate (an app icon) is taken out too; a .ico's PNG is read; small icons grow to at least 140 px tall. **Colors:** the link's Color picker has 14 choices ('GC_ACCENT_NAMES'), each 5:1 or better against white. **Deploy:** one release with Daily updates (v792), functions in the same run. Deploying sends no email. **Why it won't lose data:** clipboard, links and drawing only; no writes.
@@ -81676,27 +81680,33 @@ const _GC_PREVIEW_MSG = "This is a preview. Nothing was sent.";
 // training link?"): the newest trainings, on the Homestead site. How it works in
 // both portals opens these; the welcome text links them. Keep in step with
 // src/Trainings.js (t_builder, and the designer tutorial).
+const GC_PORTAL_ORIGIN = "https://homestead-electric.vercel.app";
 const GC_TRAINING_PATH = { builder: "/trainings/builder-portal.html", designer: "/trainings/designer-tutorial.html" };
 const _gcTrainingUrl = (audience) => GC_TRAINING_PATH[audience === "designer" ? "designer" : "builder"];
 const _gcOpenTraining = (audience) => { try { window.open(_gcTrainingUrl(audience), "_blank", "noopener"); } catch (e) {} };
 // v791 (Koy 2026-12-11: "a welcome text, like a pre-built one that I could just
 // copy and send to people"): the words the Contractors tab's Copy welcome text
 // puts on the clipboard. Pure. Nothing is sent from the app.
-function gcWelcomeText({ link, url, origin, sender }) {
+function gcWelcomeText({ link, url, sender }) {
+  // v793 (Koy 2026-12-11: pasted, it "doesn't give me the cool-looking text link
+  // preview ... just his words"): an iPhone draws the link card only when the
+  // message holds ONE link, at its very start or end. So the portal link is the
+  // only link and the last line; the training is reached from the portal's own
+  // How it works button (v792), named in the words instead of a second link.
   const L = link || {};
   const design = L.audience === "designer";
-  const company = String((L.kind === "super" && L.gc) ? L.gc : (L.label || "")).replace(/\s+—\s+.*$/, "").trim();
+  const company = String(L.label || L.gc || "").replace(/\s+—\s+.*$/, "").trim();   // a personal link's label is "Company — Person"
   const person = L.kind === "super" ? String(L.viewName || "").trim().split(/\s+/)[0] : "";
   const me = String(sender || "").trim().split(/\s+/)[0];
-  const training = String(origin || "") + _gcTrainingUrl(design ? "designer" : "builder");
   const hi = (person ? "Hi " + person + "! " : "Hi! ") + (me ? "This is " + me + " with Homestead Electric." : "This is Homestead Electric.");
   const what = design
-    ? "Here's your design portal for the projects we're working on with " + (company || "you") + ": " + url
-    : "Here's your Homestead portal for every job we're doing with " + (company || "you") + ": " + url;
+    ? "Below is your design portal for the projects we're working on with " + (company || "you") + "."
+    : "Below is your Homestead portal for every job we're doing with " + (company || "you") + ".";
   const body = design
     ? "It has our questions for your team, the plans and the live electrical plan, and you can send us updated plans right from it. No password needed."
     : "It shows where each job stands, our questions for you, the plans and the live electrical plan, and you can send us plans right from it. No password needed.";
-  return [hi, what, body, "Here's a quick training on how it works: " + training, "Save the link to your home screen so it's one tap away."].join("\n\n");
+  const how = "Tap How it works at the top for a quick training, and save it to your home screen so it's one tap away.";
+  return [hi, what, body, how, String(url || "")].join("\n\n");
 }
 const _gcSubmitCall = (payload) => _gcIsOfficePreview()
   ? Promise.reject(Object.assign(new Error(_GC_PREVIEW_MSG), { message: _GC_PREVIEW_MSG }))

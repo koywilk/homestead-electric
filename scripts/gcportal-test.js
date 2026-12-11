@@ -789,5 +789,27 @@ console.log("design-team portals (v757):");
   t("daily: hash does not depend on today (no clock read)", JSON.stringify(GP.dailyView(DJ)) === JSON.stringify(GP.dailyView(DJ)));
 }
 
+// v793: the Contractors tab's Copy welcome text. An iPhone draws the link card
+// only when the message holds ONE link at its start or end, so the portal link
+// must be the only link and the last line; the copied link is the Vercel
+// address (Firebase Hosting has no /p/ rewrite and so no card).
+{
+  const fs = require("fs");
+  const app = fs.readFileSync(require("path").join(__dirname, "..", "src", "App.js"), "utf8");
+  const a = app.indexOf("function gcWelcomeText(");
+  const b = app.indexOf("\n}\n", a) + 3;
+  const wt = new Function(app.slice(a, b) + ";return gcWelcomeText;")();
+  const u = "https://homestead-electric.vercel.app/p/tok123";
+  const cases = [{ label: "Robison Build Co" }, { label: "CopperHAUS", audience: "designer" }, { kind: "super", gc: "robison", label: "Robison Build Co — Terrance", viewName: "Terrance" }];
+  cases.forEach((link) => {
+    const txt = wt({ link, url: u, sender: "Koy Wilkinson" });
+    const urls = txt.match(/https?:\/\/\S+/g) || [];
+    t("welcome text (" + link.label + "): one link, and it is the last line", urls.length === 1 && urls[0] === u && txt.trimEnd().endsWith("\n" + u), txt);
+  });
+  t("welcome text: a personal link names the company, not its key", /with Robison Build Co\./.test(wt({ link: cases[2], url: u })) && /^Hi Terrance!/.test(wt({ link: cases[2], url: u })));
+  t("welcome text: points to the portal's How it works for the training", /How it works/.test(wt({ link: cases[0], url: u })));
+  t("copied portal links use the Vercel address", /const GC_PORTAL_ORIGIN = "https:\/\/homestead-electric\.vercel\.app";/.test(app) && /const urlOf = \(token\) => GC_PORTAL_ORIGIN \+ "\/p\/" \+ token;/.test(app));
+}
+
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");
 process.exit(failures ? 1 : 0);
