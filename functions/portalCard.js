@@ -127,11 +127,11 @@ function pngFromIco(buf) {
   return best;
 }
 
-async function drawCard(logoBuf) {
+// The logo as a trimmed white shape (PNG buffer + size), ready to place.
+async function whiteLogo(logoBuf) {
   const sharp = require("sharp");
   logoBuf = pngFromIco(logoBuf);
   if (!logoBuf) throw new Error("ico without png");
-  const boxW = BOX.x1 - BOX.x0, boxH = BOX.y1 - BOX.y0;
   const src = await sharp(logoBuf, { limitInputPixels: 40e6 })
     .rotate()
     .resize({ width: 1400, height: 1400, fit: "inside", withoutEnlargement: true })
@@ -140,18 +140,49 @@ async function drawCard(logoBuf) {
     .toBuffer({ resolveWithObject: true });
   const w = src.info.width, h = src.info.height;
   const white = whiteMask(src.data, w, h);
-  const trimmed = await sharp(Buffer.from(white), { raw: { width: w, height: h, channels: 4 } })
+  return sharp(Buffer.from(white), { raw: { width: w, height: h, channels: 4 } })
     .trim({ threshold: 1 }).png().toBuffer({ resolveWithObject: true });
-  // a small icon (a favicon) is blown up at most 3 times, so it stays crisp
+}
+
+// Fit a white logo into a box (a small icon grows at most 3 times, so it stays crisp).
+async function fitLogo(trimmed, boxW, boxH) {
+  const sharp = require("sharp");
   const grow = Math.max(3, 140 / Math.max(1, trimmed.info.height));
-  const maxW = Math.min(boxW - 2 * PAD, Math.round(trimmed.info.width * grow)), maxH = Math.min(boxH - 2 * PAD, Math.round(trimmed.info.height * grow));
-  const logo = await sharp(trimmed.data)
-    .resize({ width: maxW, height: maxH, fit: "inside", kernel: "lanczos3" })
-    .png()
-    .toBuffer({ resolveWithObject: true });
+  const maxW = Math.min(boxW, Math.round(trimmed.info.width * grow)), maxH = Math.min(boxH, Math.round(trimmed.info.height * grow));
+  return sharp(trimmed.data).resize({ width: maxW, height: maxH, fit: "inside", kernel: "lanczos3" }).png().toBuffer({ resolveWithObject: true });
+}
+
+async function drawCard(logoBuf) {
+  const sharp = require("sharp");
+  const boxW = BOX.x1 - BOX.x0, boxH = BOX.y1 - BOX.y0;
+  const logo = await fitLogo(await whiteLogo(logoBuf), boxW - 2 * PAD, boxH - 2 * PAD);
   const lw = logo.info.width, lh = logo.info.height;
   return sharp(BASE).composite([{ input: logo.data, left: BOX.x0 + Math.round((boxW - lw) / 2), top: BOX.y0 + Math.round((boxH - lh) / 2) }])
     .png({ compressionLevel: 9 }).toBuffer();
+}
+
+// v794 (Koy 2026-12-11: "I would absolutely love if we could make their logo,
+// when they download it onto their home screen from Safari, be the Homestead
+// and their logo too"): the portal's home screen icon. A square in the link
+// card's blue, our white longhorn on top, a thin line, their logo in white
+// under it. Everything sits inside the middle 80%, so a phone's rounded or
+// circle mask never cuts it.
+const LONGHORN = path.join(__dirname, "assets", "hs-longhorn-white.png");
+const ICON_SIZES = [180, 192, 512];
+async function drawIcon(logoBuf, size) {
+  const sharp = require("sharp");
+  const S = ICON_SIZES.includes(Number(size)) ? Number(size) : 512;
+  const W = 1024;   // drawn at 1024, then scaled down
+  const bg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#162C68"/><stop offset="1" stop-color="#2D57D6"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#g)"/><rect x="392" y="566" width="240" height="6" rx="3" fill="#FFFFFF" fill-opacity="0.55"/></svg>');
+  const horn = await sharp(LONGHORN).trim({ threshold: 1 }).resize({ width: 700, height: 400, fit: "inside" }).png().toBuffer({ resolveWithObject: true });
+  const logo = await fitLogo(await whiteLogo(logoBuf), 620, 250);
+  const hornTop = 140 + Math.round((400 - horn.info.height) / 2);
+  const logoTop = 620 + Math.round((250 - logo.info.height) / 2);
+  const big = await sharp(bg).composite([
+    { input: horn.data, left: Math.round((W - horn.info.width) / 2), top: hornTop },
+    { input: logo.data, left: Math.round((W - logo.info.width) / 2), top: logoTop },
+  ]).png().toBuffer();
+  return sharp(big).resize(S, S, { kernel: "lanczos3" }).flatten({ background: "#162C68" }).png({ compressionLevel: 9 }).toBuffer();
 }
 
 // v794 (Koy 2026-12-11: "The Aspen Lane text preview ... doesn't have their
@@ -213,4 +244,16 @@ async function cardFor(logoUrl) {
   return null;
 }
 
-module.exports = { logoFetchUrl, logoCandidates, whiteMask, pngFromIco, drawCard, cardFor, BOX };
+// Fetch + draw the home screen icon, same tries as the card. PNG or null.
+async function iconFor(logoUrl, size) {
+  for (const url of logoCandidates(logoUrl)) {
+    try {
+      return await drawIcon(await fetchLogo(url), size);
+    } catch (e) {
+      console.warn("portalCard: icon logo try failed", url.slice(0, 160), e && e.message);
+    }
+  }
+  return null;
+}
+
+module.exports = { logoFetchUrl, logoCandidates, whiteMask, pngFromIco, drawCard, cardFor, drawIcon, iconFor, ICON_SIZES, BOX };

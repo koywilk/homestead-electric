@@ -895,7 +895,12 @@ function portalManifestFor(link) {
     orientation: "portrait",
     background_color: "#F2F3F6",
     theme_color: accent,
-    icons: [
+    // v794: Homestead + their logo when the link has one ("any" only: the
+    // longhorn's horns run past a maskable circle's safe zone).
+    icons: portalIconFor(link, 192) ? [
+      { src: portalIconFor(link, 192), sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: portalIconFor(link, 512), sizes: "512x512", type: "image/png", purpose: "any" },
+    ] : [
       { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" },
       { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
     ],
@@ -919,6 +924,13 @@ function portalHtmlFor(html, link) {
   out = out.replace(/<meta\b[^>]*\bname=["']apple-mobile-web-app-title["'][^>]*>/i, '<meta name="apple-mobile-web-app-title" content="' + esc(m.short_name) + '">');
   out = out.replace(/<meta\b[^>]*\bname=["']theme-color["'][^>]*>/i, '<meta name="theme-color" content="' + esc(m.theme_color) + '">');
   out = out.replace(/<title>[^<]*<\/title>/i, "<title>" + esc(label + " · Homestead Electric") + "</title>");
+  // v794: Safari's Add to Home Screen takes the page's apple-touch-icon. A link
+  // with a logo swaps the longhorn ones for its own Homestead + logo icon.
+  const icon180 = portalIconFor(link, 180);
+  if (icon180) {
+    out = out.replace(/<link\b[^>]*\brel=["']apple-touch-icon["'][^>]*>/gi, "");
+    out = /<\/head>/i.test(out) ? out.replace(/<\/head>/i, '<link rel="apple-touch-icon" sizes="180x180" href="' + esc(icon180) + '"></head>') : out;
+  }
   // v788 (Koy 2026-12-11: "can we get a preview for the portal links"): link
   // preview card for iMessage / email / Slack. Server-rendered so crawlers see
   // it. Generic on purpose: company name only (already in <title>), never a
@@ -977,6 +989,20 @@ function portalCardFor(link) {
       : "Your builder portal with Homestead Electric: job status, plans, questions and updates in one place.",
     image,
   };
+}
+
+// v794 (Koy 2026-12-11: the home screen icon should "be the Homestead and their
+// logo too"): a link with a logo gets a drawn icon (longhorn over their logo,
+// gcPortalCardImage with kind=icon, via the /gc/icon/ rewrite). ?v= changes
+// with the logo and the look, so a phone fetches it fresh. No logo → "" (the
+// longhorn icons stay).
+const ICON_LOOK = "icon1";
+function portalIconFor(link, size) {
+  const logo = cardLogoFor(link);
+  const token = String((link && link.token) || "");
+  if (!logo || !/^[A-Za-z0-9_-]{1,64}$/.test(token)) return "";
+  const s = [180, 192, 512].includes(Number(size)) ? Number(size) : 512;
+  return "/gc/icon/" + token + "?s=" + s + "&v=" + hashOf({ logo, look: ICON_LOOK }).slice(0, 8);
 }
 
 // Change-order counts for the GC (v737, projection v5). Counts only — never a
@@ -1339,6 +1365,6 @@ module.exports = {
   dailyView,
   portalManifestFor,
   portalShortName,
-  portalHtmlFor, portalCardFor, cardLogoFor,
+  portalHtmlFor, portalCardFor, cardLogoFor, portalIconFor,
   eachPunchItem,
 };
