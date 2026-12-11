@@ -9471,8 +9471,8 @@ exports.claudeReports = functions.https.onCall(async (data) => {
 // Koy, 2026-12-10: "Set up a nightly email to me Josh Brady and the foreman and lead of the job for any
 // job in margin watch with the report", then "I approve the auto send." Pure half and the rules for
 // which jobs count: functions/marginWatchMail.js (scripts/margin-watch-mail-test.js).
-// Every night at 7:00 PM Denver (outside Koy's 8 PM - 5 AM quiet hours, after the margin-tracker's
-// morning refresh): one email per watched job whose Margin Watch report has a version not yet sent.
+// Every day at 2:00 PM Denver (Koy 2026-12-11, was 7 PM), with a 2:30 PM pass that sends only a report
+// not yet sent (after the margin-tracker's morning refresh): one email per watched job whose Margin Watch report has a version not yet sent.
 // Settings: gc_config/margin_watch_mail (server-only), { mode: off | test | live, testTo, always, alwaysTo }.
 // A missing doc is TEST: every email goes only to testTo (else gc_config/mail.soakTo, else Koy's work
 // inbox) with "[TEST → who it would reach]" in the subject. Live sends to Koy, Josh, Brady (by name from
@@ -9551,7 +9551,7 @@ async function runMarginWatchMail({ send, now = new Date() }) {
 }
 exports.marginWatchMailNightly = functions
   .runWith({ timeoutSeconds: 120, memory: "256MB" })
-  .pubsub.schedule("0 19 * * *").timeZone(TZ)
+  .pubsub.schedule("0,30 14 * * *").timeZone(TZ)   // Koy 2026-12-11: "Let's have the margin watch go out at two" (2:30 pass sends only reports not ready at 2)
   .onRun(() => stampAutoRun("marginWatchMail", () => runMarginWatchMail({ send: true })));
 // Admins: what tonight's run would send, rendered, without sending anything.
 exports.marginWatchMailPreview = functions.https.onCall(async (data) => {
