@@ -1,5 +1,21 @@
 [
  {
+  "v": 791,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE (CONTRACTORS TAB)",
+    "t": "Copy welcome text",
+    "d": "Every builder and design team on the Contractors tab has a Copy welcome text button. It copies a short hello with their portal link and the training link, ready to paste into a text."
+   },
+   {
+    "h": "OFFICE (CONTRACTORS TAB)",
+    "t": "How it works opens the newest training",
+    "d": "In builder and design portals, How it works now opens the full training with pictures."
+   }
+  ]
+ },
+ {
   "v": 790,
   "heads": [],
   "items": [
@@ -526,36 +542,6 @@
     "h": "CHANGED",
     "t": "Scramble items saved for this week only come off after the meeting",
     "d": "They stay on that meeting's saved copy."
-   }
-  ]
- },
- {
-  "v": 756,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**New look for builder emails.** Builder emails now show our logo next to theirs, a big count of what needs them, a card for every job with progress bars, and a new portal tip each morning. Builder em"
-   },
-   {
-    "h": "CHANGED",
-    "first": "**Builders get their update every weekday morning.** The builder email now goes out at 6:30 AM Monday to Friday, even on quiet days, instead of 8 PM only when something changed."
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "New look for builder emails",
-    "d": "Builder emails now show our logo next to theirs, a big count of what needs them, a card for every job with progress bars, and a new portal tip each morning. Builder email is still in test mode, so bui"
-   },
-   {
-    "h": "NEW",
-    "t": "Welcome email for builders",
-    "d": "On a contractor link card, Send welcome email sends the builder their portal link, how to save it to their phone, and a 3-step how-to. It also goes out on its own when you turn on email for one of the"
-   },
-   {
-    "h": "CHANGED",
-    "t": "Builders get their update every weekday morning",
-    "d": "The builder email now goes out at 6:30 AM Monday to Friday, even on quiet days, instead of 8 PM only when something changed."
    }
   ]
  }

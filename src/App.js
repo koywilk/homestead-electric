@@ -67179,6 +67179,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
             {note ? <div style={{fontSize:12.5,fontWeight:700,color:C.slate,marginTop:2}}>{note}</div> : null}
           </div>
           {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); setPreviewOf(l); }} style={{...B.gbtn,flexShrink:0}}>Preview</button> : null}
+          {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); copy(gcWelcomeText({ link: l, url: urlOf(l.token), origin, sender: identity?.name })); toast.success("Welcome text copied"); }} style={{...B.gbtn,flexShrink:0}}>Copy welcome text</button> : null}
           {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); copy(urlOf(l.token)); toast.success("Link copied"); }} style={{...B.gbtn,flexShrink:0}}>Copy link</button> : null}
           <span aria-hidden="true" style={{color:C.accent,fontSize:13,fontWeight:700,flexShrink:0,minWidth:40,textAlign:"right"}}>{isOpen ? "Close" : "Open"}</span>
         </div>
@@ -67230,6 +67231,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
                               <span style={{fontSize:13,color:C.faint}}>{k.revoked ? "Turned off" : "shows " + (k.jobIdsView||[]).length + " job" + ((k.jobIdsView||[]).length===1?"":"s") + ", sends no email"}</span>
                               <span style={{marginLeft:"auto",display:"flex",gap:6,flexWrap:"wrap"}}>
                                 {!k.revoked ? <button onClick={()=>setPreviewOf(k)} style={B.gbtn}>Preview</button> : null}
+                                {!k.revoked ? <button onClick={()=>{ copy(gcWelcomeText({ link: k, url: urlOf(k.token), origin, sender: identity?.name })); toast.success("Welcome text copied"); }} style={B.gbtn}>Copy welcome text</button> : null}
                                 {!k.revoked ? <button onClick={()=>{ copy(urlOf(k.token)); toast.success("Link copied"); }} style={B.gbtn}>Copy link</button> : null}
                                 <button disabled={busy===k.token} onClick={()=>revokeLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:k.revoked?"#CDD9EC":"#E5B4B4",color:k.revoked?"#2E477D":"#8A2A2A"}}>{k.revoked?"Turn back on":"Turn off"}</button>
                                 <button disabled={busy===k.token||deleting[k.token]==="busy"} onClick={()=>deleteLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>{deleting[k.token]==="busy"?"Deleting…":deleting[k.token]?"Try again":"Delete"}</button>
@@ -70884,10 +70886,12 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-11 · App SW version: v790
+**Last manifest update:** 2026-12-11 · App SW version: v791
 ---
 
-- **Builder and designer logos on the link card are see-through white, like our longhorn; the design portal header shows their logo only, no name beside it** · 'built 2026-12-11' · 'SW v790' · 'whiteMask' · 'functions/portalCard.js' · 'DesignPortalHome header' · Koy, 2026-12-11: *"I just want it to have their logo next to ours"* (the name shows only when a team has no logo, like the builder portal). Koy, 2026-12-11: *"make all of the logos like a see-through white logo, like the Homestead one is, so it's matching"*. A logo with a see-through background keeps its shape in white; a logo on a solid background (a JPEG, a white box) has that background read from its corners and taken out, the rest turned white with soft edges. The card's address changes (?v= now hashes the look too) so phones fetch the new picture. **Deploy:** hosting + 'Deploy-functions: gcPortalCardImage,gcPortalHtml'. **Why it won't lose data:** drawing only; no writes.
+- **Copy welcome text on the Contractors tab; How it works in both portals opens the newest training** · 'built 2026-12-11' · 'SW v791' · 'gcWelcomeText' · 'GC_TRAINING_PATH' · '_gcOpenTraining' · Koy, 2026-12-11 (voice): *"we should set up a welcome text, like a pre-built one that I could just copy and send to people"*, *"does that have the training in it?"* and *"inside of their link, does it have the most up to date training link?"*. **Welcome text:** every company and super line gets **Copy welcome text**: hi (the super's first name on a super link), who it's from (the signed-in office person's first name), their portal link, what it does, the training link (builders /trainings/builder-portal.html, design teams /trainings/designer-tutorial.html) and add it to the home screen. Copies only; nothing is sent from the app. **How it works:** the builder portal's top button and footer link and the design portal's top button open the newest training in a new tab; the short guides (first visit, ?how=1 from the welcome email) gain **Open the full training with pictures**. Hosting only ('Deploy-functions: none'). **Why it won't lose data:** clipboard and links only; no writes.
+
+- **Builder and designer logos on the link card are see-through white, like our longhorn; the design portal header shows their logo only, no name beside it** · 'shipped 2026-12-11' · 'SW v790' · 'whiteMask' · 'functions/portalCard.js' · 'DesignPortalHome header' · Koy, 2026-12-11: *"I just want it to have their logo next to ours"* (the name shows only when a team has no logo, like the builder portal). Koy, 2026-12-11: *"make all of the logos like a see-through white logo, like the Homestead one is, so it's matching"*. A logo with a see-through background keeps its shape in white; a logo on a solid background (a JPEG, a white box) has that background read from its corners and taken out, the rest turned white with soft edges. The card's address changes (?v= now hashes the look too) so phones fetch the new picture. **Deploy:** hosting + 'Deploy-functions: gcPortalCardImage,gcPortalHtml'. **Why it won't lose data:** drawing only; no writes.
 
 - **Portal link card shows the builder's logo next to ours; Preview on the Contractors tab shows the card and the portal as they see it** · 'shipped 2026-12-11' · 'SW v789' · 'gcPortalCardImage' · 'functions/portalCard.js' · 'functions/assets/og-card-base.png' · 'portalCardFor' · 'GCLinkPreviewSheet' · '_gcIsOfficePreview' · '_gcSubmitCall' · Koy, 2026-12-11: *"also can we put the companys logo on that preview text as well? like homestead x Robisons logo"* and *"i want a preview we can click to see what their link looks like without having to login to it"*. **Card:** a link with a logo gets og:image '/gc/card/<token>?v=<logo hash>' (vercel.json rewrite to 'gcPortalCardImage', sharp): the blue card with Homestead × their logo, drawn as it is (dark logo on see-through gets a white panel, light logo sits on the blue, solid logo as is); no logo, a revoked link or a logo that won't load redirects to the plain 'og-portal.png'. **Preview:** Contractors tab, every company and super line: **Preview** opens a sheet with the text card and the portal in a frame at '/p/<token>?preview=1': no name + email gate, no who-opened log, no first-visit stamps, every portal write (questions, answers, uploads, team) refused on the phone with "This is a preview. Nothing was sent.", a bar across the top says so. Open full screen opens the same preview in a new tab. **Deploy:** hosting + 'Deploy-functions: gcPortalCardImage,gcPortalHtml' (functions gains the 'sharp' dependency). **Why it won't lose data:** read-only: the image function reads one gc_links doc; preview mode only takes abilities away and writes nothing.
 
@@ -80848,9 +80852,10 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
       <div style={{ flex:1, fontSize:20, fontWeight:800 }}>Hi {_gcTxt(first)}</div>
       <button onClick={() => { try { localStorage.removeItem(_DP_ME_KEY); localStorage.removeItem("designportal_hello_" + token); } catch (e) {} setMe(null); setNm(""); setEm(""); }}
         style={{ border:"none", background:"none", color:P.muted, fontSize:12.5, textDecoration:"underline", cursor:"pointer" }}>Not {_gcTxt(first)}?</button>
-      <button onClick={() => setHowOpen(v => !v)} style={_gcMiniBtn(P)}>How it works</button>
+      <button onClick={() => _gcOpenTraining("designer")} style={_gcMiniBtn(P)}>How it works</button>
     </div>
     {howOpen ? card(<Fragment>
+      <button onClick={() => _gcOpenTraining("designer")} style={{ ..._gcPrimaryBtn(P), width:"100%", padding:"11px 14px", fontSize:15, marginBottom:12 }}>Open the full training with pictures ›</button>
       {[["1", "Questions for you are at the top", "Type your answer and send it. It goes to our crew on that project right away."],
         ["2", "Send us plans, any size", "Send us plans is at the top: pick the project, then drop your files in (on a computer) or tap Choose files. You can also open a project and use Send us files. A bar shows it sending; keep the page open until it says Sent."],
         ["3", "When we ask for plans", "It shows under Needs you with an upload box right there."],
@@ -81301,7 +81306,7 @@ function GCPortalPage({ token, deepJobId }) {
 
       {/* v742 (Koy 2026-12-07): "How it works" guide inside the portal */}
       <div style={{display:"flex",justifyContent:"flex-end",margin:"12px 0 -4px"}}>
-        <button onClick={()=>setHowOpen(true)} style={{..._gcMiniBtn(P),display:"inline-flex",alignItems:"center",gap:6,minHeight:36}}>
+        <button onClick={()=>_gcOpenTraining("builder")} style={{..._gcMiniBtn(P),display:"inline-flex",alignItems:"center",gap:6,minHeight:36}}>
           <span aria-hidden="true" style={{width:18,height:18,borderRadius:"50%",border:"1.5px solid currentColor",display:"inline-grid",placeItems:"center",fontSize:11,fontWeight:800}}>?</span>How it works</button>
       </div>
 
@@ -81412,7 +81417,7 @@ function GCPortalPage({ token, deepJobId }) {
       <div style={{marginTop:18,padding:"14px 4px",borderTop:"1px solid "+P.line,fontSize:13,color:P.muted}}>
         <b style={{color:P.ink}}>Built by Homestead Electric.</b>
         <div style={{marginTop:6}}>{_gcContactLine(P)}</div>
-        <button onClick={()=>setHowOpen(true)} style={{marginTop:8,border:"none",background:"none",padding:0,color:P.accent,fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit",textDecoration:"underline"}}>How this portal works</button>
+        <button onClick={()=>_gcOpenTraining("builder")} style={{marginTop:8,border:"none",background:"none",padding:0,color:P.accent,fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit",textDecoration:"underline"}}>How this portal works</button>
       </div>
 
       {howOpen ? <GCHowItWorks P={P} homeName={_gcHomeName(link)} onClose={()=>setHowOpen(false)}/> : null}
@@ -81649,6 +81654,32 @@ const _gcIsBranchPreview = () => { try { const h = String(window.location.hostna
 // abilities away, so it needs no sign-in.
 const _gcIsOfficePreview = () => { try { return new URLSearchParams(window.location.search).get("preview") === "1"; } catch (e) { return false; } };
 const _GC_PREVIEW_MSG = "This is a preview. Nothing was sent.";
+// v791 (Koy 2026-12-11: "inside of their link, does it have the most up to date
+// training link?"): the newest trainings, on the Homestead site. How it works in
+// both portals opens these; the welcome text links them. Keep in step with
+// src/Trainings.js (t_builder, and the designer tutorial).
+const GC_TRAINING_PATH = { builder: "/trainings/builder-portal.html", designer: "/trainings/designer-tutorial.html" };
+const _gcTrainingUrl = (audience) => GC_TRAINING_PATH[audience === "designer" ? "designer" : "builder"];
+const _gcOpenTraining = (audience) => { try { window.open(_gcTrainingUrl(audience), "_blank", "noopener"); } catch (e) {} };
+// v791 (Koy 2026-12-11: "a welcome text, like a pre-built one that I could just
+// copy and send to people"): the words the Contractors tab's Copy welcome text
+// puts on the clipboard. Pure. Nothing is sent from the app.
+function gcWelcomeText({ link, url, origin, sender }) {
+  const L = link || {};
+  const design = L.audience === "designer";
+  const company = String((L.kind === "super" && L.gc) ? L.gc : (L.label || "")).replace(/\s+—\s+.*$/, "").trim();
+  const person = L.kind === "super" ? String(L.viewName || "").trim().split(/\s+/)[0] : "";
+  const me = String(sender || "").trim().split(/\s+/)[0];
+  const training = String(origin || "") + _gcTrainingUrl(design ? "designer" : "builder");
+  const hi = (person ? "Hi " + person + "! " : "Hi! ") + (me ? "This is " + me + " with Homestead Electric." : "This is Homestead Electric.");
+  const what = design
+    ? "Here's your design portal for the projects we're working on with " + (company || "you") + ": " + url
+    : "Here's your Homestead portal for every job we're doing with " + (company || "you") + ": " + url;
+  const body = design
+    ? "It has our questions for your team, the plans and the live electrical plan, and you can send us updated plans right from it. No password needed."
+    : "It shows where each job stands, our questions for you, the plans and the live electrical plan, and you can send us plans right from it. No password needed.";
+  return [hi, what, body, "Here's a quick training on how it works: " + training, "Save the link to your home screen so it's one tap away."].join("\n\n");
+}
 const _gcSubmitCall = (payload) => _gcIsOfficePreview()
   ? Promise.reject(Object.assign(new Error(_GC_PREVIEW_MSG), { message: _GC_PREVIEW_MSG }))
   : httpsCallable(functions, "gcPortalSubmit")(payload);
@@ -82218,6 +82249,7 @@ function GCHowItWorks({ P, homeName, onClose }) {
           <button onClick={onClose} style={{border:"1px solid "+P.line,background:P.card,color:P.dim,borderRadius:8,fontSize:14,fontWeight:700,padding:"6px 12px",cursor:"pointer",fontFamily:"inherit"}}>✕ Close</button>
         </div>
         <div style={{fontSize:14,color:P.dim,marginTop:-6}}>One link for every job we're doing for you. It updates on its own as our crew works.</div>
+        <button onClick={()=>_gcOpenTraining("builder")} style={{..._gcPrimaryBtn(P),width:"100%",padding:"11px 14px",fontSize:15}}>Open the full training with pictures ›</button>
         {GC_HOW_STEPS.map((st,i)=>(
           <div key={i} style={{background:P.card,border:"1px solid "+P.line,borderRadius:12,padding:"14px 14px 12px",display:"flex",flexDirection:"column",gap:8}}>
             <div style={{display:"flex",alignItems:"baseline",gap:9}}>
