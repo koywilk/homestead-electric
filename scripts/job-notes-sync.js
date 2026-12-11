@@ -17,6 +17,8 @@ const root = path.join(__dirname, "..");
 const PAIRS = [
   ["src/jobNotesShape.js", "functions/jobNotesShape.js"],
   ["src/escapeHtml.js", "functions/escapeHtml.js"],
+  // v788 (nightly Margin Watch email): the email draws a report with the same parser the Claude tab uses.
+  ["src/reportMd.js", "functions/reportMd.js"],
 ];
 
 let bad = 0;

@@ -9436,6 +9436,93 @@ exports.claudeReports = functions.https.onCall(async (data) => {
   return { ok: true, isAdmin, reports: _claudeReports.buildList(snap.docs.map(d => [d.id, d.data()]), { isAdmin, includeArchived: false }) };
 });
 
+// ─── Nightly Margin Watch email (v788) ────────────────────────────────────────
+// Koy, 2026-12-10: "Set up a nightly email to me Josh Brady and the foreman and lead of the job for any
+// job in margin watch with the report", then "I approve the auto send." Pure half and the rules for
+// which jobs count: functions/marginWatchMail.js (scripts/margin-watch-mail-test.js).
+// Every night at 7:00 PM Denver (outside Koy's 8 PM - 5 AM quiet hours, after the margin-tracker's
+// morning refresh): one email per watched job whose Margin Watch report has a version not yet sent.
+// Settings: gc_config/margin_watch_mail (server-only), { mode: off | test | live, testTo, always, alwaysTo }.
+// A missing doc is TEST: every email goes only to testTo (else gc_config/mail.soakTo, else Koy's work
+// inbox) with "[TEST → who it would reach]" in the subject. Live sends to Koy, Josh, Brady (by name from
+// Simpro's employee list) plus the job card's foreman and lead. Emails are read from Simpro at send time
+// and never saved. Sent versions and the last run: gc_config/margin_watch_mail_log.
+// Deploy ONLY these:
+//   FUNCTIONS_DISCOVERY_TIMEOUT=120 firebase deploy --only functions:marginWatchMailNightly,functions:marginWatchMailPreview --project homestead-electric
+const _mwMail = require("./marginWatchMail.js");
+async function mwContacts() {
+  const now = Date.now();
+  if (!_teamContactsCache.rows || now - _teamContactsCache.at > 10 * 60e3) {
+    const r = await simproReqWithRetry("GET", "/employees/?pageSize=250&columns=ID,Name,Archived,PrimaryContact");
+    if (r && r.ok && Array.isArray(r.data)) _teamContactsCache = { at: now, rows: r.data };
+  }
+  if (!_teamContactsCache.rows) return null;
+  return _teamContacts.buildContacts(_teamContactsCache.rows, await getUsers());
+}
+async function mwSend(mail, { to, subject, html, text }) {
+  const wait = _gcLastSendAt + 600 - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  _gcLastSendAt = Date.now();
+  const payload = { from: "Homestead Electric <" + mail.from + ">", to, subject: String(subject).slice(0, 200), html, text };
+  if (mail.replyTo && GC_EMAIL_RE.test(mail.replyTo)) payload.reply_to = mail.replyTo;
+  const resp = await fetch("https://api.resend.com/emails", {
+    method: "POST", headers: { Authorization: "Bearer " + mail.key, "content-type": "application/json" }, body: JSON.stringify(payload),
+  });
+  if (!resp.ok) { let b = ""; try { b = (await resp.text()).slice(0, 300); } catch (e) {} functions.logger.warn("[marginWatchMail] send failed", { status: resp.status, b }); return false; }
+  return true;
+}
+// send:false = plan and render only (the preview); send:true = the nightly run.
+async function runMarginWatchMail({ send, now = new Date() }) {
+  const [cfgSnap, logSnap, totalsSnap] = await db.getAll(db.doc("gc_config/margin_watch_mail"), db.doc("gc_config/margin_watch_mail_log"), db.doc("settings/simproTotals"));
+  const mail = await gcLoadMailConfig();
+  const cfg = _mwMail.configOf(cfgSnap.exists ? cfgSnap.data() : null, mail);
+  if (send && cfg.mode === "off") return { ok: true, mode: "off", sent: [], skipped: [] };
+  const log = logSnap.exists ? (logSnap.data() || {}) : {};
+  const sentKey = cfg.mode === "live" ? "sentLive" : "sentTest";
+  const byNo = ((totalsSnap.exists ? totalsSnap.data() : {}) || {}).byNo || {};
+  const stageByNo = {}; Object.keys(byNo).forEach((n) => { stageByNo[n] = (byNo[n] && byNo[n].stage) || ""; });
+  const rs = await db.collection("claude_reports").where("type", "==", "margin").get();
+  const reports = rs.docs.map((d) => [d.id, d.data()]);
+  const jobIds = [...new Set(reports.map(([, r]) => String((r && r.jobId) || "")).filter(Boolean))];
+  const jobsById = {};
+  if (jobIds.length) (await db.getAll(...jobIds.map((id) => db.collection("jobs").doc(id)))).forEach((s) => { jobsById[s.id] = s.exists ? (((s.data() || {}).data) || null) : null; });
+  const plan = _mwMail.pickWatched({ reports, jobsById, stageByNo, sent: log[sentKey] || {}, now });
+  const contacts = plan.send.length ? await mwContacts() : [];
+  if (plan.send.length && !contacts) return { ok: false, error: "Couldn't read Simpro's employee list for email addresses. Nothing was sent.", mode: cfg.mode };
+  const out = [], marks = {};
+  for (const { id, report, job } of plan.send) {
+    const rcpt = _mwMail.recipientsFor(job, cfg, contacts);
+    const email = _mwMail.renderEmail({ report, job, rcpt });
+    const row = { id, jobNo: String(job.simproNo || report.jobNo || "").replace(/^#/, ""), jobName: job.name || report.jobName || "", version: report.version || 1,
+      to: rcpt.people.map((p) => p.name + (p.role ? " (" + p.role + ")" : "")), missing: rcpt.missing, subject: email.subject };
+    if (!_mwMail.looksSafe(email)) { out.push({ ...row, sent: false, why: "money check refused it" }); continue; }
+    if (!send) { out.push({ ...row, html: email.html, text: email.text }); continue; }
+    if (!mail.key) { out.push({ ...row, sent: false, why: "gc_config/mail has no key" }); continue; }
+    const live = cfg.mode === "live";
+    if (live && !rcpt.to.length) { out.push({ ...row, sent: false, why: "nobody to send to" }); continue; }
+    const ok = await mwSend(mail, live ? { to: rcpt.to, subject: email.subject, html: email.html, text: email.text }
+      : { to: [cfg.testTo], subject: "[TEST → " + row.to.join(", ").slice(0, 120) + "] " + email.subject, html: email.html, text: email.text });
+    if (ok) marks[sentKey + "." + id] = report.version || 1;
+    out.push({ ...row, sent: ok });
+  }
+  if (send) {
+    await db.doc("gc_config/margin_watch_mail_log").set({ lastRun: { at: now.toISOString(), mode: cfg.mode,
+      sent: out.map(({ html, text, ...r }) => r), skipped: plan.skipped } }, { merge: true });
+    if (Object.keys(marks).length) await db.doc("gc_config/margin_watch_mail_log").update(marks);
+  }
+  functions.logger.info("[marginWatchMail]", { mode: cfg.mode, send, emails: out.length, skipped: plan.skipped.length });
+  return { ok: true, mode: cfg.mode, emails: out, skipped: plan.skipped };
+}
+exports.marginWatchMailNightly = functions
+  .runWith({ timeoutSeconds: 120, memory: "256MB" })
+  .pubsub.schedule("0 19 * * *").timeZone(TZ)
+  .onRun(() => stampAutoRun("marginWatchMail", () => runMarginWatchMail({ send: true })));
+// Admins: what tonight's run would send, rendered, without sending anything.
+exports.marginWatchMailPreview = functions.https.onCall(async (data) => {
+  await requireAdmin(data);
+  return runMarginWatchMail({ send: false });
+});
+
 // ─── Pull from Simpro: bring a whole report up to date (SW v729) ───────────────
 // Koy, 2026-12-04: "when i pull a new report on jobs tab i want the whole report brought up to date". Admins only
 // (live PIN). Reads the report's job live from Simpro (pcJob, the Job Costs tab's own read, saved to phaseCostsState
