@@ -154,25 +154,63 @@ async function drawCard(logoBuf) {
     .png({ compressionLevel: 9 }).toBuffer();
 }
 
-// Fetch + draw. Returns a PNG buffer or null (no logo, too big, not an image,
-// slow server …).
-async function cardFor(logoUrl) {
-  const url = logoFetchUrl(logoUrl);
-  if (!url) return null;
-  try {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 6000);
-    let r;
-    try { r = await fetch(url, { signal: ctl.signal, redirect: "follow" }); } finally { clearTimeout(timer); }
-    if (!r || !r.ok) return null;
-    const len = Number(r.headers.get("content-length") || 0);
-    if (len > MAX_LOGO_BYTES) return null;
-    const buf = Buffer.from(await r.arrayBuffer());
-    if (!buf.length || buf.length > MAX_LOGO_BYTES) return null;
-    return await drawCard(buf);
-  } catch (e) {
-    return null;
+// v794 (Koy 2026-12-11: "The Aspen Lane text preview ... doesn't have their
+// logo in it, just Homestead"): aspenlanehomes.com turned the server's plain
+// request away, so its card fell back to Homestead only. Two changes:
+//  1. ask the way a browser does (User-Agent + Accept image/*), which most
+//     site firewalls let through;
+//  2. if the logo still can't be fetched or drawn, use the site's own icon
+//     from Google's public icon service (the same address Jorgenson Builders'
+//     logo already uses), so the card still carries the builder's mark.
+// Pure, for the gate: the addresses to try, in order.
+function logoCandidates(logoUrl) {
+  const first = logoFetchUrl(logoUrl);
+  if (!first) return [];
+  const out = [first];
+  if (/^https:\/\//i.test(String(logoUrl || "").trim())) {
+    let host = "";
+    try { host = new URL(first).hostname.toLowerCase(); } catch (e) { host = ""; }
+    // Not for shared image hosts (their favicon is the host's, not the builder's),
+    // not for Google's own icon service, and not for our own site.
+    const shared = /(^|\.)(squarespace-cdn\.com|showit\.co|filesafe\.space|accelerator\.net|googleusercontent\.com|cloudfront\.net|amazonaws\.com|wixstatic\.com|google\.com|vercel\.app)$/;
+    if (host && !shared.test(host)) {
+      const site = host.replace(/^www\./, "");
+      out.push("https://www.google.com/s2/favicons?domain=" + encodeURIComponent(site) + "&sz=256");
+    }
   }
+  return out;
 }
 
-module.exports = { logoFetchUrl, whiteMask, pngFromIco, drawCard, cardFor, BOX };
+const FETCH_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
+  "Accept": "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5",
+};
+
+async function fetchLogo(url) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 6000);
+  let r;
+  try { r = await fetch(url, { signal: ctl.signal, redirect: "follow", headers: FETCH_HEADERS }); } finally { clearTimeout(timer); }
+  if (!r || !r.ok) throw new Error("logo fetch " + (r ? r.status : "no answer"));
+  const len = Number(r.headers.get("content-length") || 0);
+  if (len > MAX_LOGO_BYTES) throw new Error("logo too big");
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (!buf.length || buf.length > MAX_LOGO_BYTES) throw new Error("logo empty or too big");
+  return buf;
+}
+
+// Fetch + draw. Returns a PNG buffer or null (no logo, too big, not an image,
+// slow server …). Each failed try is logged so a missing logo can be traced.
+async function cardFor(logoUrl) {
+  const tries = logoCandidates(logoUrl);
+  for (const url of tries) {
+    try {
+      return await drawCard(await fetchLogo(url));
+    } catch (e) {
+      console.warn("portalCard: logo try failed", url.slice(0, 160), e && e.message);
+    }
+  }
+  return null;
+}
+
+module.exports = { logoFetchUrl, logoCandidates, whiteMask, pngFromIco, drawCard, cardFor, BOX };

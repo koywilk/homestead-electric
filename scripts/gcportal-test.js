@@ -811,5 +811,16 @@ console.log("design-team portals (v757):");
   t("copied portal links use the Vercel address", /const GC_PORTAL_ORIGIN = "https:\/\/homestead-electric\.vercel\.app";/.test(app) && /const urlOf = \(token\) => GC_PORTAL_ORIGIN \+ "\/p\/" \+ token;/.test(app));
 }
 
+// v794: a logo the builder's site won't hand the server falls back to the
+// site's own icon (Aspen Lane's card showed only Homestead).
+{
+  const PC = require("../functions/portalCard.js");
+  const aspen = PC.logoCandidates("https://www.aspenlanehomes.com/wp-content/uploads/2017/06/cropped-Aspen-Icon-180x180.png");
+  t("card logo: own site first, then its icon from Google's icon service", aspen.length === 2 && aspen[1] === "https://www.google.com/s2/favicons?domain=aspenlanehomes.com&sz=256", JSON.stringify(aspen));
+  t("card logo: shared image hosts get no icon fallback (their icon isn't the builder's)", PC.logoCandidates("https://images.squarespace-cdn.com/x/logo.png").length === 1);
+  t("card logo: a bundled logo and a Google icon address are tried as is", JSON.stringify(PC.logoCandidates("/gc-logo-robison.png")) === JSON.stringify(["https://homestead-electric.vercel.app/gc-logo-robison.png"]) && PC.logoCandidates("https://www.google.com/s2/favicons?domain=x.com&sz=128").length === 1);
+  t("card logo: no logo, nothing to try", PC.logoCandidates("").length === 0 && PC.logoCandidates("javascript:alert(1)").length === 0);
+}
+
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");
 process.exit(failures ? 1 : 0);
