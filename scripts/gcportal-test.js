@@ -189,7 +189,7 @@ t("plans: only label/kind/url/at cross (v771 at)", Object.keys(v.plans[1]).sort(
 t("plans: empty when the job has none", projectJobForPortal("x", { ...FIXTURE, planLink: "", planFiles: [] }).plans.length === 0);
 t("plans: http folder link dropped, missing fields safe", plansView({ planLink: "http://drive.google.com/x" }).length === 0 && plansView({}).length === 0);
 t("projection shape is stamped: PROJECTION_VERSION must be bumped when the top-level keys change",
-  PROJECTION_VERSION === 13 && Object.keys(v).sort().join(",") === "address,asks,changeOrders,completedAt,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,redlineWalk,returnTrips,rough,simproNo,tempPed,updatedAt",
+  PROJECTION_VERSION === 14 && Object.keys(v).sort().join(",") === "address,asks,changeOrders,completedAt,daily,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,redlineWalk,returnTrips,rough,simproNo,tempPed,updatedAt",
   "keys=" + Object.keys(v).sort().join(",") + " version=" + PROJECTION_VERSION);
 t("hiddenPlanShares: string ids only, capped", (() => { const r = projectJobForPortal("x", { ...FIXTURE, hiddenPlanShares: ["s1", 7, null, "s2"] }).hiddenPlanShares; return r.length === 2 && r[0] === "s1" && projectJobForPortal("x", FIXTURE).hiddenPlanShares.length === 0; })());
 console.log("punch lists (v407):");
@@ -251,6 +251,13 @@ t("card: image address changes when the logo does", portalCardFor({ token: "gcp_
   { const W = 10, H = 10, a = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const ink = x >= 4 && x <= 5 && y >= 4 && y <= 5; a.push(...(ink ? [200, 90, 40, 255] : [255, 255, 255, 255])); }
     const m = wm(a, W, H);
     t("logo: solid white background goes see-through, the logo turns white", m[3] === 0 && m[(4 * W + 4) * 4 + 3] === 255 && m[(4 * W + 4) * 4] === 255); }
+  { const W = 20, H = 20, a = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const inBox = x >= 2 && x <= 17 && y >= 2 && y <= 17, ink = x >= 8 && x <= 11 && y >= 8 && y <= 11;
+      a.push(...(!inBox ? [0, 0, 0, 0] : ink ? [60, 140, 60, 255] : [255, 255, 255, 255]));
+    }
+    const m = wm(a, W, H);
+    t("logo: a white box inside a see-through picture is taken out too (Aspen Lane)", m[(3 * W + 3) * 4 + 3] === 0 && m[(9 * W + 9) * 4 + 3] === 255 && m[0 * 4 + 3] === 0); }
   t("logo: fetch address only https or a bundled path", pc.logoFetchUrl("/gc-logo-robison.png") === "https://homestead-electric.vercel.app/gc-logo-robison.png" && pc.logoFetchUrl("http://x/y.png") === "" && pc.logoFetchUrl("//x/y.png") === "");
 }
 
@@ -744,6 +751,42 @@ console.log("design-team portals (v757):");
   t("redline walk: who set it never crosses", !JSON.stringify(rw({ date: "2026-12-17", by: "Koy Wilkinson", at: "2026-12-10T20:00:00Z" })).includes("Koy Wilkinson"));
   t("redline walk: none, null, junk -> empty", projectJobForPortal("x", FIXTURE).redlineWalk === "" && rw(null).redlineWalk === "" && rw("2026-12-17").redlineWalk === "" && rw({ date: "soon" }).redlineWalk === "");
   t("redline walk: design team view carries it too", projectJobForPortal("x", { ...FIXTURE, redlineWalk: { date: "2026-12-17" } }, { audience: "designer" }).redlineWalk === "2026-12-17");
+}
+
+// v792: daily updates + punch closed that day on the builder portal
+{
+  const DJ = { ...FIXTURE,
+    roughUpdates: [
+      { id: "u1", date: "2026-12-10", text: "Pulled home runs upstairs, <b>main</b> next", addedBy: "Keegan Wilkinson", createdAt: "2026-12-10T23:00:00Z", photos: [{ url: "https://x/DAILYPHOTO.jpg" }] },
+      { id: "u2", date: "", text: "no date, saved today", addedBy: "Gage", createdAt: "2026-12-09T20:00:00.000Z" },
+      { id: "u3", date: "2026-12-10", text: "HIDDEN internal remark", portalHidden: true },
+      { id: "u4", date: "junk", text: "" },
+    ],
+    finishUpdates: [{ id: "f1", date: "12/10/2026", text: "Trim started in kitchen" }],
+    finishPunch: { main: { rooms: [{ name: "Kitchen", items: [
+      { id: "k1", text: "Hang pendants", done: true, checkedAt: "12/10/2026", checkedBy: "Austin Secret", note: "NOTESECRET", photos: [{ url: "https://x/PP.jpg" }] },
+      { id: "k2", text: "Voided one", done: true, voided: true, checkedAt: "12/10/2026" },
+      { id: "k3", text: "still open", done: false },
+    ] }], general: [], hotcheck: [] } },
+  };
+  const v2 = projectJobForPortal("j", DJ);
+  const d = v2.daily;
+  const json2 = JSON.stringify(d);
+  t("daily: newest day first, one entry per day", d.map((x) => x.date).join(",") === "2026-12-10,2026-12-09,2026-09-14", d.map((x) => x.date).join(","));
+  const d10 = d[0];
+  t("daily: rough + finish updates on the same day, text only", d10.updates.length === 2 && d10.updates.every((u) => Object.keys(u).sort().join(",") === "phase,text") && d10.updates[0].text === "Pulled home runs upstairs, main next" && d10.updates[1].phase === "finish", JSON.stringify(d10.updates));
+  t("daily: an update with no date falls back to the day it was saved", d[1].updates[0].text === "no date, saved today");
+  t("daily: an update the office hid never crosses", !json2.includes("HIDDEN internal"));
+  t("daily: who wrote it, photos, ids never cross", !json2.includes("Keegan") && !json2.includes("Gage") && !json2.includes("DAILYPHOTO") && !json2.includes("u1"));
+  t("daily: punch closed that day, floor/room/text only", d10.closedCount === 1 && d10.closed.length === 1 && Object.keys(d10.closed[0]).sort().join(",") === "phase,text,where,zone" && d10.closed[0].where === "Kitchen" && d10.closed[0].zone === "Main Level", JSON.stringify(d10.closed));
+  t("daily: voided and open punch items stay off; who checked it never crosses", !json2.includes("Voided") && !json2.includes("still open") && !json2.includes("Austin Secret") && !json2.includes("NOTESECRET") && !json2.includes("PP.jpg"));
+  t("daily: older closed punch shows on its own day (no date, no day)", d[2].closed.length === 1 && d[2].updates.length === 0, JSON.stringify(d[2]));
+  t("daily: design team portals get none (builder only)", Array.isArray(projectJobForPortal("j", DJ, { audience: "designer" }).daily) && projectJobForPortal("j", DJ, { audience: "designer" }).daily.length === 0);
+  t("daily: no updates and no punch -> empty list", projectJobForPortal("x", { name: "Empty" }).daily.length === 0);
+  const many = { roughUpdates: Array.from({ length: 60 }, (_, i) => ({ date: "2026-01-" + String((i % 28) + 1).padStart(2, "0"), text: "u" + i })).concat(Array.from({ length: 30 }, (_, i) => ({ date: "2025-12-" + String(i + 1).padStart(2, "0"), text: "o" + i }))) };
+  const dm = GP.dailyView(many);
+  t("daily: capped at 40 days, newest kept", dm.length === 40 && dm[0].date === "2026-01-28" && dm[39].date === "2025-12-19" && dm[0].updates.length <= 8, dm.length + " " + (dm[39] && dm[39].date));
+  t("daily: hash does not depend on today (no clock read)", JSON.stringify(GP.dailyView(DJ)) === JSON.stringify(GP.dailyView(DJ)));
 }
 
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");

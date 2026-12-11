@@ -5,8 +5,9 @@
 // RULES OF THIS MODULE:
 //  1. EXPLICIT ALLOWLIST ONLY. A field reaches the portal mirror because a line
 //     below deliberately copies it — never by spreading/cloning a job. Anything
-//     not listed here (financials, notes, daily updates, crew scheduling, CO
-//     contents, other GCs) is structurally incapable of leaking.
+//     not listed here (financials, notes, crew scheduling, CO contents, other
+//     GCs) is structurally incapable of leaking. Daily updates cross since v792
+//     as date + phase + text only (dailyView), never who wrote them.
 //  2. Every outbound string passes stripHtml() — punch/question texts carry
 //     HTML from the app's contentEditable fields.
 //  3. Hard caps on every list so a single job can never blow up the mirror doc.
@@ -53,7 +54,8 @@ function stripHtml(s) {
 // hiddenPlanShares added (SW v406); v4 = punch lists added (SW v407);
 // v5 = completedAt added, changeOrders {count,done,approved,awaiting,open},
 // qc items lose fixedBy, updatedAt = the job envelope's real last save (v737).
-const PROJECTION_VERSION = 13;   // v13 (SW v786): the job's redline walk date (redlineWalk, "YYYY-MM-DD" or "").   // v12 (SW v777): design team portals get the builder's whole job view.   // v11 (SW v771): plan files carry `at` (date added) and the office can hide one (portalHidden).
+const PROJECTION_VERSION = 14;   // v14 (SW v792): daily updates (rough + finish) and the punch items closed each day, builder portal only (`daily`).
+// was: 13;   // v13 (SW v786): the job's redline walk date (redlineWalk, "YYYY-MM-DD" or "").   // v12 (SW v777): design team portals get the builder's whole job view.   // v11 (SW v771): plan files carry `at` (date added) and the office can hide one (portalHidden).
 // was: 10;   // v10 (SW v757): design-team portals (audience "designer": slim view, their questions, asks "to: designer"); builder asks skip "to: designer".
 // was: 9;   // v9 (SW v749): asks (what we asked the builder for). // v8 (SW v746): rough/finish inspectionTarget (the 4-way and final dates). // v7 (SW v740): added floors read their real name (punch.extras label), never the raw key. // v6 (SW v739): foreman {name, phone}
 
@@ -780,6 +782,53 @@ function punchView(punch) {
   return { open: open.length, waiting, done: done.length, items: cap(open, 80).concat(cap(done, 60)) };
 }
 
+// Daily updates for the builder portal (v792, Koy 2026-12-11, voice: "The daily
+// job update that is put in the app on the rough and finish sections. We want
+// those to show on the contractor portal ... a drop down with daily updates" and
+// "Kind of just like it does in the app. Maybe the punch list that were closed
+// that day, and the daily update."). One entry per day, newest first:
+//   { date: "YYYY-MM-DD", updates: [{ phase, text }], closed: [{ phase, zone, where, text }], closedCount }
+// Per update ONLY the phase and the text the crew typed. Never who wrote it
+// (addedBy), its id, photos or createdAt; an update the office hid
+// (portalHidden) never crosses. Per closed punch item ONLY phase, floor, room
+// and text, the same words the punch list already shows the builder; never
+// who checked it, notes or photos. Capped by count (never by "now"), so the
+// hash stays time-independent.
+const DAILY_MAX_DAYS = 40, DAILY_MAX_UPDATES = 8, DAILY_MAX_CLOSED = 40;
+function dailyView(job) {
+  const days = new Map();
+  const day = (ymd) => { if (!days.has(ymd)) days.set(ymd, { date: ymd, updates: [], closed: [], closedCount: 0 }); return days.get(ymd); };
+  [["rough", "roughUpdates"], ["finish", "finishUpdates"]].forEach(([phase, key]) => {
+    (Array.isArray(job && job[key]) ? job[key] : []).forEach((u) => {
+      if (!u || typeof u !== "object" || u.portalHidden === true || u.deleted === true) return;
+      const text = str(u.text, 800).trim();
+      if (!text) return;
+      const ymd = ymdOf(u.date) || ymdOf(u.createdAt);
+      if (!ymd) return;
+      const d = day(ymd);
+      if (d.updates.length < DAILY_MAX_UPDATES) d.updates.push({ phase, text });
+    });
+  });
+  [["rough", "roughPunch"], ["finish", "finishPunch"]].forEach(([phase, key]) => {
+    const punch = job && job[key];
+    const extraLabels = punchExtraLabels(punch);
+    eachPunchItem(punch, (it, where, zone) => {
+      if (!it || typeof it !== "object" || it.done !== true || it.voided) return;
+      const text = str(it.text, 200).trim();
+      if (!text) return;
+      const ymd = ymdOf(it.checkedAt) || ymdOf(it.checkedAtTs);
+      if (!ymd) return;
+      const d = day(ymd);
+      d.closedCount++;
+      if (d.closed.length < DAILY_MAX_CLOSED) {
+        d.closed.push({ phase, zone: punchZoneLabel(zone, extraLabels),
+          where: where === "general" ? "" : (where === "hotcheck" ? "Hotcheck" : str(where, 40)), text });
+      }
+    });
+  });
+  return [...days.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, DAILY_MAX_DAYS);
+}
+
 // Which jobs a per-super link shows (v407). Union over every ACTIVE company
 // link of the GC whose per-job assignment names this contact id. Super links
 // themselves never contribute (they carry no assignments), and a revoked
@@ -900,6 +949,15 @@ function portalHtmlFor(html, link) {
 // label carries the super's name after " — ", which is cut. Design team portals
 // get their own line.
 const PORTAL_CARD_IMAGE = "https://homestead-electric.vercel.app/og-portal.png?v=1";
+// v791: the logo the card draws. Our own cleaned-up copies win (Robison's
+// stored logo is its site's favicon, CopperHAUS has none stored), then the
+// link's logo. Keep in step with GC_LOGOS in src/App.js.
+const CARD_BUNDLED_LOGOS = { robison: "/gc-logo-robison.png", "robison build co": "/gc-logo-robison.png",
+  "design:copperhaus": "/gc-logo-copperhaus.png", "design:copperhaus design": "/gc-logo-copperhaus.png", "design:copper haus": "/gc-logo-copperhaus.png" };
+function cardLogoFor(link) {
+  const key = String((link && link.gcKey) || "").trim().toLowerCase();
+  return CARD_BUNDLED_LOGOS[key] || cleanLogoUrl(link && link.logoUrl);
+}
 function portalCardFor(link) {
   const base = String((link && link.kind === "super" && link.gc) ? link.gc : (link && link.label) || "").replace(/\s+—\s+.*$/, "");
   const company = stripHtml(base).trim().slice(0, 50).trim();
@@ -907,10 +965,10 @@ function portalCardFor(link) {
   // v789 (Koy: "like homestead x Robisons logo"): a link with a logo gets the
   // drawn Homestead × logo card (gcPortalCardImage, via the /gc/card/ rewrite).
   // ?v= changes when the logo does, so phones and chat apps fetch it fresh.
-  const logo = cleanLogoUrl(link && link.logoUrl);
+  const logo = cardLogoFor(link);
   const token = String((link && link.token) || "");
   const image = logo && /^[A-Za-z0-9_-]{1,64}$/.test(token)
-    ? "https://homestead-electric.vercel.app/gc/card/" + token + "?v=" + hashOf({ logo, look: "white" }).slice(0, 8)
+    ? "https://homestead-electric.vercel.app/gc/card/" + token + "?v=" + hashOf({ logo, look: "white3" }).slice(0, 8)
     : PORTAL_CARD_IMAGE;
   return {
     title: company ? company + " · Homestead Electric" : "Homestead Electric",
@@ -1045,6 +1103,7 @@ function projectJobForPortal(jobId, job, opts) {
     const full = projectJobForPortal(jobId, job, { ...opts, audience: "" });
     if (!full) return null;
     return { ...full, audience: "designer",
+      daily: [],   // v792: daily updates are for the builder portal only (Koy's call to widen)
       questions: questionsView(job, { audience: "designer", designerNames: opts.designerNames }),
       asks: asksView(job, "designer") };
   }
@@ -1094,6 +1153,7 @@ function projectJobForPortal(jobId, job, opts) {
     matterport: matterportView(job),
     plans: plansView(job),
     punch: { rough: punchView(job.roughPunch), finish: punchView(job.finishPunch) },
+    daily: dailyView(job),   // v792: daily updates + punch closed that day
     // v406: ids of FieldInk shares the office hid on the job (Plans & Links →
     // hide). The portal reads live shares from field-ink itself and uses this
     // list to honor the hide. Ids only — opaque share ids, no content.
@@ -1276,8 +1336,9 @@ module.exports = {
   matterportView,
   plansView,
   punchView,
+  dailyView,
   portalManifestFor,
   portalShortName,
-  portalHtmlFor, portalCardFor,
+  portalHtmlFor, portalCardFor, cardLogoFor,
   eachPunchItem,
 };

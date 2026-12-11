@@ -17649,6 +17649,13 @@ function DailyUpdates({updates,onChange,jobName,onEmail,phasePunch=null,homeRuns
                   {u.addedBy&&<span style={{fontSize:11,color:C.dim,whiteSpace:"nowrap"}}>by {u.addedBy}</span>}
                 </div>
                 <span style={{flex:1,fontSize:13,color:C.text,lineHeight:1.5}}>{u.text}</span>
+                {/* v792: daily updates show on the builder's portal; the office can hide one (same idea as a plan file's portalHidden) */}
+                {!showPicker&&<button onClick={()=>onChange(updates.map(x=>x.id===u.id?{...x,portalHidden:!x.portalHidden}:x))}
+                  title={u.portalHidden?"Hidden from the builder's portal. Tap to show it there.":"Showing on the builder's portal. Tap to hide it there."}
+                  style={{flexShrink:0,alignSelf:"flex-start",fontSize:11.5,fontWeight:700,borderRadius:99,padding:"2px 8px",cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap",
+                    background:u.portalHidden?"transparent":C.steelBg,border:`1px solid ${u.portalHidden?C.border:C.steelLine}`,color:u.portalHidden?C.faint:C.blue}}>
+                  {u.portalHidden?"Hidden from builder":"On builder portal"}
+                </button>}
                 {!showPicker&&<button onClick={async ()=>{ if(!await showConfirm("Delete this daily update?")) return; onChange(updates.filter(x=>x.id!==u.id)); }}
                   style={{minWidth:"var(--he-tap, 32px)",background:"none",border:"none",color:C.faint,cursor:"pointer",fontSize:12.5,flexShrink:0}}>✕</button>}
               </div>
@@ -66675,7 +66682,13 @@ function _gcDuplicateLinks(links) {
   });
   return out.sort((a, b) => b.extras.length - a.extras.length || a.gcKey.localeCompare(b.gcKey));
 }
-const GC_ACCENTS = [C.accent, "#1E3A8A", "#2E477D", "#0B6FA4", "#4A6FA5"];
+// v791 (Koy 2026-12-11: "there's not very many. They're all like bluish color
+// right now"): 14 colors, every one dark enough for white text and the white
+// logos (contrast 5:1 or better). No yellow, brown or copper (Koy).
+const GC_ACCENT_NAMES = { [C.accent]: "Homestead blue", "#1E3A8A": "Navy", "#2E477D": "Steel", "#0B6FA4": "Ocean", "#4A6FA5": "Denim",
+  "#4338CA": "Indigo", "#6D28D9": "Purple", "#7E2E6E": "Plum", "#8B1E3F": "Wine", "#0F766E": "Teal", "#2F6B3A": "Forest", "#4A5D3A": "Olive",
+  "#475569": "Slate", "#1F2937": "Charcoal" };
+const GC_ACCENTS = Object.keys(GC_ACCENT_NAMES);
 // v781: the active builder link a job already shows on, or null: the server's
 // answer (name, Simpro customer or added by hand) when it has one, else the
 // same name / added-by-hand rule worked out here.
@@ -66693,9 +66706,11 @@ const _gcMgrCache = { list: null, cust: null, custAt: 0, healed: false };
 // builder or design team sees it (/p/<token>?preview=1: no name + email gate,
 // no "who opened it" log, nothing sends). Read-only.
 function _gcCardImageFor(link) {
-  const logo = String((link && link.logoUrl) || "").trim();
+  const logo = String(gcLogoCandidatesFor(link)[0] || "").trim();   // v791: CopperHAUS's logo is our bundled copy
   const ok = /^https:\/\//i.test(logo) || /^\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(logo);
-  return ok && link.token ? "/gc/card/" + encodeURIComponent(link.token) : "/og-portal.png?v=1";
+  // v791: always a fresh picture here (the bare address was served from the
+  // site's cache with the old look).
+  return ok && link.token ? "/gc/card/" + encodeURIComponent(link.token) + "?v=w" + Date.now().toString(36) : "/og-portal.png?v=1";
 }
 function GCLinkPreviewSheet({ link, url, onClose }) {
   const [img, setImg] = useState(() => _gcCardImageFor(link));
@@ -67179,6 +67194,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
             {note ? <div style={{fontSize:12.5,fontWeight:700,color:C.slate,marginTop:2}}>{note}</div> : null}
           </div>
           {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); setPreviewOf(l); }} style={{...B.gbtn,flexShrink:0}}>Preview</button> : null}
+          {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); copy(gcWelcomeText({ link: l, url: urlOf(l.token), origin, sender: identity?.name })); toast.success("Welcome text copied"); }} style={{...B.gbtn,flexShrink:0}}>Copy welcome text</button> : null}
           {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); copy(urlOf(l.token)); toast.success("Link copied"); }} style={{...B.gbtn,flexShrink:0}}>Copy link</button> : null}
           <span aria-hidden="true" style={{color:C.accent,fontSize:13,fontWeight:700,flexShrink:0,minWidth:40,textAlign:"right"}}>{isOpen ? "Close" : "Open"}</span>
         </div>
@@ -67230,6 +67246,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
                               <span style={{fontSize:13,color:C.faint}}>{k.revoked ? "Turned off" : "shows " + (k.jobIdsView||[]).length + " job" + ((k.jobIdsView||[]).length===1?"":"s") + ", sends no email"}</span>
                               <span style={{marginLeft:"auto",display:"flex",gap:6,flexWrap:"wrap"}}>
                                 {!k.revoked ? <button onClick={()=>setPreviewOf(k)} style={B.gbtn}>Preview</button> : null}
+                                {!k.revoked ? <button onClick={()=>{ copy(gcWelcomeText({ link: k, url: urlOf(k.token), origin, sender: identity?.name })); toast.success("Welcome text copied"); }} style={B.gbtn}>Copy welcome text</button> : null}
                                 {!k.revoked ? <button onClick={()=>{ copy(urlOf(k.token)); toast.success("Link copied"); }} style={B.gbtn}>Copy link</button> : null}
                                 <button disabled={busy===k.token} onClick={()=>revokeLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:k.revoked?"#CDD9EC":"#E5B4B4",color:k.revoked?"#2E477D":"#8A2A2A"}}>{k.revoked?"Turn back on":"Turn off"}</button>
                                 <button disabled={busy===k.token||deleting[k.token]==="busy"} onClick={()=>deleteLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>{deleting[k.token]==="busy"?"Deleting…":deleting[k.token]?"Try again":"Delete"}</button>
@@ -67316,10 +67333,10 @@ function GCPortalManager({ jobs, identity, onCount }) {
                   </div>
                 </div>
 
-                <div style={{display:"flex",alignItems:"center",gap:8,margin:"0 0 12px"}}>
+                <div style={{display:"flex",alignItems:"center",gap:8,margin:"0 0 12px",flexWrap:"wrap"}}>
                   <span style={{fontSize:13.5,color:"#1B1F24",fontWeight:600}}>Color:</span>
                   {GC_ACCENTS.map(c=>(
-                    <button key={c} onClick={()=>setEditDraft({...editDraft,accentColor:c})} title={c} style={{width:22,height:22,borderRadius:"50%",background:c,border:editDraft.accentColor===c?"3px solid #1B1F24":"2px solid #CDD9EC",cursor:"pointer"}}/>
+                    <button key={c} onClick={()=>setEditDraft({...editDraft,accentColor:c})} title={GC_ACCENT_NAMES[c]||c} aria-label={GC_ACCENT_NAMES[c]||c} style={{width:22,height:22,borderRadius:"50%",background:c,border:editDraft.accentColor===c?"3px solid #1B1F24":"2px solid #CDD9EC",cursor:"pointer"}}/>
                   ))}
                 </div>
 
@@ -70884,10 +70901,14 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-11 · App SW version: v790
+**Last manifest update:** 2026-12-11 · App SW version: v792
 ---
 
-- **Builder and designer logos on the link card are see-through white, like our longhorn; the design portal header shows their logo only, no name beside it** · 'built 2026-12-11' · 'SW v790' · 'whiteMask' · 'functions/portalCard.js' · 'DesignPortalHome header' · Koy, 2026-12-11: *"I just want it to have their logo next to ours"* (the name shows only when a team has no logo, like the builder portal). Koy, 2026-12-11: *"make all of the logos like a see-through white logo, like the Homestead one is, so it's matching"*. A logo with a see-through background keeps its shape in white; a logo on a solid background (a JPEG, a white box) has that background read from its corners and taken out, the rest turned white with soft edges. The card's address changes (?v= now hashes the look too) so phones fetch the new picture. **Deploy:** hosting + 'Deploy-functions: gcPortalCardImage,gcPortalHtml'. **Why it won't lose data:** drawing only; no writes.
+- **Daily updates on the builder portal: a dropdown under the rough and finish bars with each day's crew update and the punch closed that day** · 'built 2026-12-11' · 'SW v792' · 'gcPortal.dailyView' · 'GCDailyUpdates' · '_gcPreviewDaily' · 'roughUpdates[].portalHidden' · 'finishUpdates[].portalHidden' · Koy, 2026-12-11 (voice): *"The daily job update that is put in the app on the rough and finish sections. We want those to show on the contractor portal ... under the progress bar, maybe a drop down with daily updates, and then they can see them all there"* and *"Kind of just like the it does in the app. Maybe the punch list that were closed that day, and the daily update."* **Mirror:** 'projectJobForPortal' gains 'daily' (PROJECTION_VERSION 14, mirrors self-heal): one entry per day, newest first, up to 40 days: '{ date, updates: [{ phase, text }] (≤8), closed: [{ phase, zone, where, text }] (≤40), closedCount }'. An update's day is its 'date' (YYYY-MM-DD or M/D/YYYY), else the day it was saved; a closed punch item's day is its 'checkedAt'. Never who wrote or checked anything, ids, photos, notes; voided items and updates the office hid ('portalHidden') never cross. Design team portals get 'daily: []' (builder only for now). **Portal:** job detail, right under the Rough / Finish bars: a collapsed **Daily updates** section ("Latest Thu, Dec 10"); each day a card with the updates (Rough / Finish tag) and **✓ Punch closed · N** (tap to show the items with floor · room); 7 days, then "N earlier days · show them". A branch preview shows marked sample days on jobs whose mirror has no 'daily' yet. **App:** each daily update row (Rough and Finish) gets an **On builder portal / Hidden from builder** chip that writes 'portalHidden' on that update through the job's own save. Gate 'gcportal-test' (+13). Guides gcportal.html, rough.html, finish.html. **Deploy:** hosting and 'Deploy-functions: onJobUpdate,gcPortalHealMirrors,gcPortalCreateLink,gcPortalSetRevoked,gcPortalBackfill,gcPortalListLinks,gcPortalUpdateLink,gcPortalDailyDigest,gcPortalSubmit,gcPortalShared,gcPortalHandleRequest,gcPortalRefreshCustomers,gcPortalCustomerMapDaily,duetApi' (every function that projects a mirror). **Why it won't lose data:** the mirror gains one derived key; an update gains one optional flag through the job's normal save; nothing is deleted or rewritten.
+
+- **Copy welcome text on the Contractors tab; How it works in both portals opens the newest training** · 'built 2026-12-11' · 'SW v792' · 'gcWelcomeText' · 'GC_TRAINING_PATH' · '_gcOpenTraining' · Koy, 2026-12-11 (voice): *"we should set up a welcome text, like a pre-built one that I could just copy and send to people"*, *"does that have the training in it?"* and *"inside of their link, does it have the most up to date training link?"*. **Welcome text:** every company and super line gets **Copy welcome text**: hi (the super's first name on a super link), who it's from (the signed-in office person's first name), their portal link, what it does, the training link (builders /trainings/builder-portal.html, design teams /trainings/designer-tutorial.html) and add it to the home screen. Copies only; nothing is sent from the app. **How it works:** the builder portal's top button and footer link and the design portal's top button open the newest training in a new tab; the short guides (first visit, ?how=1 from the welcome email) gain **Open the full training with pictures**. **Welcome emails** (builder and design): the See how it works button opens the same newest training ('trainingUrlFor', Koy: *"Yes. New training."*). **Logo card fix** (Koy: *"It just made a square, white square behind the green leaf"*, Aspen Lane): 'whiteMask' also takes out a white or colored box pasted inside a see-through picture, so every logo is only its own shape in white; the Preview sheet asks for a fresh picture each time and a bare '/gc/card/<token>' is cached 5 minutes, not a day. **Logo card:** Robison and CopperHAUS use our own logo copies ('cardLogoFor'; Robison's stored logo is its site's favicon, CopperHAUS has none); a round or rounded plate (an app icon) is taken out too; a .ico's PNG is read; small icons grow to at least 140 px tall. **Colors:** the link's Color picker has 14 choices ('GC_ACCENT_NAMES'), each 5:1 or better against white. **Deploy:** one release with Daily updates (v792), functions in the same run. Deploying sends no email. **Why it won't lose data:** clipboard, links and drawing only; no writes.
+
+- **Builder and designer logos on the link card are see-through white, like our longhorn; the design portal header shows their logo only, no name beside it** · 'shipped 2026-12-11' · 'SW v790' · 'whiteMask' · 'functions/portalCard.js' · 'DesignPortalHome header' · Koy, 2026-12-11: *"I just want it to have their logo next to ours"* (the name shows only when a team has no logo, like the builder portal). Koy, 2026-12-11: *"make all of the logos like a see-through white logo, like the Homestead one is, so it's matching"*. A logo with a see-through background keeps its shape in white; a logo on a solid background (a JPEG, a white box) has that background read from its corners and taken out, the rest turned white with soft edges. The card's address changes (?v= now hashes the look too) so phones fetch the new picture. **Deploy:** hosting + 'Deploy-functions: gcPortalCardImage,gcPortalHtml'. **Why it won't lose data:** drawing only; no writes.
 
 - **Portal link card shows the builder's logo next to ours; Preview on the Contractors tab shows the card and the portal as they see it** · 'shipped 2026-12-11' · 'SW v789' · 'gcPortalCardImage' · 'functions/portalCard.js' · 'functions/assets/og-card-base.png' · 'portalCardFor' · 'GCLinkPreviewSheet' · '_gcIsOfficePreview' · '_gcSubmitCall' · Koy, 2026-12-11: *"also can we put the companys logo on that preview text as well? like homestead x Robisons logo"* and *"i want a preview we can click to see what their link looks like without having to login to it"*. **Card:** a link with a logo gets og:image '/gc/card/<token>?v=<logo hash>' (vercel.json rewrite to 'gcPortalCardImage', sharp): the blue card with Homestead × their logo, drawn as it is (dark logo on see-through gets a white panel, light logo sits on the blue, solid logo as is); no logo, a revoked link or a logo that won't load redirects to the plain 'og-portal.png'. **Preview:** Contractors tab, every company and super line: **Preview** opens a sheet with the text card and the portal in a frame at '/p/<token>?preview=1': no name + email gate, no who-opened log, no first-visit stamps, every portal write (questions, answers, uploads, team) refused on the phone with "This is a preview. Nothing was sent.", a bar across the top says so. Open full screen opens the same preview in a new tab. **Deploy:** hosting + 'Deploy-functions: gcPortalCardImage,gcPortalHtml' (functions gains the 'sharp' dependency). **Why it won't lose data:** read-only: the image function reads one gc_links doc; preview mode only takes abilities away and writes nothing.
 
@@ -80848,9 +80869,10 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
       <div style={{ flex:1, fontSize:20, fontWeight:800 }}>Hi {_gcTxt(first)}</div>
       <button onClick={() => { try { localStorage.removeItem(_DP_ME_KEY); localStorage.removeItem("designportal_hello_" + token); } catch (e) {} setMe(null); setNm(""); setEm(""); }}
         style={{ border:"none", background:"none", color:P.muted, fontSize:12.5, textDecoration:"underline", cursor:"pointer" }}>Not {_gcTxt(first)}?</button>
-      <button onClick={() => setHowOpen(v => !v)} style={_gcMiniBtn(P)}>How it works</button>
+      <button onClick={() => _gcOpenTraining("designer")} style={_gcMiniBtn(P)}>How it works</button>
     </div>
     {howOpen ? card(<Fragment>
+      <button onClick={() => _gcOpenTraining("designer")} style={{ ..._gcPrimaryBtn(P), width:"100%", padding:"11px 14px", fontSize:15, marginBottom:12 }}>Open the full training with pictures ›</button>
       {[["1", "Questions for you are at the top", "Type your answer and send it. It goes to our crew on that project right away."],
         ["2", "Send us plans, any size", "Send us plans is at the top: pick the project, then drop your files in (on a computer) or tap Choose files. You can also open a project and use Send us files. A bar shows it sending; keep the page open until it says Sent."],
         ["3", "When we ask for plans", "It shows under Needs you with an upload box right there."],
@@ -81301,7 +81323,7 @@ function GCPortalPage({ token, deepJobId }) {
 
       {/* v742 (Koy 2026-12-07): "How it works" guide inside the portal */}
       <div style={{display:"flex",justifyContent:"flex-end",margin:"12px 0 -4px"}}>
-        <button onClick={()=>setHowOpen(true)} style={{..._gcMiniBtn(P),display:"inline-flex",alignItems:"center",gap:6,minHeight:36}}>
+        <button onClick={()=>_gcOpenTraining("builder")} style={{..._gcMiniBtn(P),display:"inline-flex",alignItems:"center",gap:6,minHeight:36}}>
           <span aria-hidden="true" style={{width:18,height:18,borderRadius:"50%",border:"1.5px solid currentColor",display:"inline-grid",placeItems:"center",fontSize:11,fontWeight:800}}>?</span>How it works</button>
       </div>
 
@@ -81412,7 +81434,7 @@ function GCPortalPage({ token, deepJobId }) {
       <div style={{marginTop:18,padding:"14px 4px",borderTop:"1px solid "+P.line,fontSize:13,color:P.muted}}>
         <b style={{color:P.ink}}>Built by Homestead Electric.</b>
         <div style={{marginTop:6}}>{_gcContactLine(P)}</div>
-        <button onClick={()=>setHowOpen(true)} style={{marginTop:8,border:"none",background:"none",padding:0,color:P.accent,fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit",textDecoration:"underline"}}>How this portal works</button>
+        <button onClick={()=>_gcOpenTraining("builder")} style={{marginTop:8,border:"none",background:"none",padding:0,color:P.accent,fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit",textDecoration:"underline"}}>How this portal works</button>
       </div>
 
       {howOpen ? <GCHowItWorks P={P} homeName={_gcHomeName(link)} onClose={()=>setHowOpen(false)}/> : null}
@@ -81649,6 +81671,32 @@ const _gcIsBranchPreview = () => { try { const h = String(window.location.hostna
 // abilities away, so it needs no sign-in.
 const _gcIsOfficePreview = () => { try { return new URLSearchParams(window.location.search).get("preview") === "1"; } catch (e) { return false; } };
 const _GC_PREVIEW_MSG = "This is a preview. Nothing was sent.";
+// v791 (Koy 2026-12-11: "inside of their link, does it have the most up to date
+// training link?"): the newest trainings, on the Homestead site. How it works in
+// both portals opens these; the welcome text links them. Keep in step with
+// src/Trainings.js (t_builder, and the designer tutorial).
+const GC_TRAINING_PATH = { builder: "/trainings/builder-portal.html", designer: "/trainings/designer-tutorial.html" };
+const _gcTrainingUrl = (audience) => GC_TRAINING_PATH[audience === "designer" ? "designer" : "builder"];
+const _gcOpenTraining = (audience) => { try { window.open(_gcTrainingUrl(audience), "_blank", "noopener"); } catch (e) {} };
+// v791 (Koy 2026-12-11: "a welcome text, like a pre-built one that I could just
+// copy and send to people"): the words the Contractors tab's Copy welcome text
+// puts on the clipboard. Pure. Nothing is sent from the app.
+function gcWelcomeText({ link, url, origin, sender }) {
+  const L = link || {};
+  const design = L.audience === "designer";
+  const company = String((L.kind === "super" && L.gc) ? L.gc : (L.label || "")).replace(/\s+—\s+.*$/, "").trim();
+  const person = L.kind === "super" ? String(L.viewName || "").trim().split(/\s+/)[0] : "";
+  const me = String(sender || "").trim().split(/\s+/)[0];
+  const training = String(origin || "") + _gcTrainingUrl(design ? "designer" : "builder");
+  const hi = (person ? "Hi " + person + "! " : "Hi! ") + (me ? "This is " + me + " with Homestead Electric." : "This is Homestead Electric.");
+  const what = design
+    ? "Here's your design portal for the projects we're working on with " + (company || "you") + ": " + url
+    : "Here's your Homestead portal for every job we're doing with " + (company || "you") + ": " + url;
+  const body = design
+    ? "It has our questions for your team, the plans and the live electrical plan, and you can send us updated plans right from it. No password needed."
+    : "It shows where each job stands, our questions for you, the plans and the live electrical plan, and you can send us plans right from it. No password needed.";
+  return [hi, what, body, "Here's a quick training on how it works: " + training, "Save the link to your home screen so it's one tap away."].join("\n\n");
+}
 const _gcSubmitCall = (payload) => _gcIsOfficePreview()
   ? Promise.reject(Object.assign(new Error(_GC_PREVIEW_MSG), { message: _GC_PREVIEW_MSG }))
   : httpsCallable(functions, "gcPortalSubmit")(payload);
@@ -82218,6 +82266,7 @@ function GCHowItWorks({ P, homeName, onClose }) {
           <button onClick={onClose} style={{border:"1px solid "+P.line,background:P.card,color:P.dim,borderRadius:8,fontSize:14,fontWeight:700,padding:"6px 12px",cursor:"pointer",fontFamily:"inherit"}}>✕ Close</button>
         </div>
         <div style={{fontSize:14,color:P.dim,marginTop:-6}}>One link for every job we're doing for you. It updates on its own as our crew works.</div>
+        <button onClick={()=>_gcOpenTraining("builder")} style={{..._gcPrimaryBtn(P),width:"100%",padding:"11px 14px",fontSize:15}}>Open the full training with pictures ›</button>
         {GC_HOW_STEPS.map((st,i)=>(
           <div key={i} style={{background:P.card,border:"1px solid "+P.line,borderRadius:12,padding:"14px 14px 12px",display:"flex",flexDirection:"column",gap:8}}>
             <div style={{display:"flex",alignItems:"baseline",gap:9}}>
@@ -82387,6 +82436,78 @@ function GCPunchSection({ P, label, v, gcLabel, flat }) {
           )) : null}
         </Fragment>
       ) : null}
+    </div>
+  );
+}
+
+// v792 (Koy 2026-12-11, voice: "The daily job update that is put in the app on
+// the rough and finish sections. We want those to show on the contractor portal
+// ... under the progress bar, maybe a drop down with daily updates" and "Kind of
+// just like it does in the app. Maybe the punch list that were closed that day,
+// and the daily update."). Read only. The mirror's `daily` (gcPortal.dailyView)
+// is one entry per day, newest first: the crew's update text (Rough / Finish)
+// and the punch items closed that day. Never who wrote or checked anything.
+// A branch preview talks to the live server, whose mirror has no `daily` until
+// this ships, so a preview shows clearly marked sample days on jobs that lack it.
+function _gcPreviewDaily() {
+  const ymd = (n) => { const d = new Date(Date.now() - n * 864e5); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  return [
+    { date: ymd(0), sample: true, updates: [{ phase: "rough", text: "Sample: pulled home runs on the upper level and set the panel. Main level wiring starts tomorrow." }], closedCount: 3,
+      closed: [{ phase: "rough", zone: "Upper Level", where: "Primary Bath", text: "Add blocking for vanity lights" }, { phase: "rough", zone: "Upper Level", where: "Loft", text: "Move switch to the stair side" }, { phase: "rough", zone: "Main Level", where: "", text: "Label circuits at the panel" }] },
+    { date: ymd(1), sample: true, updates: [{ phase: "rough", text: "Sample: boxes set throughout the main level. Waiting on the kitchen cabinet layout to finish the island." }], closedCount: 0, closed: [] },
+    { date: ymd(3), sample: true, updates: [], closedCount: 2,
+      closed: [{ phase: "rough", zone: "Basement", where: "Theater", text: "Add 4 cans per the redline" }, { phase: "rough", zone: "Garage", where: "", text: "Outlet for the freezer" }] },
+  ];
+}
+const _gcDayWord = (ymd) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || "")); if (!m) return _gcTxt(ymd); try { return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }); } catch (e) { return (+m[2]) + "/" + (+m[3]); } };
+function GCDailyUpdates({ P, days }) {
+  const [more, setMore] = useState(false);
+  const [openClosed, setOpenClosed] = useState({});
+  const list = Array.isArray(days) ? days.filter(d => d && d.date) : [];
+  if (!list.length) return <div style={{ fontSize: 13.5, color: P.muted }}>No daily updates yet. They show here as our crew posts them.</div>;
+  const shown = more ? list : list.slice(0, 7);
+  const G = "#2C5C40";
+  const tag = (phase) => <span style={{ flex: "none", fontSize: 11.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", borderRadius: 6, padding: "2px 7px", background: phase === "finish" ? C.steelBg : P.accent + "14", color: phase === "finish" ? "#0E2240" : P.accent }}>{phase === "finish" ? "Finish" : "Rough"}</span>;
+  const linkBtn = { fontSize: 13, color: P.accent, background: "none", border: "none", cursor: "pointer", fontWeight: 700, fontFamily: "inherit", padding: 0, textDecoration: "underline" };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {shown.map((d) => {
+        const ups = Array.isArray(d.updates) ? d.updates : [];
+        const cl = Array.isArray(d.closed) ? d.closed : [];
+        const n = Number(d.closedCount) || cl.length;
+        const isOpen = !!openClosed[d.date];
+        return (
+          <div key={d.date} style={{ border: "1px solid " + P.line, borderRadius: 10, padding: "9px 12px", background: P.card }}>
+            <div style={{ fontSize: 13, fontWeight: 800, color: P.ink, marginBottom: ups.length || n ? 6 : 0 }}>{_gcDayWord(d.date)}{d.sample ? <span style={{ fontWeight: 600, color: P.muted }}> (sample)</span> : null}</div>
+            {ups.map((u, i) => (
+              <div key={"u" + i} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13.5, color: P.dim, lineHeight: 1.45, marginBottom: 5 }}>
+                {tag(u.phase)}<span style={{ whiteSpace: "pre-wrap", minWidth: 0 }}>{_gcTxt(u.text)}</span>
+              </div>
+            ))}
+            {n ? (
+              <div style={{ marginTop: ups.length ? 4 : 0 }}>
+                <button onClick={() => setOpenClosed(prev => ({ ...prev, [d.date]: !prev[d.date] }))} aria-expanded={isOpen}
+                  style={{ display: "flex", alignItems: "center", gap: 7, width: "100%", background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left", color: G, fontSize: 13, fontWeight: 800 }}>
+                  <span>✓ Punch closed · {n}</span>
+                  <span style={{ marginLeft: "auto", color: P.muted, fontWeight: 600 }}>{isOpen ? "hide" : "show"}</span>
+                </button>
+                {isOpen ? (
+                  <div style={{ marginTop: 5, display: "flex", flexDirection: "column", gap: 4 }}>
+                    {cl.map((it, i) => (
+                      <div key={"c" + i} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13.5, color: P.dim }}>
+                        <span style={{ color: G, fontWeight: 800, flex: "none" }}>✓</span>
+                        <div style={{ minWidth: 0 }}>{_gcTxt(it.text)}<div style={{ fontSize: 12.5, color: P.muted }}>{[it.phase === "finish" ? "Finish" : "Rough", it.zone, it.where].map(_gcTxt).filter(Boolean).join(" · ")}</div></div>
+                      </div>
+                    ))}
+                    {n > cl.length ? <div style={{ fontSize: 12.5, color: P.muted }}>and {n - cl.length} more</div> : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+      {list.length > 7 ? <div style={{ fontSize: 13, color: P.muted }}>{more ? "" : (list.length - 7) + " earlier days · "}<button onClick={() => setMore(x => !x)} style={linkBtn}>{more ? "show fewer" : "show them"}</button></div> : null}
     </div>
   );
 }
@@ -83121,6 +83242,13 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
             {pl.map((p,i)=><span key={"p"+i} style={{fontSize:13,fontWeight:600,borderRadius:8,padding:"4px 10px",border:"1px solid "+P.line,color:P.dim,background:P.card}}>{p}</span>)}
           </div>
         ) : null; })()}
+        {/* v792: daily updates, a dropdown under the progress bars (builder portal only) */}
+        {(() => {
+          if (isDesign) return null;
+          const days = Array.isArray(j.daily) ? j.daily : (j.daily === undefined && _gcIsBranchPreview() ? _gcPreviewDaily() : []);
+          return sec("daily", "Daily updates", <GCDailyUpdates P={P} days={days}/>,
+            { count: days.length ? "Latest " + _gcDayWord(days[0].date) : "" });
+        })()}
         <GCQuickLinks P={P} links={_gcQuickLinks(j, livePlans, link).filter(l => !l.live)}/>
         {j.foreman && j.foreman.name ? (
           <div style={{fontSize:13.5,color:P.dim}}>

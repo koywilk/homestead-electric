@@ -7296,11 +7296,14 @@ exports.gcPortalCardImage = functions.runWith({ memory: "512MB", timeoutSeconds:
       const snap = await db.collection("gc_links").doc(token).get();
       if (snap.exists) link = snap.data();
     }
-    const logo = link && link.revoked !== true ? gcPortal.cleanLogoUrl(link.logoUrl) : "";
+    const logo = link && link.revoked !== true ? gcPortal.cardLogoFor(link) : "";   // v791: our copies first
     const png = logo ? await portalCard.cardFor(logo) : null;
     if (!png) { res.set("Cache-Control", "public, max-age=300"); res.redirect(302, PLAIN_CARD); return; }
     res.set("Content-Type", "image/png");
-    res.set("Cache-Control", "public, max-age=86400, s-maxage=86400");
+    // v791: a day's cache only for the versioned address (?v= changes with the
+    // logo and the look); a bare /gc/card/<token> is kept 5 minutes, so an old
+    // look never sticks (Aspen Lane showed the v789 white box after v790).
+    res.set("Cache-Control", (req.query && req.query.v) ? "public, max-age=86400, s-maxage=86400" : "public, max-age=300, s-maxage=300");
     res.status(200).send(png);
   } catch (e) {
     functions.logger.error("[gcPortalCardImage]", e && e.message);

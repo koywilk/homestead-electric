@@ -244,7 +244,7 @@ console.log("designed builder emails (v756):");
   t("daily: Koy's phone in the footer", d.html.includes("801-709-3970"));
   t("daily: no green, yellow or brown in the colours", !/#(2C5C40|4A5D3A|B23A3A|[Ff][Ff][Cc]|8[Bb]4)/.test(d.html));
   const w = D.welcomeEmail(brand, 3, "https://x/p/tok");
-  t("welcome: 3 steps, Safari, guide link", /How it works, in 3 steps/.test(w.html) && /it has to be Safari/.test(w.html) && w.html.includes("https://x/p/tok?how=1"));
+  t("welcome: 3 steps, Safari, guide link", /How it works, in 3 steps/.test(w.html) && /it has to be Safari/.test(w.html) && w.html.includes("https://x/trainings/builder-portal.html"));
   const a = D.alertEmail(brand, "Rose — inspection passed ✓", D.alertWords("inspection", { jobName: "Rose", phase: "Rough", result: "pass" }).headline, "Rose", "https://x/p/tok?job=J1");
   t("alert: headline + See the job", a.html.includes("Rough inspection passed") && a.html.includes("See the job"));
   const fs = require("fs"), path = require("path");
@@ -275,7 +275,7 @@ console.log("designed builder emails (v756):");
   const w = D.designWelcomeEmail(b, 1, "https://x/p/tok");
   t("welcomes: the guide button says See how it works (no video, Koy 2026-12-08)", /See how it works/.test(w.html) && /See how it works/.test(D.welcomeEmail(b, 1, "https://x/p/tok").html) && !/1-minute/.test(w.html + D.welcomeEmail(b, 1, "https://x/p/tok").html));
   t("design emails: footer says design teams; builder emails still say builders", /for the design teams we work with/.test(w.html + em.html) && !/for the builders we work with/.test(w.html + em.html) && /for the builders we work with/.test(D.welcomeEmail(b, 1, "https://x/p/tok").html));
-  t("design welcome: name + email step, Safari, guide link", /name and email once/.test(w.html) && /it has to be Safari/.test(w.html) && w.html.includes("?how=1"));
+  t("design welcome: name + email step, Safari, guide link", /name and email once/.test(w.html) && /it has to be Safari/.test(w.html) && w.html.includes("/trainings/designer-tutorial.html"));
 }
 
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");

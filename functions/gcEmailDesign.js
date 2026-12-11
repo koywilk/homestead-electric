@@ -195,7 +195,16 @@ function dailyEmail(brand, jobs, dg, portalUrl, dayIndex) {
 }
 
 // The one-time welcome email, with the 3-step how-to and a link that opens the
-// portal's own How it works guide (?how=1).
+// portal. v791: the button opens the newest full training (trainingUrlFor).
+// v791 (Koy 2026-12-11: "Yes. New training."): the welcome emails' button opens
+// the newest full training on the Homestead site, not the portal's short guide.
+// Keep in step with GC_TRAINING_PATH in src/App.js.
+const TRAINING_PATH = { builder: "/trainings/builder-portal.html", designer: "/trainings/designer-tutorial.html" };
+function trainingUrlFor(portalUrl, side) {
+  const m = /^(https:\/\/[^/]+)/i.exec(String(portalUrl || ""));
+  const origin = m ? m[1] : "https://homestead-electric.vercel.app";
+  return origin + TRAINING_PATH[side === "designer" ? "designer" : "builder"];
+}
 function welcomeEmail(brand, jobCount, portalUrl) {
   const b = brandOf(brand), a = b.accent;
   const n = Number(jobCount) || 0;
@@ -209,7 +218,7 @@ function welcomeEmail(brand, jobCount, portalUrl) {
     "</tr></table>");
   const homePic = picBox('<div style="' + FONT + ';font-size:13px;color:' + INK + '"><b>Safari</b> &rsaquo; Share <span style="display:inline-block;border:1px solid ' + NAVY + ';border-radius:4px;padding:0 4px;font-size:11px">&uarr;</span> &rsaquo; <b>Add to Home Screen</b></div>');
   const jobPic = picBox('<div style="' + FONT + ';font-size:14px;font-weight:800;color:' + INK + '">Rose Residence</div>' + bar("ROUGH", "100", a) + bar("FINISH", "20", a) + '<div style="margin-top:4px">' + pill("Needs you · 2", a, true) + pill("Punch · 3 open", a) + "</div>");
-  const howUrl = portalUrl + (portalUrl.indexOf("?") === -1 ? "?" : "&") + "how=1";
+  const howUrl = trainingUrlFor(portalUrl, "builder");
   const rows =
     hero("Welcome", "Your jobs, all in one place", "We built " + b.label + " its own portal so you can see where every Homestead Electric job stands, any time" + (n ? ". " + n + " active job" + (n === 1 ? " is" : "s are") + " on it now." : "."), portalUrl, "Open your portal  ›", a) +
     section("How it works, in 3 steps",
@@ -288,7 +297,7 @@ function designWelcomeEmail(brand, jobCount, portalUrl) {
   const namePic = picBox('<div style="' + FONT + ';font-size:13px;color:' + INK + '"><b>Your name</b> · <b>Your email</b></div><div style="' + FONT + ';font-size:12px;color:' + MUTED + ';margin-top:3px">Once per phone, so our crew knows who answered.</div>');
   const homePic = picBox('<div style="' + FONT + ';font-size:13px;color:' + INK + '"><b>Safari</b> &rsaquo; Share <span style="display:inline-block;border:1px solid ' + NAVY + ';border-radius:4px;padding:0 4px;font-size:11px">&uarr;</span> &rsaquo; <b>Add to Home Screen</b></div>');
   const qPic = picBox('<div style="' + FONT + ';font-size:13px;font-weight:800;color:' + INK + '">Pendant height over the island?</div>' + pill("Answer", a, true) + pill("Send us plans", a));
-  const howUrl = portalUrl + (portalUrl.indexOf("?") === -1 ? "?" : "&") + "how=1";
+  const howUrl = trainingUrlFor(portalUrl, "designer");
   const rows =
     hero("Welcome", "Your projects, all in one place", "We built " + b.label + " its own portal: our crew's questions for you, the plans we need, and where each project stands" + (n ? ". " + n + " active project" + (n === 1 ? " is" : "s are") + " on it now." : "."), portalUrl, "Open your portal  ›", a) +
     section("How it works, in 3 steps",

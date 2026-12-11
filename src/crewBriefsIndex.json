@@ -1,5 +1,41 @@
 [
  {
+  "v": 792,
+  "heads": [],
+  "items": [
+   {
+    "h": "EVERYONE (ROUGH AND FINISH TABS)",
+    "t": "Your daily updates now show on the builder's portal",
+    "d": "Every update you type on the Rough or Finish tab shows there by day, with the punch you closed that day. The builder never sees who wrote it. Write it so the builder can read it."
+   },
+   {
+    "h": "EVERYONE (ROUGH AND FINISH TABS)",
+    "t": "Keep one off the portal",
+    "d": "Each update has an \"On builder portal\" chip. Tap it and it reads \"Hidden from builder\". Tap again to show it."
+   },
+   {
+    "h": "OFFICE (CONTRACTORS TAB AND PORTALS)",
+    "t": "Copy welcome text",
+    "d": "Every builder and design team on the Contractors tab has a Copy welcome text button. It copies a short hello with their portal link and the training link, ready to paste into a text."
+   },
+   {
+    "h": "OFFICE (CONTRACTORS TAB AND PORTALS)",
+    "t": "How it works opens the newest training",
+    "d": "In builder and design portals, How it works now opens the full training with pictures."
+   },
+   {
+    "h": "OFFICE (CONTRACTORS TAB AND PORTALS)",
+    "t": "More colors for each portal",
+    "d": "Edit on a company now has 14 colors to pick from."
+   },
+   {
+    "h": "OFFICE (CONTRACTORS TAB AND PORTALS)",
+    "t": "Builder logos on the link card",
+    "d": "Every logo shows in see-through white next to our longhorn."
+   }
+  ]
+ },
+ {
   "v": 790,
   "heads": [],
   "items": [
@@ -526,36 +562,6 @@
     "h": "CHANGED",
     "t": "Scramble items saved for this week only come off after the meeting",
     "d": "They stay on that meeting's saved copy."
-   }
-  ]
- },
- {
-  "v": 756,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**New look for builder emails.** Builder emails now show our logo next to theirs, a big count of what needs them, a card for every job with progress bars, and a new portal tip each morning. Builder em"
-   },
-   {
-    "h": "CHANGED",
-    "first": "**Builders get their update every weekday morning.** The builder email now goes out at 6:30 AM Monday to Friday, even on quiet days, instead of 8 PM only when something changed."
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "New look for builder emails",
-    "d": "Builder emails now show our logo next to theirs, a big count of what needs them, a card for every job with progress bars, and a new portal tip each morning. Builder email is still in test mode, so bui"
-   },
-   {
-    "h": "NEW",
-    "t": "Welcome email for builders",
-    "d": "On a contractor link card, Send welcome email sends the builder their portal link, how to save it to their phone, and a 3-step how-to. It also goes out on its own when you turn on email for one of the"
-   },
-   {
-    "h": "CHANGED",
-    "t": "Builders get their update every weekday morning",
-    "d": "The builder email now goes out at 6:30 AM Monday to Friday, even on quiet days, instead of 8 PM only when something changed."
    }
   ]
  }
