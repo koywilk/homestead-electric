@@ -7534,6 +7534,7 @@ exports.gcPortalHtml = functions.https.onRequest(async (req, res) => {
 // → a redirect to the plain Homestead card. Read-only: one gc_links read.
 const portalCard = require("./portalCard.js");
 const PLAIN_CARD = "https://homestead-electric.vercel.app/og-portal.png?v=1";
+const PLAIN_ICON = "https://homestead-electric.vercel.app/icon-512.png";
 exports.gcPortalCardImage = functions.runWith({ memory: "512MB", timeoutSeconds: 30 }).https.onRequest(async (req, res) => {
   try {
     if (req.method !== "GET" && req.method !== "HEAD") { res.status(405).send("GET only"); return; }
@@ -7544,8 +7545,12 @@ exports.gcPortalCardImage = functions.runWith({ memory: "512MB", timeoutSeconds:
       if (snap.exists) link = snap.data();
     }
     const logo = link && link.revoked !== true ? gcPortal.cardLogoFor(link) : "";   // v791: our copies first
-    const png = logo ? await portalCard.cardFor(logo) : null;
-    if (!png) { res.set("Cache-Control", "public, max-age=300"); res.redirect(302, PLAIN_CARD); return; }
+    // v794: kind=icon (the /gc/icon/ rewrite) draws the home screen icon
+    // instead (longhorn over their logo); no logo or a failed draw → our
+    // longhorn icon, like before.
+    const isIcon = String((req.query && req.query.kind) || "") === "icon";
+    const png = logo ? (isIcon ? await portalCard.iconFor(logo, Number(req.query.s) || 512) : await portalCard.cardFor(logo)) : null;
+    if (!png) { res.set("Cache-Control", "public, max-age=300"); res.redirect(302, isIcon ? PLAIN_ICON : PLAIN_CARD); return; }
     res.set("Content-Type", "image/png");
     // v791: a day's cache only for the versioned address (?v= changes with the
     // logo and the look); a bare /gc/card/<token> is kept 5 minutes, so an old
@@ -7554,7 +7559,7 @@ exports.gcPortalCardImage = functions.runWith({ memory: "512MB", timeoutSeconds:
     res.status(200).send(png);
   } catch (e) {
     functions.logger.error("[gcPortalCardImage]", e && e.message);
-    res.redirect(302, PLAIN_CARD);
+    res.redirect(302, String((req.query && req.query.kind) || "") === "icon" ? PLAIN_ICON : PLAIN_CARD);
   }
 });
 

@@ -852,5 +852,21 @@ console.log("design-team portals (v757):");
   t("quote: the crew copy carries the quote number (digits only)", ib.quoteNo === "2443" && G.gcInboxDocFrom("r2", { quoteNo: "<x>" }).quoteNo === "");
 }
 
+// v794: the home screen icon is Homestead + their logo when the link has one.
+{
+  const shell = '<html><head><link rel="apple-touch-icon" href="/icon-192.png"/><link rel="apple-touch-icon" sizes="512x512" href="/icon-512.png"/><title>x</title></head><body></body></html>';
+  const withLogo = { token: "tokIcon1", label: "Aspen Lane Homes", logoUrl: "https://www.aspenlanehomes.com/logo.png" };
+  const noLogo = { token: "tokIcon2", label: "No Logo Builders" };
+  const h1 = GP.portalHtmlFor(shell, withLogo);
+  const icons1 = h1.match(/rel="apple-touch-icon"[^>]*>/g) || [];
+  t("home icon: a link with a logo gets one apple-touch-icon, its own", icons1.length === 1 && /href="\/gc\/icon\/tokIcon1\?s=180&amp;v=[a-z0-9]+"/.test(icons1[0]), icons1.join(" | "));
+  t("home icon: a link with no logo keeps the longhorn icons", (GP.portalHtmlFor(shell, noLogo).match(/apple-touch-icon/g) || []).length === 2 && !/gc\/icon/.test(GP.portalHtmlFor(shell, noLogo)));
+  const m1 = GP.portalManifestFor(withLogo).icons, m2 = GP.portalManifestFor(noLogo).icons;
+  t("home icon: the manifest lists the 192 and 512 Homestead + logo icons", m1.length === 2 && m1[0].src.startsWith("/gc/icon/tokIcon1?s=192&v=") && m1[1].src.startsWith("/gc/icon/tokIcon1?s=512&v=") && m1.every((i) => i.purpose === "any"));
+  t("home icon: no logo, the manifest keeps the longhorn", m2[0].src === "/icon-192.png");
+  t("home icon: a bundled logo counts (Robison)", /gc\/icon\/x/.test(GP.portalIconFor({ token: "x", gcKey: "robison" }, 180)));
+  t("home icon: a revoked link gets no manifest at all", GP.portalManifestFor(Object.assign({}, withLogo, { revoked: true })) === null);
+}
+
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");
 process.exit(failures ? 1 : 0);

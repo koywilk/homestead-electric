@@ -9,6 +9,10 @@
       "destination": "https://us-central1-homestead-electric.cloudfunctions.net/gcPortalCardImage?token=:token"
     },
     {
+      "source": "/gc/icon/:token",
+      "destination": "https://us-central1-homestead-electric.cloudfunctions.net/gcPortalCardImage?token=:token&kind=icon"
+    },
+    {
       "source": "/gc/manifest/:token",
       "destination": "https://us-central1-homestead-electric.cloudfunctions.net/gcPortalManifest?token=:token"
     }
