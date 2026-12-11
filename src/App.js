@@ -17649,6 +17649,13 @@ function DailyUpdates({updates,onChange,jobName,onEmail,phasePunch=null,homeRuns
                   {u.addedBy&&<span style={{fontSize:11,color:C.dim,whiteSpace:"nowrap"}}>by {u.addedBy}</span>}
                 </div>
                 <span style={{flex:1,fontSize:13,color:C.text,lineHeight:1.5}}>{u.text}</span>
+                {/* v792: daily updates show on the builder's portal; the office can hide one (same idea as a plan file's portalHidden) */}
+                {!showPicker&&<button onClick={()=>onChange(updates.map(x=>x.id===u.id?{...x,portalHidden:!x.portalHidden}:x))}
+                  title={u.portalHidden?"Hidden from the builder's portal. Tap to show it there.":"Showing on the builder's portal. Tap to hide it there."}
+                  style={{flexShrink:0,alignSelf:"flex-start",fontSize:11.5,fontWeight:700,borderRadius:99,padding:"2px 8px",cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap",
+                    background:u.portalHidden?"transparent":C.steelBg,border:`1px solid ${u.portalHidden?C.border:C.steelLine}`,color:u.portalHidden?C.faint:C.blue}}>
+                  {u.portalHidden?"Hidden from builder":"On builder portal"}
+                </button>}
                 {!showPicker&&<button onClick={async ()=>{ if(!await showConfirm("Delete this daily update?")) return; onChange(updates.filter(x=>x.id!==u.id)); }}
                   style={{minWidth:"var(--he-tap, 32px)",background:"none",border:"none",color:C.faint,cursor:"pointer",fontSize:12.5,flexShrink:0}}>✕</button>}
               </div>
@@ -70894,10 +70901,12 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-11 · App SW version: v791
+**Last manifest update:** 2026-12-11 · App SW version: v792
 ---
 
-- **Copy welcome text on the Contractors tab; How it works in both portals opens the newest training** · 'built 2026-12-11' · 'SW v791' · 'gcWelcomeText' · 'GC_TRAINING_PATH' · '_gcOpenTraining' · Koy, 2026-12-11 (voice): *"we should set up a welcome text, like a pre-built one that I could just copy and send to people"*, *"does that have the training in it?"* and *"inside of their link, does it have the most up to date training link?"*. **Welcome text:** every company and super line gets **Copy welcome text**: hi (the super's first name on a super link), who it's from (the signed-in office person's first name), their portal link, what it does, the training link (builders /trainings/builder-portal.html, design teams /trainings/designer-tutorial.html) and add it to the home screen. Copies only; nothing is sent from the app. **How it works:** the builder portal's top button and footer link and the design portal's top button open the newest training in a new tab; the short guides (first visit, ?how=1 from the welcome email) gain **Open the full training with pictures**. **Welcome emails** (builder and design): the See how it works button opens the same newest training ('trainingUrlFor', Koy: *"Yes. New training."*). **Logo card fix** (Koy: *"It just made a square, white square behind the green leaf"*, Aspen Lane): 'whiteMask' also takes out a white or colored box pasted inside a see-through picture, so every logo is only its own shape in white; the Preview sheet asks for a fresh picture each time and a bare '/gc/card/<token>' is cached 5 minutes, not a day. **Deploy:** hosting, then functions by hand (the v791 commit says none): 'gcPortalCardImage,gcPortalHtml,gcPortalUpdateLink,gcPortalSendWelcome,gcPortalSubmit,gcPortalSendTestMail,duetApi'. Deploying sends no email. **Why it won't lose data:** clipboard, links and drawing only; no writes.
+- **Daily updates on the builder portal: a dropdown under the rough and finish bars with each day's crew update and the punch closed that day** · 'built 2026-12-11' · 'SW v792' · 'gcPortal.dailyView' · 'GCDailyUpdates' · '_gcPreviewDaily' · 'roughUpdates[].portalHidden' · 'finishUpdates[].portalHidden' · Koy, 2026-12-11 (voice): *"The daily job update that is put in the app on the rough and finish sections. We want those to show on the contractor portal ... under the progress bar, maybe a drop down with daily updates, and then they can see them all there"* and *"Kind of just like the it does in the app. Maybe the punch list that were closed that day, and the daily update."* **Mirror:** 'projectJobForPortal' gains 'daily' (PROJECTION_VERSION 14, mirrors self-heal): one entry per day, newest first, up to 40 days: '{ date, updates: [{ phase, text }] (≤8), closed: [{ phase, zone, where, text }] (≤40), closedCount }'. An update's day is its 'date' (YYYY-MM-DD or M/D/YYYY), else the day it was saved; a closed punch item's day is its 'checkedAt'. Never who wrote or checked anything, ids, photos, notes; voided items and updates the office hid ('portalHidden') never cross. Design team portals get 'daily: []' (builder only for now). **Portal:** job detail, right under the Rough / Finish bars: a collapsed **Daily updates** section ("Latest Thu, Dec 10"); each day a card with the updates (Rough / Finish tag) and **✓ Punch closed · N** (tap to show the items with floor · room); 7 days, then "N earlier days · show them". A branch preview shows marked sample days on jobs whose mirror has no 'daily' yet. **App:** each daily update row (Rough and Finish) gets an **On builder portal / Hidden from builder** chip that writes 'portalHidden' on that update through the job's own save. Gate 'gcportal-test' (+13). Guides gcportal.html, rough.html, finish.html. **Deploy:** hosting and 'Deploy-functions: onJobUpdate,gcPortalHealMirrors,gcPortalCreateLink,gcPortalSetRevoked,gcPortalBackfill,gcPortalListLinks,gcPortalUpdateLink,gcPortalDailyDigest,gcPortalSubmit,gcPortalShared,gcPortalHandleRequest,gcPortalRefreshCustomers,gcPortalCustomerMapDaily,duetApi' (every function that projects a mirror). **Why it won't lose data:** the mirror gains one derived key; an update gains one optional flag through the job's normal save; nothing is deleted or rewritten.
+
+- **Copy welcome text on the Contractors tab; How it works in both portals opens the newest training** · 'built 2026-12-11' · 'SW v792' · 'gcWelcomeText' · 'GC_TRAINING_PATH' · '_gcOpenTraining' · Koy, 2026-12-11 (voice): *"we should set up a welcome text, like a pre-built one that I could just copy and send to people"*, *"does that have the training in it?"* and *"inside of their link, does it have the most up to date training link?"*. **Welcome text:** every company and super line gets **Copy welcome text**: hi (the super's first name on a super link), who it's from (the signed-in office person's first name), their portal link, what it does, the training link (builders /trainings/builder-portal.html, design teams /trainings/designer-tutorial.html) and add it to the home screen. Copies only; nothing is sent from the app. **How it works:** the builder portal's top button and footer link and the design portal's top button open the newest training in a new tab; the short guides (first visit, ?how=1 from the welcome email) gain **Open the full training with pictures**. **Welcome emails** (builder and design): the See how it works button opens the same newest training ('trainingUrlFor', Koy: *"Yes. New training."*). **Logo card fix** (Koy: *"It just made a square, white square behind the green leaf"*, Aspen Lane): 'whiteMask' also takes out a white or colored box pasted inside a see-through picture, so every logo is only its own shape in white; the Preview sheet asks for a fresh picture each time and a bare '/gc/card/<token>' is cached 5 minutes, not a day. **Logo card:** Robison and CopperHAUS use our own logo copies ('cardLogoFor'; Robison's stored logo is its site's favicon, CopperHAUS has none); a round or rounded plate (an app icon) is taken out too; a .ico's PNG is read; small icons grow to at least 140 px tall. **Colors:** the link's Color picker has 14 choices ('GC_ACCENT_NAMES'), each 5:1 or better against white. **Deploy:** one release with Daily updates (v792), functions in the same run. Deploying sends no email. **Why it won't lose data:** clipboard, links and drawing only; no writes.
 
 - **Builder and designer logos on the link card are see-through white, like our longhorn; the design portal header shows their logo only, no name beside it** · 'shipped 2026-12-11' · 'SW v790' · 'whiteMask' · 'functions/portalCard.js' · 'DesignPortalHome header' · Koy, 2026-12-11: *"I just want it to have their logo next to ours"* (the name shows only when a team has no logo, like the builder portal). Koy, 2026-12-11: *"make all of the logos like a see-through white logo, like the Homestead one is, so it's matching"*. A logo with a see-through background keeps its shape in white; a logo on a solid background (a JPEG, a white box) has that background read from its corners and taken out, the rest turned white with soft edges. The card's address changes (?v= now hashes the look too) so phones fetch the new picture. **Deploy:** hosting + 'Deploy-functions: gcPortalCardImage,gcPortalHtml'. **Why it won't lose data:** drawing only; no writes.
 
@@ -82431,6 +82440,78 @@ function GCPunchSection({ P, label, v, gcLabel, flat }) {
   );
 }
 
+// v792 (Koy 2026-12-11, voice: "The daily job update that is put in the app on
+// the rough and finish sections. We want those to show on the contractor portal
+// ... under the progress bar, maybe a drop down with daily updates" and "Kind of
+// just like it does in the app. Maybe the punch list that were closed that day,
+// and the daily update."). Read only. The mirror's `daily` (gcPortal.dailyView)
+// is one entry per day, newest first: the crew's update text (Rough / Finish)
+// and the punch items closed that day. Never who wrote or checked anything.
+// A branch preview talks to the live server, whose mirror has no `daily` until
+// this ships, so a preview shows clearly marked sample days on jobs that lack it.
+function _gcPreviewDaily() {
+  const ymd = (n) => { const d = new Date(Date.now() - n * 864e5); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  return [
+    { date: ymd(0), sample: true, updates: [{ phase: "rough", text: "Sample: pulled home runs on the upper level and set the panel. Main level wiring starts tomorrow." }], closedCount: 3,
+      closed: [{ phase: "rough", zone: "Upper Level", where: "Primary Bath", text: "Add blocking for vanity lights" }, { phase: "rough", zone: "Upper Level", where: "Loft", text: "Move switch to the stair side" }, { phase: "rough", zone: "Main Level", where: "", text: "Label circuits at the panel" }] },
+    { date: ymd(1), sample: true, updates: [{ phase: "rough", text: "Sample: boxes set throughout the main level. Waiting on the kitchen cabinet layout to finish the island." }], closedCount: 0, closed: [] },
+    { date: ymd(3), sample: true, updates: [], closedCount: 2,
+      closed: [{ phase: "rough", zone: "Basement", where: "Theater", text: "Add 4 cans per the redline" }, { phase: "rough", zone: "Garage", where: "", text: "Outlet for the freezer" }] },
+  ];
+}
+const _gcDayWord = (ymd) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || "")); if (!m) return _gcTxt(ymd); try { return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }); } catch (e) { return (+m[2]) + "/" + (+m[3]); } };
+function GCDailyUpdates({ P, days }) {
+  const [more, setMore] = useState(false);
+  const [openClosed, setOpenClosed] = useState({});
+  const list = Array.isArray(days) ? days.filter(d => d && d.date) : [];
+  if (!list.length) return <div style={{ fontSize: 13.5, color: P.muted }}>No daily updates yet. They show here as our crew posts them.</div>;
+  const shown = more ? list : list.slice(0, 7);
+  const G = "#2C5C40";
+  const tag = (phase) => <span style={{ flex: "none", fontSize: 11.5, fontWeight: 800, letterSpacing: ".08em", textTransform: "uppercase", borderRadius: 6, padding: "2px 7px", background: phase === "finish" ? C.steelBg : P.accent + "14", color: phase === "finish" ? "#0E2240" : P.accent }}>{phase === "finish" ? "Finish" : "Rough"}</span>;
+  const linkBtn = { fontSize: 13, color: P.accent, background: "none", border: "none", cursor: "pointer", fontWeight: 700, fontFamily: "inherit", padding: 0, textDecoration: "underline" };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {shown.map((d) => {
+        const ups = Array.isArray(d.updates) ? d.updates : [];
+        const cl = Array.isArray(d.closed) ? d.closed : [];
+        const n = Number(d.closedCount) || cl.length;
+        const isOpen = !!openClosed[d.date];
+        return (
+          <div key={d.date} style={{ border: "1px solid " + P.line, borderRadius: 10, padding: "9px 12px", background: P.card }}>
+            <div style={{ fontSize: 13, fontWeight: 800, color: P.ink, marginBottom: ups.length || n ? 6 : 0 }}>{_gcDayWord(d.date)}{d.sample ? <span style={{ fontWeight: 600, color: P.muted }}> (sample)</span> : null}</div>
+            {ups.map((u, i) => (
+              <div key={"u" + i} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13.5, color: P.dim, lineHeight: 1.45, marginBottom: 5 }}>
+                {tag(u.phase)}<span style={{ whiteSpace: "pre-wrap", minWidth: 0 }}>{_gcTxt(u.text)}</span>
+              </div>
+            ))}
+            {n ? (
+              <div style={{ marginTop: ups.length ? 4 : 0 }}>
+                <button onClick={() => setOpenClosed(prev => ({ ...prev, [d.date]: !prev[d.date] }))} aria-expanded={isOpen}
+                  style={{ display: "flex", alignItems: "center", gap: 7, width: "100%", background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left", color: G, fontSize: 13, fontWeight: 800 }}>
+                  <span>✓ Punch closed · {n}</span>
+                  <span style={{ marginLeft: "auto", color: P.muted, fontWeight: 600 }}>{isOpen ? "hide" : "show"}</span>
+                </button>
+                {isOpen ? (
+                  <div style={{ marginTop: 5, display: "flex", flexDirection: "column", gap: 4 }}>
+                    {cl.map((it, i) => (
+                      <div key={"c" + i} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13.5, color: P.dim }}>
+                        <span style={{ color: G, fontWeight: 800, flex: "none" }}>✓</span>
+                        <div style={{ minWidth: 0 }}>{_gcTxt(it.text)}<div style={{ fontSize: 12.5, color: P.muted }}>{[it.phase === "finish" ? "Finish" : "Rough", it.zone, it.where].map(_gcTxt).filter(Boolean).join(" · ")}</div></div>
+                      </div>
+                    ))}
+                    {n > cl.length ? <div style={{ fontSize: 12.5, color: P.muted }}>and {n - cl.length} more</div> : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+      {list.length > 7 ? <div style={{ fontSize: 13, color: P.muted }}>{more ? "" : (list.length - 7) + " earlier days · "}<button onClick={() => setMore(x => !x)} style={linkBtn}>{more ? "show fewer" : "show them"}</button></div> : null}
+    </div>
+  );
+}
+
 const _gcMiniBtn = (P) => ({ border:"1px solid "+P.line, background:P.card, color:P.accent, borderRadius:8, fontSize:13, fontWeight:700, padding:"5px 11px", cursor:"pointer", fontFamily:"inherit" });
 const _gcPrimaryBtn = (P) => ({ border:"none", background:P.accent, color:"#fff", borderRadius:8, fontSize:13.5, fontWeight:700, padding:"6px 14px", cursor:"pointer", fontFamily:"inherit" });
 
@@ -83161,6 +83242,13 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
             {pl.map((p,i)=><span key={"p"+i} style={{fontSize:13,fontWeight:600,borderRadius:8,padding:"4px 10px",border:"1px solid "+P.line,color:P.dim,background:P.card}}>{p}</span>)}
           </div>
         ) : null; })()}
+        {/* v792: daily updates, a dropdown under the progress bars (builder portal only) */}
+        {(() => {
+          if (isDesign) return null;
+          const days = Array.isArray(j.daily) ? j.daily : (j.daily === undefined && _gcIsBranchPreview() ? _gcPreviewDaily() : []);
+          return sec("daily", "Daily updates", <GCDailyUpdates P={P} days={days}/>,
+            { count: days.length ? "Latest " + _gcDayWord(days[0].date) : "" });
+        })()}
         <GCQuickLinks P={P} links={_gcQuickLinks(j, livePlans, link).filter(l => !l.live)}/>
         {j.foreman && j.foreman.name ? (
           <div style={{fontSize:13.5,color:P.dim}}>
