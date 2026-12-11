@@ -245,9 +245,12 @@ t("card: image address changes when the logo does", portalCardFor({ token: "gcp_
   const pc = require("../functions/portalCard.js");
   const px = (r, g, b, a, n) => { const o = []; for (let i = 0; i < n; i++) o.push(r, g, b, a); return Uint8Array.from(o); };
   const join = (...xs) => Uint8Array.from(xs.flatMap((x) => Array.from(x)));
-  t("logo: dark on see-through → white panel", pc.logoStyleFor(join(px(40, 40, 40, 255, 30), px(0, 0, 0, 0, 70))) === "panel");
-  t("logo: light on see-through → straight on blue", pc.logoStyleFor(join(px(240, 235, 215, 255, 30), px(0, 0, 0, 0, 70))) === "plain");
-  t("logo: no see-through → as it is", pc.logoStyleFor(px(250, 250, 250, 255, 100)) === "solid");
+  const wm = (rgba, w, h) => Array.from(pc.whiteMask(Uint8Array.from(rgba), w, h));
+  { const m = wm([...px(40, 40, 40, 255, 3), ...px(0, 0, 0, 0, 97)], 10, 10);
+    t("logo: see-through logo keeps its shape, all white", m[0] === 255 && m[1] === 255 && m[2] === 255 && m[3] === 255 && m[3 * 4 + 3] === 0); }
+  { const W = 10, H = 10, a = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const ink = x >= 4 && x <= 5 && y >= 4 && y <= 5; a.push(...(ink ? [200, 90, 40, 255] : [255, 255, 255, 255])); }
+    const m = wm(a, W, H);
+    t("logo: solid white background goes see-through, the logo turns white", m[3] === 0 && m[(4 * W + 4) * 4 + 3] === 255 && m[(4 * W + 4) * 4] === 255); }
   t("logo: fetch address only https or a bundled path", pc.logoFetchUrl("/gc-logo-robison.png") === "https://homestead-electric.vercel.app/gc-logo-robison.png" && pc.logoFetchUrl("http://x/y.png") === "" && pc.logoFetchUrl("//x/y.png") === "");
 }
 

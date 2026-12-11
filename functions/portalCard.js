@@ -5,11 +5,8 @@
 // "Plans · Questions · Updates" line, all pre-drawn so no fonts are needed on
 // the server) with the link's own logo set in the right-hand box.
 //
-// A logo is drawn as it is, never recolored: a dark logo on a see-through
-// background gets a white rounded panel behind it (it would vanish on blue);
-// a light one (Robison's cream script) sits straight on the blue; a logo with
-// its own solid background is placed as it is. Any failure → null, and the
-// caller sends the plain Homestead card instead.
+// v790: the logo is drawn in see-through white like the longhorn (whiteMask).
+// Any failure → null, and the caller sends the plain Homestead card instead.
 const path = require("path");
 
 const BASE = path.join(__dirname, "assets", "og-card-base.png");
@@ -27,43 +24,62 @@ function logoFetchUrl(logoUrl) {
   return "";
 }
 
-// How to draw a logo, from its raw RGBA pixels: "panel" (dark on see-through,
-// white panel behind), "plain" (light on see-through, straight on blue) or
-// "solid" (no see-through area, its own background). Pure, for the gate.
-function logoStyleFor(rgba, channels) {
-  const ch = channels || 4;
-  let seen = 0, clear = 0, lumSum = 0, wSum = 0;
-  for (let i = 0; i + ch - 1 < rgba.length; i += ch) {
-    seen++;
-    const a = ch === 4 ? rgba[i + 3] : 255;
-    if (a < 16) { clear++; continue; }
-    const lum = (0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2]) / 255;
-    lumSum += lum * a; wSum += a;
+// v790 (Koy 2026-12-11: "make all of the logos like a see-through white logo,
+// like the Homestead one is, so it's matching"): every logo is drawn as a
+// white shape on the blue, the way the longhorn is. Pure, for the gate: takes
+// raw RGBA pixels, returns new RGBA pixels, all white, with only the alpha
+// carrying the logo.
+//  - A logo with a see-through background keeps its own shape (its alpha).
+//  - A logo on a solid background (a JPEG, a white box): the background colour
+//    is read from the four corners and becomes see-through; everything that
+//    differs from it becomes white, with soft edges.
+function whiteMask(rgba, width, height) {
+  const n = width * height;
+  let clear = 0;
+  for (let i = 0; i < n; i++) if (rgba[i * 4 + 3] < 16) clear++;
+  const out = new Uint8Array(n * 4);
+  if (n && clear / n >= 0.02) {
+    for (let i = 0; i < n; i++) { out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = 255; out[i * 4 + 3] = rgba[i * 4 + 3]; }
+    return out;
   }
-  if (!seen || !wSum) return "panel";
-  if (clear / seen < 0.02) return "solid";
-  return lumSum / wSum > 0.62 ? "plain" : "panel";
+  // the background: the average of a small patch in each corner
+  const k = Math.max(1, Math.min(4, Math.floor(Math.min(width, height) / 10)));
+  let r = 0, g = 0, b = 0, c = 0;
+  [[0, 0], [width - k, 0], [0, height - k], [width - k, height - k]].forEach(([x0, y0]) => {
+    for (let y = y0; y < y0 + k; y++) for (let x = x0; x < x0 + k; x++) {
+      const i = (y * width + x) * 4; r += rgba[i]; g += rgba[i + 1]; b += rgba[i + 2]; c++;
+    }
+  });
+  r /= c; g /= c; b /= c;
+  for (let i = 0; i < n; i++) {
+    const dr = rgba[i * 4] - r, dg = rgba[i * 4 + 1] - g, db = rgba[i * 4 + 2] - b;
+    const d = Math.sqrt(dr * dr + dg * dg + db * db) / 441.7;
+    const a = Math.max(0, Math.min(1, (d - 0.08) / 0.22));
+    out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = 255;
+    out[i * 4 + 3] = Math.round(a * 255);
+  }
+  return out;
 }
 
 async function drawCard(logoBuf) {
   const sharp = require("sharp");
   const boxW = BOX.x1 - BOX.x0, boxH = BOX.y1 - BOX.y0;
-  const logo = await sharp(logoBuf, { limitInputPixels: 40e6 })
+  const src = await sharp(logoBuf, { limitInputPixels: 40e6 })
     .rotate()
-    .resize({ width: boxW - 2 * PAD, height: boxH - 2 * PAD, fit: "inside", withoutEnlargement: false })
+    .resize({ width: 1400, height: 1400, fit: "inside", withoutEnlargement: true })
     .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const w = src.info.width, h = src.info.height;
+  const white = whiteMask(src.data, w, h);
+  const logo = await sharp(Buffer.from(white), { raw: { width: w, height: h, channels: 4 } })
+    .trim({ threshold: 1 })
+    .resize({ width: boxW - 2 * PAD, height: boxH - 2 * PAD, fit: "inside" })
     .png()
     .toBuffer({ resolveWithObject: true });
-  const raw = await sharp(logo.data).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  const style = logoStyleFor(raw.data, raw.info.channels);
   const lw = logo.info.width, lh = logo.info.height;
-  const layers = [];
-  if (style === "panel") {
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + boxW + '" height="' + boxH + '"><rect width="' + boxW + '" height="' + boxH + '" rx="28" ry="28" fill="#ffffff"/></svg>';
-    layers.push({ input: Buffer.from(svg), left: BOX.x0, top: BOX.y0 });
-  }
-  layers.push({ input: logo.data, left: BOX.x0 + Math.round((boxW - lw) / 2), top: BOX.y0 + Math.round((boxH - lh) / 2) });
-  return sharp(BASE).composite(layers).png({ compressionLevel: 9 }).toBuffer();
+  return sharp(BASE).composite([{ input: logo.data, left: BOX.x0 + Math.round((boxW - lw) / 2), top: BOX.y0 + Math.round((boxH - lh) / 2) }])
+    .png({ compressionLevel: 9 }).toBuffer();
 }
 
 // Fetch + draw. Returns a PNG buffer or null (no logo, too big, not an image,
@@ -87,4 +103,4 @@ async function cardFor(logoUrl) {
   }
 }
 
-module.exports = { logoFetchUrl, logoStyleFor, drawCard, cardFor, BOX };
+module.exports = { logoFetchUrl, whiteMask, drawCard, cardFor, BOX };

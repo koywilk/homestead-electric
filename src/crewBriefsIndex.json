@@ -1,5 +1,21 @@
 [
  {
+  "v": 790,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE (BUILDER AND DESIGN PORTALS)",
+    "t": "Builder logos on the portal link card now match ours",
+    "d": "When you text or email a portal link, the builder's or designer's logo shows in see-through white next to our longhorn."
+   },
+   {
+    "h": "OFFICE (BUILDER AND DESIGN PORTALS)",
+    "t": "Design portals show just their logo next to ours",
+    "d": "Their name no longer sits beside the logo at the top. A team with no logo still shows its name."
+   }
+  ]
+ },
+ {
   "v": 789,
   "heads": [],
   "items": [
@@ -540,22 +556,6 @@
     "h": "CHANGED",
     "t": "Builders get their update every weekday morning",
     "d": "The builder email now goes out at 6:30 AM Monday to Friday, even on quiet days, instead of 8 PM only when something changed."
-   }
-  ]
- },
- {
-  "v": 755,
-  "heads": [
-   {
-    "h": "CHANGED",
-    "first": "**Builder emails are clearer.** The nightly email a builder gets now leads with what's new on their jobs, including our replies to what they sent and anything we asked them for, then what needs them. "
-   }
-  ],
-  "items": [
-   {
-    "h": "CHANGED",
-    "t": "Builder emails are clearer",
-    "d": "The nightly email a builder gets now leads with what's new on their jobs, including our replies to what they sent and anything we asked them for, then what needs them. It uses the same plain words as "
    }
   ]
  }
