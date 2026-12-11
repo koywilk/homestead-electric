@@ -63,6 +63,35 @@ assert.deepStrictEqual(r.missing, ["no foreman on the job card", "no lead on the
 r = M.recipientsFor({}, cfg, contacts.concat([{ name: "Josh Other", email: "j2@example.com" }]));
 assert.ok(r.missing.includes("Josh: not one person in Simpro's employee list") && !r.to.includes("j2@example.com") && !r.to.includes("josh@example.com"), "a shared first name is never guessed");
 
+// owners vs crew
+r = M.recipientsFor(jobs.j1291, cfg, contacts);
+assert.deepStrictEqual(r.owners.to, ["koy@example.com", "josh@example.com", "brady@example.com"]);
+assert.deepStrictEqual(r.crew.to, ["daegan@example.com"]);
+r = M.recipientsFor({ foreman: "Koy Wilkinson", lead: "Daegan Smith" }, cfg, contacts);
+assert.deepStrictEqual(r.crew.to, ["daegan@example.com"], "an owner running a job gets the owners' copy only");
+
+// v788b: the crew copy has no labor-rate comparison (Koy: "Cut that line")
+const RATE_MD = [ASH, "", "**If all three get signed** (labor at the crew's real cost per hour, about 25% under the quoted rate):",
+  "- At quoted hours (27 h): 14.9%", "- 25% faster (20 h): 15.1%",
+  "Simpro shows the crew's actual hourly cost is about 25% lower than what the COs are priced at.",
+  "**If #8 gets signed** (labor at the crew's real cost per hour, about 20% under the quoted rate):"].join("\n");
+const cc = M.crewCopy(RATE_MD);
+assert.ok(cc.cut >= 3);
+assert.ok(cc.content.includes("**If all three get signed**:") && cc.content.includes("**If #8 gets signed**:"), "the heading stays, only the aside goes");
+assert.ok(cc.content.includes("- At quoted hours (27 h): 14.9%") && cc.content.includes("- 25% faster (20 h): 15.1%"), "margin results stay");
+assert.ok(!/real cost|hourly cost|quoted rate|priced at/i.test(cc.content), cc.content);
+assert.strictEqual(M.crewCopy(ASH).cut, 0, "a report with no rate talk is untouched");
+assert.ok(M.RATE.test("labor cost") && M.RATE.test("cost per hour") && M.RATE.test("our billing rate") && !M.RATE.test("1,638 vs 1,042 bid (157%)"));
+let parts = M.emailsFor({ report: rep({ content: RATE_MD }), job: jobs.j1291, rcpt: M.recipientsFor(jobs.j1291, cfg, contacts) });
+assert.deepStrictEqual(parts.map(p => p.who), ["owners", "crew"]);
+assert.deepStrictEqual(parts[1].to, ["daegan@example.com"]);
+assert.ok(parts[0].email.text.includes("25% under the quoted rate"), "owners keep the line");
+assert.ok(!/quoted rate|real cost|hourly cost/i.test(parts[1].email.text + parts[1].email.html), "foreman and lead never see it");
+assert.ok(!parts[1].refused && parts[1].email.html.includes("To: Daegan (foreman).") && !parts[1].email.html.includes("Josh"), "the crew copy's footer lists only its own people");
+parts = M.emailsFor({ report: rep(), job: jobs.j1291, rcpt: M.recipientsFor(jobs.j1291, cfg, contacts) });
+assert.deepStrictEqual(parts.map(p => p.who), ["all"], "same copy for everyone: one email");
+assert.strictEqual(parts[0].to.length, 4);
+
 // the email
 const e = M.renderEmail({ report: rep(), job: jobs.j1291, rcpt: M.recipientsFor(jobs.j1291, cfg, contacts) });
 assert.strictEqual(e.subject, "Margin Watch: 1291 Ashcraft (Dec 10)");

@@ -89,6 +89,23 @@ function pickWatched({ reports, jobsById, stageByNo, sent, now }) {
   return { send, skipped };
 }
 
+// v788b (Koy, 2026-12-11, on the Ashcraft email line "labor at the crew's real cost per hour, about 25% under
+// the quoted rate": "Cut that line"): foremen and leads never see how the crew's labor cost compares to what we
+// price labor at. Their copy drops any part of a line that talks about the crew's real / hourly labor cost or the
+// quoted / priced rate: a "( ... )" aside that says it goes on its own, a line that still says it goes whole.
+// The owners' copy (Koy, Josh, Brady) keeps it. Leaving too much out is the safe side.
+const RATE = /\b(?:real|actual|true)\s+(?:hourly\s+)?(?:labor\s+)?(?:cost|rate)s?\b|\bcosts?\s+(?:per|an?)\s+(?:hour|hr)\b|\bhourly\s+(?:cost|rate|price|wage)s?\b|\b(?:quoted|priced|bid|billing|billed|sell(?:ing)?)\s+(?:labor\s+)?rates?\b|\blabor\s+(?:cost|rate)s?\b|\brates?\s+(?:per|an?)\s+(?:hour|hr)\b|\bper[-\s]hour\s+(?:cost|rate|price)\b|\bwhat\s+we\s+(?:price|charge|bill)\b/i;
+function crewCopy(md) {
+  const out = [];
+  let cut = 0;
+  String(md == null ? "" : md).replace(/\r\n?/g, "\n").split("\n").forEach((l) => {
+    let x = l.replace(/\s*\(([^()]*)\)/g, (m, inner) => (RATE.test(inner) ? (cut++, "") : m));
+    if (RATE.test(x)) { cut++; return; }
+    out.push(x);
+  });
+  return { content: out.join("\n").replace(/\n{3,}/g, "\n\n").trim(), cut };
+}
+
 // contacts: teamContacts.buildContacts rows ({ name, email, title }).
 // One person by name: an exact full name, else the one contact whose first name it is
 // (a shared first name is never guessed).
@@ -102,28 +119,31 @@ function personOf(name, contacts) {
   return like.length === 1 ? like[0] : null;
 }
 
-// → { to: [emails], people: [{ name, role }], missing: [lines] }
+// → { owners: { to, people }, crew: { to, people }, missing: [lines], to, people }
+// owners = the "always" list (full copy); crew = the job's foreman and lead (crew copy). Someone in both
+// (Koy running a job) is an owner. to / people = everyone, owners first.
 function recipientsFor(job, cfg, contacts) {
-  const to = [], people = [], missing = [];
-  const add = (email, name, role) => {
+  const seen = new Set(), missing = [];
+  const owners = { to: [], people: [] }, crew = { to: [], people: [] };
+  const add = (grp, email, name, role) => {
     const e = T(email).toLowerCase();
     if (!EMAIL_RE.test(e)) return false;
-    if (!to.includes(e)) { to.push(e); people.push({ name, role }); }
+    if (!seen.has(e)) { seen.add(e); grp.to.push(e); grp.people.push({ name, role }); }
     return true;
   };
   (cfg.always || []).forEach(n => {
     const p = personOf(n, contacts);
     if (!p) missing.push(`${n}: not one person in Simpro's employee list`);
-    else if (!add(p.email, T(p.name), "")) missing.push(`${T(p.name)}: no email in Simpro`);
+    else if (!add(owners, p.email, T(p.name), "")) missing.push(`${T(p.name)}: no email in Simpro`);
   });
-  (cfg.alwaysTo || []).forEach(e => add(e, e, ""));
+  (cfg.alwaysTo || []).forEach(e => add(owners, e, e, ""));
   [["foreman", job && job.foreman], ["lead", job && job.lead]].forEach(([role, name]) => {
     if (!T(name)) { missing.push(`no ${role} on the job card`); return; }
     const p = personOf(name, contacts);
     if (!p) { missing.push(`${role} ${T(name)}: not on the team list`); return; }
-    if (!add(p.email, T(p.name), role)) missing.push(`${role} ${T(p.name)}: no email in Simpro`);
+    if (!add(crew, p.email, T(p.name), role)) missing.push(`${role} ${T(p.name)}: no email in Simpro`);
   });
-  return { to, people, missing };
+  return { owners, crew, missing, to: owners.to.concat(crew.to), people: owners.people.concat(crew.people) };
 }
 
 // ── The email ────────────────────────────────────────────────────────────────
@@ -150,11 +170,12 @@ const shortDate = (iso) => { const d = new Date(iso || ""); return isNaN(d) ? ""
 const firstName = (n) => T(n).split(/\s+/)[0];
 
 // → { subject, html, text }
-function renderEmail({ report, job, rcpt }) {
+function renderEmail({ report, job, rcpt, content }) {
+  const md0 = content != null ? String(content) : String(report.content || "");
   const jobNo = noOf((job && job.simproNo) || report.jobNo);
   const jobName = T((job && job.name) || report.jobName);
   const when = shortDate(report.updatedAt || report.filedAt);
-  const blocks = MD.parseReportMd(report.content);
+  const blocks = MD.parseReportMd(md0);
   // Drop a first line (heading or short bold line) that only repeats the job and title: the header has them.
   if (blocks[0] && (blocks[0].t === "h" || blocks[0].t === "p")) {
     const h = plain(blocks[0].runs).toLowerCase();
@@ -177,14 +198,30 @@ function renderEmail({ report, job, rcpt }) {
     `Margin % and hours only. Sent each night a job on the margin watch has a new report.<br>To: ${esc(who)}.${missingLine}<br>Reply goes to Koy.` +
     "</div></td></tr></table></td></tr></table></body></html>";
   // Plain-text part: the same report, the repeated first line left out, under the subject.
-  const md = String(report.content || "").replace(/^\s*[^\n]{0,90}margin\s+watch[^\n]*\n/i, "");
+  const md = md0.replace(/^\s*[^\n]{0,90}margin\s+watch[^\n]*\n/i, "");
   const body = MD.reportToText(md, { jobNo, jobName, title: report.title }, "text").split("\n").slice(1).join("\n").trim();
   const text = subject + "\n\n" + body +
     `\n\nMargin % and hours only. To: ${who}.` + ((rcpt.missing || []).length ? ` Not sent: ${rcpt.missing.join("; ")}.` : "");
   return { subject, html, text };
 }
 
+// → [{ who: "all" | "owners" | "crew", to, people, email }] — one email to everyone when the crew copy is the
+// same as the report, else a full copy to the owners and the crew copy to the foreman and lead.
+// A crew email that still reads as a labor-rate comparison is never built (refused: true).
+function emailsFor({ report, job, rcpt }) {
+  const cc = crewCopy(report.content);
+  if (!cc.cut) return [{ who: "all", to: rcpt.to, people: rcpt.people, email: renderEmail({ report, job, rcpt: { people: rcpt.people, missing: rcpt.missing } }) }];
+  const out = [];
+  if (rcpt.owners.to.length) out.push({ who: "owners", to: rcpt.owners.to, people: rcpt.owners.people,
+    email: renderEmail({ report, job, rcpt: { people: rcpt.owners.people, missing: rcpt.missing } }) });
+  if (rcpt.crew.to.length) {
+    const email = renderEmail({ report, job, rcpt: { people: rcpt.crew.people, missing: [] }, content: cc.content });
+    out.push({ who: "crew", to: rcpt.crew.to, people: rcpt.crew.people, email, refused: RATE.test(email.text) || RATE.test(email.subject) });
+  }
+  return out;
+}
+
 // Last check on what is about to leave: no dollar sign or USD anywhere in the words.
 const looksSafe = (email) => !DOLLARS.test(email.subject) && !DOLLARS.test(email.text) && !DOLLARS.test(String(email.html).replace(/<[^>]*>/g, " "));
 
-module.exports = { FRESH_DAYS, MODES, DEFAULT_ALWAYS, configOf, pickWatched, personOf, recipientsFor, renderEmail, looksSafe };
+module.exports = { FRESH_DAYS, MODES, DEFAULT_ALWAYS, RATE, configOf, pickWatched, personOf, recipientsFor, crewCopy, emailsFor, renderEmail, looksSafe };

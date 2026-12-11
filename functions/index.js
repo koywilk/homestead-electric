@@ -9492,18 +9492,23 @@ async function runMarginWatchMail({ send, now = new Date() }) {
   const out = [], marks = {};
   for (const { id, report, job } of plan.send) {
     const rcpt = _mwMail.recipientsFor(job, cfg, contacts);
-    const email = _mwMail.renderEmail({ report, job, rcpt });
-    const row = { id, jobNo: String(job.simproNo || report.jobNo || "").replace(/^#/, ""), jobName: job.name || report.jobName || "", version: report.version || 1,
-      to: rcpt.people.map((p) => p.name + (p.role ? " (" + p.role + ")" : "")), missing: rcpt.missing, subject: email.subject };
-    if (!_mwMail.looksSafe(email)) { out.push({ ...row, sent: false, why: "money check refused it" }); continue; }
-    if (!send) { out.push({ ...row, html: email.html, text: email.text }); continue; }
-    if (!mail.key) { out.push({ ...row, sent: false, why: "gc_config/mail has no key" }); continue; }
     const live = cfg.mode === "live";
-    if (live && !rcpt.to.length) { out.push({ ...row, sent: false, why: "nobody to send to" }); continue; }
-    const ok = await mwSend(mail, live ? { to: rcpt.to, subject: email.subject, html: email.html, text: email.text }
-      : { to: [cfg.testTo], subject: "[TEST → " + row.to.join(", ").slice(0, 120) + "] " + email.subject, html: email.html, text: email.text });
-    if (ok) marks[sentKey + "." + id] = report.version || 1;
-    out.push({ ...row, sent: ok });
+    const base = { id, jobNo: String(job.simproNo || report.jobNo || "").replace(/^#/, ""), jobName: job.name || report.jobName || "", version: report.version || 1, missing: rcpt.missing };
+    if (live && !rcpt.to.length) { out.push({ ...base, sent: false, why: "nobody to send to" }); continue; }
+    // v788b: owners get the full report; the foreman and lead get the crew copy (no labor-rate comparison).
+    // One email to everyone when the two copies are the same.
+    let anyOk = false;
+    for (const part of _mwMail.emailsFor({ report, job, rcpt })) {
+      const row = { ...base, who: part.who, to: part.people.map((p) => p.name + (p.role ? " (" + p.role + ")" : "")), subject: part.email.subject };
+      if (part.refused || !_mwMail.looksSafe(part.email)) { out.push({ ...row, sent: false, why: part.refused ? "labor-rate check refused the crew copy" : "money check refused it" }); continue; }
+      if (!send) { out.push({ ...row, html: part.email.html, text: part.email.text }); continue; }
+      if (!mail.key) { out.push({ ...row, sent: false, why: "gc_config/mail has no key" }); continue; }
+      const ok = await mwSend(mail, live ? { to: part.to, subject: part.email.subject, html: part.email.html, text: part.email.text }
+        : { to: [cfg.testTo], subject: "[TEST → " + row.to.join(", ").slice(0, 120) + "] " + part.email.subject, html: part.email.html, text: part.email.text });
+      anyOk = anyOk || ok;
+      out.push({ ...row, sent: ok });
+    }
+    if (anyOk) marks[sentKey + "." + id] = report.version || 1;
   }
   if (send) {
     await db.doc("gc_config/margin_watch_mail_log").set({ lastRun: { at: now.toISOString(), mode: cfg.mode,
