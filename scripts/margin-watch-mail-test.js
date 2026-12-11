@@ -54,7 +54,7 @@ const contacts = [
 ];
 const cfg = M.configOf(null, {});
 let r = M.recipientsFor(jobs.j1291, cfg, contacts);
-assert.deepStrictEqual(r.to, ["koy@example.com", "josh@example.com", "brady@example.com", "daegan@example.com"]);
+assert.deepStrictEqual(r.to, ["koy@homesteadelectric.net", "josh@example.com", "brady@example.com", "daegan@example.com"]);
 assert.deepStrictEqual(r.missing, ["lead Louis Hoffman: no email in Simpro"]);
 r = M.recipientsFor(jobs.j889, cfg, contacts);
 assert.strictEqual(r.to.filter(e => e === "keegan@example.com").length, 1, "foreman and lead the same person: one email");
@@ -65,7 +65,7 @@ assert.ok(r.missing.includes("Josh: not one person in Simpro's employee list") &
 
 // owners vs crew
 r = M.recipientsFor(jobs.j1291, cfg, contacts);
-assert.deepStrictEqual(r.owners.to, ["koy@example.com", "josh@example.com", "brady@example.com"]);
+assert.deepStrictEqual(r.owners.to, ["koy@homesteadelectric.net", "josh@example.com", "brady@example.com"]);
 assert.deepStrictEqual(r.crew.to, ["daegan@example.com"]);
 r = M.recipientsFor({ foreman: "Koy Wilkinson", lead: "Daegan Smith" }, cfg, contacts);
 assert.deepStrictEqual(r.crew.to, ["daegan@example.com"], "an owner running a job gets the owners' copy only");
@@ -105,3 +105,10 @@ assert.ok(!x.html.includes("<script>"), "report text is escaped");
 
 if (process.argv[2] === "--mockup") require("fs").writeFileSync(process.argv[3], JSON.stringify(e));
 console.log("margin-watch-mail-test: all passed");
+// Koy, 2026-12-11: his copy always goes to his work inbox.
+{
+  const r = M.recipientsFor({ name: "Ashcraft", foreman: "Daegan Smith", lead: "" }, M.configOf(null, {}),
+    [{ name: "Koy Wilkinson", email: "koy.personal@example.com" }, { name: "Josh Cloward", email: "josh@x.com" }, { name: "Brady Nelson", email: "b@x.com" }, { name: "Daegan Smith", email: "d@x.com" }]);
+  assert.strictEqual(r.owners.to[0], "koy@homesteadelectric.net");
+  console.log("margin-watch-mail-test: work inbox ok");
+}
