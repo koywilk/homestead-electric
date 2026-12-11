@@ -4,7 +4,7 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** `shipped` · `in-flight` · `planned`
 
-**Last manifest update:** 2026-12-10 · App SW version: v786
+**Last manifest update:** 2026-12-11 · App SW version: v787
 ---
 
 - **Redline walk date on the builder and design team portals** · `shipped 2026-12-10` · `SW v786` · `_gcRedlineWalkWhen` · `projectJobForPortal redlineWalk` · `PROJECTION_VERSION 13` · Koy, 2026-12-10, after 1331 Becker's walk (Thu Dec 17) didn't show on the portal: *"Oh yes, it should for sure be in there."* and *"As soon as that is in, go ahead and deploy it."* The walk date the office sets in the Redline walk box (CC v779, `redlineWalk {date, by, at}`) now crosses to the portal mirror as `redlineWalk` ("YYYY-MM-DD" or ""), date only, never who set it. Both portals show it read only: a line on the job card ("Redline walk: **Thu, Dec 17**") and first in the opened job's Where it stands dates. It shows while the walk is today or coming up and drops off once the date has passed (picked over "Walked M/D", since a passed date doesn't prove the walk happened). The portal decides past or coming up, so the mirror hash stays time-independent. Branch previews show a marked "(sample)" date on jobs whose mirror lacks the field. Mirrors self-heal on the new projection version (Contractors tab, nightly digest, or any job save). Tests: `gcportal-test` (+4), `gc-send-plans-home-test` (+6). Guide `gcportal.html`. **Deploy:** hosting + every function that projects a mirror. **Why it won't lose data:** read-only mirror shape change (one optional key, rebuilt from jobs); no job field, rule or link setting changes.

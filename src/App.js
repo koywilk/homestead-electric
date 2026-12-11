@@ -31,7 +31,9 @@ import ScrambleToLead from "./scrambleToLead";   // v693: Add to lead meeting, o
 import CrewBriefsIndex from "./crewBriefsIndex.json";   // v666: crew briefs (prebuild), for the Lead Meeting's app training ideas
 import ScrambleCal from "./scrambleCal";   // v651: the Scramble calendar (all crews, Simpro bookings, forecasts, not-yet-booked list)
 import JobsiteDay from "./jobsiteDay";   // v653: the My jobsite card on My Day (Louis Hoffman via Koy, 2026-11-19)
-import MyJobsModel from "./myJobs";   // v686: the My Jobs page (/myjobs) for foremen, jr. foremen and leads (Koy, 2026-11-25)
+import MyJobsModel from "./myJobs";
+import UsageTime from "./usageTime";
+import { AppTime } from "./AppTime";   // v787: dashboard App time view (admins only)   // v787: app time tally (admins only, Koy 2026-12-10)   // v686: the My Jobs page (/myjobs) for foremen, jr. foremen and leads (Koy, 2026-11-25)
 import MyDayClaudeModel from "./myDayClaude";   // v717: My Day's "From Claude" section (Koy, 2026-12-02)
 import StartCal from "./startCal";   // v727: the start calendar (Friday strategy meeting, Koy, 2026-12-04)
 import UpModel from "./upcomingModel";   // v722: the dashboard's Upcoming view, pure half (Koy, 2026-12-03)
@@ -34407,6 +34409,9 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
   // No-op unless the internal app shell set _usageUser (never on share pages,
   // never for contractors).
   useEffect(() => { logUsage("tabs", tab); }, [tab]);
+  // v787 app time: where the minutes go (job number and name, tab).
+  useEffect(() => { UsageTime.setUsagePlace({ job: `${job.simproNo || ""} ${job.name || ""}`.trim() || "Job", tab }); }, [tab, job.simproNo, job.name]);   // eslint-disable-line
+  useEffect(() => () => UsageTime.setUsagePlace({ job: "", tab: "" }), []);
 
   // ── Up Next action dispatcher ───────────────────────────────────────
 
@@ -51403,7 +51408,7 @@ function PlansCard({ identity, users = [] }) {
 // (planFileByHand / planDismissByHand callables, name + PIN), Ask <foreman> to
 // import (one My Day task through the stamped needs write) and Run now on the
 // Wednesday / Friday meeting-prep docs (their existing test-trigger callables).
-const OD_TABS = [["overview","Overview"],["jobs","Jobs"],["activity","Activity"],["links","Shared links"],["schedule","Schedule"],["quality","Quality"],["people","People"],["meetings","Meetings"],["cc","Automations"],["claude","Claude"],["goals","Goals"],["costs","Job Costs"],["stats","Crew stats"],["sheets","Sheets"],["trainings","Trainings"]];
+const OD_TABS = [["overview","Overview"],["jobs","Jobs"],["activity","Activity"],["links","Shared links"],["schedule","Schedule"],["quality","Quality"],["people","People"],["meetings","Meetings"],["cc","Automations"],["claude","Claude"],["goals","Goals"],["costs","Job Costs"],["stats","Crew stats"],["apptime","App time"],["sheets","Sheets"],["trainings","Trainings"]];
 // v711 (Koy 2026-12-02, "Build it", from the dashboard mock-up): six sections in a sidebar, plus a My Day link.
 // Every old tab lives on inside a section as a view, so nothing is lost; the stored tab key still works.
 const OD_SECTIONS = [
@@ -51412,7 +51417,8 @@ const OD_SECTIONS = [
   { key: "money",    label: "Money",    icon: "dollarSign", views: [["costs", "Job Costs"], ["goals", "Goals"]] },
   { key: "quality",  label: "Quality",  icon: "checkCircle", views: [["quality", "Quality"]] },
   // v719 (Koy 2026-12-03): "a view of all of the stats and everyone ranking in the dashboard".
-  { key: "stats",    label: "Crew stats", icon: "star",    views: [["stats", "Crew stats"]] },
+  // v787 (Koy 2026-12-10): App time, a second view here: time in Command Center and FieldInk by person. Admins only, never in Foreman view.
+  { key: "stats",    label: "Crew stats", icon: "star",    views: [["stats", "Crew stats"], ["apptime", "App time"]] },
   { key: "meetings", label: "Meetings", icon: "users",     views: [["meetings", "Meetings"]] },
   // v727 (Friday strategy meeting, Dec 4): Sheets on every admin's dashboard, matching Koy's; his own sheets stay his.
   { key: "sheets",   label: "Sheets",   icon: "fileText",  views: [["sheets", "Sheets"]] },
@@ -51422,7 +51428,7 @@ const OD_SECTIONS = [
 ];
 const odSectionOf = (tab) => OD_SECTIONS.find(s => s.views.some(v => v[0] === tab)) || OD_SECTIONS[0];
 const OD_TABS_MONEY = new Set(["goals", "sheets"]);
-const OD_TABS_ADMIN = new Set(["goals", "sheets", "stats", "claude", "cc", "trainings"]);   // v727: not shown to a foreman who opens the dashboard   // v569: hidden in Foreman view (the Goals tab is mostly revenue). v727: Sheets too (bonus and profit sheets).
+const OD_TABS_ADMIN = new Set(["goals", "sheets", "stats", "apptime", "claude", "cc", "trainings"]);   // v727: not shown to a foreman who opens the dashboard   // v569: hidden in Foreman view (the Goals tab is mostly revenue). v727: Sheets too (bonus and profit sheets).
 // Automations tab (v533; tab key stays "cc" so a remembered tab still opens):
 // what Koy's two Claude Routines produced, read from where they already put it.
 // Plan intake → agentFindings (the Today Plans card's source, live listener
@@ -58962,7 +58968,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   })();
   const [fviewPick, setFview] = useState(() => read("he_odash_fview", v => v === "1" || v === "0", "0") === "1");
   const fview = fviewPick || !odAdmin;   // v727: a foreman's dashboard is always Foreman view
-  const odHidden = (k) => (fview && OD_TABS_MONEY.has(k)) || (!odAdmin && OD_TABS_ADMIN.has(k));
+  const odHidden = (k) => (fview && (OD_TABS_MONEY.has(k) || k === "apptime")) || (!odAdmin && OD_TABS_ADMIN.has(k));
   const pickFview = (on) => { setFview(on); keep("he_odash_fview", on ? "1" : "0"); trackDash("dash_fview", { on }); };
   const [tabPicked, setTab] = useState(() => read("he_odash_tab", v => OD_TABS.some(x => x[0] === v), "overview"));
   const tab = odHidden(tabPicked) ? "overview" : tabPicked;
@@ -58973,6 +58979,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   // v552 (item 9): dash_open / dash_tab / dash_tap go to PostHog (no autocapture), tied
   // to the signed-in name by syncPostHogIdentity like every other app event.
   const pickTab = (t) => { setTab(t); keep("he_odash_tab", t); if (t !== tab) trackDash("dash_tab", { tab: t }); };
+  useEffect(() => { UsageTime.setUsagePlace({ view: "Dashboard › " + ((OD_TABS.find(x => x[0] === tab) || [])[1] || tab) }); }, [tab]);   // v787 app time
   useEffect(() => { trackDash("dash_open", { tab }); }, []); // eslint-disable-line
   const [foreman, setForeman] = useState(() => read("he_odash_foreman", v => v != null, ""));
   const pickForeman = (f) => { setForeman(f); keep("he_odash_foreman", f); };
@@ -60538,6 +60545,9 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   } else if (tab === "stats") {
     // v719: every stat for everyone, from yearReview/<year> (yearReviewAll, admin PIN). Full width.
     main = <CrewStats identity={identity} call={gcAdminCallable}/>;
+  } else if (tab === "apptime") {
+    // v787: time in Command Center and FieldInk by person (usageAdmin, admin PIN). Full width.
+    main = <AppTime identity={identity} call={gcAdminCallable}/>;
   } else if (tab === "people") {
     // v582 (dashboard audit): the team by crew with what each person is on today, from the Crew Planner.
     // Gone: the activity heat map, the "On the app, no job touched" list and the My Day load card; the
@@ -61406,7 +61416,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       {/* v626: the app's own data is live; the Simpro figures are this morning's copy. Say when. */}
       <div className={"od-asof" + (simAsOf.stale ? " old" : "")} role={simAsOf.stale ? "alert" : undefined}><Icon name={simAsOf.stale ? "alertTriangle" : "clock"} size={12}/><span>{simAsOf.text}</span></div>
       {fview ? <div className="od-fvbar"><Icon name="eyeOff" size={14}/><span><b>Foreman view.</b> No dollar amounts on this page; hours and percentages only.</span></div> : null}
-      {tab !== "cc" && tab !== "claude" && tab !== "meetings" && tab !== "stats" && (
+      {tab !== "cc" && tab !== "claude" && tab !== "meetings" && tab !== "stats" && tab !== "apptime" && (
         <div className={"od-ctrl" + (filtersOpen ? " open" : "")}>
           <button type="button" className="od-fbtn" aria-expanded={filtersOpen} aria-controls="od-fpanel" onClick={() => setFiltersOpen(o => !o)}>
             <Icon name="filter" size={14}/>Filters{nFilters ? <span className="ct" aria-label={`${nFilters} on`}>{nFilters}</span> : null}
@@ -61434,9 +61444,9 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           </div>
         </div>
       )}
-      <div className={"od-grid" + (tab === "costs" || tab === "meetings" || tab === "stats" || tab === "sheets" || tab === "trainings" ? " one" : "")}>
+      <div className={"od-grid" + (tab === "costs" || tab === "meetings" || tab === "stats" || tab === "apptime" || tab === "sheets" || tab === "trainings" ? " one" : "")}>
         <div className="od-panel">{main}</div>
-        {tab === "costs" || tab === "meetings" || tab === "stats" || tab === "sheets" || tab === "trainings" ? null : <div className="od-panel">{right}</div>}
+        {tab === "costs" || tab === "meetings" || tab === "stats" || tab === "apptime" || tab === "sheets" || tab === "trainings" ? null : <div className="od-panel">{right}</div>}
       </div>
       </div>
       </div>
@@ -70828,7 +70838,7 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-10 · App SW version: v786
+**Last manifest update:** 2026-12-11 · App SW version: v787
 ---
 
 - **Redline walk date on the builder and design team portals** · 'shipped 2026-12-10' · 'SW v786' · '_gcRedlineWalkWhen' · 'projectJobForPortal redlineWalk' · 'PROJECTION_VERSION 13' · Koy, 2026-12-10, after 1331 Becker's walk (Thu Dec 17) didn't show on the portal: *"Oh yes, it should for sure be in there."* and *"As soon as that is in, go ahead and deploy it."* The walk date the office sets in the Redline walk box (CC v779, 'redlineWalk {date, by, at}') now crosses to the portal mirror as 'redlineWalk' ("YYYY-MM-DD" or ""), date only, never who set it. Both portals show it read only: a line on the job card ("Redline walk: **Thu, Dec 17**") and first in the opened job's Where it stands dates. It shows while the walk is today or coming up and drops off once the date has passed (picked over "Walked M/D", since a passed date doesn't prove the walk happened). The portal decides past or coming up, so the mirror hash stays time-independent. Branch previews show a marked "(sample)" date on jobs whose mirror lacks the field. Mirrors self-heal on the new projection version (Contractors tab, nightly digest, or any job save). Tests: 'gcportal-test' (+4), 'gc-send-plans-home-test' (+6). Guide 'gcportal.html'. **Deploy:** hosting + every function that projects a mirror. **Why it won't lose data:** read-only mirror shape change (one optional key, rebuilt from jobs); no job field, rule or link setting changes.
@@ -78302,6 +78312,27 @@ function _setUsageUser(identity) {
 }
 // Fire-and-forget: count one open of <kind>/<key> for today, at most once per
 // device per user per day. Never throws, never blocks, never toasts.
+// v787 app time (Koy 2026-12-10, admins only): the tally in src/usageTime.js counts
+// minutes on screen for the signed-in staff member and sends them through
+// usageSync with that person's live PIN. A shared iPad that switches people
+// sends the last person's minutes under their name first. Contractors and
+// signed-out screens are never counted.
+let _utWho = null, _utStarted = false;
+function _usageTimeSync(identity) {
+  try {
+    const next = (identity && identity.id && identity.pin && getAccess(identity) !== "contractor") ? identity : null;
+    if ((next ? next.id : "") === (_utWho ? _utWho.id : "")) { if (next) _utWho = next; return; }
+    if (!_utStarted) {
+      if (!next) return;
+      _utWho = next; _utStarted = true;
+      UsageTime.startUsageTally((batch) => (_utWho ? memberCallable("usageSync", _utWho)({ batch }) : Promise.reject(new Error("signed out"))));
+      return;
+    }
+    UsageTime.usageSwitch(false);   // closes and sends the last person's minutes under their name
+    _utWho = next;
+    if (next) UsageTime.usageSwitch(true);
+  } catch (e) { /* never throws */ }
+}
 function logUsage(kind, key) {
   try {
     const identity = _usageUser;
@@ -83997,6 +84028,7 @@ function App() {
   // Share-link / GC-portal / homeowner routes returned above, so they never
   // reach this line.
   _setUsageUser(identity);
+  _usageTimeSync(identity);   // v787: app time (admins only)
   // v529: crash reports + replay follow the signed-in name (name only).
   syncPostHogIdentity(identity);
   const [notifStatus,  setNotifStatus]  = useState(null); // null | 'loading' | 'ok' | string
@@ -86810,6 +86842,9 @@ function App() {
   // v433: count each screen open (once per device/user/day). Waits for the
   // landing redirect so a foreman's pre-redirect "home" flash isn't counted as
   // a Job Board visit.
+  useEffect(() => {   // v787 app time: the screen's name
+    UsageTime.setUsagePlace({ view: IS_DASH_PAGE ? "Dashboard" : IS_MYJOBS_PAGE ? "My Jobs" : (([...NAV_MAIN_TABS, ...NAV_MORE_TABS, NAV_SETTINGS_TAB, NAV_SUBS_TAB].find(x => x.key === view) || {}).label || String(view || "Home")) });
+  }, [view]);
   useEffect(() => {
     if (!landingApplied || !identity?.id) return;
     logUsage("views", IS_DASH_PAGE ? "dash" : IS_MYJOBS_PAGE ? "myjobs" : view);   // v594: a dashboard visit used to count as My Day

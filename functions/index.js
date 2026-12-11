@@ -10604,3 +10604,14 @@ exports.yearReviewAll = functions.runWith({ timeoutSeconds: 300, memory: "1GB" }
 const _clockTestApi = require("./clockTestApi.js")({ functions, db, requireMember, requireAdmin, getUsers, simproReqWithRetry, gcAdminAccessOf });
 exports.clockMine = _clockTestApi.clockMine;
 exports.clockAdmin = _clockTestApi.clockAdmin;
+
+// ─── App time (SW v787, Koy 2026-12-10, admins only) ─────────────────────────
+// How long each person has Command Center and FieldInk on screen, by screen / plan.
+// Callables + the FieldInk endpoint live in functions/usageTimeApi.js; pure half
+// functions/usageTime.js (scripts/usage-time-test.js). Server-only usage_time/*.
+const _usageTimeApi = require("./usageTimeApi.js")({ functions, db, admin, requireMember, requireAdmin, getUsers, gcAdminAccessOf, TZ,
+  FIELDINK_REST_KEY, decodeDoc: require("./fieldinkNotice.js").decodeDoc });
+exports.usageSync = _usageTimeApi.usageSync;
+exports.usageAdmin = _usageTimeApi.usageAdmin;
+exports.usageSyncFieldInk = _usageTimeApi.usageSyncFieldInk;
+exports.usageTimePrune = _usageTimeApi.usageTimePrune;
