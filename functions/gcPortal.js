@@ -528,6 +528,93 @@ function autoCustomerIdsFor(matchedJobs, bySimproNo, gcKey) {
   return { ids, names, blockedBy: 0 };
 }
 
+// ── v794: pending Simpro quotes on builder portals ──────────────────────────
+// Koy, 2026-12-11: "I think we need to add in the builders' quotes on their
+// pending jobs so they can see their pending jobs that are coming up and upload
+// files to those ... for example, Whitaker Farms for Branca. We did the redline
+// walk ... They haven't signed the job quote yet, so it's still a quote in
+// Simpro." A pending quote shows on the builder's portal as "Coming up", with
+// Send us plans. It lives in its own mirror collection (gc_portal/{id}/quotes),
+// never in .../jobs, so job rebuilds, digests and emails never touch it.
+// Pending = open in Simpro, not made into a job yet, not a change order quote,
+// not one of our own (customer Homestead Electric). Never a price: the
+// projection below copies the name, the quote number and the site name only.
+const QUOTE_ARCHIVE = 72, QUOTE_CONVERT = 74, QUOTE_CHANGE_ORDER = 395;
+const QUOTE_OWN_CUSTOMER_IDS = ["3"];   // Simpro customer 3 = Homestead Electric (internal quotes)
+function quoteNoKey(v) {
+  const s = String(v == null ? "" : v).trim().replace(/^#/, "").replace(/^q/i, "").trim();
+  return /^\d{1,9}$/.test(s) ? s : "";
+}
+// The portal id of a quote ("q2443"), and whether an id is one.
+function quoteMirrorId(quoteNo) { const k = quoteNoKey(quoteNo); return k ? "q" + k : ""; }
+function isQuoteMirrorId(id) { return /^q\d{1,9}$/.test(String(id == null ? "" : id)); }
+function quoteCustomerOf(q) {
+  const c = q && q.Customer && typeof q.Customer === "object" ? q.Customer : {};
+  const id = c.ID == null ? "" : String(c.ID).trim();
+  const name = String(c.CompanyName || "").trim() ||
+    [c.GivenName, c.FamilyName].map((x) => String(x || "").trim()).filter(Boolean).join(" ");
+  return { id: /^\d{1,12}$/.test(id) ? id : "", name: stripHtml(name).slice(0, 80) };
+}
+function quoteIsPending(q) {
+  if (!q || typeof q !== "object" || !quoteNoKey(q.ID)) return false;
+  if (q.IsClosed === true) return false;
+  if (q.JobNo != null && String(q.JobNo).trim() !== "" && String(q.JobNo).trim() !== "0") return false;   // made into a job already
+  const st = q.Status && typeof q.Status === "object" ? q.Status : {};
+  const sid = Number(st.ID), sname = String(st.Name || "");
+  if (sid === QUOTE_ARCHIVE || sid === QUOTE_CONVERT || sid === QUOTE_CHANGE_ORDER) return false;
+  if (/archive|convert to job|change order/i.test(sname)) return false;
+  const cust = quoteCustomerOf(q);
+  if (!cust.id || QUOTE_OWN_CUSTOMER_IDS.indexOf(cust.id) !== -1) return false;
+  return true;
+}
+// Does a pending quote belong on this builder's portal? m = the GC-level
+// membership (gcPortalGcMembership). Hidden (excluded) by the office → no.
+// Customer ids on the link decide; with none, the Simpro customer's name must
+// match the builder's name (same rule a new link uses to pick up customers).
+// Design team portals get no quotes.
+function quoteBelongsToLink(q, m) {
+  if (!q || !m || m.audience === "designer" || isDesignKey(m.gcKey)) return false;
+  const id = quoteMirrorId(q.ID);
+  if (!id) return false;
+  const exc = Array.isArray(m.jobIdsExclude) ? m.jobIdsExclude.map(String) : [];
+  if (exc.indexOf(id) !== -1) return false;
+  const cust = quoteCustomerOf(q);
+  if (!cust.id) return false;
+  const ids = Array.isArray(m.simproCustomerIds) ? m.simproCustomerIds.map(String).filter(Boolean) : [];
+  if (ids.length) return ids.indexOf(cust.id) !== -1;
+  return customerNameMatchesGc(cust.name, m.gcKey);
+}
+// Would it be on the portal if the office hadn't hidden it? (the Contractors
+// tab lists hidden ones too, so they can be shown again)
+function quoteMatchesLinkIgnoringHide(q, m) {
+  return quoteBelongsToLink(q, { ...(m || {}), jobIdsExclude: [] });
+}
+// The portal's copy of a pending quote. Allowlist: no price, no status words
+// from Simpro, no salesperson, no customer contact.
+function projectQuoteForPortal(q) {
+  const no = quoteNoKey(q && q.ID);
+  if (!no) return null;
+  const site = stripHtml(String((q.Site && q.Site.Name) || "")).replace(/\s+/g, " ").trim().slice(0, 120);
+  const name = stripHtml(String(q.Name || "")).replace(/\s+/g, " ").trim().slice(0, 80) || site.slice(0, 80) || ("Quote #" + no);
+  return {
+    id: "q" + no,
+    kind: "quote",
+    quoteNo: no,
+    name,
+    address: site && site.toLowerCase() !== name.toLowerCase() ? site : "",
+    issued: ymdOf(q.DateIssued),
+  };
+}
+// The open-quotes read is good enough to act on only when every page came back.
+function quotesFromPages(pages) {
+  const out = [];
+  for (const p of Array.isArray(pages) ? pages : []) {
+    if (!Array.isArray(p)) return null;
+    p.forEach((q) => { if (q && typeof q === "object") out.push(q); });
+  }
+  return out;
+}
+
 // v745: one company link per builder. The oldest ACTIVE company link (not a
 // per-super link) among `links`, or null. Oldest = the one most likely already
 // sent to the builder.
@@ -595,6 +682,7 @@ function gcInboxDocFrom(id, req) {
     jobId: s(r.jobId, 64),
     jobName: s(r.jobName, 80),
     simproNo: s(r.simproNo, 20),
+    quoteNo: /^\d{1,9}$/.test(String(r.quoteNo || "")) ? String(r.quoteNo) : "",   // v794: a quote that isn't signed yet
     gcLabel: s(r.gcLabel, 80),
     type: s(r.type, 20),
     by: s(r.by, 60),
@@ -1338,6 +1426,7 @@ module.exports = {
   customerNameMatchesGc,   // v744
   autoCustomerIdsFor,      // v744
   oldestCompanyLink,       // v745
+  quoteNoKey, quoteMirrorId, isQuoteMirrorId, quoteCustomerOf, quoteIsPending, quoteBelongsToLink, quoteMatchesLinkIgnoringHide, projectQuoteForPortal, quotesFromPages,   // v794
   inspectionRequestFrom,   // v746
   asksView, safeUploadName, isPdfName, uploadRefusal, UPLOAD_MAX_BYTES, UPLOAD_MAX_GB,   // v749, v768
   requestEcho, markupRequestFrom,   // v749

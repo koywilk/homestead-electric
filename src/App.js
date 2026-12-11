@@ -66042,8 +66042,12 @@ function _gcApplyUpload(job, r, who) {
   if (!Object.keys(patch).length) return { ok: true, patch: null, summary: "Already on the job" };
   return { ok: true, patch, summary: (add.length ? add.length + " file" + (add.length === 1 ? "" : "s") + " added to Plans" : "Files already on Plans") + (patch.gcAsks ? ", ask marked answered" : "") };
 }
+// v794: a request sent to a quote that isn't signed yet (jobId "q<N>"). Nothing to put on a job yet:
+// the files are in Drive, and the request moves onto the job by itself once the quote is signed.
+const _gcIsQuoteReq = (r) => !!r && (/^\d{1,9}$/.test(String(r.quoteNo || "")) || /^q\d{1,9}$/.test(String(r.jobId || "")));
 function _gcPlanApply(job, req, who) {
   const r = req || {};
+  if (_gcIsQuoteReq(r)) return { ok: true, patch: null, summary: "Marked seen" };
   const structural = r.type === "answer" || r.type === "punch" || r.type === "date" || r.type === "inspection" || r.type === "upload";
   if (!structural) return { ok: true, patch: null, summary: "Marked seen" };
   if (!job) return { ok: false, reason: "This job isn't loaded here. Open the job to apply it, or Dismiss." };
@@ -66094,6 +66098,7 @@ function _gcPlanApply(job, req, who) {
 // What Apply WILL do, shown before the click.
 function _gcPreviewOf(job, req) {
   const r = req || {};
+  if (_gcIsQuoteReq(r)) return { text: "Quote not signed yet. Mark seen tells them you have it. Once the quote is signed and the job is in the app, this moves to the job's GC Requests on its own." };
   if (r.type === "date") {
     if (!job) return { warn: "Open the job to accept this date." };
     const res = _gcApplyDatePatch(job, r, "", new Date());
@@ -66188,11 +66193,13 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
   const landedRef = useRef(false); // the answer is recorded on the server — never send it again from this card
   const isNew = _gcIsNewReq(r);
   const canAct = isNew && !landedRef.current && gcCanRespond(identity, job, users);
-  const structural = r.type === "answer" || r.type === "punch" || r.type === "date" || r.type === "inspection" || r.type === "upload";
+  const onQuote = _gcIsQuoteReq(r);   // v794
+  const structural = !onQuote && (r.type === "answer" || r.type === "punch" || r.type === "date" || r.type === "inspection" || r.type === "upload");
   const who = r.by ? (r.by + " · " + (r.gcLabel || "GC")) : ("GC — " + (r.gcLabel || ""));
   const prev = isNew ? _gcPreviewOf(job, r) : null;
   const q = r.type === "answer" && job ? _gcFindQuestion(job, r.itemId) : null;
-  const jobLine = (r.simproNo || (job && job.simproNo) ? "#" + (r.simproNo || job.simproNo) + " " : "") + (r.jobName || (job && job.name) || "Job");
+  const jobLine = onQuote ? ("Quote #" + String(r.quoteNo || String(r.jobId || "").slice(1)) + " " + (r.jobName || "") + " (not signed yet)").trim()
+    : (r.simproNo || (job && job.simproNo) ? "#" + (r.simproNo || job.simproNo) + " " : "") + (r.jobName || (job && job.name) || "Job");
   // Order (review fix): record the answer on the server FIRST — it refuses
   // anything already handled, so two people (or a double tap) can never apply
   // the same request twice. Only once it succeeds does the job get patched; if
@@ -66241,7 +66248,7 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
         <span style={{ marginLeft: "auto", fontSize: 12.5, color: C.faint }}>{r.by ? r.by + " · " : ""}{_gcAgo(r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toISOString() : r.createdAt)}</span>
       </div>
       {showJob ? (
-        <button onClick={() => onOpenJob && onOpenJob(r.jobId, "GC Requests")} disabled={!onOpenJob}
+        <button onClick={() => !onQuote && onOpenJob && onOpenJob(r.jobId, "GC Requests")} disabled={!onOpenJob || onQuote}
           style={{ display: "block", border: "none", background: "none", padding: 0, margin: "0 0 4px", color: C.blue, fontWeight: 700, fontSize: 13.5, cursor: onOpenJob ? "pointer" : "default", fontFamily: "inherit", textAlign: "left" }}>{jobLine}</button>
       ) : null}
       {q && q.q && q.q.question ? <div style={{ fontSize: 13, color: C.dim, marginBottom: 4 }}>Question: {String(q.q.question)}</div> : null}
@@ -66293,7 +66300,7 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
             {!replyOpen ? <button disabled={busy} onClick={() => setReplyOpen(true)} style={btn(false)}>Reply</button> : null}
             <button disabled={busy} onClick={() => act("dismissed")} style={btn(false)}>{replyOpen && reply.trim() ? "Dismiss + reply" : "Dismiss"}</button>
             {replyOpen ? <button disabled={busy} onClick={() => { setReplyOpen(false); setReply(""); }} style={{ ...btn(false), border: "none" }}>Cancel</button> : null}
-            {!showJob && onOpenJob && !job ? <button onClick={() => onOpenJob(r.jobId)} style={btn(false)}>Open job</button> : null}
+            {!showJob && onOpenJob && !job && !onQuote ? <button onClick={() => onOpenJob(r.jobId)} style={btn(false)}>Open job</button> : null}
           </div>
         </Fragment>
       ) : null}
@@ -67335,6 +67342,27 @@ function GCPortalManager({ jobs, identity, onCount }) {
                     </select>
                   </div>
                 </div>
+
+                {/* v794 (Koy 2026-12-11): the builder's Simpro quotes that aren't signed yet show on the portal
+                    as "Coming up". Untick one to hide it from them (same hide list as jobs, ids q<quote #>). */}
+                {l.audience !== "designer" ? (
+                  <Fragment>
+                    <div style={{margin:"4px 0 4px",fontWeight:600,fontSize:13.5,color:"#1B1F24"}}>Quotes not signed yet (Coming up)</div>
+                    <div style={{maxHeight:150,overflowY:"auto",display:"flex",flexDirection:"column",gap:3,marginBottom:12}}>
+                      {(Array.isArray(l.quotes) ? l.quotes : []).map(q => (
+                        <label key={q.id} style={{display:"flex",alignItems:"center",gap:7,cursor:"pointer"}}>
+                          <input type="checkbox" checked={!editDraft.jobIdsExclude.has(q.id)} onChange={()=>{
+                            const n = new Set(editDraft.jobIdsExclude);
+                            n.has(q.id) ? n.delete(q.id) : n.add(q.id);
+                            setEditDraft({...editDraft, jobIdsExclude:n});
+                          }}/>
+                          <span>Quote #{q.quoteNo} · {q.name}{q.address ? " · " + q.address : ""}</span>
+                        </label>
+                      ))}
+                      {!(Array.isArray(l.quotes) && l.quotes.length) ? <div style={{color:C.faint,fontSize:13}}>No open Simpro quotes for this builder yet. They're checked every 30 minutes, 6 AM to 9 PM.</div> : null}
+                    </div>
+                  </Fragment>
+                ) : null}
 
                 <div style={{display:"flex",alignItems:"center",gap:8,margin:"0 0 12px",flexWrap:"wrap"}}>
                   <span style={{fontSize:13.5,color:"#1B1F24",fontWeight:600}}>Color:</span>
@@ -80938,6 +80966,7 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
 function GCPortalPage({ token, deepJobId }) {
   const [link, setLink] = useState(undefined); // undefined=loading · null=inactive/missing · obj=live
   const [jobs, setJobs] = useState(null);       // null=loading · []=empty
+  const [quotes, setQuotes] = useState([]);     // v794: pending Simpro quotes ("Coming up"), [] until read
   const [openId, setOpenId] = useState(null);   // job detail modal
   const [openSec, setOpenSec] = useState(null); // v410: section a card chip asked to open
   // Deep link (&job=): open that job ONCE, and only after the mirror confirms
@@ -81101,6 +81130,19 @@ function GCPortalPage({ token, deepJobId }) {
     }, () => setJobsErr(true));
     return unsub;
   }, [portalId, link]);
+  // v794 (Koy 2026-12-11): the builder's quotes that aren't signed yet, read from
+  // gc_portal/{portalId}/quotes (name, quote number, site; never a price). A read
+  // that fails just shows none: it never takes the job board down with it.
+  useEffect(() => {
+    if(!portalId || !link || link.audience === "designer" || link.kind === "super") { setQuotes([]); return undefined; }
+    let unsub = () => {};
+    try {
+      unsub = onSnapshot(collection(db,"gc_portal",portalId,"quotes"), snap => {
+        setQuotes(snap.docs.map(d => d.data()).filter(q => q && q.id && q.kind === "quote"));
+      }, () => setQuotes([]));
+    } catch(e) { setQuotes([]); }
+    return () => { try { unsub(); } catch(e) {} };
+  }, [portalId, link]);
 
   // v409/v410: this portal's own manifest. The real fix is the /p/<token> page
   // (identity baked into the HTML by the server); a legacy ?gcportal= open
@@ -81209,6 +81251,8 @@ function GCPortalPage({ token, deepJobId }) {
   const isSuper = link.kind === "super";
   const viewIds = new Set(isSuper ? (Array.isArray(link.jobIdsView) ? link.jobIdsView : []).map(String) : []);
   const jobsV = isSuper ? jobs.filter(j => viewIds.has(String(j.id))) : jobs;
+  // v794: quotes not signed yet (company links only; a branch preview shows a sample when there are none)
+  const quotesV = isSuper ? [] : (quotes.length ? quotes : (_gcIsBranchPreview() ? _gcPreviewQuotes() : [])).slice().sort((a,b)=>_gcTxt(a.name).localeCompare(_gcTxt(b.name)));
   const filtered = (superFilter && !isSuper) ? jobsV.filter(j=>supersOf(j.id).includes(superFilter)) : jobsV;
   const actives = filtered.filter(j=>!isDone(j)).sort((a,b)=>actionCount(b)-actionCount(a));
   const dones = filtered.filter(isDone);
@@ -81343,7 +81387,7 @@ function GCPortalPage({ token, deepJobId }) {
       ) : null}
 
       {/* v783 (Koy 2026-12-10): Send us plans, big and at the top; each job keeps its own Send us files */}
-      <GCSendPlansHome P={{...P, accent}} link={{ ...link, token }} jobs={jobsV} isDone={isDone} withNo paused={!!detail}
+      <GCSendPlansHome P={{...P, accent}} link={{ ...link, token }} jobs={jobsV.concat(_gcQuotePickRows(quotesV))} isDone={isDone} withNo paused={!!detail}
         onSubmit={(jobId, payload) => {
           let who = ""; try { who = localStorage.getItem("gcportal_who_" + token) || (link.kind === "super" ? String(link.viewName || "") : ""); } catch (e) {}
           const pr = _gcSubmitCall({ token, jobId, by: who, ...payload });
@@ -81406,7 +81450,7 @@ function GCPortalPage({ token, deepJobId }) {
       })()}
 
       {/* cards */}
-      {actives.length===0 && dones.length===0 ? (
+      {actives.length===0 && dones.length===0 && !quotesV.length ? (
         <div style={{padding:"60px 0",textAlign:"center",color:P.muted}}>{isSuper ? "No jobs assigned to you yet — ask your office to put you on a job, and it shows up here on its own." : "No jobs on your board yet — they'll appear here as we start them."}</div>
       ) : null}
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(310px,100%),1fr))",gap:14}}>
@@ -81414,6 +81458,15 @@ function GCPortalPage({ token, deepJobId }) {
         {donesRecent.length ? <div style={{gridColumn:"1/-1",font:"700 11px system-ui",letterSpacing:".12em",textTransform:"uppercase",color:P.muted,marginTop:4}}>Completed &amp; closed</div> : null}
         {donesRecent.map(card)}
       </div>
+      {/* v794 (Koy 2026-12-11): quotes that aren't signed yet, so the builder sees what's coming and can send plans */}
+      <GCComingUp P={{...P, accent}} quotes={quotesV} shared={shared}
+        onSubmit={(jobId, payload) => {
+          let who = ""; try { who = localStorage.getItem("gcportal_who_" + token) || ""; } catch (e) {}
+          const pr = _gcSubmitCall({ token, jobId, by: who, ...payload });
+          if (payload && payload.type === "upload" && refreshShared) pr.then(() => setTimeout(refreshShared, 1500)).catch(() => {});
+          return pr;
+        }} link={{ ...link, token }}/>
+
       {/* v737: jobs finished 30+ days ago fold out of the way — still openable */}
       {donesPast.length ? (
         <div style={{marginTop:14}}>
@@ -82943,6 +82996,42 @@ const _gcSendPlansJobs = (jobs, isDone, withNo) => {
     .sort((a, b) => a.name.localeCompare(b.name));
   return { list, pick: list.length === 1 ? list[0].id : "" };
 };
+// v794 (Koy 2026-12-11: "add in the builders' quotes on their pending jobs so they can see their
+// pending jobs that are coming up and upload files to those"): the quotes in Send us plans' job list,
+// marked so nobody mistakes one for a signed job. Pure; scripts/gc-send-plans-home-test.js.
+const _gcQuotePickRows = (quotes) => (Array.isArray(quotes) ? quotes : []).filter(q => q && q.id && q.kind === "quote" && !q.sample)
+  .map(q => ({ id: String(q.id), name: _gcTxt(q.name || ("Quote #" + _gcTxt(q.quoteNo))) + " (not signed yet)", simproNo: "" }));
+// A branch preview with no real quotes on the test portal shows one sample, marked.
+const _gcPreviewQuotes = () => [{ id: "q0", kind: "quote", quoteNo: "0000", name: "Sample: Lot 27 (quote not signed yet)", address: "", issued: "", sample: true }];
+function GCComingUp({ P, quotes, shared, link, onSubmit }) {
+  const list = Array.isArray(quotes) ? quotes : [];
+  if (!list.length) return null;
+  return (
+    <div data-gc-coming-up="" style={{ marginTop:18 }}>
+      <div style={{ display:"flex", alignItems:"baseline", gap:10, flexWrap:"wrap", margin:"0 0 4px" }}>
+        <span style={{ font:"700 11px system-ui", letterSpacing:".12em", textTransform:"uppercase", color:P.muted }}>Coming up · quote not signed yet ({list.length})</span>
+      </div>
+      <div style={{ fontSize:13.5, color:P.dim, margin:"0 0 10px" }}>Jobs we've quoted for you. Send plans here any time; they move to the job when it's signed.</div>
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(min(310px,100%),1fr))", gap:14 }}>
+        {list.map(q => {
+          const sent = (_gcSharedFor(shared, q.id).files || []).length;
+          return (
+            <div key={q.id} data-gc-quote={q.id} style={{ background:P.card, border:"1px dashed "+P.line, borderRadius:11, padding:"14px 16px", display:"flex", flexDirection:"column", gap:6 }}>
+              <div style={{ display:"flex", alignItems:"baseline", gap:8, flexWrap:"wrap" }}>
+                <h3 style={{ fontSize:15, color:P.ink, margin:0 }}>{_gcTxt(q.name)}</h3>
+                {q.address ? <span style={{ fontSize:13, color:P.muted }}>{_gcTxt(q.address)}</span> : null}
+                <span style={{ marginLeft:"auto", fontSize:12, fontWeight:700, color:P.dim, border:"1px solid "+P.line, borderRadius:99, padding:"2px 9px" }}>Not signed yet</span>
+              </div>
+              <div style={{ fontSize:13, color:P.muted }}>Quote #{_gcTxt(q.quoteNo)}{sent ? " · " + sent + " file" + (sent === 1 ? "" : "s") + " sent" : ""}</div>
+              {q.sample ? <div style={{ fontSize:12.5, color:P.muted }}>Sample for this preview. Sending is off.</div>
+                : <GCUploadBox P={P} link={link} jobId={q.id} askId="" label="Send us plans" onSubmit={(p) => onSubmit(q.id, p)}/>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 function GCSendPlansHome({ P, link, jobs, isDone, withNo, word, paused, onSubmit }) {
   const opts = _gcSendPlansJobs(jobs, isDone, withNo);
   const [jobId, setJobId] = useState(opts.pick);

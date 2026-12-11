@@ -473,7 +473,7 @@ console.log("gc_inbox copy (v737):");
   const d = gcInboxDocFrom("req1", REQ);
   const dj = JSON.stringify(d);
   t("no token / portalId / gcKey anywhere", !dj.includes("TOKENSECRET") && !dj.includes("PORTALSECRET") && !("token" in d) && !("portalId" in d) && !("gcKey" in d));
-  t("keys are exactly the contract", Object.keys(d).sort().join(",") === "attachments,by,createdAt,date,dateIso,dateKind,fileName,fileUrl,gcLabel,handledAt,handledBy,id,inspItems,inspResult,inspWhich,itemId,jobId,jobName,reply,simproNo,status,text,timeNote,type,updatedAt", Object.keys(d).sort().join(","));
+  t("keys are exactly the contract", Object.keys(d).sort().join(",") === "attachments,by,createdAt,date,dateIso,dateKind,fileName,fileUrl,gcLabel,handledAt,handledBy,id,inspItems,inspResult,inspWhich,itemId,jobId,jobName,quoteNo,reply,simproNo,status,text,timeNote,type,updatedAt", Object.keys(d).sort().join(","));
   t("fields copied, defaults blank", d.id === "req1" && d.jobId === "1773092930059" && d.simproNo === "1107" && d.status === "new" && d.handledBy === "" && d.handledAt === "" && d.reply === "" && d.updatedAt === "2026-12-07T15:00:00.000Z");
   t("non-https file url / attachment dropped", d.fileUrl === "" && d.attachments.length === 1 && d.attachments[0].name === "a.pdf");
   t("handled copy keeps handled fields", (() => { const h = gcInboxDocFrom("r", { ...REQ, status: "applied", handledBy: "Keegan", handledAt: "2026-12-07T16:00:00.000Z", reply: "Works for us" }); return h.status === "applied" && h.handledBy === "Keegan" && h.reply === "Works for us"; })());
@@ -820,6 +820,36 @@ console.log("design-team portals (v757):");
   t("card logo: shared image hosts get no icon fallback (their icon isn't the builder's)", PC.logoCandidates("https://images.squarespace-cdn.com/x/logo.png").length === 1);
   t("card logo: a bundled logo and a Google icon address are tried as is", JSON.stringify(PC.logoCandidates("/gc-logo-robison.png")) === JSON.stringify(["https://homestead-electric.vercel.app/gc-logo-robison.png"]) && PC.logoCandidates("https://www.google.com/s2/favicons?domain=x.com&sz=128").length === 1);
   t("card logo: no logo, nothing to try", PC.logoCandidates("").length === 0 && PC.logoCandidates("javascript:alert(1)").length === 0);
+}
+
+// v794: pending Simpro quotes on builder portals (Whitaker Farms 27 for Branca Homes).
+{
+  console.log("pending quotes (v794):");
+  const G = require("../functions/gcPortal.js");
+  const Q = { ID: 2443, Name: "Whitaker Farms 27", Status: { ID: 77, Name: "Quote: Follow Up" }, IsClosed: false,
+    Customer: { ID: 464, CompanyName: "Branca Homes" }, Site: { ID: 6566, Name: "Whitaker Farms 27" }, JobNo: null,
+    DateIssued: "2026-01-07", Total: { ExTax: 123456.78 }, Totals: { ResourcesCost: { LaborHours: { Estimate: 300 } } }, Salesperson: { Name: "Justin Cloward" } };
+  const M = { gcKey: "branca homes", portalId: "P1", jobIdsInclude: [], jobIdsExclude: [], simproCustomerIds: [] };
+  t("quote: open follow-up quote is pending", G.quoteIsPending(Q) === true);
+  t("quote: closed, made into a job, archived, convert, change order and our own are not",
+    !G.quoteIsPending({ ...Q, IsClosed: true }) && !G.quoteIsPending({ ...Q, JobNo: 1283 }) &&
+    !G.quoteIsPending({ ...Q, Status: { ID: 72, Name: "Quote - Archive Quote" } }) && !G.quoteIsPending({ ...Q, Status: { ID: 74, Name: "Quote - Convert to Job" } }) &&
+    !G.quoteIsPending({ ...Q, Status: { ID: 395, Name: "Quote: Change Order - Waiting on GC" } }) &&
+    !G.quoteIsPending({ ...Q, Status: { ID: 999, Name: "Change Order something" } }) &&
+    !G.quoteIsPending({ ...Q, Customer: { ID: 3, CompanyName: "Homestead Electric" } }) && !G.quoteIsPending({ ...Q, Customer: null }) && !G.quoteIsPending(null));
+  t("quote: matches the builder by Simpro customer name when the link lists no customers", G.quoteBelongsToLink(Q, M) === true);
+  t("quote: the link's customer ids decide when it has some", G.quoteBelongsToLink(Q, { ...M, simproCustomerIds: ["464"] }) && !G.quoteBelongsToLink(Q, { ...M, simproCustomerIds: ["78"] }));
+  t("quote: another builder's quote stays off", !G.quoteBelongsToLink({ ...Q, Customer: { ID: 78, CompanyName: "Robison Build Co" } }, M));
+  t("quote: hidden by the office stays off, but is still listed for the office", !G.quoteBelongsToLink(Q, { ...M, jobIdsExclude: ["q2443"] }) && G.quoteMatchesLinkIgnoringHide(Q, { ...M, jobIdsExclude: ["q2443"] }));
+  t("quote: design team portals get no quotes", !G.quoteBelongsToLink(Q, { ...M, audience: "designer" }) && !G.quoteBelongsToLink(Q, { ...M, gcKey: "design:copperhaus" }));
+  const v = G.projectQuoteForPortal(Q);
+  t("quote: projection is name, number and site only", JSON.stringify(Object.keys(v).sort()) === JSON.stringify(["address", "id", "issued", "kind", "name", "quoteNo"]) && v.id === "q2443" && v.kind === "quote" && v.quoteNo === "2443" && v.name === "Whitaker Farms 27" && v.address === "", JSON.stringify(v));
+  t("quote: no price, hours or salesperson reach the portal", !/123456|300|Justin|ExTax|Total|Status|Follow/i.test(JSON.stringify(v)), JSON.stringify(v));
+  t("quote: HTML in a name is stripped; a blank name uses the site", G.projectQuoteForPortal({ ...Q, Name: "<b>Lot 9</b>" }).name === "Lot 9" && G.projectQuoteForPortal({ ...Q, Name: "", Site: { Name: "Cove 4" } }).name === "Cove 4");
+  t("quote: mirror ids", G.quoteMirrorId(2443) === "q2443" && G.quoteMirrorId("#2443") === "q2443" && G.quoteMirrorId("x") === "" && G.isQuoteMirrorId("q2443") && !G.isQuoteMirrorId("1776980624572") && G.quoteNoKey("q2443") === "2443");
+  t("quote: a page that didn't come back means no list (never a partial one)", G.quotesFromPages([[Q], null]) === null && G.quotesFromPages([[Q], []]).length === 1);
+  const ib = G.gcInboxDocFrom("r1", { jobId: "q2443", jobName: "Whitaker Farms 27", quoteNo: "2443", type: "upload" });
+  t("quote: the crew copy carries the quote number (digits only)", ib.quoteNo === "2443" && G.gcInboxDocFrom("r2", { quoteNo: "<x>" }).quoteNo === "");
 }
 
 // v794: the home screen icon is Homestead + their logo when the link has one.

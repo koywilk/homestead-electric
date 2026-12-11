@@ -232,6 +232,13 @@ service cloud.firestore {
         allow get, list: if true;
         allow write: if false;
       }
+      // v794: the builder's pending Simpro quotes (name, quote number and site
+      // only, functions/gcPortal.js projectQuoteForPortal). Same capability as
+      // jobs: readable by whoever holds the portalId, written only by functions.
+      match /quotes/{quoteId} {
+        allow get, list: if true;
+        allow write: if false;
+      }
     }
 
     // gc_requests/{reqId}: the GC-side funnel (dates, threads, punch, answers).
