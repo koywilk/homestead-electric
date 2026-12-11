@@ -9,7 +9,9 @@ const upd = (text, at, o = {}) => ({ id: at, text, addedBy: "Daegan Smith", crea
 const job = (o) => ({ name: "Ashcraft", simproNo: "1291", foreman: "Daegan Smith", lead: "Louis Hoffman", roughStage: 100, finishStage: 90, ...o });
 
 // config
-assert.strictEqual(M.configOf(null, {}).mode, "test", "a missing doc is test mode");
+assert.strictEqual(M.configOf(null, {}).mode, "live", "a missing doc is live (Koy, Dec 11)");
+assert.strictEqual(M.configOf({ mode: "test" }, {}).mode, "test");
+assert.strictEqual(M.configOf({ mode: "off" }, {}).mode, "off");
 assert.strictEqual(M.configOf({ mode: "live" }, {}).mode, "live");
 assert.deepStrictEqual(M.configOf(null, {}).always, ["Koy Wilkinson", "Josh Cloward", "Brady Nelson", "Justin Cloward"], "Koy, Josh, Brady, Justin: no foremen or leads");
 assert.strictEqual(M.configOf(null, {}).testTo, "koy@homesteadelectric.net");

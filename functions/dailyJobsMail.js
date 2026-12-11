@@ -50,11 +50,12 @@ function cleanText(s) {
   return t.replace(MONEY_IN_TEXT, "[$ left out]").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-// gc_config/daily_jobs_mail → the settings this run uses. A missing doc is test mode (only Koy).
+// gc_config/daily_jobs_mail → the settings this run uses. A missing doc is LIVE: Koy, 2026-12-11, after the first
+// test email: "Yes, I want them added to the daily email" (Josh, Brady, Justin). mode "test" or "off" in the doc still wins.
 function configOf(raw, mail) {
   const c = raw && typeof raw === "object" ? raw : {};
   const m = mail && typeof mail === "object" ? mail : {};
-  const mode = MODES.includes(T(c.mode)) ? T(c.mode) : "test";
+  const mode = MODES.includes(T(c.mode)) ? T(c.mode) : "live";
   const always = Array.isArray(c.always) ? c.always.map(T).filter(Boolean) : DEFAULT_ALWAYS.slice();
   const alwaysTo = (Array.isArray(c.alwaysTo) ? c.alwaysTo : []).map(e => T(e).toLowerCase()).filter(e => EMAIL_RE.test(e));
   const testTo = [T(c.testTo), T(m.soakTo), "koy@homesteadelectric.net"].find(e => EMAIL_RE.test(e));

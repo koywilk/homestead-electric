@@ -9569,8 +9569,8 @@ exports.marginWatchMailPreview = functions.https.onCall(async (data) => {
 // Weekdays 6:00 AM Denver: one email with every live job's daily updates and status notes, grouped by job
 // number and name, what is new since the last email first. No money fields are read.
 // Settings: gc_config/daily_jobs_mail (server-only), { mode: off | test | live, testTo, always, alwaysTo }.
-// A missing doc is TEST: the email goes only to testTo (else gc_config/mail.soakTo, else Koy's work inbox)
-// with "[TEST → who it would reach]" in the subject. Live sends to Koy Wilkinson, Josh Cloward, Brady Nelson
+// A missing doc is LIVE (Koy, 2026-12-11: "Yes, I want them added to the daily email"). mode "test" sends only to
+// testTo with "[TEST → who it would reach]" in the subject. Live sends to Koy Wilkinson, Josh Cloward, Brady Nelson
 // and Justin Cloward (emails read from Simpro's employee list at send time, never saved).
 // Last run + last send time: gc_config/daily_jobs_mail_log.
 // Deploy ONLY these:
@@ -9583,7 +9583,8 @@ async function runDailyJobsMail({ send, now = new Date() }) {
   if (send && cfg.mode === "off") return { ok: true, mode: "off", sent: false };
   const log = logSnap.exists ? (logSnap.data() || {}) : {};
   const lastKey = cfg.mode === "live" ? "lastSentLive" : "lastSentTest";
-  const since = Date.parse(log[lastKey] || "") || null;
+  // The first live run picks up from the last test email, so Monday's covers Friday on.
+  const since = Date.parse(log[lastKey] || log.lastSentTest || "") || null;
   const snap = await db.collection("jobs").get();
   const jobs = snap.docs.map((d) => [d.id, ((d.data() || {}).data) || null]);
   const plan = _djMail.planDigest({ jobs, since, now });
