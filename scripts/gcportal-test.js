@@ -868,5 +868,28 @@ console.log("design-team portals (v757):");
   t("home icon: a revoked link gets no manifest at all", GP.portalManifestFor(Object.assign({}, withLogo, { revoked: true })) === null);
 }
 
+// v795: Report a problem / share an idea from a portal
+{
+  const { feedbackFrom: FF, feedbackFlagSpec: FS } = require("../functions/gcPortal.js");
+  const PFX = "https://firebasestorage.googleapis.com/v0/b/homestead-electric.firebasestorage.app/o/gc_uploads%2F";
+  t("feedback: no kind is refused", FF({ text: "the plans won't open" }).ok === false);
+  t("feedback: an unknown kind is refused", FF({ kind: "spam", text: "hello there" }).ok === false);
+  t("feedback: too short is refused", FF({ kind: "problem", text: " a " }).ok === false);
+  const ok = FF({ kind: "problem", text: "  <b>Plans</b> won't open on my iPad  ", by: "Mike <i>R</i>", jobId: "1107",
+    attachments: [{ name: "shot.png", url: PFX + "p1%2Fshot.png?alt=media" }, { name: "evil", url: "https://evil.example.com/x.png" }, { name: "a", url: PFX + "2" }, { name: "b", url: PFX + "3" }, { name: "c", url: PFX + "4" }] });
+  t("feedback: text is cleaned of tags and trimmed", ok.ok && ok.text === "Plans won't open on my iPad", ok.text);
+  t("feedback: name is cleaned", ok.by === "Mike R", ok.by);
+  t("feedback: only our own upload addresses pass, at most 3 looked at", ok.photos.length === 2 && ok.photos.every((x) => x.url.startsWith(PFX)), JSON.stringify(ok.photos));
+  t("feedback: a bad job id is dropped", FF({ kind: "idea", text: "dark mode please", jobId: "../jobs/x" }).jobId === "");
+  t("feedback: text is capped at 2000", FF({ kind: "idea", text: "x".repeat(5000) }).text.length === 2000);
+  const sp = FS({ id: "abc", kind: "problem", gcLabel: "Robison Build Co — Mike", by: "Mike", text: "Plans won't open", jobName: "#1107 Kweller", photos: [{ url: PFX + "1" }] });
+  t("feedback flag: title names the company, not the person", sp.title === "Robison Build Co says something isn't working", sp.title);
+  t("feedback flag: one item per report", sp.key === "portal-feedback-abc" && sp.ask === "done");
+  t("feedback flag: detail has who, what, the job and the photo", /Mike wrote: "Plans won't open"/.test(sp.detail) && /About the job: #1107 Kweller\./.test(sp.detail) && /Photo: https/.test(sp.detail), sp.detail);
+  const si = FS({ id: "d1", kind: "idea", gcLabel: "CopperHAUS", audience: "designer", by: "Penny", text: "Show cabinet plans", jobName: "Whitaker", onQuote: true });
+  t("feedback flag: an idea from a design team says so", si.title === "CopperHAUS has an idea for the portal" && /Penny \(design team\) wrote/.test(si.detail) && /quote, not signed yet/.test(si.detail), si.detail);
+  t("feedback flag: no name still reads plainly", /^They wrote: "/.test(FS({ id: "z", kind: "idea", text: "hi there" }).detail));
+}
+
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");
 process.exit(failures ? 1 : 0);

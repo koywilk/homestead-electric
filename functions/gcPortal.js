@@ -547,6 +547,49 @@ function quoteNoKey(v) {
 }
 // The portal id of a quote ("q2443"), and whether an id is one.
 function quoteMirrorId(quoteNo) { const k = quoteNoKey(quoteNo); return k ? "q" + k : ""; }
+// v795 (Koy 2026-12-11, voice: "if we added like a report a bug or send a
+// request for a new feature or something ... I want that feature added"): a
+// builder or design team sends "Something's not working" or "An idea" from
+// their portal. Pure: checks what the portal sent. kind problem | idea; text
+// 3–2000 characters; by ≤60; jobId only as a plain id (the server checks it's
+// on this portal); at most 3 photos, each from the portal's own upload area.
+const FEEDBACK_KINDS = ["problem", "idea"];
+function feedbackFrom(data) {
+  const d = data && typeof data === "object" ? data : {};
+  const kind = FEEDBACK_KINDS.includes(String(d.kind)) ? String(d.kind) : "";
+  if (!kind) return { ok: false, reason: "pick problem or idea" };
+  const text = stripHtml(String(d.text == null ? "" : d.text)).trim().slice(0, 2000);
+  if (text.length < 3) return { ok: false, reason: "say what happened or what you'd like" };
+  const by = stripHtml(String(d.by == null ? "" : d.by)).trim().slice(0, 60);
+  const jobId = /^[A-Za-z0-9_-]{1,64}$/.test(String(d.jobId || "")) ? String(d.jobId) : "";
+  const photos = (Array.isArray(d.attachments) ? d.attachments : []).slice(0, 3).map((a) => ({
+    name: stripHtml(String((a && a.name) || "photo")).slice(0, 120) || "photo",
+    url: (typeof (a && a.url) === "string" && a.url.startsWith(GC_UPLOAD_URL_PREFIX)) ? a.url.slice(0, 700) : "",
+  })).filter((a) => a.url);
+  return { ok: true, kind, text, by, jobId, photos };
+}
+// The Needs you / My Day item for Koy (claude_flags via claudeWork.planFlags).
+// Plain words, the company, who sent it and the job if they picked one.
+function feedbackFlagSpec(rec) {
+  const r = rec || {};
+  const what = r.kind === "problem" ? "says something isn't working" : "has an idea for the portal";
+  const company = String(r.gcLabel || "A builder").replace(/\s+—\s+.*$/, "").slice(0, 60);
+  const title = (company + " " + what).slice(0, 160);
+  const parts = [];
+  parts.push((r.by ? r.by + (r.audience === "designer" ? " (design team)" : "") + " wrote" : "They wrote") + ": \"" + String(r.text || "") + "\"");
+  if (r.jobName) parts.push("About the job: " + r.jobName + (r.onQuote ? " (quote, not signed yet)" : "") + ".");
+  if (Array.isArray(r.photos) && r.photos.length) parts.push((r.photos.length === 1 ? "Photo" : "Photos") + ": " + r.photos.map((p) => p.url).join(" "));
+  parts.push("Sent from their portal. Nothing is sent back to them from here.");
+  return {
+    key: "portal-feedback-" + String(r.id || ""),
+    routine: "Portal problem or idea",
+    kind: "other",
+    ask: "done",
+    title,
+    detail: parts.join("\n").slice(0, 3000),
+  };
+}
+
 function isQuoteMirrorId(id) { return /^q\d{1,9}$/.test(String(id == null ? "" : id)); }
 function quoteCustomerOf(q) {
   const c = q && q.Customer && typeof q.Customer === "object" ? q.Customer : {};
@@ -1401,6 +1444,7 @@ function cleanAddedBy(a) {
 }
 
 module.exports = {
+  FEEDBACK_KINDS, feedbackFrom, feedbackFlagSpec,
   sideOf, partnerView, partnerLinksFor, sharedFilesView, teamAddContact, portalCanRemoveContact, cleanAddedBy, GC_UPLOAD_URL_PREFIX,   // v771
   designKeyOf, isDesignKey, designerNamesOf, questionIsForDesigner, DESIGN_KEY_PREFIX,   // v757
   PROJECTION_VERSION,

@@ -70932,9 +70932,12 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-11 · App SW version: v793
+**Last manifest update:** 2026-12-11 · App SW version: v795
 ---
 
+- **Report a problem or share an idea from the builder and design portals** · 'built 2026-12-11' · 'SW v795' · 'GCFeedbackSheet' · 'gcPortalSubmit type "feedback"' · 'gcPortal.feedbackFrom' · 'gcPortal.feedbackFlagSpec' · 'gc_feedback' · Koy, 2026-12-11 (voice): *"I want that feature added. I think we need that."* A link at the bottom of both portals opens a short form: "Something's not working" or "An idea for the portal", what happened, an optional job, their name and one optional screenshot. It lands on Koy's Needs you / My Day as a From Claude item with the company, who sent it and the job, plus one phone alert to Koy. Nothing is emailed and nothing is sent back to the portal. Office Preview hides it.
+- **Builders see their quotes that aren't signed yet ("Coming up") on their portal and can send plans to them** · 'built 2026-12-11' · 'SW v794' · 'gcPortal.quoteIsPending' · 'quoteBelongsToLink' · 'projectQuoteForPortal' · 'gcSyncPortalQuotes' · 'gcPortalQuotesSync' · 'gcPortalQuotesRefresh' · 'gcCarryQuoteRequests' · 'GCComingUp' · '_gcQuotePickRows' · 'gc_portal/{id}/quotes' · Koy, 2026-12-11: *"I think we need to add in the builders' quotes on their pending jobs so they can see their pending jobs that are coming up and upload files to those ... for example, Whitaker Farms for Barranca. We did the redline walk, and I wanted to send it to them so they could upload their plans and stuff. They haven't signed the job quote yet, so it's still a quote in Simpro."* **Which quotes:** open in Simpro, no job made from it, not archived, not Convert to Job, not a change order quote (status 395), not our own (customer Homestead Electric); matched to a builder by the link's Simpro customers, or by the Simpro customer's name when the link lists none (Branca Homes = customer 464: quote 2443 Whitaker Farms 27). Design teams and personal (super) links get none. **Server:** 'gcPortalQuotesSync' (every 30 min, 6 AM to 9 PM Denver) reads the open quotes from Simpro (read-only, one list call; a page that fails skips the run so nothing is taken off) and writes 'gc_portal/{portalId}/quotes/q<N>' ('{ id, kind:"quote", quoteNo, name, address (site name), issued }', never a price); also runs on Refresh portal, Save on the link, create, turn off / back on ('gcSyncPortalQuotesSafe', never fails the office call). Hidden quotes use the link's 'jobIdsExclude' ('q<N>'). 'gc_quote_index/{portalId}' (server-only) lists every matching quote, hidden ones too, for the edit form. **Uploads:** 'gcPortalUploadStart' / 'gcPortalSubmit' accept a quote on the portal ('gcPortalMirrorEntry'); on a quote only 'upload' and 'thread'; the request carries 'quoteNo' (also on the 'gc_inbox' copy) and the alert reads "Quote #N"; Drive copy goes to the quote's plan-intake folder ('planIntakeState/quote_<N>', live mode) under GC uploads, else '_GC uploads' named "Quote #N name - file". **Signed:** 'gc_quote_track/{N}' (server-only) remembers each quote a builder saw; once Simpro shows a job made from it and that job is in the app, 'gcCarryQuoteRequests' moves the requests (and their crew copies and the builder's Sent marker) onto the job and moves files still in '_GC uploads' into the job folder's GC uploads (Drive move, nothing deleted). **Portal:** "Coming up · quote not signed yet" cards under the job cards (name, Quote #, Not signed yet, files sent, Send us plans); the top Send us plans box lists them as "<name> (not signed yet)". A branch preview shows one marked sample. **Office:** a quote request shows on My Day From GCs as "Quote #N … (not signed yet)" with Mark seen only; Edit name, people, jobs lists **Quotes not signed yet (Coming up)** with a tick to hide one. Rules: 'gc_portal/{id}/quotes' read like 'jobs', no client writes. Gates 'gcportal-test' (+13), 'gc-send-plans-home-test' (+3). Guides gcportal.html, gcrequests.html. **Deploy:** rules (the deploy workflow runs 'firestore:rules --project homestead-electric' on its own), hosting and 'Deploy-functions: gcPortalQuotesSync,gcPortalQuotesRefresh,gcPortalUploadStart,gcPortalSubmit,gcPortalShared,gcUploadToDrive,gcDriveCopyContinue,gcPortalBackfill,gcPortalUpdateLink,gcPortalCreateLink,gcPortalSetRevoked,gcPortalListLinks,gcPortalListRequests,gcPortalHealMirrors,gcPortalHandleRequest,gcInboxRespond,duetApi' (the new two, every function that takes a quote or writes a gc_inbox copy, and duetApi for its link edits). **Why it won't lose data:** Simpro is read only; the quotes are a new mirror collection the server rebuilds; a request moved onto its job keeps its id and everything in it; Drive files are moved, never deleted; no job field, loader or app save path changes.
+- **Portal home screen icon: Homestead + their logo** · 'built 2026-12-11' · 'functions + vercel.json, no SW bump' · 'portalCard.drawIcon' · 'gcPortal.portalIconFor' · '/gc/icon/<token>' · Koy, 2026-12-11: *"I would absolutely love if we could make their logo, when they download it onto their home screen from Safari, be the Homestead and their logo too."* A link with a logo (its own, or our Robison / CopperHAUS copies) gets a drawn square icon: the link card's blue, the white longhorn on top, a thin line, their logo in white under it (same white treatment and same logo tries as the card, so Aspen Lane uses its site icon). 'gcPortalHtml' swaps the page's apple-touch-icons for '/gc/icon/<token>?s=180&v=…' (what Safari's Add to Home Screen takes); the portal manifest lists '?s=192' and '?s=512' (purpose "any": the horns run past a maskable circle). 'gcPortalCardImage' answers 'kind=icon' through the new 'vercel.json' rewrite '/gc/icon/:token'; a failed draw falls back to '/icon-512.png'. No logo → the longhorn icons as before. An icon already on a phone stays until it's added again. Gate 'gcportal-test' (+6). Guide 'gcportal.html'. **Deploy:** Vercel (rewrite) and 'Deploy-functions: gcPortalCardImage,gcPortalHtml,gcPortalManifest'. **Why it won't lose data:** a drawn picture and two head tags; no write, rules or app change.
 - **Link card logo for builders whose site turns the server away (Aspen Lane)** · 'built 2026-12-11' · 'functions only, no SW bump' · 'portalCard.logoCandidates' · Koy, 2026-12-11: *"I need you to make sure that all the logos are working. The Aspen Lane text preview ... doesn't have their logo in it, just Homestead."* Checked every link's '/gc/card/<token>': all 20 links with a logo drew it except the two Aspen Lane links (builder + design team); aspenlanehomes.com refused the server's plain request. 'gcPortalCardImage' now asks like a browser (User-Agent + Accept image/*) and, if the logo still fails, uses the site's own icon from Google's public icon service (not for shared image hosts like Squarespace, whose icon isn't the builder's); every failed try is logged. Card address key 'white3' → 'white4' so phones fetch the new card. Gate 'gcportal-test' (+4). **Deploy:** 'Deploy-functions: gcPortalCardImage,gcPortalHtml'. **Why it won't lose data:** read-only drawing of a picture; no write, rules or app change.
 - **Copy welcome text shows the link card when pasted into a text** · 'built 2026-12-11' · 'SW v793' · 'gcWelcomeText' · 'GC_PORTAL_ORIGIN' · Koy, 2026-12-11: *"When I copy the text "welcome link," it doesn't give me the cool-looking text link preview like we built, just his words."* An iPhone draws a link card only when the message holds ONE link at its very start or end; the v792 text had two (portal mid-message, training after it). Now the portal link is the only link and the last line; the words point to the portal's **How it works** for the training (it opens the newest training since v792). A personal link's text names the company by its label, not its key ("robison"). Every copied portal link (Copy link, Copy welcome text, the new-link card) now uses 'https://homestead-electric.vercel.app/p/<token>' wherever the office has the app open: Firebase Hosting has no '/p/' rewrite, so a link copied on homestead-electric.web.app got no card. The Preview sheet still opens the portal on the office's own address. Gate 'gcportal-test' (+6). Guide 'gcportal.html'. **Deploy:** hosting only ('Deploy-functions: none'). **Why it won't lose data:** clipboard words and the copied address only; no write, no function, rules or loader change.
 - **Daily updates on the builder portal: a dropdown under the rough and finish bars with each day's crew update and the punch closed that day** · 'built 2026-12-11' · 'SW v792' · 'gcPortal.dailyView' · 'GCDailyUpdates' · '_gcPreviewDaily' · 'roughUpdates[].portalHidden' · 'finishUpdates[].portalHidden' · Koy, 2026-12-11 (voice): *"The daily job update that is put in the app on the rough and finish sections. We want those to show on the contractor portal ... under the progress bar, maybe a drop down with daily updates, and then they can see them all there"* and *"Kind of just like the it does in the app. Maybe the punch list that were closed that day, and the daily update."* **Mirror:** 'projectJobForPortal' gains 'daily' (PROJECTION_VERSION 14, mirrors self-heal): one entry per day, newest first, up to 40 days: '{ date, updates: [{ phase, text }] (≤8), closed: [{ phase, zone, where, text }] (≤40), closedCount }'. An update's day is its 'date' (YYYY-MM-DD or M/D/YYYY), else the day it was saved; a closed punch item's day is its 'checkedAt'. Never who wrote or checked anything, ids, photos, notes; voided items and updates the office hid ('portalHidden') never cross. Design team portals get 'daily: []' (builder only for now). **Portal:** job detail, right under the Rough / Finish bars: a collapsed **Daily updates** section ("Latest Thu, Dec 10"); each day a card with the updates (Rough / Finish tag) and **✓ Punch closed · N** (tap to show the items with floor · room); 7 days, then "N earlier days · show them". A branch preview shows marked sample days on jobs whose mirror has no 'daily' yet. **App:** each daily update row (Rough and Finish) gets an **On builder portal / Hidden from builder** chip that writes 'portalHidden' on that update through the job's own save. Gate 'gcportal-test' (+13). Guides gcportal.html, rough.html, finish.html. **Deploy:** hosting and 'Deploy-functions: onJobUpdate,gcPortalHealMirrors,gcPortalCreateLink,gcPortalSetRevoked,gcPortalBackfill,gcPortalListLinks,gcPortalUpdateLink,gcPortalDailyDigest,gcPortalSubmit,gcPortalShared,gcPortalHandleRequest,gcPortalRefreshCustomers,gcPortalCustomerMapDaily,duetApi' (every function that projects a mirror). **Why it won't lose data:** the mirror gains one derived key; an update gains one optional flag through the job's normal save; nothing is deleted or rewritten.
@@ -80960,6 +80963,8 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
     {viewItem ? <GCFileViewer item={viewItem} onClose={() => onView(null)}/> : null}
     <div style={{ fontSize:13, color:P.muted, textAlign:"center", marginTop:22, lineHeight:1.6 }}>
       {_gcContactLine(P, "Questions?")}<br/>Built in-house by Homestead Electric for the teams we work with.
+      {/* v795: report a problem or share an idea */}
+      {!(shared && shared.preview) ? <div><GCFeedbackLink P={P} token={token} link={link} jobs={jobs} center byName={(me && me.name) || ""}/></div> : null}
     </div>
   </Fragment>);
 }
@@ -81495,6 +81500,9 @@ function GCPortalPage({ token, deepJobId }) {
         <b style={{color:P.ink}}>Built by Homestead Electric.</b>
         <div style={{marginTop:6}}>{_gcContactLine(P)}</div>
         <button onClick={()=>_gcOpenTraining("builder")} style={{marginTop:8,border:"none",background:"none",padding:0,color:P.accent,fontWeight:700,fontSize:13,cursor:"pointer",fontFamily:"inherit",textDecoration:"underline"}}>How this portal works</button>
+        {/* v795: report a problem or share an idea */}
+        {!shared.preview ? <GCFeedbackLink P={P} token={token} link={link} jobs={jobs}
+          byName={(() => { try { return localStorage.getItem("gcportal_who_" + token) || ""; } catch (e) { return ""; } })()}/> : null}
       </div>
 
       {howOpen ? <GCHowItWorks P={P} homeName={_gcHomeName(link)} onClose={()=>setHowOpen(false)}/> : null}
@@ -82317,6 +82325,82 @@ const GC_HOW_STEPS = [
   ]},
 ];
 
+// v795 (Koy 2026-12-11, voice: "if we added like a report a bug or send a
+// request for a new feature or something ... I want that feature added. I
+// think we need that."): "Something's not working" / "An idea" from a builder
+// or design team portal. One short form; it lands on Koy's Needs you / My Day
+// (gcPortalSubmit type "feedback"). Nothing is emailed, nothing comes back.
+function GCFeedbackLink({ P, token, link, jobs, byName, center }) {
+  const [open, setOpen] = useState(false);
+  return <Fragment>
+    <button onClick={() => setOpen(true)} style={{ marginTop:8, border:"none", background:"none", padding:0, color:P.accent, fontWeight:700, fontSize:13, cursor:"pointer", fontFamily:"inherit", textDecoration:"underline", display: center ? "inline" : "block" }}>Report a problem or share an idea</button>
+    {open ? <GCFeedbackSheet P={P} token={token} link={link} jobs={jobs} byName={byName} onClose={() => setOpen(false)}/> : null}
+  </Fragment>;
+}
+function GCFeedbackSheet({ P, token, link, jobs, byName, onClose }) {
+  const [kind, setKind] = useState("");
+  const [text, setText] = useState("");
+  const [jobId, setJobId] = useState("");
+  const [by, setBy] = useState(byName || "");
+  const [photo, setPhoto] = useState(null);
+  const [state, setState] = useState("");   // "" | sending | sent | error text
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const list = (Array.isArray(jobs) ? jobs : []).filter(j => j && j.id && j.name).slice(0, 80);
+  const canSend = kind && text.trim().length >= 3 && state !== "sending";
+  const send = async () => {
+    if (!canSend) return;
+    setState("sending");
+    try {
+      let attachments = [];
+      if (photo) attachments = [await _gcUploadOne(photo, { token, portalId: link && link.portalId, jobId: jobId || "" })];
+      await _gcSubmitCall({ token, type: "feedback", kind, text: text.trim(), by: by.trim(), jobId: jobId || "", attachments });
+      try { if (by.trim()) localStorage.setItem("gcportal_who_" + token, by.trim()); } catch (e) {}
+      setState("sent");
+    } catch (e) {
+      setState((e && e.message) || "Couldn't send. Please try again.");
+    }
+  };
+  const chip = (k, label) => (
+    <button onClick={() => setKind(k)} style={{ flex:1, minHeight:44, borderRadius:10, fontSize:14.5, fontWeight:700, cursor:"pointer", fontFamily:"inherit",
+      border:"2px solid " + (kind === k ? P.accent : P.line), background: kind === k ? P.accent : P.card, color: kind === k ? "#fff" : P.ink }}>{label}</button>
+  );
+  const field = { width:"100%", boxSizing:"border-box", border:"1px solid "+P.line, borderRadius:10, padding:"10px 12px", fontSize:16, fontFamily:"inherit", color:P.ink, background:P.card };
+  return (
+    <div onClick={e=>{ if(e.target===e.currentTarget) onClose(); }} role="dialog" aria-modal="true" aria-label="Report a problem or share an idea"
+      style={{position:"fixed",inset:0,zIndex:72,background:"rgba(20,24,33,.6)",display:"flex",alignItems:"flex-start",justifyContent:"center",padding:"4vh 12px",overflowY:"auto"}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:P.board,borderRadius:14,maxWidth:520,width:"100%",boxShadow:"0 22px 60px rgba(0,0,0,.5)",padding:"18px 18px 20px",display:"flex",flexDirection:"column",gap:12,marginBottom:"6vh"}}>
+        <div style={{display:"flex",alignItems:"center",gap:10}}>
+          <h3 style={{fontSize:19,color:P.ink,margin:0,flex:1}}>{state === "sent" ? "Thanks, we got it" : "Tell us what's up"}</h3>
+          <button onClick={onClose} style={{border:"1px solid "+P.line,background:P.card,color:P.dim,borderRadius:8,fontSize:14,fontWeight:700,padding:"6px 12px",cursor:"pointer",fontFamily:"inherit"}}>✕ Close</button>
+        </div>
+        {state === "sent" ? <Fragment>
+          <div style={{fontSize:15,color:P.ink,lineHeight:1.5}}>It went straight to Koy at Homestead Electric. If we need more, we'll reach out.</div>
+          <button onClick={onClose} style={{..._gcPrimaryBtn(P),padding:"11px 14px",fontSize:15}}>Done</button>
+        </Fragment> : <Fragment>
+          <div style={{display:"flex",gap:8}}>{chip("problem", "Something's not working")}{chip("idea", "An idea for the portal")}</div>
+          <textarea value={text} onChange={e=>setText(e.target.value.slice(0,2000))} rows={5}
+            placeholder={kind === "idea" ? "What would make the portal better for you?" : "What happened? What were you trying to do?"} style={{...field,resize:"vertical"}}/>
+          {list.length ? <label style={{fontSize:13.5,color:P.dim,display:"flex",flexDirection:"column",gap:5}}>About a job (optional)
+            <select value={jobId} onChange={e=>setJobId(e.target.value)} style={field}>
+              <option value="">Not about one job</option>
+              {list.map(j => <option key={j.id} value={String(j.id)}>{_gcTxt(j.name)}</option>)}
+            </select></label> : null}
+          <label style={{fontSize:13.5,color:P.dim,display:"flex",flexDirection:"column",gap:5}}>Your name
+            <input value={by} onChange={e=>setBy(e.target.value.slice(0,60))} placeholder="So we know who to ask" style={field}/></label>
+          <label style={{fontSize:13.5,color:P.dim,display:"flex",flexDirection:"column",gap:5}}>A screenshot or photo (optional)
+            <input type="file" accept="image/*" onChange={e=>{ const f = e.target.files && e.target.files[0]; setPhoto(f && /^image\//.test(f.type || "") && f.size <= GC_SMALL_UPLOAD ? f : null); }} style={{fontSize:14}}/></label>
+          {state && state !== "sending" ? <div role="alert" style={{fontSize:14,color:"#B42318",fontWeight:700}}>{state}</div> : null}
+          <button onClick={send} disabled={!canSend} style={{..._gcPrimaryBtn(P),padding:"12px 14px",fontSize:15.5,opacity:canSend?1:.5,cursor:canSend?"pointer":"default"}}>{state === "sending" ? "Sending…" : "Send to Homestead"}</button>
+          <div style={{fontSize:12.5,color:P.muted}}>It goes to Koy at Homestead Electric, not to anyone else.</div>
+        </Fragment>}
+      </div>
+    </div>
+  );
+}
 function GCHowItWorks({ P, homeName, onClose }) {
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };

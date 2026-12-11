@@ -8422,6 +8422,55 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
     }
     throw new functions.https.HttpsError("invalid-argument", "bad team op");
   }
+  // v795 (Koy 2026-12-11, voice: "if we added like a report a bug or send a
+  // request for a new feature ... I want that feature added"): "Something's not
+  // working" / "An idea" from a builder or design team portal. Kept in
+  // gc_feedback (server-only) and put on Koy's Needs you / My Day as a "From
+  // Claude" item (claude_flags), plus one phone alert to Koy. Never an email,
+  // never anything sent back to the portal.
+  if (type === "feedback") {
+    const fb = gcPortal.feedbackFrom(data);
+    if (!fb.ok) throw new functions.https.HttpsError("invalid-argument", fb.reason);
+    let jobIdOk = "", jobName = "", onQuote = false;
+    if (fb.jobId) {
+      try {
+        const m = await gcPortalMirrorEntry(link.portalId, fb.jobId);
+        if (m.exists) { jobIdOk = fb.jobId; jobName = clip((m.data() || {}).name, 80); onQuote = gcPortal.isQuoteMirrorId(fb.jobId); }
+      } catch (e) { /* the job is optional: file it without one */ }
+    }
+    const nowIso = new Date().toISOString();
+    const rec = {
+      token, portalId: link.portalId, gcKey: link.gcKey, gcLabel: clip(link.label, 80),
+      audience: isDesignLink ? "designer" : "builder",
+      kind: fb.kind, text: fb.text, by: fb.by, jobId: jobIdOk, jobName, onQuote,
+      photos: fb.photos, status: "new", at: nowIso,
+    };
+    const ref = await db.collection("gc_feedback").add(rec);
+    const CW = require("./duetWrites/claudeWork.js");
+    const spec = gcPortal.feedbackFlagSpec({ ...rec, id: ref.id });
+    // A real job (not a quote) carries its number + name onto the item.
+    let jobs = {};
+    if (jobIdOk && !onQuote) {
+      try {
+        const js = await db.collection("jobs").doc(jobIdOk).get();
+        const raw = js.exists ? js.data() : null;
+        const job = raw && raw.data && typeof raw.data === "object" ? raw.data : null;
+        if (job) { spec.jobId = jobIdOk; jobs = { [jobIdOk]: job }; }
+      } catch (e) { /* file it without the job link */ }
+    }
+    try {
+      let plan = CW.planFlags({ flags: [spec] }, jobs, {}, nowIso);
+      // A builder may type a dollar amount; then the item is for owners only rather than lost.
+      if (plan.skipped && plan.skipped.length && /dollar/i.test(plan.skipped[0].why || "")) plan = CW.planFlags({ flags: [{ ...spec, ownersOnly: true }] }, jobs, {}, nowIso);
+      const d = plan.docs && plan.docs[0];
+      if (d) await db.collection("claude_flags").doc(d.id).set(d.doc);
+      else functions.logger.warn("[gcPortal feedback] no flag", plan.refused || (plan.skipped && plan.skipped[0] && plan.skipped[0].why));
+    } catch (e) { functions.logger.error("[gcPortal feedback] flag failed", e && e.message); }
+    try {
+      await sendToName("Koy", { title: spec.title, body: fb.text.slice(0, 140), ...(spec.jobId ? { jobId: spec.jobId } : {}) });
+    } catch (e) { functions.logger.warn("[gcPortal feedback] push failed (non-fatal)", e && e.message); }
+    return { ok: true, filed: "feedback" };
+  }
   if (type === "contact") {
     // Phase 0 fix: this used to write link.contacts live, self-service, with
     // no office review — a single call could silently hijack who gets every
