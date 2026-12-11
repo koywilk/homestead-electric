@@ -9556,6 +9556,59 @@ exports.marginWatchMailPreview = functions.https.onCall(async (data) => {
   return runMarginWatchMail({ send: false });
 });
 
+// ─── Morning Daily Job Updates email ───────────────────────────────────────────
+// Koy, 2026-12-11 (voice): "a daily email to me, Josh, Brady, and Justin with all daily updates in it and all
+// recent and not recent and all job status notes all in one spot so we can see them all" (not the foremen or
+// leads). Pure half: functions/dailyJobsMail.js (scripts/daily-jobs-mail-test.js).
+// Weekdays 6:00 AM Denver: one email with every live job's daily updates and status notes, grouped by job
+// number and name, what is new since the last email first. No money fields are read.
+// Settings: gc_config/daily_jobs_mail (server-only), { mode: off | test | live, testTo, always, alwaysTo }.
+// A missing doc is TEST: the email goes only to testTo (else gc_config/mail.soakTo, else Koy's work inbox)
+// with "[TEST → who it would reach]" in the subject. Live sends to Koy Wilkinson, Josh Cloward, Brady Nelson
+// and Justin Cloward (emails read from Simpro's employee list at send time, never saved).
+// Last run + last send time: gc_config/daily_jobs_mail_log.
+// Deploy ONLY these:
+//   FUNCTIONS_DISCOVERY_TIMEOUT=120 firebase deploy --only functions:dailyJobsMailMorning,functions:dailyJobsMailPreview --project homestead-electric
+const _djMail = require("./dailyJobsMail.js");
+async function runDailyJobsMail({ send, now = new Date() }) {
+  const [cfgSnap, logSnap] = await db.getAll(db.doc("gc_config/daily_jobs_mail"), db.doc("gc_config/daily_jobs_mail_log"));
+  const mail = await gcLoadMailConfig();
+  const cfg = _djMail.configOf(cfgSnap.exists ? cfgSnap.data() : null, mail);
+  if (send && cfg.mode === "off") return { ok: true, mode: "off", sent: false };
+  const log = logSnap.exists ? (logSnap.data() || {}) : {};
+  const lastKey = cfg.mode === "live" ? "lastSentLive" : "lastSentTest";
+  const since = Date.parse(log[lastKey] || "") || null;
+  const snap = await db.collection("jobs").get();
+  const jobs = snap.docs.map((d) => [d.id, ((d.data() || {}).data) || null]);
+  const plan = _djMail.planDigest({ jobs, since, now });
+  const contacts = await mwContacts();
+  if (!contacts) return { ok: false, error: "Couldn't read Simpro's employee list for email addresses. Nothing was sent.", mode: cfg.mode };
+  const rcpt = _djMail.recipientsFor(cfg, contacts);
+  const email = _djMail.renderDigest(plan, { now, rcpt });
+  const counts = { news: plan.news.length, quiet: plan.quiet.length, empty: plan.empty.length, live: plan.liveCount, olderPerJob: email.olderN, htmlBytes: email.html.length };
+  const base = { ok: true, mode: cfg.mode, subject: email.subject, to: rcpt.people.map((p) => p.name), missing: rcpt.missing, counts, since: new Date(plan.since).toISOString() };
+  if (!_djMail.looksSafe(email)) return { ...base, ok: false, sent: false, error: "money check refused it" };
+  if (!send) return { ...base, html: email.html, text: email.text };
+  if (!mail.key) return { ...base, ok: false, sent: false, error: "gc_config/mail has no key" };
+  const live = cfg.mode === "live";
+  if (live && !rcpt.to.length) return { ...base, ok: false, sent: false, error: "nobody to send to" };
+  const ok = await mwSend(mail, live ? { to: rcpt.to, subject: email.subject, html: email.html, text: email.text }
+    : { to: [cfg.testTo], subject: "[TEST → " + base.to.join(", ").slice(0, 120) + "] " + email.subject, html: email.html, text: email.text });
+  const at = now.toISOString();
+  await db.doc("gc_config/daily_jobs_mail_log").set({ lastRun: { at, ...base, sent: ok }, ...(ok ? { [lastKey]: at } : {}) }, { merge: true });
+  functions.logger.info("[dailyJobsMail]", { mode: cfg.mode, sent: ok, ...counts });
+  return { ...base, sent: ok };
+}
+exports.dailyJobsMailMorning = functions
+  .runWith({ timeoutSeconds: 120, memory: "512MB" })
+  .pubsub.schedule("0 6 * * 1-5").timeZone(TZ)
+  .onRun(() => stampAutoRun("dailyJobsMail", () => runDailyJobsMail({ send: true })));
+// Admins: what the next morning's email would look like, rendered, without sending anything.
+exports.dailyJobsMailPreview = functions.https.onCall(async (data) => {
+  await requireAdmin(data);
+  return runDailyJobsMail({ send: false });
+});
+
 // ─── Pull from Simpro: bring a whole report up to date (SW v729) ───────────────
 // Koy, 2026-12-04: "when i pull a new report on jobs tab i want the whole report brought up to date". Admins only
 // (live PIN). Reads the report's job live from Simpro (pcJob, the Job Costs tab's own read, saved to phaseCostsState
