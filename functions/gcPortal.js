@@ -968,7 +968,7 @@ function portalCardFor(link) {
   const logo = cardLogoFor(link);
   const token = String((link && link.token) || "");
   const image = logo && /^[A-Za-z0-9_-]{1,64}$/.test(token)
-    ? "https://homestead-electric.vercel.app/gc/card/" + token + "?v=" + hashOf({ logo, look: "white3" }).slice(0, 8)
+    ? "https://homestead-electric.vercel.app/gc/card/" + token + "?v=" + hashOf({ logo, look: "white4" }).slice(0, 8)
     : PORTAL_CARD_IMAGE;
   return {
     title: company ? company + " · Homestead Electric" : "Homestead Electric",
