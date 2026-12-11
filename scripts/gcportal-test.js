@@ -238,6 +238,18 @@ t("card: design team wording", /design portal/.test(portalCardFor({ label: "Copp
 t("card: empty label → Homestead Electric", portalCardFor({ label: "" }).title === "Homestead Electric");
 t("html: old og tags dropped, one og:title", (() => { const h = portalHtmlFor(SHELL.replace("</head>", '<meta property="og:title" content="old"></head>'), MLINK); return (h.match(/og:title/g) || []).length === 1 && !h.includes('content="old"'); })());
 t("html: card text escaped", !portalHtmlFor(SHELL, { ...MLINK, label: 'X "<b>" Co' }).includes('content="X "<b>'));
+t("card: a link with a logo gets the drawn Homestead × logo image", /^https:\/\/homestead-electric\.vercel\.app\/gc\/card\/gcp_t1\?v=[0-9a-z]{1,8}$/.test(portalCardFor({ label: "Robison", token: "gcp_t1", logoUrl: "/gc-logo-robison.png" }).image));
+t("card: no logo / bad logo / bad token → plain Homestead image", [{ label: "R", token: "gcp_t1" }, { label: "R", token: "gcp_t1", logoUrl: "javascript:x" }, { label: "R", token: "a/b", logoUrl: "/x.png" }].every((l) => portalCardFor(l).image === "https://homestead-electric.vercel.app/og-portal.png?v=1"));
+t("card: image address changes when the logo does", portalCardFor({ token: "gcp_t1", logoUrl: "/a.png" }).image !== portalCardFor({ token: "gcp_t1", logoUrl: "/b.png" }).image);
+{
+  const pc = require("../functions/portalCard.js");
+  const px = (r, g, b, a, n) => { const o = []; for (let i = 0; i < n; i++) o.push(r, g, b, a); return Uint8Array.from(o); };
+  const join = (...xs) => Uint8Array.from(xs.flatMap((x) => Array.from(x)));
+  t("logo: dark on see-through → white panel", pc.logoStyleFor(join(px(40, 40, 40, 255, 30), px(0, 0, 0, 0, 70))) === "panel");
+  t("logo: light on see-through → straight on blue", pc.logoStyleFor(join(px(240, 235, 215, 255, 30), px(0, 0, 0, 0, 70))) === "plain");
+  t("logo: no see-through → as it is", pc.logoStyleFor(px(250, 250, 250, 255, 100)) === "solid");
+  t("logo: fetch address only https or a bundled path", pc.logoFetchUrl("/gc-logo-robison.png") === "https://homestead-electric.vercel.app/gc-logo-robison.png" && pc.logoFetchUrl("http://x/y.png") === "" && pc.logoFetchUrl("//x/y.png") === "");
+}
 
 console.log("per-super link views (v407):");
 const LNK = [

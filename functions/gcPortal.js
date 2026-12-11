@@ -904,12 +904,20 @@ function portalCardFor(link) {
   const base = String((link && link.kind === "super" && link.gc) ? link.gc : (link && link.label) || "").replace(/\s+—\s+.*$/, "");
   const company = stripHtml(base).trim().slice(0, 50).trim();
   const design = !!(link && link.audience === "designer");
+  // v789 (Koy: "like homestead x Robisons logo"): a link with a logo gets the
+  // drawn Homestead × logo card (gcPortalCardImage, via the /gc/card/ rewrite).
+  // ?v= changes when the logo does, so phones and chat apps fetch it fresh.
+  const logo = cleanLogoUrl(link && link.logoUrl);
+  const token = String((link && link.token) || "");
+  const image = logo && /^[A-Za-z0-9_-]{1,64}$/.test(token)
+    ? "https://homestead-electric.vercel.app/gc/card/" + token + "?v=" + hashOf({ logo }).slice(0, 8)
+    : PORTAL_CARD_IMAGE;
   return {
     title: company ? company + " · Homestead Electric" : "Homestead Electric",
     description: design
       ? "Your design portal with Homestead Electric: plans, questions and updates in one place."
       : "Your builder portal with Homestead Electric: job status, plans, questions and updates in one place.",
-    image: PORTAL_CARD_IMAGE,
+    image,
   };
 }
 

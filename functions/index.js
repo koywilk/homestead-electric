@@ -7280,6 +7280,34 @@ exports.gcPortalHtml = functions.https.onRequest(async (req, res) => {
   }
 });
 
+// v789 — the portal link's preview image with the builder's logo (Koy
+// 2026-12-11: "like homestead x Robisons logo"). GET /gc/card/<token> is
+// rewritten by vercel.json to here. A live link with a logo → the drawn PNG
+// (functions/portalCard.js); anything else (no logo, revoked, logo won't load)
+// → a redirect to the plain Homestead card. Read-only: one gc_links read.
+const portalCard = require("./portalCard.js");
+const PLAIN_CARD = "https://homestead-electric.vercel.app/og-portal.png?v=1";
+exports.gcPortalCardImage = functions.runWith({ memory: "512MB", timeoutSeconds: 30 }).https.onRequest(async (req, res) => {
+  try {
+    if (req.method !== "GET" && req.method !== "HEAD") { res.status(405).send("GET only"); return; }
+    const token = String((req.query && req.query.token) || "").trim();
+    let link = null;
+    if (/^[A-Za-z0-9_-]{1,64}$/.test(token)) {
+      const snap = await db.collection("gc_links").doc(token).get();
+      if (snap.exists) link = snap.data();
+    }
+    const logo = link && link.revoked !== true ? gcPortal.cleanLogoUrl(link.logoUrl) : "";
+    const png = logo ? await portalCard.cardFor(logo) : null;
+    if (!png) { res.set("Cache-Control", "public, max-age=300"); res.redirect(302, PLAIN_CARD); return; }
+    res.set("Content-Type", "image/png");
+    res.set("Cache-Control", "public, max-age=86400, s-maxage=86400");
+    res.status(200).send(png);
+  } catch (e) {
+    functions.logger.error("[gcPortalCardImage]", e && e.message);
+    res.redirect(302, PLAIN_CARD);
+  }
+});
+
 // v741 — FieldInk contractor link notices (Koy 2026-12-07: "probably both").
 // A GC or designer marking up a FieldInk contractor link (field-ink
 // shares/<id>, kind:'contractor') gets Koy ONE notice per sitting: a phone

@@ -66687,6 +66687,58 @@ function _gcCoverOf(job, builderLinks, byToken, jobLinkToken) {
 }
 // v781: the Contractors tab's last answers, kept for the app session (memory only).
 const _gcMgrCache = { list: null, cust: null, custAt: 0, healed: false };
+// v789 (Koy 2026-12-11: "i want a preview we can click to see what their link
+// looks like without having to login to it"). The Contractors tab's Preview:
+// the card a text or email shows for the link, then the portal itself as that
+// builder or design team sees it (/p/<token>?preview=1: no name + email gate,
+// no "who opened it" log, nothing sends). Read-only.
+function _gcCardImageFor(link) {
+  const logo = String((link && link.logoUrl) || "").trim();
+  const ok = /^https:\/\//i.test(logo) || /^\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(logo);
+  return ok && link.token ? "/gc/card/" + encodeURIComponent(link.token) : "/og-portal.png?v=1";
+}
+function GCLinkPreviewSheet({ link, url, onClose }) {
+  const [img, setImg] = useState(() => _gcCardImageFor(link));
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const company = String((link.kind === "super" && link.gc) ? link.gc : (link.label || "")).replace(/\s+—\s+.*$/, "").trim();
+  const isDesign = link.audience === "designer";
+  // The app's own ?gcportal= route (same bundle as /p/<token>, no server step),
+  // so a branch preview shows its own build too.
+  const previewUrl = ((typeof window !== "undefined" && window.location && window.location.origin) || "") + "/?gcportal=" + encodeURIComponent(link.token) + "&preview=1";
+  let host = ""; try { host = new URL(url).host; } catch (e) {}
+  return (
+    <div role="dialog" aria-modal="true" aria-label={"Preview of " + (link.label || "the portal")} onClick={onClose}
+      style={{position:"fixed",inset:0,zIndex:4000,background:"rgba(14,34,64,.55)",display:"flex",justifyContent:"center",alignItems:"flex-start",overflowY:"auto",padding:"16px 10px"}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:C.card,borderRadius:14,width:"100%",maxWidth:460,padding:"14px 14px 16px",boxShadow:"0 10px 40px rgba(0,0,0,.25)"}}>
+        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
+          <div style={{flex:1,minWidth:0,fontWeight:800,fontSize:16,color:C.text}}>What {link.label || "they"} see</div>
+          <button onClick={onClose} aria-label="Close" style={{border:"none",background:"none",fontSize:22,lineHeight:1,cursor:"pointer",color:C.dim,minWidth:40,minHeight:40}}>×</button>
+        </div>
+        <div style={{fontSize:12.5,fontWeight:700,color:C.dim,textTransform:"uppercase",letterSpacing:".08em",margin:"2px 0 6px"}}>The link in a text or email</div>
+        <div style={{borderRadius:16,overflow:"hidden",background:"#E9E9EB",maxWidth:340}}>
+          <img src={img} alt="" onError={()=>{ if (img !== "/og-portal.png?v=1") setImg("/og-portal.png?v=1"); }} style={{display:"block",width:"100%",height:"auto",aspectRatio:"1200 / 630",objectFit:"cover",background:"#1F3F8F"}}/>
+          <div style={{padding:"8px 12px 10px"}}>
+            <div style={{fontWeight:700,fontSize:14,color:"#141416"}}>{company ? company + " · Homestead Electric" : "Homestead Electric"}</div>
+            <div style={{fontSize:12.5,color:"#78787F"}}>{host}</div>
+          </div>
+        </div>
+        <div style={{fontSize:12.5,fontWeight:700,color:C.dim,textTransform:"uppercase",letterSpacing:".08em",margin:"16px 0 6px"}}>Their {isDesign ? "design" : "builder"} portal</div>
+        <div style={{fontSize:13,color:C.dim,marginBottom:8}}>Exactly what they see. Nothing you tap here is sent.</div>
+        <div style={{border:"1px solid "+C.border,borderRadius:18,overflow:"hidden",height:"min(640px, 70vh)",background:"#F2F3F6"}}>
+          <iframe title={"Portal preview for " + (link.label || "")} src={previewUrl} style={{width:"100%",height:"100%",border:0,display:"block"}}/>
+        </div>
+        <div style={{marginTop:10,textAlign:"right"}}>
+          <a href={previewUrl} target="_blank" rel="noopener noreferrer" style={{fontSize:13.5,fontWeight:700,color:C.accent}}>Open full screen</a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function GCPortalManager({ jobs, identity, onCount }) {
   const [links, setLinks] = useState(null);   // null=loading
   const [err, setErr] = useState("");
@@ -66697,6 +66749,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
   // jobs are all set afterwards with Edit on the link's card.
   const [created, setCreated] = useState(null); // {token, slug, jobCount, label, pending, customers}
   const [editing, setEditing] = useState(null);   // token of the link currently open for edit, or null
+  const [previewOf, setPreviewOf] = useState(null); // v789: the link open in the Preview sheet, or null
   const [editDraft, setEditDraft] = useState(null); // {label, accentColor, logoUrl, contacts, jobIdsExclude:Set}
   const [testTo, setTestTo] = useState({});      // token -> draft email address for "send test digest"
   const [testSent, setTestSent] = useState({});  // token -> confirmation message
@@ -67125,6 +67178,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
             </div>
             {note ? <div style={{fontSize:12.5,fontWeight:700,color:C.slate,marginTop:2}}>{note}</div> : null}
           </div>
+          {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); setPreviewOf(l); }} style={{...B.gbtn,flexShrink:0}}>Preview</button> : null}
           {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); copy(urlOf(l.token)); toast.success("Link copied"); }} style={{...B.gbtn,flexShrink:0}}>Copy link</button> : null}
           <span aria-hidden="true" style={{color:C.accent,fontSize:13,fontWeight:700,flexShrink:0,minWidth:40,textAlign:"right"}}>{isOpen ? "Close" : "Open"}</span>
         </div>
@@ -67175,6 +67229,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
                               <b style={{color:C.text}}>{k.viewName}'s personal link</b>
                               <span style={{fontSize:13,color:C.faint}}>{k.revoked ? "Turned off" : "shows " + (k.jobIdsView||[]).length + " job" + ((k.jobIdsView||[]).length===1?"":"s") + ", sends no email"}</span>
                               <span style={{marginLeft:"auto",display:"flex",gap:6,flexWrap:"wrap"}}>
+                                {!k.revoked ? <button onClick={()=>setPreviewOf(k)} style={B.gbtn}>Preview</button> : null}
                                 {!k.revoked ? <button onClick={()=>{ copy(urlOf(k.token)); toast.success("Link copied"); }} style={B.gbtn}>Copy link</button> : null}
                                 <button disabled={busy===k.token} onClick={()=>revokeLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:k.revoked?"#CDD9EC":"#E5B4B4",color:k.revoked?"#2E477D":"#8A2A2A"}}>{k.revoked?"Turn back on":"Turn off"}</button>
                                 <button disabled={busy===k.token||deleting[k.token]==="busy"} onClick={()=>deleteLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>{deleting[k.token]==="busy"?"Deleting…":deleting[k.token]?"Try again":"Delete"}</button>
@@ -67289,6 +67344,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
   return (
     <div style={{fontSize:14,color:C.text}}>
       {err ? <div style={{background:"#FBE9E9",border:"1px solid #E5B4B4",color:"#8A2A2A",borderRadius:8,padding:"7px 11px",marginBottom:10,fontSize:13.5}}>{err}</div> : null}
+      {previewOf ? <GCLinkPreviewSheet link={previewOf} url={urlOf(previewOf.token)} onClose={()=>setPreviewOf(null)}/> : null}
 
       {/* v781: where every portal email goes, in one line at the top */}
       {soakLive ? (
@@ -70828,9 +70884,14 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-10 · App SW version: v786
+**Last manifest update:** 2026-12-11 · App SW version: v789
 ---
 
+- **Portal link card shows the builder's logo next to ours; Preview on the Contractors tab shows the card and the portal as they see it** · 'built 2026-12-11' · 'SW v789' · 'gcPortalCardImage' · 'functions/portalCard.js' · 'functions/assets/og-card-base.png' · 'portalCardFor' · 'GCLinkPreviewSheet' · '_gcIsOfficePreview' · '_gcSubmitCall' · Koy, 2026-12-11: *"also can we put the companys logo on that preview text as well? like homestead x Robisons logo"* and *"i want a preview we can click to see what their link looks like without having to login to it"*. **Card:** a link with a logo gets og:image '/gc/card/<token>?v=<logo hash>' (vercel.json rewrite to 'gcPortalCardImage', sharp): the blue card with Homestead × their logo, drawn as it is (dark logo on see-through gets a white panel, light logo sits on the blue, solid logo as is); no logo, a revoked link or a logo that won't load redirects to the plain 'og-portal.png'. **Preview:** Contractors tab, every company and super line: **Preview** opens a sheet with the text card and the portal in a frame at '/p/<token>?preview=1': no name + email gate, no who-opened log, no first-visit stamps, every portal write (questions, answers, uploads, team) refused on the phone with "This is a preview. Nothing was sent.", a bar across the top says so. Open full screen opens the same preview in a new tab. **Deploy:** hosting + 'Deploy-functions: gcPortalCardImage,gcPortalHtml' (functions gains the 'sharp' dependency). **Why it won't lose data:** read-only: the image function reads one gc_links doc; preview mode only takes abilities away and writes nothing.
+
+- **Portal links show a Homestead card when texted or emailed (logo on blue, the builder's company name, builder or design wording)** · 'shipped 2026-12-11' · 'SW v788' · 'portalCardFor' · 'portalHtmlFor' · 'gcPortalHtml' · 'public/og-portal.png' · Koy, 2026-12-11: *"can we get a preview for the portal links"*. Open Graph + Twitter tags baked into the portal page by the server so iMessage, mail and Slack see them. Company name only, never a person, job, address or number. A link already texted may keep its old look on that phone.
+
+- **Nightly Margin Watch email to Koy, Josh, Brady and the job's foreman and lead** · 'shipped 2026-12-11' · 'functions only (no SW bump)' · 'marginWatchMailNightly' · 'marginWatchMailPreview' · 'functions/marginWatchMail.js' · 'gc_config/margin_watch_mail' · Koy, 2026-12-10 (margin-tracker): *"Set up a nightly email to me Josh Brady and the foreman and lead of the job for any job in margin watch with the report"*, *"I approve the auto send."*, then on the build *"Deploy in full swing"* (live, no test period). Every night at 7:00 PM Denver, each job on the margin watch whose Margin Watch report has a version not yet emailed gets one email (from Homestead Electric <updates@...>, reply-to Koy): the report as it reads in the Claude tab, margin % and hours only. **On the watch:** a Claude tab report of type margin with "Margin Watch" in the title, not archived, updated in the last 7 days, on a live CC job, and Simpro's stage (settings/simproTotals) not Invoiced / Complete / Archived. Newest report per job; the same version is never sent twice (gc_config/margin_watch_mail_log sentLive / sentTest). **To:** the names in 'always' (Koy Wilkinson, Josh Cloward, Brady Nelson) and the job card's foreman and lead, each matched to Simpro's employee list by full name or a first name only one person has; emails read at send time, never saved; a missing person is named in the email's footer and the run log. **Money:** owners-only and shared-off reports never go; a report the foreman cut would trim (a dollar sign, USD, or a money word with an amount) is skipped whole; the finished subject, text and HTML are checked again for dollar signs. **Foreman and lead copy** (Koy, 2026-12-11, on the line "labor at the crew's real cost per hour, about 25% under the quoted rate": *"Cut that line"*): when a report talks about the crew's real / hourly labor cost or the quoted / priced rate, the owners get the full report and the foreman and lead get their own email without it (an aside in brackets goes alone, a line that still says it goes whole; 'crewCopy', 'RATE'); a crew copy that still reads that way is not sent. Same copy for everyone = one email. **Settings:** gc_config/margin_watch_mail (server-only) 'mode' off / test / live (missing = test: everything to the test inbox with "[TEST → names]"), 'testTo', 'always', 'alwaysTo'. Off = mode "off". 'marginWatchMailPreview' (admin PIN) renders tonight's emails without sending. Test 'scripts/margin-watch-mail-test.js'; 'functions/reportMd.js' is a synced copy of 'src/reportMd.js' (job-notes-sync). Deploy-functions: marginWatchMailNightly,marginWatchMailPreview. **Why it won't lose data:** reads claude_reports, jobs and settings/simproTotals; writes only the new server-only gc_config/margin_watch_mail_log and the settings/autoDocRuns stamp; no job, report or rules change.
 - **Redline walk date on the builder and design team portals** · 'shipped 2026-12-10' · 'SW v786' · '_gcRedlineWalkWhen' · 'projectJobForPortal redlineWalk' · 'PROJECTION_VERSION 13' · Koy, 2026-12-10, after 1331 Becker's walk (Thu Dec 17) didn't show on the portal: *"Oh yes, it should for sure be in there."* and *"As soon as that is in, go ahead and deploy it."* The walk date the office sets in the Redline walk box (CC v779, 'redlineWalk {date, by, at}') now crosses to the portal mirror as 'redlineWalk' ("YYYY-MM-DD" or ""), date only, never who set it. Both portals show it read only: a line on the job card ("Redline walk: **Thu, Dec 17**") and first in the opened job's Where it stands dates. It shows while the walk is today or coming up and drops off once the date has passed (picked over "Walked M/D", since a passed date doesn't prove the walk happened). The portal decides past or coming up, so the mirror hash stays time-independent. Branch previews show a marked "(sample)" date on jobs whose mirror lacks the field. Mirrors self-heal on the new projection version (Contractors tab, nightly digest, or any job save). Tests: 'gcportal-test' (+4), 'gc-send-plans-home-test' (+6). Guide 'gcportal.html'. **Deploy:** hosting + every function that projects a mirror. **Why it won't lose data:** read-only mirror shape change (one optional key, rebuilt from jobs); no job field, rule or link setting changes.
 - **Designer training: real pictures of the design portal all the way through** · 'shipped 2026-12-10' · 'SW v785' · 'public/trainings/designer-tutorial.html' · 'designer-tutorial/img/dp-*.jpg' · Koy, 2026-12-10: *"The general contractor one has real screenshots, and the designer one doesn't."* Then, on the test link: *"Make it"*. Pictures taken from a test design team link, **Homestead Test Design** (made in the Contractors tab through Duet on his yes: no contacts, so no emails; linked to #1438 Miller Residence - Alpine and #1394 Pieroth Residence - Hideout; opened as "Sample Designer"), so no real team's link logs a visit. New pictures: the front page (also the top picture), Send us plans with a project picked, the project cards, a project opened, its folds, Plans and files, Message the crew, Your team. Job, builder and people names blurred. Needs you, emails and shared-with-the-builder parts have no picture (nothing on the test link needs the designer). **Deploy:** hosting only ('Deploy-functions: none'). **Why it won't lose data:** a static training page and pictures only.
 - **Builder training shows Send us plans; the designer training redone to match the builder one** · 'shipped 2026-12-10' · 'SW v784' · 'public/trainings/builder-portal.html' · 'public/trainings/designer-tutorial.html' · Koy, 2026-12-10 (voice): *"when you're done with that, update the builder um, tutorial with that. And then, yes, redo the designer one to look like the builder one is now."* **Builder training:** new step 3 **Send us plans** (pick the job, drag files in on a computer or tap Choose files, Send, the bar, keep the page open until Sent; 20 GB a file, 10 at a time, carries on after a dropped connection; Send us files inside a job does the same), the old Send us files step folded into it (it said 2 GB; now 20 GB), steps renumbered 1 to 15, front page picture retaken with the new box (names blurred), new picture sendplans.jpg. **Designer training** (same address): same layout as the builder one: Part 1, the design portal (open your link with name and email once, the front page, Send us plans, Needs you, open a project, plans and files, messages, our emails with a link to the design emails page, projects shared with the builder, your team), then Part 2, the live plan link (the existing 10 steps, now 11 to 20) and When you're done. Real picture of the design portal's first screen (dp-gate.jpg); the rest of the design portal isn't pictured, since opening it past that screen logs a visit on the team's link. Trainings tab default date for the builder training moved. **Deploy:** hosting only ('Deploy-functions: none'). **Why it won't lose data:** static training pages and pictures only.
@@ -70923,7 +70984,7 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 - **My Day: From Claude at the top, one card per job, answered right there** · 'in-flight 2026-12-03' · 'SW v717' · 'MyDayFromClaude' · 'src/myDayClaude.js' · 'fromClaudeCards' · 'claudeWork' · 'claudeFlagAnswer' · Koy (main chat, 2026-12-02 10:26pm, on the mock-up claude.ai/artifact/E5D3Y8DY45fiCXYHcdQPcs): *"correct build the mock up i though t we already had this planced"*. Why: Needs you on the Claude tab had 113 open flags and wasn't getting checked; My Day is where he works. **What:** My Day opens with a **From Claude** section above everything else: the open Needs you flags (the same admin-PIN 'claudeWork' read as the Claude tab), one card per job number with the job number and name (tap it to open the job), then one line per flag with where it came from and how long it has been open, and the flag's own buttons (Yes / No on a change with the change shown field by field, Schedule it, Add to my tasks, Done, Dismiss, a typed answer when the routine asked for one). The answer goes through 'claudeFlagAnswer' exactly as Needs you does (same confirm before a change or a My Day task), so routines reading 'cc_list_flags' see it unchanged. A flag with no job number goes on one **No job** card, always last. Newest news first; the first 6 jobs and 3 lines per job show, with Show more. A card goes away once every flag on it is answered. **No double listing:** a flag whose key starts with 'myday-need_' and whose task is still open on My Day isn't shown under From Claude; the task row gets a blue **Claude flagged this too** pill instead (the flag still shows if that task is done). **Badge:** the My Day tab badge adds one per From Claude card. **Who:** only the record the server lets answer flags ('canAnswer', Koy); 'claudeWork' already refuses anyone but an admin. **Needs you** on the Claude tab is unchanged for this release (removing it waits on Koy's OK). Blue accent only; no dollar figures (flag titles never carry them). Buttons 44 px on phones. 'OdFlag' gains a 'compact' prop (no meta, job or plain-button help lines; the card says those). Test 'scripts/myday-claude-test.js' (prebuild). Guide 'myday.html'. **Why it won't lose data:** display plus the existing flag answer call; no new write path, no rules or function change, no data shape change.
 - **Friday Strategy: QCs to schedule, filled in by itself** · 'in-flight 2026-12-03' · 'SW v716' · 'qcRowsFor' · 'qcSinceFrom' · 'qcJobs' · 'strategyMeetingPrefill' · Koy 2026-12-02: *"QCs are slipping. please add a section for qcs needing to be scheudled to fridays meeting that pulls those in auto"*. A new section on the Friday Strategy, right after Return trips needed, filled by the Thursday 9 PM prefill (and Prefill again): every active job (finished-but-not-invoiced included) whose rough or finish QC walk is due and not booked or done per the job card: QC status Needs to be scheduled, Failed (re-walk after fixes), or no QC status once rough is Complete (before finish starts) or finish is at 90%. Each row: job number and name, Rough QC / Finish QC, why, foreman, and how long it has waited, from the job change log (job_events: when the QC status last became Needs or Failed, else when the phase went Complete / 90%); longest first; 14 days or more, or no date, shows red. The Top of the meeting counts them. Saved in the week's prefill, so the past-meetings copy (v713) keeps it. Read only: no QC status or stage write. Test 'scripts/strategy-meeting-test.js'. Guide 'dashboard.html'. **Why it won't lose data:** read only; it adds rows to the meeting's prefill and reads the change log.
-- **Partially picked up on supplier POs: tap the lines that didn't come; a line listed twice ticks on its own (shop pick list too)** · 'in-flight 2026-12-02' · 'SW v715' · 'src/poLines.js' · 'PoLines.lineSlots' · 'PoLines.toggleSlot' · 'PoLines.isPartialPO' · 'JobOrdersSummary' · Keegan (feedback, 2026-11-30): *"A partially picked up check box option on PO's so it's easier to track what PO's we're still waiting for stuff in"*; Koy chose checkbox + note, then (2026-12-01) *"you should just be able to select what is still waiting not have to type it again"*; mock-up docs/mockups/po-partial-pickup.html built from real Oak Hill 5 POs. **Where:** Material Tracking supplier cards (not Shop; Shop already has the found checklist), Rough, Finish and commercial Materials. **How:** a 'Partially picked up' tick between Order sent and Picked up stamps 'partial' / 'partialBy' / 'partialAt'; the card's own item lines (htmlToLines) become tap rows saved as 'waitingLines' { <line text>#<copy no>: true }; optional 'waitingNote'. Orange 'Partial · waiting on items' pill and stripe, sorts with the open cards at the top, folded card reads 'Waiting on N: …'. The job's Orders list (Bid Items) shows Partial with the waiting lines. Picked up or Delivered to shop closes it; the picks stay as read-only history. Un-ticking keeps the picks (mis-tap). **Twin-line fix:** the Shop pick list keyed ticks by line text alone, so 'PO 7288's three '-118ft 10-2 cut' lines ticked together; both lists now key by text + copy number. Ticks saved before v715 (plain text key) still read as before; the first tap on one splits it per copy. 'lineKey' removed (no other users). Gate 'scripts/po-lines-test.js' in prebuild. Guides rough.html, finish.html, materials.html, biditems.html. **Why it won't lose data:** new fields on a PO card, saved through the same Material Tracking 'upd' path as Picked up; the Duet tick/edit writers and the Simpro pull all spread '{...c, ...patch}', so they keep the new fields; no rules or function change. **Simpro receipts (v724):** the Simpro pull's receipt auto-pickup (simproPull.js) skips a partial card, first pass, hourly pass and fold-in alike, and keeps the receipt unused, so it lands only if partial is un-ticked without Picked up; a partial pull-made card is never folded away; the Master sheet shows 'Partially Picked Up'. Gate: scripts/simpro-pull-sim.js. **Known gap:** there is no all-jobs list of partial POs yet.
+- **Partially picked up on supplier POs: tap the lines that didn't come; a line listed twice ticks on its own (shop pick list too)** · 'in-flight 2026-12-02' · 'SW v715' · 'src/poLines.js' · 'PoLines.lineSlots' · 'PoLines.toggleSlot' · 'PoLines.isPartialPO' · 'JobOrdersSummary' · Keegan (feedback, 2026-11-30): *"A partially picked up check box option on PO's so it's easier to track what PO's we're still waiting for stuff in"*; Koy chose checkbox + note, then (2026-12-01) *"you should just be able to select what is still waiting not have to type it again"*; mock-up docs/mockups/po-partial-pickup.html built from real Oak Hill 5 POs. **Where:** Material Tracking supplier cards (not Shop; Shop already has the found checklist), Rough, Finish and commercial Materials. **How:** a 'Partially picked up' tick between Order sent and Picked up stamps 'partial' / 'partialBy' / 'partialAt'; the card's own item lines (htmlToLines) become tap rows saved as 'waitingLines' { <line text>#<copy no>: true }; optional 'waitingNote'. Orange 'Partial · waiting on items' pill and stripe, sorts with the open cards at the top, folded card reads 'Waiting on N: …'. The job's Orders list (Bid Items) shows Partial with the waiting lines. Picked up or Delivered to shop closes it; the picks stay as read-only history. Un-ticking keeps the picks (mis-tap). **Twin-line fix:** the Shop pick list keyed ticks by line text alone, so 'PO 7288's three '-118ft 10-2 cut' lines ticked together; both lists now key by text + copy number. Ticks saved before v715 (plain text key) still read as before; the first tap on one splits it per copy. 'lineKey' removed (no other users). Gate 'scripts/po-lines-test.js' in prebuild. Guides rough.html, finish.html, materials.html, biditems.html. **Why it won't lose data:** new fields on a PO card, saved through the same Material Tracking 'upd' path as Picked up; the Duet tick/edit writers and the Simpro pull all spread '{...c, ...patch}', so they keep the new fields; no rules or function change. **Simpro receipts (v724):** the Simpro pull's receipt auto-pickup (simproPull.js) skips a partial card, first pass, hourly pass and fold-in alike, and keeps the receipt unused, so it lands only if partial is un-ticked without Picked up; a partial pull-made card is never folded away; the Master sheet shows 'Partially Picked Up'. Gate: scripts/simpro-pull-sim.js. **Known gap:** there is no all-jobs list of partial POs yet. **Claude's ticks (2026-12-11, functions only, no SW bump):** Koy: *"Having issues with pos being marked picked up automatically when they are still marked partially picked up"*. Cause: the CED pickups routine ticks Picked up once CED's invoice is in Simpro, a partial pickup gets invoiced too, and the connector's card list doesn't show 'partial' (PO 7661, 1260 Colton Residence, ticked 2026-12-10). Now 'material.tick' (functions/duetWrites/materials.js 'planTick') refuses Picked up / Delivered to shop on a card that is partial and not closed, nothing written, unless 'closePartial: true' (only when Koy asks for that card); every other tick and every un-tick works as before. The write answers' card summary carries 'partial' and 'waiting' (lines still waiting). Gate: scripts/duet-materials-test.js. Deploy: functions:duetApi. Connector (koywilk/homestead-connector) still needs 'partial' / 'waiting' in cc_list_material_cards and cc_get_job, and 'closePartial' on cc_tick_material_card. **Why it won't lose data:** the change only adds a refusal before a write and two read-only summary fields; a refused tick writes nothing and is audited like any refusal.
 - **Dashboard Jobs: sorted by the closest date, with a Sort by picker** · 'in-flight 2026-12-03' · 'SW v714' · 'OfficeDash' · 'jobsSort' · 'SORTS' · Koy 2026-12-02: *"Now in the Jobs tab of the dashboard, can we have it auto-sort by closest date and then maybe have different options to sort by person, etc. ... Closest date should be the main one so we can see what's coming up the fastest and next"*. The Jobs table opens sorted by each job's next date (the soonest start, inspection or return trip on the schedule, today on), soonest first, jobs with no date last; inside crew folds too. A **Sort by** picker under the filter box: Closest date (default), Foreman, Job number, Stage, Margin % (low first), Hours vs bid (most over first), Last work. Margin is the whole-job actual margin and Hours is rough + finish hours used of the bid, both from the Job Costs pull (settings/phaseCosts + goalsSimpro, read once when the tab opens, the same join the Job Costs view uses); with either picked each row shows its figure under the job name. Percentages only, so Foreman view is unchanged. Column headers still sort. Test 'odash-model-test.js'. Guide 'dashboard.html'. **Why it won't lose data:** display only; two reads of docs the dashboard already reads, no write.
 
 - **Meetings: a copy of the whole meeting every week (Past meetings)** · 'in-flight 2026-12-03' · 'SW v713' · 'meetingSnapshots' · 'meeting_snapshots' · 'itemsAt' · 'buildSnapshot' · 'viewSnapshot' · 'MtgPastItems' · Koy 2026-12-02: *"Is there any way to store the past meetings somewhere so we can go back and see them and don't lose them forever?"* then *"No, like copies of the whole meeting"*. A scheduled function (every 30 minutes) saves meeting_snapshots/<kind>_<date> once each meeting is over (the v712 switch times): the sections as named, the list as it stood at the meeting (open items, then what was checked off that week, with who, when and photos), and that week's record (the rows saved for the meeting, notes, Guys lines, hides). The Foreman Meeting also keeps the Job Costs page as it stood (<id>__costs), shown in the foreman view (%, hours). Never overwritten. Read through meetingsApi ('snapshots', 'snapshot') with each meeting's who-sees-what; crew get no Hours and margin, as live. The week picker is now "Week · past meetings": a past week opens its copy, read only. A week from before the copies were kept is made on first open from what's saved, and marked so. On the meeting's own day the saved rows are refreshed once, so the copy shows them as at the meeting. Weeks before the running list (before Nov 30) keep their old page. Server only (firestore.rules catch-all). Test 'scripts/meeting-items-test.js'. Guide 'meetings.html'. **Why it won't lose data:** only adds copies in a new collection; nothing existing is changed or deleted; the meeting-day refresh rewrites only that week's saved rows (prefill), as Save again does.
@@ -80646,7 +80707,7 @@ function _dpStatusLine(j) {
   return { text: bits.join(" · ") || "Getting started", start };
 }
 function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans, deepJobId, shared, refreshShared, onView, viewItem }) {
-  const [me, setMe] = useState(() => _dpReadMe());
+  const [me, setMe] = useState(() => _gcIsOfficePreview() ? { name: "Homestead preview", email: "" } : _dpReadMe());   // v789: the office preview skips the gate
   const [nm, setNm] = useState(""); const [em, setEm] = useState("");
   const [gateErr, setGateErr] = useState(""); const [gateBusy, setGateBusy] = useState(false);
   const [howOpen, setHowOpen] = useState(() => { try { return new URLSearchParams(window.location.search).get("how") === "1"; } catch (e) { return false; } });
@@ -80655,19 +80716,19 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
   // "New since your last visit": the previous visit's time, read once, then this visit is stamped.
   const visitKey = "designportal_seen_" + token;
   const [since] = useState(() => { try { return localStorage.getItem(visitKey) || ""; } catch (e) { return ""; } });
-  useEffect(() => { if (!me) return; try { localStorage.setItem(visitKey, new Date().toISOString()); } catch (e) {} }, [me, visitKey]);
+  useEffect(() => { if (!me || _gcIsOfficePreview()) return; try { localStorage.setItem(visitKey, new Date().toISOString()); } catch (e) {} }, [me, visitKey]);
   // Who opened it: one "hello" per phone per day (and the first one when they sign in).
   useEffect(() => {
     if (!me) return;
     const dayKey = "designportal_hello_" + token;
     const today = new Date().toISOString().slice(0, 10);
     try { if (localStorage.getItem(dayKey) === today) return; } catch (e) {}
-    if (_gcPreviewAsDesigner()) return;
-    httpsCallable(functions, "gcPortalSubmit")({ token, type: "hello", by: me.name, email: me.email, first: false })
+    if (_gcPreviewAsDesigner() || _gcIsOfficePreview()) return;
+    _gcSubmitCall({ token, type: "hello", by: me.name, email: me.email, first: false })
       .then(() => { try { localStorage.setItem(dayKey, today); } catch (e) {} }).catch(() => {});
   }, [me, token]);
   const submit = (jobId, payload) => {
-    const pr = httpsCallable(functions, "gcPortalSubmit")({ token, jobId, by: me ? me.name : "", email: me ? me.email : "", ...payload });
+    const pr = _gcSubmitCall({ token, jobId, by: me ? me.name : "", email: me ? me.email : "", ...payload });
     if (payload && payload.type === "upload" && refreshShared) pr.then(() => setTimeout(refreshShared, 1500)).catch(() => {});   // v771: their file shows in the list
     return pr;
   };
@@ -80700,7 +80761,7 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
       if (!name) { setGateErr("Type your name."); return; }
       if (!_DP_EMAIL_RE.test(email)) { setGateErr("Type your email."); return; }
       setGateBusy(true); setGateErr("");
-      try { if (!_gcPreviewAsDesigner()) await httpsCallable(functions, "gcPortalSubmit")({ token, type: "hello", by: name, email, first: true }); }   // v771: a preview's design view logs no open
+      try { if (!_gcPreviewAsDesigner()) await _gcSubmitCall({ token, type: "hello", by: name, email, first: true }); }   // v771: a preview's design view logs no open
       catch (e) { setGateBusy(false); setGateErr("Couldn't reach Homestead. Check your connection and try again."); return; }
       const m = { name, email };
       try { localStorage.setItem(_DP_ME_KEY, JSON.stringify(m)); localStorage.setItem("designportal_hello_" + token, new Date().toISOString().slice(0, 10)); } catch (e) {}
@@ -80906,7 +80967,7 @@ function GCPortalPage({ token, deepJobId }) {
     let askedHow = false;
     try { askedHow = new URLSearchParams(window.location.search).get("how") === "1"; } catch (e) {}
     if (askedHow) { howAutoRef.current = true; setHowOpen(true); return; }
-    if (deepJobId) return;
+    if (deepJobId || _gcIsOfficePreview()) return;   // v789: the office preview leaves the first-open stamp alone
     howAutoRef.current = true;
     try {
       if (window.localStorage.getItem("gcportal_how_seen_v1")) return;
@@ -81076,11 +81137,12 @@ function GCPortalPage({ token, deepJobId }) {
   // a small non-alarming banner rather than a full-page error.
   const showStaleBanner = linkErr || jobsErr;
   // v757: a design team's link opens the design portal (name + email once per phone).
-  if (link.audience === "designer") return (
+  if (link.audience === "designer") return (<Fragment>
+    {_gcIsOfficePreview() ? <GCOfficePreviewBar label={_gcTxt(link.label || "the design team")}/> : null}
     <DesignPortalHome token={token} link={link} jobs={jobs} P={P} gcLogo={gcLogo} livePlans={livePlans} deepJobId={deepJobId}
       shared={shared} refreshShared={refreshShared} onView={setViewItem} viewItem={viewItem}
       onLogoError={(u) => setGcLogoBroken(prev => { const n = new Set(prev); n.add(u); return n; })}/>
-  );
+  </Fragment>);
 
   // ── helpers ────────────────────────────────────────────────────────────────
   // P0-2 fix: supersByJob now stores stable contact IDs (not names) so a
@@ -81208,6 +81270,7 @@ function GCPortalPage({ token, deepJobId }) {
 
   return wrap(
     <Fragment>
+      {_gcIsOfficePreview() ? <div style={{margin:"0 -16px"}}><GCOfficePreviewBar label={_gcTxt(link.label || "the builder")}/></div> : null}
       {showStaleBanner ? (
         <div style={{background:C.slateBg,border:"1px solid #C9D1DC",borderRadius:8,padding:"8px 12px",margin:"12px 0",fontSize:13.5,color:C.slateInk}}>
           Having trouble reaching Homestead's servers — showing the last data we loaded. Refresh if this doesn't update.
@@ -81251,7 +81314,7 @@ function GCPortalPage({ token, deepJobId }) {
       <GCSendPlansHome P={{...P, accent}} link={{ ...link, token }} jobs={jobsV} isDone={isDone} withNo paused={!!detail}
         onSubmit={(jobId, payload) => {
           let who = ""; try { who = localStorage.getItem("gcportal_who_" + token) || (link.kind === "super" ? String(link.viewName || "") : ""); } catch (e) {}
-          const pr = httpsCallable(functions, "gcPortalSubmit")({ token, jobId, by: who, ...payload });
+          const pr = _gcSubmitCall({ token, jobId, by: who, ...payload });
           if (payload && payload.type === "upload" && refreshShared) pr.then(() => setTimeout(refreshShared, 1500)).catch(() => {});
           return pr;
         }}/>
@@ -81574,6 +81637,22 @@ const _GC_SIDE = {
 };
 const _gcFullDate = (any) => { const t = typeof any === "number" ? any : _gcParseMs(any); if (!t || isNaN(t)) return ""; try { return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); } catch (e) { return ""; } };
 const _gcIsBranchPreview = () => { try { const h = String(window.location.hostname || ""); return /\.vercel\.app$/.test(h) && h !== "homestead-electric.vercel.app"; } catch (e) { return false; } };
+// v789 (Koy 2026-12-11: "i want a preview we can click to see what their link
+// looks like without having to login to it"): /p/<token>?preview=1 opens a
+// portal exactly as that builder or design team sees it, for the office's
+// Preview button. No name + email gate, no "who opened it" log, no first-visit
+// stamps, and every portal write (questions, answers, uploads, team) is
+// refused here before it leaves the phone. Adding ?preview=1 only takes
+// abilities away, so it needs no sign-in.
+const _gcIsOfficePreview = () => { try { return new URLSearchParams(window.location.search).get("preview") === "1"; } catch (e) { return false; } };
+const _GC_PREVIEW_MSG = "This is a preview. Nothing was sent.";
+const _gcSubmitCall = (payload) => _gcIsOfficePreview()
+  ? Promise.reject(Object.assign(new Error(_GC_PREVIEW_MSG), { message: _GC_PREVIEW_MSG }))
+  : httpsCallable(functions, "gcPortalSubmit")(payload);
+function GCOfficePreviewBar({ label }) {
+  return <div role="status" style={{ position:"sticky", top:0, zIndex:50, background:"#0E2240", color:"#fff", padding:"9px 14px", fontSize:13.5, fontWeight:700, textAlign:"center" }}>
+    Preview: this is what {label || "they"} see. Nothing you tap here is sent.</div>;
+}
 const _gcPreviewAsDesigner = () => { try { return _gcIsBranchPreview() && new URLSearchParams(window.location.search).get("as") === "designer"; } catch (e) { return false; } };
 function GCPreviewBanner() {
   return <div style={{ background:C.steelBg, border:"1px solid " + C.steelLine, borderRadius:10, padding:"9px 12px", margin:"12px 0", fontSize:13.5, color:"#0E2240", fontWeight:700 }}>
@@ -81917,7 +81996,7 @@ function GCTeamSection({ P, link, token, byName, preview }) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email.trim())) { setErr("Type a real email for them."); return; }
     setBusy(true);
     try {
-      await httpsCallable(functions, "gcPortalSubmit")({ token, type: "team", op: "add", by: d.by.trim(), person: { name: d.name.trim(), role: d.role.trim(), email: d.email.trim(), phone: d.phone.trim() } });
+      await _gcSubmitCall({ token, type: "team", op: "add", by: d.by.trim(), person: { name: d.name.trim(), role: d.role.trim(), email: d.email.trim(), phone: d.phone.trim() } });
       setMsg(d.name.trim() + " is on your team. They get the portal emails and alerts starting now, and Homestead sees who added them.");
       setAdding(false); setD({ name:"", role:"", email:"", phone:"", by: d.by });
     } catch (e) {
@@ -81933,7 +82012,7 @@ function GCTeamSection({ P, link, token, byName, preview }) {
     if (!window.confirm("Take " + c.name + " off your team? They stop getting portal emails.")) return;
     setErr(""); setMsg("");
     if (String(c.id).indexOf("pv") === 0) { setLocal(l => l.filter(x => x.id !== c.id)); return; }
-    try { await httpsCallable(functions, "gcPortalSubmit")({ token, type: "team", op: "remove", contactId: c.id }); setGone(s => { const n = new Set(s); n.add(String(c.id)); return n; }); setMsg(c.name + " is off your team."); }
+    try { await _gcSubmitCall({ token, type: "team", op: "remove", contactId: c.id }); setGone(s => { const n = new Set(s); n.add(String(c.id)); return n; }); setMsg(c.name + " is off your team."); }
     catch (e) { setErr(String((e && e.message) || "Couldn't take them off.").replace(/^.*?: /, "")); }
   };
   const list = contacts.concat(local).filter(c => !gone.has(String(c.id)));
@@ -82630,6 +82709,7 @@ async function _gcUpStatus(uploadUrl, total) {
   throw new Error("Upload check (" + res.status + ")");
 }
 async function _gcUploadOne(file, { token, portalId, jobId, onProgress, onWait }) {
+  if (typeof _gcIsOfficePreview === "function" && _gcIsOfficePreview()) throw new Error("This is a preview. Nothing was sent.");   // v789: office preview sends nothing
   // Small photos and PDFs keep the portal's proven path (its Storage rules allow those).
   if (file.size <= GC_SMALL_UPLOAD && (/^image\//.test(file.type || "") || /\.pdf$/i.test(file.name || "") || file.type === "application/pdf")) {
     const safe = String(file.name||"file").replace(/[^\w.\-]+/g,"_").slice(0,80);
@@ -82971,7 +83051,7 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
   // catches, but we also guard the token here.
   const gcSubmit = (payload) => {
     if (!token) return Promise.reject(new Error("no token"));
-    const pr = httpsCallable(functions, "gcPortalSubmit")({ token, jobId: j.id, by: who, ...(me && me.email ? { email: me.email } : {}), ...payload });
+    const pr = _gcSubmitCall({ token, jobId: j.id, by: who, ...(me && me.email ? { email: me.email } : {}), ...payload });
     if (payload && payload.type === "upload" && refreshShared) pr.then(() => setTimeout(refreshShared, 1500)).catch(() => {});   // v771: their file shows in the list
     return pr;
   };

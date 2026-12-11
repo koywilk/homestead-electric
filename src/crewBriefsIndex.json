@@ -1,5 +1,27 @@
 [
  {
+  "v": 789,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE (CONTRACTORS TAB)",
+    "t": "Preview a builder's or designer's portal",
+    "d": "Every company on the Contractors tab has a Preview button. It shows the card their link makes in a text, with our logo next to theirs, and their portal exactly as they see it. Nothing you tap in a pre"
+   }
+  ]
+ },
+ {
+  "v": 788,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE (BUILDER AND DESIGN PORTALS)",
+    "t": "Portal links now show a Homestead card",
+    "d": "When you text or email a builder or design team their portal link, it shows our logo on blue with their company name, instead of a bare web address."
+   }
+  ]
+ },
+ {
   "v": 786,
   "heads": [
    {
@@ -534,38 +556,6 @@
     "h": "CHANGED",
     "t": "Builder emails are clearer",
     "d": "The nightly email a builder gets now leads with what's new on their jobs, including our replies to what they sent and anything we asked them for, then what needs them. It uses the same plain words as "
-   }
-  ]
- },
- {
-  "v": 754,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**Trainings on the meetings.** The office can put a training on a meeting. It shows on the meeting with an **Open the training** link."
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "Trainings on the meetings",
-    "d": "The office can put a training on a meeting. It shows on the meeting with an Open the training link."
-   },
-   {
-    "h": "NEW",
-    "t": "Clock in and out training",
-    "d": "A step by step guide to clocking in and out in Command Center. It's still a test with Keegan only, so keep clocking in Simpro."
-   }
-  ]
- },
- {
-  "v": 753,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE ONLY",
-    "t": "FieldInk now knows who is on each job",
-    "d": "Command Center sends FieldInk the jobs each person runs, leads or crews on (from the job's foreman and lead, and the Crew Board). FieldInk uses it to put each person's own jobs first on their FieldInk"
    }
   ]
  }

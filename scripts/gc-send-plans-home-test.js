@@ -83,7 +83,7 @@ t("builder home: Send us plans above the tiles, paused while a job is open, job 
   const i = builder.indexOf("<GCSendPlansHome"), k = builder.indexOf("summary tiles");
   assert.ok(i > 0 && k > i, "card must sit above the tiles");
   const tag = builder.slice(i, builder.indexOf("/>", builder.indexOf("}}", i)) + 2);
-  assert.ok(/paused=\{!!detail\}/.test(tag) && /\bwithNo\b/.test(tag) && /gcPortalSubmit/.test(tag));
+  assert.ok(/paused=\{!!detail\}/.test(tag) && /\bwithNo\b/.test(tag) && /gcPortalSubmit|_gcSubmitCall/.test(tag));
 });
 t("the card sends through GCUploadBox's home variant; the paused card opts out of drops", () => {
   assert.ok(/<GCUploadBox key=\{jobId\} home /.test(card));
