@@ -6997,6 +6997,252 @@ async function gcPortalRebuildMirror(link, jobsSnap) {
   return Object.keys(wanted).length;
 }
 
+// ─── v794: pending Simpro quotes on builder portals ─────────────────────────
+// Koy, 2026-12-11: "I think we need to add in the builders' quotes on their
+// pending jobs so they can see their pending jobs that are coming up and upload
+// files to those ... They haven't signed the job quote yet, so it's still a
+// quote in Simpro. Is there a way to add those so they could still see those
+// and add to those?"
+// Each builder portal gets gc_portal/{portalId}/quotes/q<N>: the builder's
+// pending quotes (gcPortal.quoteIsPending + quoteBelongsToLink), name, quote
+// number and site only, never a price. Own collection, so a job rebuild, the
+// digests and every email leave them alone. Simpro is READ only.
+// Files a builder sends to a quote file an "upload" request like any job's
+// (jobId "q<N>", quoteNo), land in Drive in the quote's plan-intake folder
+// ("Quote #N - name", which becomes the job's folder when the quote is signed)
+// or in _GC uploads, and when Simpro makes the quote a job and that job is in
+// the app, the requests move onto the job (its GC Requests tab) and files still
+// in _GC uploads move into the job's own GC uploads folder.
+// Server-only docs: gc_quote_index/{portalId} (every matching quote, hidden
+// ones too, for the Contractors tab) and gc_quote_track/{quoteNo} (to carry a
+// signed quote's requests over). Both fall under the catch-all deny rule.
+async function gcPortalMirrorEntry(portalId, jobId) {
+  const pref = db.collection("gc_portal").doc(String(portalId));
+  if (gcPortal.isQuoteMirrorId(jobId)) return pref.collection("quotes").doc(String(jobId)).get();
+  return pref.collection("jobs").doc(String(jobId)).get();
+}
+async function gcPortalDropQuotes(portalId) {
+  if (!portalId) return;
+  try {
+    const qs = await db.collection("gc_portal").doc(String(portalId)).collection("quotes").get();
+    await gcPortalCommitChunked(qs.docs.map((d) => ({ ref: d.ref, op: "delete" })));
+    await db.collection("gc_quote_index").doc(String(portalId)).delete().catch(() => {});
+  } catch (e) { functions.logger.warn("[gcQuotes] drop failed", { portalId, message: e.message }); }
+}
+// The quote's plan-intake folder ("Quote #N - name"), only when plan intake is
+// live and made one. "" otherwise (the files go to _GC uploads).
+async function gcQuoteDriveFolder(quoteNo) {
+  const no = gcPortal.quoteNoKey(quoteNo);
+  if (!no) return "";
+  try {
+    const d = await db.collection("planIntakeState").doc("quote_" + no).get();
+    const v = d.exists ? (d.data() || {}) : {};
+    const id = String(v.folderId || "").trim();
+    return v.mode === "live" && /^[\w-]{10,}$/.test(id) ? id : "";
+  } catch (e) { return ""; }
+}
+// Every open Simpro quote (read-only). null when any page fails: a partial
+// list would take quotes off portals that are still pending.
+const GC_QUOTE_COLUMNS = "ID,Name,Status,IsClosed,Customer,Site,JobNo,DateIssued";
+async function gcReadOpenQuotes() {
+  const pages = [];
+  for (let page = 1; page <= 8; page++) {
+    const rows = await _simproGetJson(`/quotes/?IsClosed=false&pageSize=250&page=${page}&columns=${GC_QUOTE_COLUMNS}`);   // eslint-disable-line no-await-in-loop
+    pages.push(rows);
+    if (!Array.isArray(rows) || rows.length < 250) break;
+  }
+  return gcPortal.quotesFromPages(pages);
+}
+// Sync the quotes on builder portals. gcKeys: only those builders (null = all).
+// → { portals, shown, carried }.
+async function gcSyncPortalQuotes(gcKeys) {
+  const only = Array.isArray(gcKeys) && gcKeys.length ? new Set(gcKeys.filter(Boolean)) : null;
+  const quotes = await gcReadOpenQuotes();
+  if (!quotes) throw new Error("Simpro open quotes unreadable: quote sync skipped");
+  const pending = quotes.filter(gcPortal.quoteIsPending);
+  const ls = await db.collection("gc_links").where("revoked", "==", false).get();
+  const keys = new Set();
+  ls.docs.forEach((d) => {
+    const l = d.data() || {};
+    if (l.kind === "super" || !l.gcKey || l.audience === "designer" || gcPortal.isDesignKey(l.gcKey)) return;
+    if (!only || only.has(l.gcKey)) keys.add(l.gcKey);
+  });
+  const nowIso = new Date().toISOString();
+  const seen = {};   // quoteNo -> { name, portalIds: [] }
+  let portals = 0, shown = 0;
+  for (const k of keys) {
+    const m = await gcPortalGcMembership(k);   // eslint-disable-line no-await-in-loop
+    if (!m || !m.portalId || m.audience === "designer") continue;
+    const want = {}, index = [];
+    pending.forEach((q) => {
+      if (!gcPortal.quoteMatchesLinkIgnoringHide(q, m)) return;
+      const v = gcPortal.projectQuoteForPortal(q);
+      if (!v) return;
+      const hidden = !gcPortal.quoteBelongsToLink(q, m);
+      index.push({ id: v.id, quoteNo: v.quoteNo, name: v.name, address: v.address, hidden });
+      if (hidden) return;
+      want[v.id] = v;
+      const e = seen[v.quoteNo] || (seen[v.quoteNo] = { name: v.name, portalIds: [] });
+      e.portalIds.push(m.portalId);
+    });
+    const pref = db.collection("gc_portal").doc(m.portalId);
+    const existing = await pref.collection("quotes").get();   // eslint-disable-line no-await-in-loop
+    const have = {};
+    existing.docs.forEach((d) => { have[d.id] = d.data(); });
+    const ops = [];
+    Object.keys(have).forEach((id) => { if (!want[id]) ops.push({ ref: pref.collection("quotes").doc(id), op: "delete" }); });
+    Object.keys(want).forEach((id) => {
+      if (!have[id] || JSON.stringify(have[id]) !== JSON.stringify(want[id])) ops.push({ ref: pref.collection("quotes").doc(id), op: "set", data: want[id] });
+    });
+    if (ops.length) await gcPortalCommitChunked(ops);   // eslint-disable-line no-await-in-loop
+    await db.collection("gc_quote_index").doc(m.portalId).set({ gcKey: k, at: nowIso,   // eslint-disable-line no-await-in-loop
+      quotes: index.sort((a, b) => a.name.localeCompare(b.name)).slice(0, 150) });
+    portals++; shown += Object.keys(want).length;
+  }
+  // Remember every quote a builder saw, to carry its requests to the job later.
+  const nos = Object.keys(seen);
+  for (let i = 0; i < nos.length; i += 400) {
+    const b = db.batch();
+    nos.slice(i, i + 400).forEach((no) => b.set(db.collection("gc_quote_track").doc(no), {
+      quoteNo: no, name: seen[no].name, state: "pending", lastPendingAt: nowIso,
+      portalIds: admin.firestore.FieldValue.arrayUnion(...seen[no].portalIds),
+    }, { merge: true }));
+    await b.commit();   // eslint-disable-line no-await-in-loop
+  }
+  let carried = 0;
+  if (!only) {
+    try { carried = await gcCarrySignedQuotes(new Set(pending.map((q) => gcPortal.quoteNoKey(q.ID)))); }
+    catch (e) { functions.logger.warn("[gcQuotes] carry pass failed (non-fatal)", e.message); }
+  }
+  const out = { portals, shown, carried, pending: pending.length };
+  functions.logger.info("[gcQuotes] sync", out);
+  return out;
+}
+// Never throws: the office's Save, Refresh portal, create and revoke must not
+// fail because Simpro was slow. → the sync's result, or null.
+async function gcSyncPortalQuotesSafe(gcKeys) {
+  try { return await gcSyncPortalQuotes(gcKeys); }
+  catch (e) { functions.logger.warn("[gcQuotes] sync skipped", e.message); return null; }
+}
+// Quotes builders saw that are no longer pending: ask Simpro what became of
+// each (a job made from it, or closed). A signed one whose job is in the app
+// gets its requests carried over. Up to 25 Simpro reads a run.
+async function gcCarrySignedQuotes(pendingNos) {
+  const ts = await db.collection("gc_quote_track").where("state", "in", ["pending", "converted"]).limit(300).get();
+  const todo = ts.docs.filter((d) => !pendingNos.has(d.id));
+  if (!todo.length) return 0;
+  let jobsByNo = null;
+  let carried = 0, reads = 0;
+  const nowIso = new Date().toISOString();
+  for (const d of todo) {
+    const t = d.data() || {};
+    let jobNo = String(t.jobNo || "");
+    if (t.state === "pending") {
+      if (reads >= 25) break;
+      reads++;
+      const q = await _simproGetJson(`/quotes/${encodeURIComponent(d.id)}?columns=ID,JobNo,IsClosed,Status`);   // eslint-disable-line no-await-in-loop
+      if (!q || !q.ID) continue;
+      jobNo = q.JobNo == null ? "" : String(q.JobNo).trim();
+      if (jobNo && jobNo !== "0") await d.ref.update({ state: "converted", jobNo, convertedAt: nowIso });   // eslint-disable-line no-await-in-loop
+      else if (q.IsClosed === true) { await d.ref.update({ state: "closed", closedAt: nowIso }); continue; }   // eslint-disable-line no-await-in-loop
+      else if (!gcPortal.quoteIsPending(q)) { await d.ref.update({ state: "not_pending", at: nowIso }); continue; }   // eslint-disable-line no-await-in-loop
+      else continue;
+    }
+    if (!jobNo) continue;
+    if (!jobsByNo) {
+      jobsByNo = {};
+      const js = await gcLightJobsSnap();   // eslint-disable-line no-await-in-loop
+      js.docs.forEach((x) => {
+        const j = (x.data() || {}).data || {};
+        if (j.archived === true || j.deleted === true || j.archivedAt || j.type === "quote") return;
+        const k = gcPortal.simproNoKey(j.simproNo);
+        if (k && !jobsByNo[k]) jobsByNo[k] = x.id;
+      });
+    }
+    const jobId = jobsByNo[jobNo];
+    if (!jobId) {
+      // Not in the app yet: keep trying for 60 days.
+      const since = Date.parse(t.convertedAt || nowIso);
+      if (isFinite(since) && Date.now() - since > 60 * 86400000) await d.ref.update({ state: "stale", at: nowIso });   // eslint-disable-line no-await-in-loop
+      continue;
+    }
+    const n = await gcCarryQuoteRequests(d.id, jobId);   // eslint-disable-line no-await-in-loop
+    await d.ref.update({ state: "carried", carriedTo: jobId, carriedAt: nowIso, requestsCarried: n });   // eslint-disable-line no-await-in-loop
+    carried++;
+  }
+  return carried;
+}
+// Move a quote's requests onto the job it became: the request and its crew
+// copy (so it shows on the job's GC Requests tab), the builder's "Sent" marker,
+// and files still sitting in _GC uploads into the job's own GC uploads folder.
+// Nothing is deleted. → how many requests moved.
+async function gcCarryQuoteRequests(quoteNo, jobId) {
+  const qid = gcPortal.quoteMirrorId(quoteNo);
+  if (!qid) return 0;
+  const rs = await db.collection("gc_requests").where("jobId", "==", qid).get();
+  if (rs.empty) return 0;
+  const js = await db.collection("jobs").doc(String(jobId)).get();
+  const job = js.exists ? ((js.data() || {}).data || {}) : {};
+  const jobFolder = String(job.driveFolderId || "").trim();
+  const simproNo = gcPortal.simproNoKey(job.simproNo);
+  const jobName = gcPortal.stripHtml(String(job.name || "")).slice(0, 80);
+  let drive = null;
+  const folderFor = {};
+  const targetFolder = async (audience) => {
+    const nm = gcPortal.uploadsFolderFor(audience);
+    if (folderFor[nm]) return folderFor[nm];
+    if (!drive) drive = _driveFullClient().drive;
+    const hit = (await _driveListChildren(drive, jobFolder)).find((f) => f.mimeType === "application/vnd.google-apps.folder" && f.name === nm);
+    folderFor[nm] = hit ? hit.id : (await drive.files.create({ requestBody: { name: nm, mimeType: "application/vnd.google-apps.folder", parents: [jobFolder] }, fields: "id", supportsAllDrives: true })).data.id;
+    return folderFor[nm];
+  };
+  let n = 0;
+  for (const d of rs.docs) {
+    const r = d.data() || {};
+    const patch = { jobId: String(jobId), simproNo, jobName: jobName || String(r.jobName || ""), fromQuote: gcPortal.quoteNoKey(quoteNo), carriedAt: new Date().toISOString() };
+    if (r.type === "upload" && jobFolder && Array.isArray(r.driveSync)) {
+      const next = [];
+      for (const x of r.driveSync) {
+        if (x && x.driveId && /_nojob$/.test(String(x.status || ""))) {
+          try {
+            const to = await targetFolder(r.audience);   // eslint-disable-line no-await-in-loop
+            await drive.files.update({ fileId: x.driveId, addParents: to, removeParents: x.folderId || undefined, fields: "id", supportsAllDrives: true });   // eslint-disable-line no-await-in-loop
+            next.push({ ...x, status: gcPortal.uploadsStatusFor(r.audience, true), folderId: to });
+            continue;
+          } catch (e) { functions.logger.warn("[gcQuotes] file move failed (left in _GC uploads)", { req: d.id, message: e.message }); }
+        }
+        next.push(x);
+      }
+      patch.driveSync = next;
+    }
+    await d.ref.update(patch);   // eslint-disable-line no-await-in-loop
+    try {
+      await db.collection("gc_inbox").doc(d.id).set({ jobId: patch.jobId, simproNo: patch.simproNo, jobName: patch.jobName,
+        ...(patch.driveSync ? { driveSync: patch.driveSync.map((x) => ({ name: String((x && x.name) || "").slice(0, 120), status: x && x.status, why: String((x && x.why) || "").slice(0, 160) })) } : {}) }, { merge: true });   // eslint-disable-line no-await-in-loop
+    } catch (e) { functions.logger.warn("[gcQuotes] inbox copy move failed", e.message); }
+    if (r.token) await db.collection("gc_links").doc(String(r.token)).update({ ["requestStatuses." + d.id + ".jobId"]: String(jobId) }).catch(() => {});   // eslint-disable-line no-await-in-loop
+    n++;
+  }
+  functions.logger.info("[gcQuotes] carried", { quoteNo, jobId, requests: n });
+  return n;
+}
+// Every 30 minutes, 6 AM to 9 PM Denver.
+exports.gcPortalQuotesSync = functions
+  .runWith({ timeoutSeconds: 300, memory: "512MB" })
+  .pubsub.schedule("*/30 6-21 * * *")
+  .timeZone(TZ)
+  .onRun(async () => {
+    try { await gcSyncPortalQuotes(null); }
+    catch (e) { functions.logger.error("[gcQuotes] scheduled sync failed", e.message); }
+    return null;
+  });
+// Office: sync now (every builder, or one). requireAdmin.
+exports.gcPortalQuotesRefresh = functions.runWith({ timeoutSeconds: 300, memory: "512MB" }).https.onCall(async (data) => {
+  await requireAdmin(data);
+  const k = data && typeof data.gcKey === "string" ? gcPortal.gcKeyOf(data.gcKey) : "";
+  return gcSyncPortalQuotes(k ? [k] : null);
+});
+
 // Auto-heal stale mirrors (Koy 2026-09-15: "can you make it so they all auto
 // rebuild?"). Every projection-shape change used to need a manual Rebuild on
 // each link card. The mirror meta now carries `projectionVersion`; any ACTIVE
@@ -7186,6 +7432,7 @@ exports.gcPortalCreateLink = functions.runWith({ timeoutSeconds: 180, memory: "5
     return { token, slug, portalId, jobCount: null, pending: true, customers };
   }
   functions.logger.info("[gcPortal] link created", { gcKey, slug, jobCount, customers: custIds.length });
+  if (!isDesign) await gcSyncPortalQuotesSafe([gcKey]);   // v794: the builder's pending quotes
   return { token, slug, portalId, jobCount, customers };
 });
 
@@ -7526,6 +7773,7 @@ exports.gcPortalSetRevoked = functions.runWith({ timeoutSeconds: 180, memory: "5
       if (!portalId) return;
       const jobs = await db.collection("gc_portal").doc(portalId).collection("jobs").get();
       await gcPortalCommitChunked(jobs.docs.map((d) => ({ ref: d.ref, op: "delete" })));
+      await gcPortalDropQuotes(portalId);   // v794
       await db.collection("gc_portal").doc(portalId).delete().catch(() => {});
     };
     if (remaining.empty) {
@@ -7541,6 +7789,7 @@ exports.gcPortalSetRevoked = functions.runWith({ timeoutSeconds: 180, memory: "5
       await batch.commit();
       await gcPortalRebuildMirror({ gcKey, portalId: newPortalId });
       await dropOldMirror();
+      await gcSyncPortalQuotesSafe([gcKey]);   // v794: the quotes follow onto the new mirror
       functions.logger.info("[gcPortal] link revoked — mirror rotated", { gcKey, links: remaining.size });
     }
   } else {
@@ -7561,6 +7810,7 @@ exports.gcPortalSetRevoked = functions.runWith({ timeoutSeconds: 180, memory: "5
     }
     await ref.update({ portalId: targetPortalId });
     await gcPortalRebuildMirror({ ...snap.data(), portalId: targetPortalId, revoked: false });
+    await gcSyncPortalQuotesSafe([gcKey]);   // v794
   }
   return { ok: true };
 });
@@ -7715,6 +7965,7 @@ async function gcUpdateLinkCore(data) {
   if (membershipChanged && snap.data().revoked !== true) {
     if (jobOpUsed) await gcPortalRebuildMirror({ ...((await ref.get()).data() || {}) });
     else await gcPortalRebuildMirror({ ...snap.data(), ...patch });
+    await gcSyncPortalQuotesSafe([snap.data().gcKey]);   // v794: a quote hidden or shown again
   }
   return { ok: true, welcome };
 }
@@ -7777,7 +8028,8 @@ exports.gcPortalBackfill = functions.runWith({ timeoutSeconds: 180, memory: "512
   const snap = await db.collection("gc_links").doc(token).get();
   if (!snap.exists) throw new functions.https.HttpsError("not-found", "no such link");
   const jobCount = await gcPortalRebuildMirror(snap.data());
-  return { ok: true, jobCount };
+  const quotes = await gcSyncPortalQuotesSafe([snap.data().gcKey]);   // v794
+  return { ok: true, jobCount, quoteCount: quotes ? quotes.shown : null };
 });
 
 // Basic per-token throttle on the public, token-authed submit endpoint (Phase 0
@@ -7834,7 +8086,7 @@ exports.gcPortalUploadStart = functions.https.onCall(async (data) => {
   await gcCheckRateLimit(token);
   const jobId = String(data.jobId || "");
   if (!jobId || jobId.length > 64) throw new functions.https.HttpsError("invalid-argument", "bad jobId");
-  const onPortal = await db.collection("gc_portal").doc(link.portalId).collection("jobs").doc(jobId).get();
+  const onPortal = await gcPortalMirrorEntry(link.portalId, jobId);   // v794: a pending quote counts
   if (!onPortal.exists) throw new functions.https.HttpsError("permission-denied", "job not on this portal");
   const name = gcPortal.safeUploadName(data.name);
   const size = Number(data.size) || 0;
@@ -7874,7 +8126,13 @@ exports.gcPortalShared = functions.runWith({ timeoutSeconds: 60, memory: "512MB"
   const mine = { ...link, token };
   const jobsSnap = await db.collection("gc_portal").doc(String(link.portalId)).collection("jobs").get();
   const mirror = jobsSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })).slice(0, 120);
-  const jobIds = mirror.map((j) => String(j.id));
+  // v794: the builder's pending quotes too, so the files they sent to one list back ("From you").
+  let quoteIds = [];
+  if (gcPortal.sideOf(link) === "builder") {
+    try { quoteIds = (await db.collection("gc_portal").doc(String(link.portalId)).collection("quotes").get()).docs.map((d) => d.id).slice(0, 60); }
+    catch (e) { quoteIds = []; }
+  }
+  const jobIds = mirror.map((j) => String(j.id)).concat(quoteIds);
   const out = {};
   jobIds.forEach((id) => { out[id] = { partners: [], files: [] }; });
   const partnersBy = {};   // jobId -> [link]
@@ -7974,8 +8232,12 @@ async function _gcDriveCopyRun(reqId, t0) {
     const bucket = admin.storage().bucket(GC_UPLOAD_BUCKET);
     let job = {};
     try { const js = await db.collection("jobs").doc(String(req.jobId)).get(); job = js.exists ? ((js.data() || {}).data || {}) : {}; } catch (e) {}
-    const jobFolder = String(job.driveFolderId || "").trim();
-    const label = ((req.simproNo ? "#" + req.simproNo + " " : "") + (req.jobName || job.name || "")).trim();
+    let jobFolder = String(job.driveFolderId || "").trim();
+    // v794: a pending quote's files go to its plan-intake quote folder ("Quote #N - name",
+    // the folder that becomes the job's folder when the quote is signed), else _GC uploads.
+    const quoteNo = gcPortal.isQuoteMirrorId(req.jobId) ? gcPortal.quoteNoKey(req.jobId) : "";
+    if (!jobFolder && quoteNo) jobFolder = await gcQuoteDriveFolder(quoteNo);
+    const label = (quoteNo ? "Quote #" + quoteNo + " " + (req.jobName || "") : ((req.simproNo ? "#" + req.simproNo + " " : "") + (req.jobName || job.name || ""))).trim();
     const FOLDER = "application/vnd.google-apps.folder";
     const childFolder = async (parent, nm) => {
       const hit = (await _driveListChildren(drive, parent)).find((f) => f.mimeType === FOLDER && f.name === nm);
@@ -8198,8 +8460,11 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
     insp = gcPortal.inspectionRequestFrom(data);
     if (!insp.ok) throw new functions.https.HttpsError("invalid-argument", insp.reason);
   }
-  const mirrorJob = await db.collection("gc_portal").doc(link.portalId).collection("jobs").doc(jobId).get();
+  const mirrorJob = await gcPortalMirrorEntry(link.portalId, jobId);   // v794: a pending quote counts
   if (!mirrorJob.exists) throw new functions.https.HttpsError("permission-denied", "job not on this portal");
+  // v794: on a quote that isn't signed yet the builder can send files and a note, nothing else.
+  const onQuote = gcPortal.isQuoteMirrorId(jobId);
+  if (onQuote && ["upload", "thread"].indexOf(type) === -1) throw new functions.https.HttpsError("permission-denied", "not on a quote that isn't signed yet");
   const fileUrl = (typeof data.fileUrl === "string" && /^https:\/\//.test(data.fileUrl)) ? data.fileUrl.slice(0, 500) : "";
   // Contractor-uploaded attachments (v356): the portal uploads to Storage under
   // gc_uploads/{portalId}/ and sends {name,url}. Validate HARD — ≤6, https, our
@@ -8229,6 +8494,7 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
     token, portalId: link.portalId, gcKey: link.gcKey, gcLabel: clip(link.label, 80),
     type, jobId, jobName: clip(mirror.name, 80),
     simproNo: clip(mirror.simproNo, 20),   // v737: crew copy shows the job by number AND name
+    ...(onQuote ? { quoteNo: clip(mirror.quoteNo, 12) } : {}),   // v794: a quote that isn't signed yet
     by: clip(data.by, 60),
     byEmail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email || "")) ? clip(data.email, 120).toLowerCase() : "",   // v757: who sent it (design portal)
     audience: isDesignLink ? "designer" : "",   // v757
@@ -8320,7 +8586,7 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
       inspection: req.inspWhich ? ("reported the " + (req.inspWhich === "final" ? "final" : "rough (4-way)") + " inspection " +
         (req.inspResult === "scheduled" ? "set for " + (req.date || req.dateIso) : req.inspResult === "pass" ? "passed" : "failed")) : "sent an inspection" }[type] || "sent a request";
     const notif = {
-      title: "📥 " + (req.gcLabel || "Contractor") + " — " + (req.simproNo ? "#" + req.simproNo + " " : "") + (req.jobName || "a job"),
+      title: "📥 " + (req.gcLabel || "Contractor") + " — " + (req.quoteNo ? "Quote #" + req.quoteNo + " " : req.simproNo ? "#" + req.simproNo + " " : "") + (req.jobName || "a job"),
       body: (req.by || "The contractor") + " " + verb + (req.text ? ": " + String(req.text).slice(0, 120) : ""),
       jobId: String(jobId), section: "GC Requests",   // v749: a tap opens the job's GC Requests tab
     };
@@ -8563,6 +8829,14 @@ exports.gcPortalListLinks = functions.runWith({ timeoutSeconds: 120 }).https.onC
       metas.forEach((p, i) => { lastDigestByPortal[portalIds[i]] = ((p.exists && p.data()) || {}).lastDigestAt || ""; });
     } catch (e) { portalIds.forEach((pid) => { if (!(pid in lastDigestByPortal)) lastDigestByPortal[pid] = ""; }); }
   }
+  // v794: each portal's pending Simpro quotes (shown and hidden), for the link's edit form.
+  const quotesByPortal = {};
+  if (portalIds.length) {
+    try {
+      const qx = await db.getAll(...portalIds.map((pid) => db.collection("gc_quote_index").doc(pid)));
+      qx.forEach((d, i) => { const v = (d.exists && d.data()) || {}; quotesByPortal[portalIds[i]] = Array.isArray(v.quotes) ? v.quotes : []; });
+    } catch (e) { functions.logger.warn("[gcQuotes] index read failed (non-fatal)", e.message); }
+  }
   let mailHealth = null;
   try { const h = await db.collection("gc_config").doc("mail_health").get(); if (h.exists) mailHealth = h.data(); } catch (e) {}
   // LIVE soak state (review finding: keying the card badge off mail_health — a
@@ -8664,6 +8938,7 @@ exports.gcPortalListLinks = functions.runWith({ timeoutSeconds: 120 }).https.onC
       // or edit an existing link's hidden/force-included jobs.
       jobIdsInclude: Array.isArray(l.jobIdsInclude) ? l.jobIdsInclude : [],
       jobIdsExclude: Array.isArray(l.jobIdsExclude) ? l.jobIdsExclude : [],
+      quotes: l.audience === "designer" || l.kind === "super" ? [] : (quotesByPortal[l.portalId] || []),   // v794
       supersByJob: (l.supersByJob && typeof l.supersByJob === "object") ? l.supersByJob : {},
       revoked: !!l.revoked, createdAt: l.createdAt || "", createdBy: l.createdBy || "",
       // v407 per-super child links
