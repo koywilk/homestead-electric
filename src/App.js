@@ -66675,7 +66675,13 @@ function _gcDuplicateLinks(links) {
   });
   return out.sort((a, b) => b.extras.length - a.extras.length || a.gcKey.localeCompare(b.gcKey));
 }
-const GC_ACCENTS = [C.accent, "#1E3A8A", "#2E477D", "#0B6FA4", "#4A6FA5"];
+// v791 (Koy 2026-12-11: "there's not very many. They're all like bluish color
+// right now"): 14 colors, every one dark enough for white text and the white
+// logos (contrast 5:1 or better). No yellow, brown or copper (Koy).
+const GC_ACCENT_NAMES = { [C.accent]: "Homestead blue", "#1E3A8A": "Navy", "#2E477D": "Steel", "#0B6FA4": "Ocean", "#4A6FA5": "Denim",
+  "#4338CA": "Indigo", "#6D28D9": "Purple", "#7E2E6E": "Plum", "#8B1E3F": "Wine", "#0F766E": "Teal", "#2F6B3A": "Forest", "#4A5D3A": "Olive",
+  "#475569": "Slate", "#1F2937": "Charcoal" };
+const GC_ACCENTS = Object.keys(GC_ACCENT_NAMES);
 // v781: the active builder link a job already shows on, or null: the server's
 // answer (name, Simpro customer or added by hand) when it has one, else the
 // same name / added-by-hand rule worked out here.
@@ -66693,9 +66699,11 @@ const _gcMgrCache = { list: null, cust: null, custAt: 0, healed: false };
 // builder or design team sees it (/p/<token>?preview=1: no name + email gate,
 // no "who opened it" log, nothing sends). Read-only.
 function _gcCardImageFor(link) {
-  const logo = String((link && link.logoUrl) || "").trim();
+  const logo = String(gcLogoCandidatesFor(link)[0] || "").trim();   // v791: CopperHAUS's logo is our bundled copy
   const ok = /^https:\/\//i.test(logo) || /^\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(logo);
-  return ok && link.token ? "/gc/card/" + encodeURIComponent(link.token) : "/og-portal.png?v=1";
+  // v791: always a fresh picture here (the bare address was served from the
+  // site's cache with the old look).
+  return ok && link.token ? "/gc/card/" + encodeURIComponent(link.token) + "?v=w" + Date.now().toString(36) : "/og-portal.png?v=1";
 }
 function GCLinkPreviewSheet({ link, url, onClose }) {
   const [img, setImg] = useState(() => _gcCardImageFor(link));
@@ -67318,10 +67326,10 @@ function GCPortalManager({ jobs, identity, onCount }) {
                   </div>
                 </div>
 
-                <div style={{display:"flex",alignItems:"center",gap:8,margin:"0 0 12px"}}>
+                <div style={{display:"flex",alignItems:"center",gap:8,margin:"0 0 12px",flexWrap:"wrap"}}>
                   <span style={{fontSize:13.5,color:"#1B1F24",fontWeight:600}}>Color:</span>
                   {GC_ACCENTS.map(c=>(
-                    <button key={c} onClick={()=>setEditDraft({...editDraft,accentColor:c})} title={c} style={{width:22,height:22,borderRadius:"50%",background:c,border:editDraft.accentColor===c?"3px solid #1B1F24":"2px solid #CDD9EC",cursor:"pointer"}}/>
+                    <button key={c} onClick={()=>setEditDraft({...editDraft,accentColor:c})} title={GC_ACCENT_NAMES[c]||c} aria-label={GC_ACCENT_NAMES[c]||c} style={{width:22,height:22,borderRadius:"50%",background:c,border:editDraft.accentColor===c?"3px solid #1B1F24":"2px solid #CDD9EC",cursor:"pointer"}}/>
                   ))}
                 </div>
 
@@ -70889,7 +70897,7 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 **Last manifest update:** 2026-12-11 · App SW version: v791
 ---
 
-- **Copy welcome text on the Contractors tab; How it works in both portals opens the newest training** · 'built 2026-12-11' · 'SW v791' · 'gcWelcomeText' · 'GC_TRAINING_PATH' · '_gcOpenTraining' · Koy, 2026-12-11 (voice): *"we should set up a welcome text, like a pre-built one that I could just copy and send to people"*, *"does that have the training in it?"* and *"inside of their link, does it have the most up to date training link?"*. **Welcome text:** every company and super line gets **Copy welcome text**: hi (the super's first name on a super link), who it's from (the signed-in office person's first name), their portal link, what it does, the training link (builders /trainings/builder-portal.html, design teams /trainings/designer-tutorial.html) and add it to the home screen. Copies only; nothing is sent from the app. **How it works:** the builder portal's top button and footer link and the design portal's top button open the newest training in a new tab; the short guides (first visit, ?how=1 from the welcome email) gain **Open the full training with pictures**. Hosting only ('Deploy-functions: none'). **Why it won't lose data:** clipboard and links only; no writes.
+- **Copy welcome text on the Contractors tab; How it works in both portals opens the newest training** · 'built 2026-12-11' · 'SW v791' · 'gcWelcomeText' · 'GC_TRAINING_PATH' · '_gcOpenTraining' · Koy, 2026-12-11 (voice): *"we should set up a welcome text, like a pre-built one that I could just copy and send to people"*, *"does that have the training in it?"* and *"inside of their link, does it have the most up to date training link?"*. **Welcome text:** every company and super line gets **Copy welcome text**: hi (the super's first name on a super link), who it's from (the signed-in office person's first name), their portal link, what it does, the training link (builders /trainings/builder-portal.html, design teams /trainings/designer-tutorial.html) and add it to the home screen. Copies only; nothing is sent from the app. **How it works:** the builder portal's top button and footer link and the design portal's top button open the newest training in a new tab; the short guides (first visit, ?how=1 from the welcome email) gain **Open the full training with pictures**. **Welcome emails** (builder and design): the See how it works button opens the same newest training ('trainingUrlFor', Koy: *"Yes. New training."*). **Logo card fix** (Koy: *"It just made a square, white square behind the green leaf"*, Aspen Lane): 'whiteMask' also takes out a white or colored box pasted inside a see-through picture, so every logo is only its own shape in white; the Preview sheet asks for a fresh picture each time and a bare '/gc/card/<token>' is cached 5 minutes, not a day. **Deploy:** hosting, then functions by hand (the v791 commit says none): 'gcPortalCardImage,gcPortalHtml,gcPortalUpdateLink,gcPortalSendWelcome,gcPortalSubmit,gcPortalSendTestMail,duetApi'. Deploying sends no email. **Why it won't lose data:** clipboard, links and drawing only; no writes.
 
 - **Builder and designer logos on the link card are see-through white, like our longhorn; the design portal header shows their logo only, no name beside it** · 'shipped 2026-12-11' · 'SW v790' · 'whiteMask' · 'functions/portalCard.js' · 'DesignPortalHome header' · Koy, 2026-12-11: *"I just want it to have their logo next to ours"* (the name shows only when a team has no logo, like the builder portal). Koy, 2026-12-11: *"make all of the logos like a see-through white logo, like the Homestead one is, so it's matching"*. A logo with a see-through background keeps its shape in white; a logo on a solid background (a JPEG, a white box) has that background read from its corners and taken out, the rest turned white with soft edges. The card's address changes (?v= now hashes the look too) so phones fetch the new picture. **Deploy:** hosting + 'Deploy-functions: gcPortalCardImage,gcPortalHtml'. **Why it won't lose data:** drawing only; no writes.
 

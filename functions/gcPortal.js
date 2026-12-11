@@ -900,6 +900,15 @@ function portalHtmlFor(html, link) {
 // label carries the super's name after " — ", which is cut. Design team portals
 // get their own line.
 const PORTAL_CARD_IMAGE = "https://homestead-electric.vercel.app/og-portal.png?v=1";
+// v791: the logo the card draws. Our own cleaned-up copies win (Robison's
+// stored logo is its site's favicon, CopperHAUS has none stored), then the
+// link's logo. Keep in step with GC_LOGOS in src/App.js.
+const CARD_BUNDLED_LOGOS = { robison: "/gc-logo-robison.png", "robison build co": "/gc-logo-robison.png",
+  "design:copperhaus": "/gc-logo-copperhaus.png", "design:copperhaus design": "/gc-logo-copperhaus.png", "design:copper haus": "/gc-logo-copperhaus.png" };
+function cardLogoFor(link) {
+  const key = String((link && link.gcKey) || "").trim().toLowerCase();
+  return CARD_BUNDLED_LOGOS[key] || cleanLogoUrl(link && link.logoUrl);
+}
 function portalCardFor(link) {
   const base = String((link && link.kind === "super" && link.gc) ? link.gc : (link && link.label) || "").replace(/\s+—\s+.*$/, "");
   const company = stripHtml(base).trim().slice(0, 50).trim();
@@ -907,10 +916,10 @@ function portalCardFor(link) {
   // v789 (Koy: "like homestead x Robisons logo"): a link with a logo gets the
   // drawn Homestead × logo card (gcPortalCardImage, via the /gc/card/ rewrite).
   // ?v= changes when the logo does, so phones and chat apps fetch it fresh.
-  const logo = cleanLogoUrl(link && link.logoUrl);
+  const logo = cardLogoFor(link);
   const token = String((link && link.token) || "");
   const image = logo && /^[A-Za-z0-9_-]{1,64}$/.test(token)
-    ? "https://homestead-electric.vercel.app/gc/card/" + token + "?v=" + hashOf({ logo, look: "white" }).slice(0, 8)
+    ? "https://homestead-electric.vercel.app/gc/card/" + token + "?v=" + hashOf({ logo, look: "white3" }).slice(0, 8)
     : PORTAL_CARD_IMAGE;
   return {
     title: company ? company + " · Homestead Electric" : "Homestead Electric",
@@ -1278,6 +1287,6 @@ module.exports = {
   punchView,
   portalManifestFor,
   portalShortName,
-  portalHtmlFor, portalCardFor,
+  portalHtmlFor, portalCardFor, cardLogoFor,
   eachPunchItem,
 };

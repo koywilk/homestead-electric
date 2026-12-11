@@ -251,6 +251,13 @@ t("card: image address changes when the logo does", portalCardFor({ token: "gcp_
   { const W = 10, H = 10, a = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const ink = x >= 4 && x <= 5 && y >= 4 && y <= 5; a.push(...(ink ? [200, 90, 40, 255] : [255, 255, 255, 255])); }
     const m = wm(a, W, H);
     t("logo: solid white background goes see-through, the logo turns white", m[3] === 0 && m[(4 * W + 4) * 4 + 3] === 255 && m[(4 * W + 4) * 4] === 255); }
+  { const W = 20, H = 20, a = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const inBox = x >= 2 && x <= 17 && y >= 2 && y <= 17, ink = x >= 8 && x <= 11 && y >= 8 && y <= 11;
+      a.push(...(!inBox ? [0, 0, 0, 0] : ink ? [60, 140, 60, 255] : [255, 255, 255, 255]));
+    }
+    const m = wm(a, W, H);
+    t("logo: a white box inside a see-through picture is taken out too (Aspen Lane)", m[(3 * W + 3) * 4 + 3] === 0 && m[(9 * W + 9) * 4 + 3] === 255 && m[0 * 4 + 3] === 0); }
   t("logo: fetch address only https or a bundled path", pc.logoFetchUrl("/gc-logo-robison.png") === "https://homestead-electric.vercel.app/gc-logo-robison.png" && pc.logoFetchUrl("http://x/y.png") === "" && pc.logoFetchUrl("//x/y.png") === "");
 }
 

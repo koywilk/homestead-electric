@@ -30,39 +30,107 @@ function logoFetchUrl(logoUrl) {
 // raw RGBA pixels, returns new RGBA pixels, all white, with only the alpha
 // carrying the logo.
 //  - A logo with a see-through background keeps its own shape (its alpha).
-//  - A logo on a solid background (a JPEG, a white box): the background colour
-//    is read from the four corners and becomes see-through; everything that
+//  - A logo on a solid background (a JPEG, a white box), even a box pasted
+//    inside a see-through picture (v791: Aspen Lane's green leaf showed on a
+//    white square): the box's edge colour becomes see-through; everything that
 //    differs from it becomes white, with soft edges.
 function whiteMask(rgba, width, height) {
   const n = width * height;
   let clear = 0;
   for (let i = 0; i < n; i++) if (rgba[i * 4 + 3] < 16) clear++;
   const out = new Uint8Array(n * 4);
+  // The box to look for a background in: the whole picture, or, on a
+  // see-through canvas, the part that isn't see-through (a logo pasted on a
+  // white or colored box inside a transparent picture).
+  let x0 = 0, y0 = 0, x1 = width - 1, y1 = height - 1;
   if (n && clear / n >= 0.02) {
-    for (let i = 0; i < n; i++) { out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = 255; out[i * 4 + 3] = rgba[i * 4 + 3]; }
-    return out;
-  }
-  // the background: the average of a small patch in each corner
-  const k = Math.max(1, Math.min(4, Math.floor(Math.min(width, height) / 10)));
-  let r = 0, g = 0, b = 0, c = 0;
-  [[0, 0], [width - k, 0], [0, height - k], [width - k, height - k]].forEach(([x0, y0]) => {
-    for (let y = y0; y < y0 + k; y++) for (let x = x0; x < x0 + k; x++) {
-      const i = (y * width + x) * 4; r += rgba[i]; g += rgba[i + 1]; b += rgba[i + 2]; c++;
+    x0 = width; y0 = height; x1 = -1; y1 = -1;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (rgba[(y * width + x) * 4 + 3] >= 16) {
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
     }
-  });
-  r /= c; g /= c; b /= c;
+  }
+  // Read the box's edge. If most of it is solid and one colour, that colour is
+  // a background to take out; otherwise the logo already sits on see-through.
+  let r = 0, g = 0, b = 0, c = 0, edge = 0;
+  const edgePx = [];
+  if (x1 >= x0 && y1 >= y0) {
+    const stepX = Math.max(1, Math.floor((x1 - x0) / 60)), stepY = Math.max(1, Math.floor((y1 - y0) / 60));
+    for (let x = x0; x <= x1; x += stepX) { edgePx.push((y0 * width + x) * 4, (y1 * width + x) * 4); }
+    for (let y = y0; y <= y1; y += stepY) { edgePx.push((y * width + x0) * 4, (y * width + x1) * 4); }
+  }
+  edgePx.forEach((i) => { edge++; if (rgba[i + 3] >= 200) { r += rgba[i]; g += rgba[i + 1]; b += rgba[i + 2]; c++; } });
+  let solidBg = false;
+  if (c && c / edge >= 0.6) {
+    r /= c; g /= c; b /= c;
+    let near = 0;
+    edgePx.forEach((i) => { if (rgba[i + 3] >= 200) { const d = Math.abs(rgba[i] - r) + Math.abs(rgba[i + 1] - g) + Math.abs(rgba[i + 2] - b); if (d < 60) near++; } });
+    // a box only when its edge is nearly all solid, and something inside it
+    // differs from the edge colour (else the "box" is the logo itself)
+    let differ = 0, area = 0;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = (y * width + x) * 4; area++;
+      if (rgba[i + 3] >= 128 && Math.abs(rgba[i] - r) + Math.abs(rgba[i + 1] - g) + Math.abs(rgba[i + 2] - b) >= 90) differ++;
+    }
+    solidBg = near / c >= 0.8 && c / edge >= 0.9 && differ / area >= 0.01;
+  }
+  // A round or rounded plate on a see-through picture (an app icon, a
+  // favicon): the opaque pixels along the see-through edge are all one colour,
+  // the plate fills most of its box, and a good part inside differs from it.
+  if (!solidBg && n && clear / n >= 0.02 && x1 >= x0) {
+    let br = 0, bg2 = 0, bb = 0, bc = 0, opaqueIn = 0;
+    const bnd = [];
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = (y * width + x) * 4;
+      if (rgba[i + 3] < 200) continue;
+      opaqueIn++;
+      const nb = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].some(([xx, yy]) => xx < 0 || yy < 0 || xx >= width || yy >= height || rgba[(yy * width + xx) * 4 + 3] < 16);
+      if (nb) { bnd.push(i); br += rgba[i]; bg2 += rgba[i + 1]; bb += rgba[i + 2]; bc++; }
+    }
+    const area2 = (x1 - x0 + 1) * (y1 - y0 + 1);
+    if (bc >= 8 && opaqueIn / area2 >= 0.75) {
+      br /= bc; bg2 /= bc; bb /= bc;
+      let near2 = 0; bnd.forEach((i) => { if (Math.abs(rgba[i] - br) + Math.abs(rgba[i + 1] - bg2) + Math.abs(rgba[i + 2] - bb) < 60) near2++; });
+      let differ2 = 0;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const i = (y * width + x) * 4;
+        if (rgba[i + 3] >= 128 && Math.abs(rgba[i] - br) + Math.abs(rgba[i + 1] - bg2) + Math.abs(rgba[i + 2] - bb) >= 90) differ2++;
+      }
+      if (near2 / bc >= 0.85 && differ2 / area2 >= 0.06) { solidBg = true; r = br; g = bg2; b = bb; }
+    }
+  }
   for (let i = 0; i < n; i++) {
-    const dr = rgba[i * 4] - r, dg = rgba[i * 4 + 1] - g, db = rgba[i * 4 + 2] - b;
-    const d = Math.sqrt(dr * dr + dg * dg + db * db) / 441.7;
-    const a = Math.max(0, Math.min(1, (d - 0.08) / 0.22));
+    let a = rgba[i * 4 + 3] / 255;
+    if (solidBg) {
+      const dr = rgba[i * 4] - r, dg = rgba[i * 4 + 1] - g, db = rgba[i * 4 + 2] - b;
+      const d = Math.sqrt(dr * dr + dg * dg + db * db) / 441.7;
+      a *= Math.max(0, Math.min(1, (d - 0.08) / 0.22));
+    }
     out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = 255;
     out[i * 4 + 3] = Math.round(a * 255);
   }
   return out;
 }
 
+// A .ico holds several pictures; modern ones are PNGs inside. Take the biggest
+// PNG; a .ico with only old bitmap pictures → null (the plain card). Pure.
+function pngFromIco(buf) {
+  if (!buf || buf.length < 22 || buf.readUInt16LE(0) !== 0 || buf.readUInt16LE(2) !== 1) return buf;
+  const count = buf.readUInt16LE(4);
+  let best = null, bestSize = -1;
+  for (let k = 0; k < count && 6 + 16 * (k + 1) <= buf.length; k++) {
+    const e = 6 + 16 * k;
+    const w = buf[e] || 256, size = buf.readUInt32LE(e + 8), off = buf.readUInt32LE(e + 12);
+    if (off + size > buf.length || size < 8) continue;
+    const isPng = buf[off] === 0x89 && buf[off + 1] === 0x50 && buf[off + 2] === 0x4e && buf[off + 3] === 0x47;
+    if (isPng && w > bestSize) { best = buf.subarray(off, off + size); bestSize = w; }
+  }
+  return best;
+}
+
 async function drawCard(logoBuf) {
   const sharp = require("sharp");
+  logoBuf = pngFromIco(logoBuf);
+  if (!logoBuf) throw new Error("ico without png");
   const boxW = BOX.x1 - BOX.x0, boxH = BOX.y1 - BOX.y0;
   const src = await sharp(logoBuf, { limitInputPixels: 40e6 })
     .rotate()
@@ -72,9 +140,13 @@ async function drawCard(logoBuf) {
     .toBuffer({ resolveWithObject: true });
   const w = src.info.width, h = src.info.height;
   const white = whiteMask(src.data, w, h);
-  const logo = await sharp(Buffer.from(white), { raw: { width: w, height: h, channels: 4 } })
-    .trim({ threshold: 1 })
-    .resize({ width: boxW - 2 * PAD, height: boxH - 2 * PAD, fit: "inside" })
+  const trimmed = await sharp(Buffer.from(white), { raw: { width: w, height: h, channels: 4 } })
+    .trim({ threshold: 1 }).png().toBuffer({ resolveWithObject: true });
+  // a small icon (a favicon) is blown up at most 3 times, so it stays crisp
+  const grow = Math.max(3, 140 / Math.max(1, trimmed.info.height));
+  const maxW = Math.min(boxW - 2 * PAD, Math.round(trimmed.info.width * grow)), maxH = Math.min(boxH - 2 * PAD, Math.round(trimmed.info.height * grow));
+  const logo = await sharp(trimmed.data)
+    .resize({ width: maxW, height: maxH, fit: "inside", kernel: "lanczos3" })
     .png()
     .toBuffer({ resolveWithObject: true });
   const lw = logo.info.width, lh = logo.info.height;
@@ -103,4 +175,4 @@ async function cardFor(logoUrl) {
   }
 }
 
-module.exports = { logoFetchUrl, whiteMask, drawCard, cardFor, BOX };
+module.exports = { logoFetchUrl, whiteMask, pngFromIco, drawCard, cardFor, BOX };
