@@ -113,7 +113,10 @@ const sourceArg = (v) => {
   return hit === undefined ? refuse(`source must be one of ${SOURCES.filter(Boolean).join(", ")}, any supplier in Simpro (${R.SIMPRO_SUPPLIERS.join(", ")}) (or "" for none).`) : { v: hit };
 };
 // {phase, list, card, patch-free summary} for answers and audits.
-const summary = (c) => ({ cardId: String(c.id), source: c.source || "", po: c.po || "", date: c.date || "", pickupDate: c.pickupDate || "", needsOrder: !!c.needsOrder, ordered: !!c.ordered, shipped: !!c.shipped, tracking: c.tracking || "", pickedUp: !!c.pickedUp, deliveredToShop: !!c.deliveredToShop, lines: R.itemsToLines(c.items).length });
+// v788: partial + how many lines are still waiting, so Claude can see a Partially picked up PO.
+const waitingCount = (c) => (isObj(c && c.waitingLines) ? Object.values(c.waitingLines).filter(Boolean).length : 0);
+const isPartial = (c) => !!(c && c.partial && !c.pickedUp && !c.deliveredToShop);
+const summary = (c) => ({ cardId: String(c.id), source: c.source || "", po: c.po || "", date: c.date || "", pickupDate: c.pickupDate || "", needsOrder: !!c.needsOrder, ordered: !!c.ordered, shipped: !!c.shipped, tracking: c.tracking || "", partial: !!c.partial, waiting: waitingCount(c), pickedUp: !!c.pickedUp, deliveredToShop: !!c.deliveredToShop, lines: R.itemsToLines(c.items).length });
 
 // ── material.addCard ─────────────────────────────────────────────────────────
 // args: { jobId, phase, source?, items:[lines], appendToOpen?:bool }
@@ -181,7 +184,7 @@ function planEditCard(args, ctx) {
 }
 
 // ── material.tick ────────────────────────────────────────────────────────────
-// args: { jobId, cardId, field: ordered|shipped|pickedUp|deliveredToShop, on: bool }
+// args: { jobId, cardId, field: ordered|shipped|pickedUp|deliveredToShop, on: bool, closePartial?: bool }
 function planTick(args, ctx) {
   const job = ctx.job && ctx.job.data;
   const g = jobGate(ctx.job); if (g) return g;
@@ -191,6 +194,10 @@ function planTick(args, ctx) {
   if (typeof args.on !== "boolean") return refuse("on must be true or false.");
   const loc = findCard(job, cardId); if (!loc) return noCard(job, cardId);
   const c = loc.card;
+  // v788: a Partially picked up PO stays open until the crew says the rest came. A CED invoice in
+  // Simpro only proves part of it came, so Claude never closes one unless Koy asks for that card.
+  if (args.on && (field === "pickedUp" || field === "deliveredToShop") && isPartial(c) && args.closePartial !== true)
+    return refuse(`PO ${c.po || cardId} is ticked Partially picked up${waitingCount(c) ? ` (${waitingCount(c)} line${waitingCount(c) === 1 ? "" : "s"} still waiting)` : ""}, so it stays open until the rest comes. Nothing was written. Only close it when Koy says the rest was picked up (closePartial: true).`);
   if (!!c[field] === args.on) return { noop: true, result: { cardId, phase: loc.phase, field: loc.list, [field]: !!c[field], by: c[field + "By"] || "", at: c[field + "At"] || "" } };
   // The checkbox literal, name + toLocaleDateString("en-US") in Mountain time; untick clears to "".
   const patch = args.on ? { [field]: true, [field + "By"]: ME, [field + "At"]: todayMdy(ctx) } : { [field]: false, [field + "By"]: "", [field + "At"]: "" };
@@ -317,5 +324,5 @@ function planSendPatch(cardId, res, send, ctx) {
     result: { cardId, phase: loc.phase, field: loc.list, cardPatched: true, changed: Object.keys(patch), card: summary(next) } };
 }
 
-module.exports = { LISTS, PHASES, SOURCES, TICK_FIELDS, PREVIEW_TTL_MS, isOpen, newCard, appendHtml, linesToHtml, findCard, cleanSendArgs, gateFor, previewHash, previewMatches,
+module.exports = { LISTS, PHASES, SOURCES, TICK_FIELDS, PREVIEW_TTL_MS, isOpen, isPartial, newCard, appendHtml, linesToHtml, findCard, cleanSendArgs, gateFor, previewHash, previewMatches,
   planAddCard, planEditCard, planTick, planPreview, planSendPatch, summary };

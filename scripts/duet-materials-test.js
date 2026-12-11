@@ -267,6 +267,26 @@ await ok("material.tick: the checkbox literals (on → By Koy + At Mountain M/D/
   assert.ok(/on must be/.test(MA.planTick({ cardId: HD_OPEN.id, field: "ordered" }, J()).refused));
   assert.ok(/receipt photo/.test(MA.planTick({ cardId: HD_OPEN.id, field: "pickedUp", on: true }, J()).result.receiptsNote), "a store-run pick-up says receipts are the app's path");
 });
+await ok("material.tick v788: a Partially picked up PO is never closed by a tick (pickedUp / deliveredToShop refused, nothing written) unless closePartial:true; other ticks and un-ticks still work; summary shows partial + waiting", () => {
+  const PART = { ...CED_ORDERED, id: "1761000000109", po: "7661", partial: true, partialBy: "Koy Wilkinson", partialAt: "12/9/2026", waitingLines: { "panel#1": true, "cans#1": false } };
+  const JP = () => ctx({ job: { id: FORTH, data: { ...BASE(), roughMaterials: [...BASE().roughMaterials, PART] } } });
+  for (const f of ["pickedUp", "deliveredToShop"]) {
+    const r = MA.planTick({ cardId: PART.id, field: f, on: true }, JP());
+    assert.ok(r.refused && /Partially picked up/.test(r.refused) && /7661/.test(r.refused) && /1 line still waiting/.test(r.refused), f + " refused on a partial card");
+    assert.ok(!r.fields, "nothing written");
+    const forced = fields(MA.planTick({ cardId: PART.id, field: f, on: true, closePartial: true }, JP())).roughMaterials[5];
+    assert.deepStrictEqual(forced, { ...PART, [f]: true, [f + "By"]: "Koy", [f + "At"]: MDY }, f + " closes it only with closePartial:true; partial history kept");
+  }
+  assert.ok(/Partially/.test(MA.planTick({ cardId: PART.id, field: "pickedUp", on: true, closePartial: "yes" }, JP()).refused), "closePartial must be exactly true");
+  const sh = MA.planTick({ cardId: PART.id, field: "shipped", on: true }, JP());
+  assert.ok(!sh.refused && sh.result.card.partial === true && sh.result.card.waiting === 1, "other ticks still work and the answer shows partial");
+  const closed = { ...PART, pickedUp: true, pickedUpBy: "Keegan", pickedUpAt: "12/10/2026" };
+  const JC = () => ctx({ job: { id: FORTH, data: { ...BASE(), roughMaterials: [...BASE().roughMaterials, closed] } } });
+  assert.ok(!MA.planTick({ cardId: closed.id, field: "pickedUp", on: false }, JC()).refused, "un-ticking Picked up on a closed partial card is allowed");
+  assert.ok(MA.planTick({ cardId: closed.id, field: "pickedUp", on: true }, JC()).noop, "already picked up → noop, not a refusal");
+  assert.strictEqual(MA.isPartial(PART), true); assert.strictEqual(MA.isPartial(closed), false);
+  assert.strictEqual(MA.summary(CED_ORDERED).partial, false); assert.strictEqual(MA.summary(CED_ORDERED).waiting, 0);
+});
 await ok("api.handle: the three card actions write ONE list as data.<list> with the envelope, audit the one card, leave the rest of the job byte-identical, touch only jobs + duet_writes", async () => {
   const io = fakeIo();
   const a = await call(io, "material.addCard", { phase: "rough", source: "CED", items: ["20x cans"] });
