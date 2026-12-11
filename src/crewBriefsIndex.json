@@ -1,5 +1,21 @@
 [
  {
+  "v": 793,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE (CONTRACTORS TAB)",
+    "t": "Welcome text now shows the link card",
+    "d": "Copy welcome text puts the portal link on the last line, by itself, so it shows as a link card when you paste it into a text. The training is reached from How it works at the top of their portal."
+   },
+   {
+    "h": "OFFICE (CONTRACTORS TAB)",
+    "t": "Copied portal links always use the right address",
+    "d": "Copy link and Copy welcome text hand out the homestead-electric.vercel.app address, wherever you have the app open, so the card shows every time."
+   }
+  ]
+ },
+ {
   "v": 792,
   "heads": [],
   "items": [
@@ -527,41 +543,6 @@
     "h": "CHANGED",
     "t": "Clock in buttons stand out (clock-in testers)",
     "d": "Clock on and Back to work are green, Pause for lunch is orange, and Clock off is red. Thanks Keegan for the idea."
-   }
-  ]
- },
- {
-  "v": 757,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**Design team portals.** Designers like CopperHAUS get their own portal link: our questions for them, the plans we ask them for, and simple status on the jobs we link. The first time they open it on a"
-   },
-   {
-    "h": "CHANGED",
-    "first": "**Scramble items saved for this week only come off after the meeting.** They stay on that meeting's saved copy."
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "Design team portals",
-    "d": "Designers like CopperHAUS get their own portal link: our questions for them, the plans we ask them for, and simple status on the jobs we link. The first time they open it on a phone, they type their n"
-   },
-   {
-    "h": "NEW",
-    "t": "Ask the designer",
-    "d": "On a job's GC Requests tab, the ask box now has For: Builder or Designer. A designer ask shows on the design team's portal with an upload box."
-   },
-   {
-    "h": "NEW",
-    "t": "Answers and plans from designers land on the job",
-    "d": "Anything a designer sends shows on the job's GC Requests tab and on My Day, like a builder's."
-   },
-   {
-    "h": "CHANGED",
-    "t": "Scramble items saved for this week only come off after the meeting",
-    "d": "They stay on that meeting's saved copy."
    }
   ]
  }
