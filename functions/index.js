@@ -9571,7 +9571,7 @@ exports.marginWatchMailPreview = functions.https.onCall(async (data) => {
 // and Justin Cloward (emails read from Simpro's employee list at send time, never saved).
 // Last run + last send time: gc_config/daily_jobs_mail_log.
 // Deploy ONLY these:
-//   FUNCTIONS_DISCOVERY_TIMEOUT=120 firebase deploy --only functions:dailyJobsMailMorning,functions:dailyJobsMailPreview --project homestead-electric
+//   FUNCTIONS_DISCOVERY_TIMEOUT=120 firebase deploy --only functions:dailyJobsMailMorning,functions:dailyJobsMailFirst,functions:dailyJobsMailPreview --project homestead-electric
 const _djMail = require("./dailyJobsMail.js");
 async function runDailyJobsMail({ send, now = new Date() }) {
   const [cfgSnap, logSnap] = await db.getAll(db.doc("gc_config/daily_jobs_mail"), db.doc("gc_config/daily_jobs_mail_log"));
@@ -9587,7 +9587,7 @@ async function runDailyJobsMail({ send, now = new Date() }) {
   const contacts = await mwContacts();
   if (!contacts) return { ok: false, error: "Couldn't read Simpro's employee list for email addresses. Nothing was sent.", mode: cfg.mode };
   const rcpt = _djMail.recipientsFor(cfg, contacts);
-  const email = _djMail.renderDigest(plan, { now, rcpt });
+  const email = _djMail.renderDigest(plan, { now, rcpt, logoUrl: /^https:\/\//.test(mail.origin || "") ? mail.origin + "/hs-logo-white.png" : "" });
   const counts = { news: plan.news.length, quiet: plan.quiet.length, empty: plan.empty.length, live: plan.liveCount, olderPerJob: email.olderN, htmlBytes: email.html.length };
   const base = { ok: true, mode: cfg.mode, subject: email.subject, to: rcpt.people.map((p) => p.name), missing: rcpt.missing, counts, since: new Date(plan.since).toISOString() };
   if (!_djMail.looksSafe(email)) return { ...base, ok: false, sent: false, error: "money check refused it" };
@@ -9606,6 +9606,27 @@ exports.dailyJobsMailMorning = functions
   .runWith({ timeoutSeconds: 120, memory: "512MB" })
   .pubsub.schedule("0 6 * * 1-5").timeZone(TZ)
   .onRun(() => stampAutoRun("dailyJobsMail", () => runDailyJobsMail({ send: true })));
+// Koy, 2026-12-11: "send a first one now and then everyday after". Runs every 5 minutes but sends only until the
+// first email has gone out (no lastSentTest / lastSentLive in the log), at most 3 tries; after that it only reads
+// the log doc and stops. Same mode and recipients as the morning run (test = Koy only).
+exports.dailyJobsMailFirst = functions
+  .runWith({ timeoutSeconds: 120, memory: "512MB" })
+  .pubsub.schedule("every 5 minutes").timeZone(TZ)
+  .onRun(async () => {
+    const ref = db.doc("gc_config/daily_jobs_mail_log");
+    let go = false;
+    await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      const log = s.exists ? (s.data() || {}) : {};
+      if (log.lastSentTest || log.lastSentLive || (log.firstTries || 0) >= 3) return;
+      const claimed = Date.parse(log.firstClaimAt || "");
+      if (isFinite(claimed) && Date.now() - claimed < 4 * 60e3) return;
+      tx.set(ref, { firstClaimAt: new Date().toISOString(), firstTries: (log.firstTries || 0) + 1 }, { merge: true });
+      go = true;
+    });
+    if (!go) return null;
+    return stampAutoRun("dailyJobsMail", () => runDailyJobsMail({ send: true }));
+  });
 // Admins: what the next morning's email would look like, rendered, without sending anything.
 exports.dailyJobsMailPreview = functions.https.onCall(async (data) => {
   await requireAdmin(data);

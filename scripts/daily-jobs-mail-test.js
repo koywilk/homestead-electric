@@ -66,3 +66,8 @@ for (let i = 0; i < 45; i++) many.push(["j" + i, job({ simproNo: String(1000 + i
 e = M.renderDigest(plan(many), { now: NOW, rcpt: r });
 assert.ok(e.olderN < 3, "older updates shrink when the email runs long");
 console.log("daily-jobs-mail-test: ok");
+// logo: https only
+const p1 = M.planDigest({ jobs: [], since: SINCE, now: NOW });
+assert.ok(M.renderDigest(p1, { now: NOW, rcpt: r, logoUrl: "https://app.homesteadelectric.net/hs-logo-white.png" }).html.includes('src="https://app.homesteadelectric.net/hs-logo-white.png"'));
+assert.ok(!M.renderDigest(p1, { now: NOW, rcpt: r, logoUrl: "javascript:x" }).html.includes("<img"), "no logo unless https");
+console.log("daily-jobs-mail-test: logo ok");

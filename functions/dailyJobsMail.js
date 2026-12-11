@@ -204,7 +204,7 @@ function textOf(plan, { olderN, nowMs, rcpt, subject }) {
 }
 
 // → { subject, html, text, olderN }
-function renderDigest(plan, { now, rcpt }) {
+function renderDigest(plan, { now, rcpt, logoUrl }) {
   const nowMs = (now instanceof Date ? now : new Date(now || Date.now())).getTime();
   const n = plan.news.length;
   const subject = `Daily job updates: ${longDay(nowMs)}` + (n ? ` (${n} job${n === 1 ? "" : "s"} with news)` : " (no new updates)");
@@ -213,6 +213,8 @@ function renderDigest(plan, { now, rcpt }) {
   const summary = n
     ? `${n} job${n === 1 ? " has" : "s have"} a new daily update or status note since ${dayLabel(plan.since)}. ${plan.liveCount} live jobs in all.`
     : `No new daily updates or status notes since ${dayLabel(plan.since)}. ${plan.liveCount} live jobs in all.`;
+  // Koy, 2026-12-11: "throw the homestead logo in". The white logo on the navy header (https only).
+  const logo = /^https:\/\/[^\s"'<>]+$/.test(String(logoUrl || "")) ? String(logoUrl) : "";
   const build = (olderN) => {
     const body = [];
     if (n) { body.push(sectionHtml(`New since ${dayLabel(plan.since)}`, "Every new line in full, with the latest older updates under it.")); plan.news.forEach(r => body.push(jobHtml(r, { olderN, nowMs, isNews: true }))); }
@@ -223,7 +225,8 @@ function renderDigest(plan, { now, rcpt }) {
       '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#E9EEF5" style="background:#E9EEF5"><tr><td align="center" style="padding:18px 10px">' +
       '<table role="presentation" width="640" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:640px;background:#ffffff;border-radius:18px;overflow:hidden">' +
       `<tr><td bgcolor="${NAVY}" style="background:${NAVY};padding:18px 24px">` +
-      `<div style="${FONT};font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#A9C1F5">Homestead Electric · Daily job updates</div>` +
+      (logo ? `<img src="${esc(logo)}" alt="Homestead Electric" height="46" style="display:block;height:46px;width:auto;border:0;margin:0 0 10px">` : "") +
+      `<div style="${FONT};font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#A9C1F5">${logo ? "" : "Homestead Electric · "}Daily job updates</div>` +
       `<div style="${FONT};font-size:22px;font-weight:800;color:#ffffff;margin-top:4px">${esc(longDay(nowMs))}</div>` +
       `<div style="${FONT};font-size:14px;line-height:1.45;color:#C9D6F2;margin-top:4px">${esc(summary)}</div>` +
       "</td></tr>" + body.join("") +
