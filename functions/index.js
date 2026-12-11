@@ -8718,7 +8718,10 @@ async function gcLoadMailConfig() {
     // digest sends one per active portal regardless of contact config / change-
     // gate. No contractor receives anything while this is set. Clear the field
     // to end the soak and return to normal behavior. Empty = off.
-    soakTo: T(cfg.soakTo),
+    // Koy, 2026-12-11: "I want everything to go to my work email. I don't really look at the other one."
+    // soakTo in the doc stays the on/off switch; whatever address it holds, the test copies land in his work
+    // inbox (the same address as GC_KOY_WORK_INBOX below).
+    soakTo: T(cfg.soakTo) ? "koy@homesteadelectric.net" : "",
   };
   _gcMailCfgAt = Date.now();
   return _gcMailCfg;

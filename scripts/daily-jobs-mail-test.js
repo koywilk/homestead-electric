@@ -47,7 +47,7 @@ assert.strictEqual(M.cleanText("<p>Line one</p><p>Line two</p>"), "Line one\nLin
 const contacts = [{ name: "Koy Wilkinson", email: "koy@x.com" }, { name: "Josh Cloward", email: "josh@x.com" }, { name: "Brady Nelson", email: "brady@x.com" },
   { name: "Justin Cloward", email: "" }, { name: "Daegan Smith", email: "d@x.com" }];
 let r = M.recipientsFor(M.configOf(null, {}), contacts);
-assert.deepStrictEqual(r.to, ["koy@x.com", "josh@x.com", "brady@x.com"]);
+assert.deepStrictEqual(r.to, ["koy@homesteadelectric.net", "josh@x.com", "brady@x.com"]);
 assert.match(r.missing.join(";"), /Justin Cloward: no email/);
 assert.ok(!r.to.includes("d@x.com"), "foreman never added");
 
@@ -71,3 +71,8 @@ const p1 = M.planDigest({ jobs: [], since: SINCE, now: NOW });
 assert.ok(M.renderDigest(p1, { now: NOW, rcpt: r, logoUrl: "https://app.homesteadelectric.net/hs-logo-white.png" }).html.includes('src="https://app.homesteadelectric.net/hs-logo-white.png"'));
 assert.ok(!M.renderDigest(p1, { now: NOW, rcpt: r, logoUrl: "javascript:x" }).html.includes("<img"), "no logo unless https");
 console.log("daily-jobs-mail-test: logo ok");
+// Koy's copy always goes to his work inbox
+const r2 = M.recipientsFor(M.configOf(null, {}), [{ name: "Koy Wilkinson", email: "koy.personal@example.com" }, { name: "Josh Cloward", email: "josh@x.com" }]);
+assert.strictEqual(r2.to[0], "koy@homesteadelectric.net", "Koy: work inbox, not the Simpro address");
+assert.strictEqual(M.configOf(null, {}).testTo, "koy@homesteadelectric.net");
+console.log("daily-jobs-mail-test: work inbox ok");

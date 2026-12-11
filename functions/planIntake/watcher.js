@@ -1567,7 +1567,7 @@ module.exports = function makePlanIntake(deps) {
     const mail = DIGEST.digestEmail({ day, findings: rows });
     const cfgRef = db.collection(STATE).doc("config");
     if (!mail.total) { await cfgRef.set({ lastDigest: { at: nowIso(), day, sent: false, reason: "nothing today" } }, { merge: true }); return null; }
-    const to = String(cfg.digestTo || "koywilkinson@gmail.com");
+    const to = String(cfg.digestTo || "koy@homesteadelectric.net");   // Koy 2026-12-11: everything to his work email
     const sent = await sendGcMail({ to, subject: mail.subject, html: mail.html });
     await cfgRef.set({ lastDigest: { at: nowIso(), day, sent: !!sent, to, total: mail.total, needs: mail.needs } }, { merge: true });
     if (!sent && sendToName) await sendToName("Koy", { title: "Plan intake summary didn't send", body: `${mail.subject} — open Today → Plans`, view: "today" }).catch(() => {});

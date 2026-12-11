@@ -393,7 +393,7 @@ const outsideAllowed = (w) => w.writes.filter(x => !/^(planIntakeState|agentQueu
   for (const d of w.docs("agentFindings")) w.store.set(`agentFindings/${d.id}`, { ...w.get(`agentFindings/${d.id}`), day: today });
   await w.pi.planIntakeDigest();
   eq(w.mails.length, 1, "5 pm email sent");
-  eq(w.mails[0].to, "koywilkinson@gmail.com", "to Koy's Gmail until the domain is verified");
+  eq(w.mails[0].to, "koy@homesteadelectric.net", "to Koy's work inbox (Koy 2026-12-11)");
   assert(/filed/.test(w.mails[0].subject) && /Plan intake/.test(w.mails[0].html), "subject + body built");
 
   w.store.set("planIntakeState/walk_evToday", { type: "walk", walkDate: today, title: "Brandt Walk", status: "matched", quoteNo: "2299" });

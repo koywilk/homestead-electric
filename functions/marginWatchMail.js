@@ -106,6 +106,11 @@ function crewCopy(md) {
   return { content: out.join("\n").replace(/\n{3,}/g, "\n\n").trim(), cut };
 }
 
+// Koy, 2026-12-11: "I want everything to go to my work email. I don't really look at the other one."
+// His copy always goes to his work inbox, whatever address Simpro has for him.
+const WORK_INBOX = { "koy wilkinson": "koy@homesteadelectric.net" };
+const emailOf = (p) => WORK_INBOX[lc(p && p.name)] || T(p && p.email);
+
 // contacts: teamContacts.buildContacts rows ({ name, email, title }).
 // One person by name: an exact full name, else the one contact whose first name it is
 // (a shared first name is never guessed).
@@ -134,14 +139,14 @@ function recipientsFor(job, cfg, contacts) {
   (cfg.always || []).forEach(n => {
     const p = personOf(n, contacts);
     if (!p) missing.push(`${n}: not one person in Simpro's employee list`);
-    else if (!add(owners, p.email, T(p.name), "")) missing.push(`${T(p.name)}: no email in Simpro`);
+    else if (!add(owners, emailOf(p), T(p.name), "")) missing.push(`${T(p.name)}: no email in Simpro`);
   });
   (cfg.alwaysTo || []).forEach(e => add(owners, e, e, ""));
   [["foreman", job && job.foreman], ["lead", job && job.lead]].forEach(([role, name]) => {
     if (!T(name)) { missing.push(`no ${role} on the job card`); return; }
     const p = personOf(name, contacts);
     if (!p) { missing.push(`${role} ${T(name)}: not on the team list`); return; }
-    if (!add(crew, p.email, T(p.name), role)) missing.push(`${role} ${T(p.name)}: no email in Simpro`);
+    if (!add(crew, emailOf(p), T(p.name), role)) missing.push(`${role} ${T(p.name)}: no email in Simpro`);
   });
   return { owners, crew, missing, to: owners.to.concat(crew.to), people: owners.people.concat(crew.people) };
 }
