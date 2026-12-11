@@ -2,7 +2,7 @@
 // Guards the outbound wall (functions/gcPortal.js). Exit 0 = all pass.
 "use strict";
 const {
-  PROJECTION_VERSION, gcKeyOf, stripHtml, hashOf, makeToken, makeSlug, makeContactId, cleanLogoUrl, cleanSupersPatch, plansView, punchView, jobIdsViewFor, portalManifestFor, portalShortName, portalHtmlFor, projectJobForPortal, jobBelongsToLink,
+  PROJECTION_VERSION, gcKeyOf, stripHtml, hashOf, makeToken, makeSlug, makeContactId, cleanLogoUrl, cleanSupersPatch, plansView, punchView, jobIdsViewFor, portalManifestFor, portalShortName, portalHtmlFor, portalCardFor, projectJobForPortal, jobBelongsToLink,
   publishHashOf, simproNoKey, customerIdFor, customerFromSimproJob, customerMapTodo, cleanCustomerIds, gcInboxDocFrom, trimRequestStatuses, canRespondToGcRequest, gcRequestCrewNames, changeOrderCounts, completedAtOf, ymdOf, isoOf,
 } = require("../functions/gcPortal.js");
 const GP = require("../functions/gcPortal.js");
@@ -231,6 +231,13 @@ t("html: apple title = icon name, theme = accent, title = label", H.includes('co
 t("html: body/scripts untouched", H.includes('<div id="root"></div><script src="/static/js/main.abc.js"></script>'));
 t("html: revoked / missing link → shell untouched", portalHtmlFor(SHELL, { ...MLINK, revoked: true }) === SHELL && portalHtmlFor(SHELL, null) === SHELL);
 t("html: label is escaped", !portalHtmlFor(SHELL, { ...MLINK, label: 'X "<script>" Co' }).includes('<title>X "<script>'));
+t("html: preview card tags in <head>", H.includes('<meta property="og:title" content="Robison Build Co · Homestead Electric">') && H.includes('<meta property="og:image" content="https://homestead-electric.vercel.app/og-portal.png?v=1">') && H.includes('summary_large_image') && H.indexOf("og:title") < H.indexOf("</head>"));
+t("html: description replaced, builder wording", H.includes('name="description" content="Your builder portal with Homestead Electric'));
+t("card: super link shows the company, never the person", portalCardFor({ kind: "super", gc: "Mark Wintzer Company", label: "Mark Wintzer Company — Austin Allen" }).title === "Mark Wintzer Company · Homestead Electric" && portalCardFor({ kind: "super", label: "Robison Build Co — Austin Allen" }).title === "Robison Build Co · Homestead Electric");
+t("card: design team wording", /design portal/.test(portalCardFor({ label: "CopperHAUS", audience: "designer" }).description));
+t("card: empty label → Homestead Electric", portalCardFor({ label: "" }).title === "Homestead Electric");
+t("html: old og tags dropped, one og:title", (() => { const h = portalHtmlFor(SHELL.replace("</head>", '<meta property="og:title" content="old"></head>'), MLINK); return (h.match(/og:title/g) || []).length === 1 && !h.includes('content="old"'); })());
+t("html: card text escaped", !portalHtmlFor(SHELL, { ...MLINK, label: 'X "<b>" Co' }).includes('content="X "<b>'));
 
 console.log("per-super link views (v407):");
 const LNK = [

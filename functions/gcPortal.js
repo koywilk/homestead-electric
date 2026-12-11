@@ -870,7 +870,47 @@ function portalHtmlFor(html, link) {
   out = out.replace(/<meta\b[^>]*\bname=["']apple-mobile-web-app-title["'][^>]*>/i, '<meta name="apple-mobile-web-app-title" content="' + esc(m.short_name) + '">');
   out = out.replace(/<meta\b[^>]*\bname=["']theme-color["'][^>]*>/i, '<meta name="theme-color" content="' + esc(m.theme_color) + '">');
   out = out.replace(/<title>[^<]*<\/title>/i, "<title>" + esc(label + " · Homestead Electric") + "</title>");
+  // v788 (Koy 2026-12-11: "can we get a preview for the portal links"): link
+  // preview card for iMessage / email / Slack. Server-rendered so crawlers see
+  // it. Generic on purpose: company name only (already in <title>), never a
+  // person, job, address or number. One shared image, public/og-portal.png.
+  const card = portalCardFor(link);
+  const tags = [
+    '<meta property="og:type" content="website">',
+    '<meta property="og:site_name" content="Homestead Electric">',
+    '<meta property="og:title" content="' + esc(card.title) + '">',
+    '<meta property="og:description" content="' + esc(card.description) + '">',
+    '<meta property="og:image" content="' + esc(card.image) + '">',
+    '<meta property="og:image:width" content="1200">',
+    '<meta property="og:image:height" content="630">',
+    '<meta property="og:image:alt" content="Homestead Electric">',
+    '<meta name="twitter:card" content="summary_large_image">',
+    '<meta name="twitter:title" content="' + esc(card.title) + '">',
+    '<meta name="twitter:description" content="' + esc(card.description) + '">',
+    '<meta name="twitter:image" content="' + esc(card.image) + '">',
+  ].join("");
+  out = out.replace(/<meta\b[^>]*\b(?:property|name)=["'](?:og|twitter):[^"']*["'][^>]*>/gi, "");
+  out = out.replace(/<meta\b[^>]*\bname=["']description["'][^>]*>/gi, "");
+  const desc = '<meta name="description" content="' + esc(card.description) + '">';
+  out = /<\/head>/i.test(out) ? out.replace(/<\/head>/i, desc + tags + "</head>") : out;
   return out;
+}
+
+// The link preview card's words (v788). Company name only: a per-super link's
+// label carries the super's name after " — ", which is cut. Design team portals
+// get their own line.
+const PORTAL_CARD_IMAGE = "https://homestead-electric.vercel.app/og-portal.png?v=1";
+function portalCardFor(link) {
+  const base = String((link && link.kind === "super" && link.gc) ? link.gc : (link && link.label) || "").replace(/\s+—\s+.*$/, "");
+  const company = stripHtml(base).trim().slice(0, 50).trim();
+  const design = !!(link && link.audience === "designer");
+  return {
+    title: company ? company + " · Homestead Electric" : "Homestead Electric",
+    description: design
+      ? "Your design portal with Homestead Electric: plans, questions and updates in one place."
+      : "Your builder portal with Homestead Electric: job status, plans, questions and updates in one place.",
+    image: PORTAL_CARD_IMAGE,
+  };
 }
 
 // Change-order counts for the GC (v737, projection v5). Counts only — never a
@@ -1230,6 +1270,6 @@ module.exports = {
   punchView,
   portalManifestFor,
   portalShortName,
-  portalHtmlFor,
+  portalHtmlFor, portalCardFor,
   eachPunchItem,
 };
