@@ -50,11 +50,12 @@ function cleanText(s) {
   return t.replace(MONEY_IN_TEXT, "[$ left out]").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-// gc_config/daily_jobs_mail → the settings this run uses. A missing doc is test mode (only Koy).
+// gc_config/daily_jobs_mail → the settings this run uses. A missing doc is LIVE: Koy, 2026-12-11, after the first
+// test email: "Yes, I want them added to the daily email" (Josh, Brady, Justin). mode "test" or "off" in the doc still wins.
 function configOf(raw, mail) {
   const c = raw && typeof raw === "object" ? raw : {};
   const m = mail && typeof mail === "object" ? mail : {};
-  const mode = MODES.includes(T(c.mode)) ? T(c.mode) : "test";
+  const mode = MODES.includes(T(c.mode)) ? T(c.mode) : "live";
   const always = Array.isArray(c.always) ? c.always.map(T).filter(Boolean) : DEFAULT_ALWAYS.slice();
   const alwaysTo = (Array.isArray(c.alwaysTo) ? c.alwaysTo : []).map(e => T(e).toLowerCase()).filter(e => EMAIL_RE.test(e));
   const testTo = [T(c.testTo), T(m.soakTo), "koy@homesteadelectric.net"].find(e => EMAIL_RE.test(e));
@@ -119,6 +120,11 @@ function planDigest({ jobs, since, now }) {
   return { since: sinceMs, news, quiet, empty, liveCount };
 }
 
+// Koy, 2026-12-11: "I want everything to go to my work email. I don't really look at the other one."
+// His copy always goes to his work inbox, whatever address Simpro has for him.
+const WORK_INBOX = { "koy wilkinson": "koy@homesteadelectric.net" };
+const emailOf = (p) => WORK_INBOX[lc(p && p.name)] || T(p && p.email);
+
 // contacts: teamContacts.buildContacts rows ({ name, email }). Exact full name, else the one contact whose
 // first name it is (a shared first name is never guessed).
 function personOf(name, contacts) {
@@ -135,7 +141,7 @@ function recipientsFor(cfg, contacts) {
   (cfg.always || []).forEach((n) => {
     const p = personOf(n, contacts);
     if (!p) { missing.push(`${n}: not one person in Simpro's employee list`); return; }
-    const e = T(p.email).toLowerCase();
+    const e = emailOf(p).toLowerCase();
     if (!EMAIL_RE.test(e)) { missing.push(`${T(p.name)}: no email in Simpro`); return; }
     if (!seen.has(e)) { seen.add(e); to.push(e); people.push({ name: T(p.name) }); }
   });

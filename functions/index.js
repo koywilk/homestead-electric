@@ -8718,7 +8718,10 @@ async function gcLoadMailConfig() {
     // digest sends one per active portal regardless of contact config / change-
     // gate. No contractor receives anything while this is set. Clear the field
     // to end the soak and return to normal behavior. Empty = off.
-    soakTo: T(cfg.soakTo),
+    // Koy, 2026-12-11: "I want everything to go to my work email. I don't really look at the other one."
+    // soakTo in the doc stays the on/off switch; whatever address it holds, the test copies land in his work
+    // inbox (the same address as GC_KOY_WORK_INBOX below).
+    soakTo: T(cfg.soakTo) ? "koy@homesteadelectric.net" : "",
   };
   _gcMailCfgAt = Date.now();
   return _gcMailCfg;
@@ -9471,8 +9474,8 @@ exports.claudeReports = functions.https.onCall(async (data) => {
 // Koy, 2026-12-10: "Set up a nightly email to me Josh Brady and the foreman and lead of the job for any
 // job in margin watch with the report", then "I approve the auto send." Pure half and the rules for
 // which jobs count: functions/marginWatchMail.js (scripts/margin-watch-mail-test.js).
-// Every night at 7:00 PM Denver (outside Koy's 8 PM - 5 AM quiet hours, after the margin-tracker's
-// morning refresh): one email per watched job whose Margin Watch report has a version not yet sent.
+// Every day at 2:00 PM Denver (Koy 2026-12-11, was 7 PM), with a 2:30 PM pass that sends only a report
+// not yet sent (after the margin-tracker's morning refresh): one email per watched job whose Margin Watch report has a version not yet sent.
 // Settings: gc_config/margin_watch_mail (server-only), { mode: off | test | live, testTo, always, alwaysTo }.
 // A missing doc is TEST: every email goes only to testTo (else gc_config/mail.soakTo, else Koy's work
 // inbox) with "[TEST → who it would reach]" in the subject. Live sends to Koy, Josh, Brady (by name from
@@ -9551,7 +9554,7 @@ async function runMarginWatchMail({ send, now = new Date() }) {
 }
 exports.marginWatchMailNightly = functions
   .runWith({ timeoutSeconds: 120, memory: "256MB" })
-  .pubsub.schedule("0 19 * * *").timeZone(TZ)
+  .pubsub.schedule("0,30 14 * * *").timeZone(TZ)   // Koy 2026-12-11: "Let's have the margin watch go out at two" (2:30 pass sends only reports not ready at 2)
   .onRun(() => stampAutoRun("marginWatchMail", () => runMarginWatchMail({ send: true })));
 // Admins: what tonight's run would send, rendered, without sending anything.
 exports.marginWatchMailPreview = functions.https.onCall(async (data) => {
@@ -9566,8 +9569,8 @@ exports.marginWatchMailPreview = functions.https.onCall(async (data) => {
 // Weekdays 6:00 AM Denver: one email with every live job's daily updates and status notes, grouped by job
 // number and name, what is new since the last email first. No money fields are read.
 // Settings: gc_config/daily_jobs_mail (server-only), { mode: off | test | live, testTo, always, alwaysTo }.
-// A missing doc is TEST: the email goes only to testTo (else gc_config/mail.soakTo, else Koy's work inbox)
-// with "[TEST → who it would reach]" in the subject. Live sends to Koy Wilkinson, Josh Cloward, Brady Nelson
+// A missing doc is LIVE (Koy, 2026-12-11: "Yes, I want them added to the daily email"). mode "test" sends only to
+// testTo with "[TEST → who it would reach]" in the subject. Live sends to Koy Wilkinson, Josh Cloward, Brady Nelson
 // and Justin Cloward (emails read from Simpro's employee list at send time, never saved).
 // Last run + last send time: gc_config/daily_jobs_mail_log.
 // Deploy ONLY these:
@@ -9580,7 +9583,8 @@ async function runDailyJobsMail({ send, now = new Date() }) {
   if (send && cfg.mode === "off") return { ok: true, mode: "off", sent: false };
   const log = logSnap.exists ? (logSnap.data() || {}) : {};
   const lastKey = cfg.mode === "live" ? "lastSentLive" : "lastSentTest";
-  const since = Date.parse(log[lastKey] || "") || null;
+  // The first live run picks up from the last test email, so Monday's covers Friday on.
+  const since = Date.parse(log[lastKey] || log.lastSentTest || "") || null;
   const snap = await db.collection("jobs").get();
   const jobs = snap.docs.map((d) => [d.id, ((d.data() || {}).data) || null]);
   const plan = _djMail.planDigest({ jobs, since, now });
@@ -9607,21 +9611,26 @@ exports.dailyJobsMailMorning = functions
   .pubsub.schedule("0 6 * * 1-5").timeZone(TZ)
   .onRun(() => stampAutoRun("dailyJobsMail", () => runDailyJobsMail({ send: true })));
 // Koy, 2026-12-11: "send a first one now and then everyday after". Runs every 5 minutes but sends only until the
-// first email has gone out (no lastSentTest / lastSentLive in the log), at most 3 tries; after that it only reads
-// the log doc and stops. Same mode and recipients as the morning run (test = Koy only).
+// first LIVE email has gone out (lastSentLive in the log), at most 3 tries; after that it only reads two docs and stops.
+// Same mode and recipients as the morning run.
 exports.dailyJobsMailFirst = functions
   .runWith({ timeoutSeconds: 120, memory: "512MB" })
   .pubsub.schedule("every 5 minutes").timeZone(TZ)
   .onRun(async () => {
     const ref = db.doc("gc_config/daily_jobs_mail_log");
     let go = false;
+    // Koy, 2026-12-11 21:15: "will you send the daily update email to everybody? now? Today? It looks good, and then we
+    // can continue at the 6 a.m. scheduled run" / "Yes, send it." So: one first LIVE send too (Koy, Josh, Brady, Justin),
+    // only while the mode is live and no live email has gone out yet; it stops once lastSentLive is set (max 3 tries).
+    const cfgRef = db.doc("gc_config/daily_jobs_mail");
     await db.runTransaction(async (tx) => {
-      const s = await tx.get(ref);
+      const [s, c] = await Promise.all([tx.get(ref), tx.get(cfgRef)]);
       const log = s.exists ? (s.data() || {}) : {};
-      if (log.lastSentTest || log.lastSentLive || (log.firstTries || 0) >= 3) return;
-      const claimed = Date.parse(log.firstClaimAt || "");
+      const live = _djMail.configOf(c.exists ? c.data() : null, {}).mode === "live";
+      if (!live || log.lastSentLive || (log.firstLiveTries || 0) >= 3) return;
+      const claimed = Date.parse(log.firstLiveClaimAt || "");
       if (isFinite(claimed) && Date.now() - claimed < 4 * 60e3) return;
-      tx.set(ref, { firstClaimAt: new Date().toISOString(), firstTries: (log.firstTries || 0) + 1 }, { merge: true });
+      tx.set(ref, { firstLiveClaimAt: new Date().toISOString(), firstLiveTries: (log.firstLiveTries || 0) + 1 }, { merge: true });
       go = true;
     });
     if (!go) return null;
