@@ -1,5 +1,62 @@
 [
  {
+  "v": 795,
+  "heads": [],
+  "items": [
+   {
+    "h": "BUILDER AND DESIGN PORTALS",
+    "t": "Builders and design teams can now tell us when something isn't working, or send an idea",
+    "d": "At the bottom of their portal is \"Report a problem or share an idea.\" They pick which one, say what happened, and can pick a job and add a screenshot."
+   },
+   {
+    "h": "BUILDER AND DESIGN PORTALS",
+    "t": "It goes to Koy only",
+    "d": "It shows on Koy's My Day under From Claude with the company, who sent it and the job, and he gets a push. Nothing is emailed and nothing is sent back to them."
+   },
+   {
+    "h": "OFFICE",
+    "t": "If a builder tells you the portal isn't working,",
+    "d": "point them to \"Report a problem or share an idea\" at the bottom of their portal, so Koy sees it with the details."
+   },
+   {
+    "h": "OFFICE",
+    "t": "The office Preview of a portal doesn't show the link,",
+    "d": "so nothing can be sent from a preview."
+   }
+  ]
+ },
+ {
+  "v": 794,
+  "heads": [],
+  "items": [
+   {
+    "h": "BUILDER PORTALS",
+    "t": "Quotes that aren't signed yet now show on the builder's portal",
+    "d": "Under their jobs they see \"Coming up · quote not signed yet\" with the job name and quote number, never a price. They can send plans to it right there, or pick it in the Send us plans box at the top."
+   },
+   {
+    "h": "BUILDER PORTALS",
+    "t": "Their files land in Drive right away",
+    "d": "They go into the quote's folder under GC uploads, or _GC uploads if the quote has no folder yet."
+   },
+   {
+    "h": "BUILDER PORTALS",
+    "t": "When the quote is signed, it all moves to the job",
+    "d": "Once the job is in the app, the request moves to that job's GC Requests tab and the files follow into the job's GC uploads folder."
+   },
+   {
+    "h": "OFFICE",
+    "t": "Files sent to a quote show on My Day under From GCs",
+    "d": ", marked \"Quote #… (not signed yet)\", with Mark seen."
+   },
+   {
+    "h": "OFFICE",
+    "t": "Hide a quote from a builder",
+    "d": "Contractors tab, open the builder, Edit name, people, jobs, then untick it under \"Quotes not signed yet\"."
+   }
+  ]
+ },
+ {
   "v": 793,
   "heads": [],
   "items": [
@@ -511,38 +568,6 @@
     "h": "FIXED",
     "t": "Upcoming on the dashboard reads Simpro all day",
     "d": "Quotes, hours and bookings now refresh every 15 minutes from 5 AM to 9:45 PM, not just once in the morning. A number added to the Upcoming board is read from Simpro right away, and a row typed as just"
-   }
-  ]
- },
- {
-  "v": 759,
-  "heads": [
-   {
-    "h": "CHANGED",
-    "first": "**Welcome email button says See how it works.** The builder and designer welcome emails now say See how it works, since it opens the portal's How it works tour, not a video. Designer emails' footer no"
-   }
-  ],
-  "items": [
-   {
-    "h": "CHANGED",
-    "t": "Welcome email button says See how it works",
-    "d": "The builder and designer welcome emails now say See how it works, since it opens the portal's How it works tour, not a video. Designer emails' footer now says design teams instead of builders."
-   }
-  ]
- },
- {
-  "v": 758,
-  "heads": [
-   {
-    "h": "CHANGED",
-    "first": "**Clock in buttons stand out (clock-in testers).** Clock on and Back to work are green, Pause for lunch is orange, and Clock off is red. Thanks Keegan for the idea."
-   }
-  ],
-  "items": [
-   {
-    "h": "CHANGED",
-    "t": "Clock in buttons stand out (clock-in testers)",
-    "d": "Clock on and Back to work are green, Pause for lunch is orange, and Clock off is red. Thanks Keegan for the idea."
    }
   ]
  }
