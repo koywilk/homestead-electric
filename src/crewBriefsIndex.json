@@ -1,5 +1,41 @@
 [
  {
+  "v": 797,
+  "heads": [],
+  "items": [
+   {
+    "h": "CLOCK IN (TESTERS)",
+    "t": "Your week shows where 1.5x starts",
+    "d": "Under This week there's a bar with a mark at hour 40. Every minute after 40 is 1.5x, and it's put on the job you were on at the time. The job you were on at hour 40 shows the split."
+   },
+   {
+    "h": "CLOCK IN (TESTERS)",
+    "t": "Hours by job",
+    "d": "This week lists each job with its regular hours and any 1.5x."
+   },
+   {
+    "h": "CLOCK IN (TESTERS)",
+    "t": "Fixing a time shows the new week first",
+    "d": "When you edit a job's times, the box shows your week and 1.5x after the fix before you tap Save."
+   },
+   {
+    "h": "CLOCK IN (TESTERS)",
+    "t": "A Clock on screen may show when you open the app",
+    "d": "If the office turns on the lock, opening Command Center on a work day between 6:30 AM and 6 PM without clocking on shows a full screen with today's booking and Clock on. Just checking something? Tap \""
+   },
+   {
+    "h": "OFFICE",
+    "t": "Week grid on the Clock-in test card",
+    "d": "One row per tester, one box per day, the total and any 1.5x. Orange tags for booked with no clock in, never clocked off, and a late start after 7:15 AM. Tap a day to jump to it."
+   },
+   {
+    "h": "OFFICE",
+    "t": "Clock-in lock box",
+    "d": "Turn the lock on or off, pick the work days and hours. It starts off."
+   }
+  ]
+ },
+ {
   "v": 796,
   "heads": [],
   "items": [
@@ -562,17 +598,6 @@
     "h": "NEW",
     "t": "Waiting on deliveries on the Dashboard",
     "d": "Office: the Dashboard Overview lists every PO that's ordered or shipped and not picked up, on every job, with late ones first."
-   }
-  ]
- },
- {
-  "v": 761,
-  "heads": [],
-  "items": [
-   {
-    "h": "EVERYONE",
-    "t": "Files and links on meeting items",
-    "d": "Any meeting line can now carry a PDF, Word, Excel or PowerPoint file, or a link like a Google Doc or Drive folder. Tap a file or link to open it. Brady's request from the Weekly Scramble."
    }
   ]
  }

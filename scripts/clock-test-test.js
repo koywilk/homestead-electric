@@ -169,6 +169,68 @@ t("office deletes a whole day; a block can move to another job", () => {
   assert.strictEqual(mv.doc.blocks[0].jobNo, "1481"); assert.strictEqual(mv.doc.blocks[0].jobName, "Tuhaye Lot 10");
 });
 
+// v797: 1.5x on the job it lands on, split at hour 40.
+t("hours past 40 are 1.5x on the block they fall on, split at the moment of hour 40", () => {
+  const blk = (id, s0, e0, extra) => ({ id, kind: "job", jobNo: "1291", jobName: "Ashcraft", ccName: "Base Rough In", start: s0, end: e0, pauses: [], ...(extra || {}) });
+  const Z = (d, hm) => `2026-12-${d}T${hm}:00.000Z`;
+  const byDay = {
+    "2026-12-07": { blocks: [blk("a", Z("07", "13:00"), Z("07", "23:30"), { pauses: [{ start: Z("07", "18:00"), end: Z("07", "18:30") }] })] },   // 10h
+    "2026-12-08": { blocks: [blk("b", Z("08", "13:00"), Z("08", "23:00"))] },                                   // 10h
+    "2026-12-09": { blocks: [blk("c", Z("09", "13:00"), Z("09", "23:00"))] },                                   // 10h
+    "2026-12-10": { blocks: [blk("d", Z("10", "13:00"), Z("10", "17:00")),                                       // 4h → 34h
+      blk("e", Z("10", "17:30"), Z("11", "00:30"), { ccName: "CO #21", pauses: [{ start: Z("10", "19:00"), end: Z("10", "19:30") }] })] }   // 6.5h, crosses
+  };
+  const o = CT.overtimeOf("2026-12-07", byDay, Z("13", "12:00"));
+  assert.strictEqual(o.regularMinutes, 2400);
+  assert.strictEqual(o.overtimeMinutes, 30);
+  assert.deepStrictEqual([o.split.a.ot, o.split.d.ot], [0, 0]);
+  assert.deepStrictEqual([o.split.e.reg, o.split.e.ot], [360, 30]);
+  assert.strictEqual(o.split.e.crossAt, Z("11", "00:00"));                // 6h worked after a 30m lunch → 17:30 + 6h + 30m
+  assert.strictEqual(o.crossDay, "2026-12-10");
+  const co = o.byJob.find(g => g.ccName === "CO #21");
+  assert.deepStrictEqual([co.reg, co.ot], [360, 30]);
+  const base = o.byJob.find(g => g.ccName === "Base Rough In");
+  assert.deepStrictEqual([base.reg, base.ot], [2040, 0]);
+  const under = CT.overtimeOf("2026-12-07", { "2026-12-07": byDay["2026-12-07"] }, Z("13", "12:00"));
+  assert.strictEqual(under.overtimeMinutes, 0); assert.strictEqual(under.crossAt, "");
+  const w = CT.weekSummary("2026-12-07", byDay, Z("13", "12:00"), null);
+  assert.strictEqual(w.overtimeMinutes, 30); assert.strictEqual(w.regularMinutes, 2400); assert.ok(w.split.e);
+});
+
+t("office week flags", () => {
+  const today = "2026-12-10", nowIso = "2026-12-10T20:00:00.000Z";
+  const f = (sum, booked) => CT.dayFlags({ gaps: [], looks: [], ...sum }, { booked, today, nowIso }).map(x => x.k);
+  assert.deepStrictEqual(f({ day: "2026-12-08" }, 10), ["missed"]);
+  assert.deepStrictEqual(f({ day: "2026-12-08" }, 0), []);
+  assert.deepStrictEqual(f({ day: "2026-12-08", clockOn: "2026-12-08T13:50:00.000Z" }, 10), ["open"]);        // 6:50 AM, never off
+  assert.deepStrictEqual(f({ day: "2026-12-10", clockOn: "2026-12-10T14:24:00.000Z" }, 10), ["late"]);        // 7:24 AM, today
+  assert.deepStrictEqual(f({ day: "2026-12-09", clockOn: "2026-12-09T13:50:00.000Z", clockOff: "2026-12-10T00:00:00.000Z", gaps: [{ minutes: 18 }], officeEdited: { by: "Koy" }, looks: ["x"] }, 10), ["gap", "edited", "look"]);
+  assert.ok(f({ day: "2026-12-10" }, 10).includes("missed"));                                                // past 7:15 today
+  assert.ok(!CT.dayFlags({ day: "2026-12-10", gaps: [] }, { booked: 10, today, nowIso: "2026-12-10T13:00:00.000Z" }).length);   // 6:00 AM today: not yet
+});
+
+t("the clock-in lock: off until turned on; 6:30 to 6 on work days or booked days; never once clocked on", () => {
+  assert.strictEqual(CT.lockOf(null).on, false);
+  assert.deepStrictEqual(CT.lockOf(null).days, [1, 2, 3, 4]);
+  const L = CT.lockOf({ lock: { on: true } });
+  const thu = (hm) => `2026-12-10T${hm}:00.000Z`;   // Thursday; Denver = UTC − 7
+  assert.ok(CT.lockActive(L, { state: "off", bookedToday: false, nowIso: thu("13:30") }));       // 6:30 AM
+  assert.ok(!CT.lockActive(L, { state: "off", bookedToday: false, nowIso: thu("13:29") }));      // 6:29 AM
+  assert.ok(!CT.lockActive(L, { state: "off", bookedToday: false, nowIso: "2026-12-11T01:00:00.000Z" }));   // 6:00 PM
+  assert.ok(!CT.lockActive(L, { state: "on", bookedToday: false, nowIso: thu("15:00") }));
+  assert.ok(!CT.lockActive(L, { state: "done", bookedToday: false, nowIso: thu("15:00") }));
+  const fri = "2026-12-11T15:00:00.000Z";
+  assert.ok(!CT.lockActive(L, { state: "off", bookedToday: false, nowIso: fri }));
+  assert.ok(CT.lockActive(L, { state: "off", bookedToday: true, nowIso: fri }));
+  assert.ok(!CT.lockActive(CT.lockOf({ lock: { on: true, bookedDays: false } }), { state: "off", bookedToday: true, nowIso: fri }));
+  assert.ok(!CT.lockActive(CT.lockOf({ lock: { on: false } }), { state: "off", bookedToday: true, nowIso: thu("15:00") }));
+  assert.strictEqual(CT.lockOf({ lock: { from: "25:00", days: [9, 5, 5] } }).from, "06:30");
+  assert.deepStrictEqual(CT.lockOf({ lock: { days: [9, 5, 5] } }).days, [5]);
+  const looked = CT.apply(CT.blankDay("u1", "K", "2026-12-10"), "look", {}, thu("14:00"), newId);
+  assert.strictEqual(looked.doc.looks.length, 1); assert.strictEqual(looked.doc.clockOn, "");
+  assert.strictEqual(CT.summary(looked.doc, thu("14:01")).looks.length, 1);
+});
+
 // The callables, start to finish, with a fake Firestore, fake Simpro and fake PIN checks.
 async function apiChecks() {
   const store = new Map();
@@ -211,6 +273,13 @@ async function apiChecks() {
   assert.strictEqual(a.people.length, 1);
   assert.strictEqual(a.people[0].name, "Keegan Wilkinson");
   assert.ok(a.people[0].days.some(d => d.clockOn));
+  assert.strictEqual(g.lock.on, false); assert.strictEqual(g.lockNow, false);               // v797: lock off until the office turns it on
+  assert.ok(a.people[0].days.every(d => d.day && Array.isArray(d.flags)) && a.bookedRead);
+  assert.ok(!(await api.clockAdmin({ uid: "koy", action: "setLock", lock: { on: true, from: "18:00", to: "06:30" } })).ok);
+  const lk = await api.clockAdmin({ uid: "koy", action: "setLock", lock: { on: true, days: [1, 2, 3, 4], bookedDays: true, from: "06:30", to: "18:00" } });
+  assert.ok(lk.ok && lk.lock.on);
+  assert.ok((await api.clockMine({ ...K, action: "get" })).lock.on);
+  await assert.rejects(() => api.clockAdmin({ uid: "u_1773780761778", action: "setLock", lock: { on: false } }), /office/);
   const ap = await api.clockAdmin({ uid: "koy", action: "approve", person: "u_1773780761778" });
   assert.ok(ap.ok && ap.people[0].week.approvedBy === "Koy Wilkinson");
   const add = await api.clockAdmin({ uid: "koy", action: "setTesters", testers: ["u_1773780761778", "austin_schut", "nobody"] });
