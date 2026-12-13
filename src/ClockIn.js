@@ -340,8 +340,8 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters, title = "
             <span>{wd(d.day)} {md(d.day)}</span><span><b>{hrs(d.workedMinutes)} h</b>{st.bookedHours && st.bookedHours[d.day] ? <span style={{ color: K.dim }}> of {st.bookedHours[d.day]} booked</span> : null}</span></div>)}
         </div>
         {w.approvedAt ? <div style={{ fontSize: 14, color: K.blue, fontWeight: 700 }}>Approved by {w.approvedBy}</div>
-          : w.sentAt ? <div style={{ fontSize: 14, color: K.dim }}>Sent to Justin {new Date(w.sentAt).toLocaleDateString("en-US", { weekday: "short" })} {tm(w.sentAt)}. Waiting on his OK.</div>
-          : <button type="button" style={{ ...btn("primary"), width: "100%" }} disabled={!!busy || !w.totalMinutes} onClick={() => act("sendWeek")}>Send week to Justin</button>}
+          : w.closed ? <div style={{ fontSize: 14, color: K.dim }}>This week went to the office Sunday night. Waiting on the OK.</div>
+          : <div style={{ fontSize: 14, color: K.dim }}>Goes to the office on its own Sunday night. Fix any times before then.</div>}
       </details> : null}
     </section>
   );
@@ -421,7 +421,7 @@ function WeekGrid({ d, onPick }) {
             </button></td>; })}
         <td style={{ padding: "8px 10px", whiteSpace: "nowrap" }}><b style={{ fontSize: 15, color: K.navy }}>{hm(p.week.totalMinutes)}</b>
           {p.week.overtimeMinutes ? <div><span style={otChip}>{hm(p.week.overtimeMinutes)} at 1.5x</span></div> : null}
-          <div style={{ fontSize: 12, color: p.week.approvedAt ? K.blue : K.dim, fontWeight: 700 }}>{p.week.approvedAt ? "Approved" : p.week.sentAt ? "Sent" : "Not sent"}</div></td>
+          <div style={{ fontSize: 12, color: p.week.approvedAt ? K.blue : K.dim, fontWeight: 700 }}>{p.week.approvedAt ? "Approved" : p.week.closed ? "Week done" : "Open"}</div></td>
       </tr>)}</tbody>
     </table>
     {d.bookedRead === false ? <div style={{ fontSize: 12.5, color: K.dim, padding: "6px 10px" }}>Couldn't read Simpro bookings, so missed clock-ins aren't flagged this time.</div> : null}
@@ -585,7 +585,7 @@ export function ClockInAdmin({ identity, call, jobs = [] }) {
             {!p.days.some(x => x.clockOn) ? <div style={{ fontSize: 13.5, color: K.dim, marginTop: 6 }}>No clock-ins this week.</div> : null}
             <div style={{ marginTop: 10, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               {p.week.approvedAt ? <span style={{ fontSize: 14, color: K.blue, fontWeight: 700 }}>Approved by {p.week.approvedBy}</span>
-                : <>{p.week.sentAt ? <span style={{ fontSize: 13.5, color: K.dim }}>Sent {wd(p.week.sentAt.slice(0, 10))} {tm(p.week.sentAt)}</span> : <span style={{ fontSize: 13.5, color: K.dim }}>Not sent yet</span>}
+                : <>{p.week.closed ? <span style={{ fontSize: 13.5, color: K.dim }}>Week done Sunday night</span> : <span style={{ fontSize: 13.5, color: K.dim }}>Week still open, goes in Sunday night</span>}
                   <button type="button" style={{ ...btn("blue"), minHeight: 40, fontSize: 14 }} disabled={busy} onClick={() => go({ action: "approve", person: p.uid })}>Approve week</button></>}
             </div>
           </div>)}

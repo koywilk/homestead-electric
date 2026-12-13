@@ -94,6 +94,9 @@ t("week total and time past 40", () => {
   assert.strictEqual(w.totalMinutes, 2430);
   assert.strictEqual(w.overtimeMinutes, 30);
   assert.strictEqual(w.sentAt, "x");
+  // v797: the week goes in on its own after Sunday 11:59 PM Denver.
+  assert.strictEqual(CT.weekSummary("2026-12-07", {}, "2026-12-14T06:58:00Z").closed, false); // Sun 11:58 PM Denver
+  assert.strictEqual(CT.weekSummary("2026-12-07", {}, "2026-12-14T07:00:00Z").closed, true);  // Mon 12:00 AM Denver
 });
 
 t("today's bookings from Simpro rows, his own only", () => {
