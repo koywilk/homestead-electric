@@ -15,6 +15,11 @@
    },
    {
     "h": "CLOCK IN (TESTERS)",
+    "t": "No more Send week",
+    "d": "Your week goes to the office on its own Sunday night at 11:59 PM. Fix any times before then."
+   },
+   {
+    "h": "CLOCK IN (TESTERS)",
     "t": "Fixing a time shows the new week first",
     "d": "When you edit a job's times, the box shows your week and 1.5x after the fix before you tap Save."
    },

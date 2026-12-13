@@ -173,6 +173,9 @@ function weekSummary(monday, docsByDay, nowIso, week) {
   const ot = overtimeOf(monday, docsByDay, nowIso);
   return { monday, days, totalMinutes: total, overtimeMinutes: Math.max(0, total - 40 * 60),
     regularMinutes: ot.regularMinutes, split: ot.split, byJob: ot.byJob, crossAt: ot.crossAt, crossDay: ot.crossDay,
+    // v797 (Koy: "Don't want the crew to have to tap send week"): the week goes to the office on its
+    // own once it ends, Sunday 11:59 PM Denver. closed = it's Monday or later in Denver.
+    closed: !!nowIso && denverDay(new Date(nowIso)) >= addDays(monday, 7),
     sentAt: (week && week.sentAt) || "", approvedAt: (week && week.approvedAt) || "", approvedBy: (week && week.approvedBy) || "" };
 }
 
