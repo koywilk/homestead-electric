@@ -71255,8 +71255,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-15 · App SW version: v810
+**Last manifest update:** 2026-12-17 · App SW version: v811
 ---
+
+- **Clock in: a "No daily update today" pop-up when a lead, jr. foreman or foreman stops work on a job with no update yet** · 'built 2026-12-13' · 'SW v796' · 'src/clockUpdate.js' · 'DailyUpdateAsk' · 'addClockDailyUpdate' · Koy, 2026-12-13: *"With clocking in, we need a way to help guys leave a daily update, maybe if the lead or foreman is clocking out of one of their jobs, it has a pop up flagging no update if there hasn't been one yet."* **When:** right after **Stop and save** on a job block in the Clock in card (Stop is the only way off a job; Clock off needs every job stopped first), when the person's Team title is lead, jrforeman or foreman, the job is in the app (not a quote, not deleted, not commercial) and it has no rough or finish daily update saved or dated today in Denver (same rule as the 4:45 PM 'dailyUpdateMissing' push). Crew members, Shop / Store run / Training / Meeting and a job that already has one today never see it. **Pop-up:** job number and name, Rough / Finish (from the cost center: Finish or Trim → Finish, Rough → Rough, otherwise the job's finish progress), the work note already filled in, **Save update** or **Skip**. **Save** writes the same entry the job's Daily Updates box writes ('{id, date, text, addedBy, createdAt}', newest first) into 'roughUpdates' / 'finishUpdates' through the job's own save ('updateJob'), so the usual daily update push, the morning email and the builder portal pick it up. Still only for clock-in testers (the card shows only for them). Gate 'clock-update-test' (6). Guides myday.html, trainings/clock-in.html. **Why it won't lose data:** one daily update added through the same save path the job page uses; the stop itself is saved before the pop-up shows, so Skip or closing the app loses nothing; no rules, functions or loader change.
 
 - **Rakk Construction's logo on its link card, portal header and emails; a logo that runs off its box no longer draws as a white square** · 'built 2026-12-15' · 'SW v810' · 'public/gc-logo-rakk.png' · 'GC_LOGOS' · 'BUNDLED_LOGOS' · 'CARD_BUNDLED_LOGOS' · 'portalCard.whiteMask' · Koy, 2026-12-15: *"fix Rakks logo on the live link text preview and stuff"*. The Rakk Construction builder link (made 12-15) has a stored logo whose "RC" runs off the left and right edges of a white box, so 'whiteMask' found no background (the edge was only partly white) and the texted card and home screen icon drew a solid white square. Two fixes. (1) Our own see-through white copy of the full logo (RC over RAKK CONSTRUCTION, from their site's share picture), keyed 'rakk construction' and 'rakk' in all three maps, so the card, the home screen icon, the portal header and the emails use it first. (2) 'whiteMask': a picture with no see-through part and no background found now takes the edge's most common colour as the background when it holds at least a third of the edge and 2 to 90 percent of the inside differs from it; before, such a picture always drew as a white block. See-through logos and every bundled copy are untouched (they never reach this step). Tests 'gcportal-test' (+2), 'gcnotify-test' (Rakk added to the bundled-copy checks). Guide 'gcportal.html' (one line). **Deploy:** hosting + 'Deploy-functions: gcPortalCardImage,gcPortalHtml,gcPortalManifest,gcPortalDailyDigest,gcPortalSendTestMail,gcPortalSendWelcome,gcPortalUpdateLink,gcPortalSubmit,onJobUpdate'. **Why it won't lose data:** a picture and lookup tables only; no link, job or rule changes; the link keeps its stored logo.
 
@@ -87223,6 +87225,19 @@ function App() {
     setSelected(s => (s && s.id === updated.id) ? updated : s);
     saveJob(updated, patch);
   };
+  // v796 (Koy 2026-12-13): the clock-in "No daily update today" pop-up. Same entry DailyUpdates.add
+  // writes ({id, date, text, addedBy, createdAt}, newest first) through the job's own save.
+  const addClockDailyUpdate = (jobId, phase, text) => {
+    const job = allJobs.find(j => j.id === jobId);
+    const body = String(text || "").trim();
+    if (!job || !body) return false;
+    const k = phase === "finish" ? "finishUpdates" : "roughUpdates";
+    const t = new Date();
+    const entry = { id: uid(), date: `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,"0")}-${String(t.getDate()).padStart(2,"0")}`, text: body, addedBy: getIdentity()?.name || "", createdAt: t.toISOString() };
+    const next = [entry, ...(Array.isArray(job[k]) ? job[k] : [])];
+    updateJob({ ...job, [k]: next }, { [k]: next });
+    return true;
+  };
 
 
   // ── Redline walks save / update / delete / add (mirror quoteWalks) ──────────
@@ -90413,7 +90428,7 @@ function App() {
           focusEntry={mydayFocus[userKeyOf(identity)] || null} onSaveFocus={(entry) => saveMyDayFocus(userKeyOf(identity), entry)}
           prioMap={mydayPrio} onSetPrio={saveMyDayPrio}
           jumpNeedId={mydayJump} onJumped={() => setMydayJump(null)} msgsJump={officeJump} msgCounts={officeMsgCounts(officeMsgs)}
-          roleSlot={myLadderKey || myLadderLevel || !isContractor ? <>{!isContractor ? <ClockInMyDay identity={identity} call={memberCallable} jobs={allJobs} readTesters={readClockTesters}/> : null}{canOpenDash(myLiveRec || identity) ? <ClockInAdmin identity={identity} call={memberCallable} jobs={allJobs}/> : null}{!isContractor ? <YearReviewMyDay identity={identity} call={memberCallable} office={canOpenDash(myLiveRec || identity)} accent={RL_ACC} soft={RL_SOFT} text={C.text} dim={C.dim}/> : null}{myLadderKey ? <TeamRatingCard identity={identity}/> : null}{myLadderLevel ? <MyRoleCard level={myLadderLevel} onOpen={() => setRoleOpen(true)}/> : null}</> : null}
+          roleSlot={myLadderKey || myLadderLevel || !isContractor ? <>{!isContractor ? <ClockInMyDay identity={identity} call={memberCallable} jobs={allJobs} readTesters={readClockTesters} title={myLadderKey || ""} onAddDailyUpdate={addClockDailyUpdate}/> : null}{canOpenDash(myLiveRec || identity) ? <ClockInAdmin identity={identity} call={memberCallable} jobs={allJobs}/> : null}{!isContractor ? <YearReviewMyDay identity={identity} call={memberCallable} office={canOpenDash(myLiveRec || identity)} accent={RL_ACC} soft={RL_SOFT} text={C.text} dim={C.dim}/> : null}{myLadderKey ? <TeamRatingCard identity={identity}/> : null}{myLadderLevel ? <MyRoleCard level={myLadderLevel} onOpen={() => setRoleOpen(true)}/> : null}</> : null}
           phonesSlot={getAccess(identity) !== "contractor" ? <TeamPhoneCard identity={identity}/> : null}
           pinsSlot={announcePins.length > 0 ? <AnnouncePins pins={announcePins} identity={identity} onOpen={(bid) => setAnnounceOpen(bid)}/> : null}
           messagesSlot={(officeMsgs.length || canBroadcast(identity)) ? <OfficeMessages msgs={officeMsgs} identity={identity} onOpen={(bid) => setAnnounceOpen(bid)} jump={officeJump}/> : null}

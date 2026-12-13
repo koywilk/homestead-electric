@@ -10,6 +10,7 @@
 // clockMine callable, his own live PIN). Nothing goes to Simpro; Simpro still runs payroll.
 // ClockInAdmin is the office's view of every tester's week (clockAdmin, office PIN).
 import React, { useEffect, useMemo, useState } from "react";
+import CU from "./clockUpdate";   // v796: "No daily update today" pop-up at Stop (leads, jr. foremen, foremen)
 
 export const CLOCK_TESTERS_DEFAULT = ["u_1773780761778"];   // Keegan Wilkinson
 const K = { blue: "#2F5BD9", navy: "#14213D", ink: "#1B1F24", dim: "#5E6670", line: "#E1E4E9", soft: "#EAF0FC", softLine: "#C7D5F5", bg: "#F4F6F8", slate: "#56657A", slateBg: "#E8ECF2", red: "#C62828", green: "#1E7E34", orange: "#C2570C", orangeBg: "#FBE9DC" };
@@ -119,7 +120,7 @@ const btn = (kind) => SOLID[kind] ? ({ minHeight: 48, borderRadius: 12, fontFami
 const chip = { display: "inline-block", background: K.soft, color: K.blue, borderRadius: 6, padding: "2px 8px", fontSize: 12.5, fontWeight: 700 };
 
 // ── The tester's card on My Day ──────────────────────────────────────────────
-export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
+export function ClockInMyDay({ identity, call, jobs = [], readTesters, title = "", onAddDailyUpdate }) {
   const uid = identity && identity.id;
   const [tester, setTester] = useState(false);
   const [st, setSt] = useState(null);          // server's get answer
@@ -130,6 +131,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
   const [gaps, setGaps] = useState(null);
   const [fill, setFill] = useState("");
   const [editId, setEditId] = useState("");
+  const [ask, setAsk] = useState(null);       // v796: { jobId, jobNo, jobName, phase, text } — no daily update today on the job they just left
   const [, tick] = useState(0);
   const nameOf = useMemo(() => { const m = {}; (jobs || []).forEach(j => { const n = jobNoOf(j); if (n && j.name && !m[n]) m[n] = j.name; }); return m; }, [jobs]);
 
@@ -161,6 +163,15 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
       return d;
     } catch (e) { setErr((e && e.message) || "That didn't save. Try again."); return null; }
     finally { setBusy(""); }
+  };
+  // v796 (Koy 2026-12-13): a lead, jr. foreman or foreman who stops work on a job that has no daily
+  // update today gets a pop-up to add one right there (their work note filled in), or Skip.
+  const stopJob = async (block, note) => {
+    const d = await act("stop", { note });
+    if (!d || !d.ok || !onAddDailyUpdate) return;
+    const job = CU.findJob(jobs, block && block.jobNo);
+    if (!CU.shouldPrompt({ title, block, job, today: CU.denverDay(new Date()) })) return;
+    setAsk({ jobId: job.id, jobNo: block.jobNo, jobName: job.name || block.jobName || "", phase: CU.phaseFor(block, job), text: String(note || "").trim() });
   };
   const choose = async (jobNo, jobName, ccId) => {
     setPick({ jobNo, jobName, ccs: null, ccKey: "" });
@@ -220,7 +231,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
           <textarea rows={2} value={stopNote} onChange={e => setStopNote(e.target.value)} style={{ fontFamily: "inherit", fontSize: 16, borderRadius: 10, border: "1px solid #CDD3DB", padding: "8px 10px", resize: "vertical" }} /></label>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,2fr)", gap: 8 }}>
           <button type="button" style={btn()} onClick={() => setStopNote(null)}>Back</button>
-          <button type="button" style={btn("dark")} disabled={!!busy} onClick={() => act("stop", { note: stopNote })}>{busy === "stop" ? "Stopping…" : "Stop and save"}</button>
+          <button type="button" style={btn("dark")} disabled={!!busy} onClick={() => stopJob(run, stopNote)}>{busy === "stop" ? "Stopping…" : "Stop and save"}</button>
         </div></div>
       : <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 8 }}>
         {t.state === "paused"
@@ -264,6 +275,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
   const w = st.week;
   return (
     <section style={card} aria-label="Clock in (test)">
+      {ask ? <DailyUpdateAsk ask={ask} onSave={onAddDailyUpdate} onDone={() => setAsk(null)} /> : null}
       {head}
       {body}
       {err ? <div role="alert" style={{ color: K.red, fontSize: 14, marginTop: 8 }}>{err}</div> : null}
@@ -288,6 +300,44 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters }) {
           : <button type="button" style={{ ...btn("primary"), width: "100%" }} disabled={!!busy || !w.totalMinutes} onClick={() => act("sendWeek")}>Send week to Justin</button>}
       </details> : null}
     </section>
+  );
+}
+
+// ── v796: "No daily update today" pop-up ─────────────────────────────────────
+// onSave(jobId, phase, text) → true when the update was added to the job (the job's own save).
+function DailyUpdateAsk({ ask, onSave, onDone }) {
+  const [phase, setPhase] = useState(ask.phase);
+  const [text, setText] = useState(ask.text || "");
+  const [err, setErr] = useState("");
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (!text.trim() || saving) return;
+    setSaving(true); setErr("");
+    try { const ok = await onSave(ask.jobId, phase, text.trim()); if (ok === false) setErr("Couldn't find this job in the app. Add the update on the job's page."); else onDone(); }
+    catch (e) { setErr((e && e.message) || "That didn't save. Try again."); }
+    finally { setSaving(false); }
+  };
+  const seg = (k, l) => <button key={k} type="button" aria-pressed={phase === k} onClick={() => setPhase(k)}
+    style={{ flex: 1, minHeight: 44, border: "none", borderRadius: 9, fontFamily: "inherit", fontSize: 15, fontWeight: 700, cursor: "pointer", background: phase === k ? K.blue : "transparent", color: phase === k ? "#fff" : K.ink }}>{l}</button>;
+  return (
+    <div role="dialog" aria-modal="true" aria-label="No daily update today" style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(20,33,61,.45)", display: "flex", alignItems: "flex-end", justifyContent: "center", padding: 12 }}>
+      <div style={{ background: "#fff", borderRadius: 16, padding: 16, width: "100%", maxWidth: 480, display: "grid", gap: 10, boxShadow: "0 10px 30px rgba(0,0,0,.25)", marginBottom: "env(safe-area-inset-bottom)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 5, background: K.blue, flex: "none" }} />
+          <b style={{ fontSize: 17, color: K.navy }}>No daily update today</b>
+        </div>
+        <div style={{ fontSize: 15, color: K.ink }}><b>{ask.jobNo}</b>{ask.jobName ? ` · ${ask.jobName}` : ""}</div>
+        <div style={{ fontSize: 14, color: K.dim }}>You just left this job. Add what got done today so the office and the builder see it.</div>
+        <div style={{ display: "flex", gap: 4, background: K.bg, borderRadius: 11, padding: 3 }}>{seg("rough", "Rough")}{seg("finish", "Finish")}</div>
+        <textarea rows={4} value={text} onChange={e => setText(e.target.value)} placeholder="What got done, what's next, anything holding it up" aria-label="Daily update"
+          style={{ fontFamily: "inherit", fontSize: 16, borderRadius: 10, border: "1px solid #CDD3DB", padding: "8px 10px", resize: "vertical", color: K.ink }} />
+        {err ? <div role="alert" style={{ color: K.red, fontSize: 14 }}>{err}</div> : null}
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,2fr)", gap: 8 }}>
+          <button type="button" style={btn()} disabled={saving} onClick={onDone}>Skip</button>
+          <button type="button" style={{ ...btn("primary"), opacity: text.trim() ? 1 : .5 }} disabled={!text.trim() || saving} onClick={save}>{saving ? "Saving…" : "Save update"}</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
