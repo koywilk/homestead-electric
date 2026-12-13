@@ -47,6 +47,7 @@
       <li><a href="#fix">Crew: fix a job's times</a></li>
       <li><a href="#week">Crew: your week and Send to Justin</a></li>
       <li><a href="#office">Office: check, fix and approve</a></li>
+      <li><a href="#lock">The 6:30 AM to 6 PM lock</a></li>
     </ol>
   </nav>
 
@@ -104,18 +105,19 @@
 
   <h2 id="week">3. Crew: your week and Send to Justin</h2>
   <div class="step"><h3><span class="num">10</span>Check your week</h3>
-    <p>Tap <b>This week</b> at the bottom of the card. You'll see your hours each day next to what you were booked for in Simpro. Hours past 40 show at 1.5x.</p>
+    <p>Tap <b>This week</b> at the bottom of the card. You'll see your hours each day next to what you were booked for in Simpro, a bar for the week with a mark at hour 40, and your hours by job. Once you pass 40 hours, every minute after that is 1.5x, and it lands on the job you were on at the time. The job you were on at hour 40 shows the split, for example "2h 30m regular, 1h 30m at 1.5x".</p>
+    <p>Fix a time and the 1.5x moves with it: before you save, the edit box shows what your week will be after the fix.</p>
     <p>At the end of the week tap <b class="btn">Send week to Justin</b>. The card shows when it's sent and when it's approved.</p>
     <img class="shot" src="clock-in/10-week.png" alt="This week with hours per day and Send week to Justin" loading="lazy">
   </div>
 
   <h2 id="office">4. Office: check, fix and approve</h2>
   <div class="step"><h3><span class="num">11</span>The Clock-in test card</h3>
-    <p>Admins see <b>Clock-in test</b> on My Day. Tap <b>Show</b>. Use <b>‹</b> and <b>›</b> to move between weeks. Each tester shows every day: clock on and off, each job with its cost center and note, lunch, gaps, and the week's hours.</p>
+    <p>Admins see <b>Clock-in test</b> on My Day. Tap <b>Show</b>. Use <b>‹</b> and <b>›</b> to move between weeks. A grid at the top shows every tester's week: one row each, one box per day, their total and any hours at 1.5x. Orange tags mark what to check: <b>Booked, no clock in</b>, <b>Never clocked off</b> and a late start (after 7:15 AM). Tap a day to jump to it. Each tester's week below shows every day (clock on and off, each job with its cost center and note, lunch, gaps), the week bar, and hours by job with the 1.5x split. Inside a day you'll also see small tags for <b>not on a job</b> time, <b>Office changed</b>, and <b>Just looking</b> (opened the app after hours without clocking on).</p>
     <img class="shot" src="clock-in/12-office.png" alt="Office view of a tester's week" loading="lazy">
   </div>
   <div class="step"><h3><span class="num">12</span>Fix a day, with a why</h3>
-    <p>Tap <b class="btn">Edit</b> next to a clock on, a clock off or any job. Change it, add a <b>why</b> (for example "forgot to clock off"), and <b class="btn">Save</b>. On a job you can also <b>Delete</b> it.</p>
+    <p>Tap <b class="btn">Edit</b> next to a clock on, a clock off or any job. Change it, add a <b>why</b> (for example "forgot to clock off"), and <b class="btn">Save</b>. On a job you can also <b>Delete</b> it. Before you save, the box shows the week's hours and 1.5x after the fix, next to what they are now.</p>
     <img class="shot" src="clock-in/13-office-edit.png" alt="Office editing a clock off time with a why" loading="lazy">
     <p>Every change is kept under <b>Changes</b> on that day, with who made it, when and why. The tester sees that the office changed their day.</p>
   </div>
@@ -128,6 +130,15 @@
     <img class="shot" src="clock-in/16-testers.png" alt="Approve week and the Testers list" loading="lazy">
   </div>
 
-  <div class="foot">Pictures use sample jobs and a sample tester. Command Center v754, December 2026.</div>
+  <h2 id="lock">5. The 6:30 AM to 6 PM lock</h2>
+  <div class="step"><h3><span class="num">15</span>What the crew sees</h3>
+    <p>When the office turns the lock on, opening Command Center on a work day between 6:30 AM and 6 PM without being clocked on shows a full screen: today's booking and a big <b class="btn">Clock on</b> button. Clocking on opens the app as usual.</p>
+    <p>Just need to check something? Tap <b>Off the clock, just looking</b>. The app opens for that visit and the office sees a <b>Just looking</b> tag on the day. Outside those hours, on days off, and once you're clocked on or off for the day, there's no lock.</p>
+  </div>
+  <div class="step"><h3><span class="num">16</span>Office: turn it on and set it</h3>
+    <p>On the Clock-in test card, find <b>Clock-in lock</b> and tap <b class="btn">Change</b>. Tick <b>Lock is on</b>, pick the work days (Monday to Thursday to start), keep the box for any other day they're booked in Simpro ticked, set <b>From</b> and <b>Until</b>, and tap <b class="btn">Save lock settings</b>. It's off until you turn it on, and it only ever shows for testers.</p>
+  </div>
+
+  <div class="foot">Pictures use sample jobs and a sample tester. Command Center v797, December 2026.</div>
 </div></body>
 </html>

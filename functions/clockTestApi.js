@@ -55,7 +55,8 @@ module.exports = function clockTestApi(deps) {
     const user = await requireMember(data);
     const uid = String(user.id || "");
     if (!CT.okUid(uid)) throw fail("failed-precondition", "Your Team record has no id. Ask Koy.");
-    if (!CT.isTester(await cfg(), uid)) return { ok: true, tester: false };
+    const conf = await cfg();
+    if (!CT.isTester(conf, uid)) return { ok: true, tester: false };
     const action = String((data && data.action) || "get");
     const nowIso = new Date().toISOString();
     const today = CT.denverDay(new Date());
@@ -87,7 +88,10 @@ module.exports = function clockTestApi(deps) {
       booked = CT.bookedFor(rows, user.name, today);
       bookedHours = CT.bookedHours(rows, user.name);
     } catch (e) { functions.logger.warn("[clockMine] schedule read failed", e.message); }
-    return { ok: true, tester: true, todayDay: today, today: CT.summary(ds.exists ? ds.data() : null, nowIso), week: w.week, booked, bookedHours, activities: CT.ACTIVITIES };
+    const todaySum = CT.summary(ds.exists ? ds.data() : null, nowIso);
+    const lock = CT.lockOf(conf);   // v797: the clock-in lock (off until the office turns it on)
+    return { ok: true, tester: true, todayDay: today, today: todaySum, week: w.week, booked, bookedHours, activities: CT.ACTIVITIES,
+      lock, lockNow: CT.lockActive(lock, { state: todaySum.state, bookedToday: !!(booked && booked.length), nowIso }) };
   });
 
   // The office's view: every tester's week, the tester list, and Approve (Koy: "justin approves").
@@ -121,18 +125,31 @@ module.exports = function clockTestApi(deps) {
       if (!ok.length) return { ok: false, err: "Keep at least one tester." };
       await cfgRef().set({ testers: ok.slice(0, 20), updatedAt: nowIso, updatedBy: String(user.name || "") }, { merge: true });
     }
+    if (action === "setLock") {   // v797: the clock-in lock's settings (Koy 2026-12-13)
+      const l = (data && data.lock) || {};
+      const next = CT.lockOf({ lock: { on: l.on === true, days: l.days, bookedDays: l.bookedDays, from: l.from, to: l.to } });
+      if (!(next.from < next.to)) return { ok: false, err: "The lock has to start before it ends." };
+      await cfgRef().set({ lock: next, updatedAt: nowIso, updatedBy: String(user.name || "") }, { merge: true });
+    }
     if (action === "approve") {
       const uid = String(data.person || "");   // not data.uid: that is the caller (memberCallable)
       if (!CT.okUid(uid)) throw fail("invalid-argument", "Bad person.");
       await weekRef(uid, monday).set({ uid, monday, approvedAt: nowIso, approvedBy: String(user.name || "") }, { merge: true });
     }
-    const testers = CT.testersOf(await cfg());
+    const conf = await cfg();
+    const testers = CT.testersOf(conf);
+    // v797: this week's Simpro bookings, read once, for "Booked, no clock in" and booked hours (read-only)
+    let rows = null;
+    try { rows = await schedule(monday, CT.addDays(monday, 6)); } catch (e) { functions.logger.warn("[clockAdmin] schedule read failed", e.message); }
     const people = await Promise.all(testers.map(async (uid) => {
       const w = await week(uid, monday, nowIso);
       const u = users.find(x => x && x.id === uid);
-      return { uid, name: (u && u.name) || uid, week: w.week, days: CT.weekDays(monday).map(d => ({ day: d, ...CT.summary(w.byDay[d] || null, nowIso) })) };
+      const name = (u && u.name) || uid;
+      const booked = rows ? CT.bookedHours(rows, name) : {};
+      return { uid, name, title: (u && u.title) || "", week: w.week, bookedHours: rows ? booked : null,
+        days: CT.weekDays(monday).map(d => { const sum = { ...CT.summary(w.byDay[d] || null, nowIso), day: d }; return { ...sum, booked: booked[d] || 0, flags: CT.dayFlags(sum, { booked: booked[d] || 0, today, nowIso }) }; }) };
     }));
-    return { ok: true, monday, today, testers, people,
+    return { ok: true, monday, today, testers, people, lock: CT.lockOf(conf), bookedRead: !!rows,
       team: users.filter(u => u && u.active !== false && u.id && u.name).map(u => ({ id: u.id, name: u.name, title: u.title || "" })) };
   });
 

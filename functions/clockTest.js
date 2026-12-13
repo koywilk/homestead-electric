@@ -76,14 +76,103 @@ function summary(doc, nowIso) {
   const r = running(d);
   const state = !d.clockOn ? "off" : d.clockOff ? "done" : r ? (pausedNow(r) ? "paused" : "working") : "on";
   return { day: d.day || "", clockOn: d.clockOn || "", clockOff: d.clockOff || "", state, blocks, log: (d.log || []).filter(x => x && x.by).slice(-20), officeEdited: d.officeEdited || null, workedMinutes: worked, clockedMinutes: clocked, lunchMinutes: lunch,
-    gaps: d.clockOn ? gapsOf(d, d.clockOff ? ms(d.clockOff) : now) : [] };
+    gaps: d.clockOn ? gapsOf(d, d.clockOff ? ms(d.clockOff) : now) : [], looks: Array.isArray(d.looks) ? d.looks.slice(-50) : [] };
+}
+
+// ── v797 (Koy 2026-12-13): 1.5x on the job it lands on ─────────────────────
+// Koy: "Does it auto start counting 1.5x on hours on the jobs they are on" → "Build v797". Hours count up in time
+// order from Monday; every worked minute after hour 40 is 1.5x, on whatever job or activity it falls on. The block
+// running at hour 40 is split at that moment (crossAt). Same 40-hour rule as Simpro booking ("any hours over 40 in a
+// person's week must be marked at the 1.5x overtime rate").
+const WEEK_LIMIT = 40 * 60;
+// A block's worked stretches (start→end or now, pauses taken out), in ms.
+function workedSpans(b, nowMs) {
+  const a = ms(b.start), z = b.end ? ms(b.end) : nowMs;
+  if (!Number.isFinite(a) || !Number.isFinite(z) || z <= a) return [];
+  let spans = [[a, z]];
+  (b.pauses || []).forEach(p => {
+    const s0 = ms(p.start), e0 = p.end ? ms(p.end) : z;
+    if (!Number.isFinite(s0) || !Number.isFinite(e0) || e0 <= s0) return;
+    spans = spans.flatMap(([x, y]) => (e0 <= x || s0 >= y) ? [[x, y]] : [].concat(s0 > x ? [[x, s0]] : [], e0 < y ? [[e0, y]] : []));
+  });
+  return spans;
+}
+// Where `regMin` worked minutes run out inside a block → ISO, or "".
+function crossTime(b, regMin, nowMs) {
+  let left = regMin * 60000;
+  for (const [x, y] of workedSpans(b, nowMs)) { if (y - x >= left) return new Date(x + left).toISOString(); left -= (y - x); }
+  return "";
+}
+// docsByDay: { "YYYY-MM-DD": day doc }. → { split: { blockId: { reg, ot, crossAt } }, byJob: [...], crossAt, regularMinutes, overtimeMinutes }
+function overtimeOf(monday, docsByDay, nowIso) {
+  const now = ms(nowIso);
+  const all = [];
+  weekDays(monday).forEach(day => ((docsByDay[day] || {}).blocks || []).forEach(b => { if (b && Number.isFinite(ms(b.start))) all.push({ day, b }); }));
+  all.sort((x, y) => ms(x.b.start) - ms(y.b.start));
+  let run = 0, crossAt = "", crossDay = "";
+  const split = {}, groups = new Map();
+  all.forEach(({ day, b }) => {
+    const w = blockMinutes(b, now);
+    const reg = Math.max(0, Math.min(w, WEEK_LIMIT - run)), ot = w - reg;
+    const at = reg > 0 && ot > 0 ? crossTime(b, reg, now) : "";
+    if (at) { crossAt = at; crossDay = day; }
+    else if (!crossAt && reg === 0 && ot > 0) { crossAt = b.start; crossDay = day; }
+    split[b.id] = { reg, ot, crossAt: at };
+    run += w;
+    const key = b.kind === "activity" ? `a:${b.activity}` : `j:${b.jobNo}:${b.ccName}`;
+    const g = groups.get(key) || { kind: b.kind, jobNo: b.jobNo || "", jobName: b.jobName || "", ccName: b.kind === "activity" ? "" : (b.ccName || ""), activity: b.activity || "", reg: 0, ot: 0 };
+    g.reg += reg; g.ot += ot; groups.set(key, g);
+  });
+  const ot = Math.max(0, run - WEEK_LIMIT);
+  return { split, byJob: [...groups.values()], crossAt, crossDay, regularMinutes: run - ot, overtimeMinutes: ot };
+}
+
+// ── v797: the office week grid's flags for one person's day ───────────────
+const LATE_AFTER = "07:15";
+const denverHHMM = (iso) => { const t = ms(iso); return Number.isFinite(t) ? new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(t)) : ""; };
+function dayFlags(sum, { booked, today, nowIso }) {
+  const out = [];
+  const day = sum.day;
+  const nowHM = denverHHMM(nowIso);
+  if (booked > 0 && !sum.clockOn && (day < today || (day === today && nowHM >= LATE_AFTER))) out.push({ k: "missed", t: "Booked, no clock in" });
+  if (sum.clockOn && !sum.clockOff && day < today) out.push({ k: "open", t: "Never clocked off" });
+  const inAt = denverHHMM(sum.clockOn);
+  if (inAt && inAt > LATE_AFTER && booked > 0) { const [h, m] = inAt.split(":").map(Number); out.push({ k: "late", t: `In at ${((h + 11) % 12) + 1}:${pad(m)} ${h < 12 ? "AM" : "PM"}` }); }
+  const gapMin = (sum.gaps || []).reduce((t, g) => t + (g.minutes || 0), 0);
+  if (sum.clockOff && gapMin) out.push({ k: "gap", t: `${gapMin}m not on a job` });
+  if (sum.officeEdited) out.push({ k: "edited", t: "Office changed" });
+  if ((sum.looks || []).length) out.push({ k: "look", t: `Just looking ×${sum.looks.length}` });
+  return out;
+}
+
+// ── v797: the clock-in lock (6:30 AM – 6:00 PM on work days, "Off the clock, just looking") ─────
+// Koy: "does it make you or have the clock in from 6:30am -6 on the app? With the small bypass" → "Build v797".
+// Settings live on clockTestConfig/main.lock; off until the office turns it on; testers only.
+// days: 0 Sun … 6 Sat. Default Mon–Thu, plus any day they're booked in Simpro (the coordinator's default; an office setting).
+const LOCK_DEFAULT = { on: false, days: [1, 2, 3, 4], bookedDays: true, from: "06:30", to: "18:00" };
+const hhmmOk = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || ""));
+function lockOf(cfg) {
+  const l = (cfg && cfg.lock) || {};
+  const days = Array.isArray(l.days) ? [...new Set(l.days.map(Number).filter(d => d >= 0 && d <= 6))].sort() : LOCK_DEFAULT.days.slice();
+  return { on: l.on === true, days, bookedDays: l.bookedDays !== false, from: hhmmOk(l.from) ? l.from : LOCK_DEFAULT.from, to: hhmmOk(l.to) ? l.to : LOCK_DEFAULT.to };
+}
+// Is the lock up right now? state = today's summary state ("off" = not clocked on yet today).
+function lockActive(lock, { state, bookedToday, nowIso }) {
+  if (!lock || !lock.on || state !== "off") return false;
+  const t = new Date(nowIso);
+  const hm = denverHHMM(nowIso);
+  if (!hm || hm < lock.from || hm >= lock.to) return false;
+  const wd = new Date(denverDay(t) + "T12:00:00Z").getUTCDay();
+  return lock.days.includes(wd) || (lock.bookedDays && !!bookedToday);
 }
 
 // The week: worked hours per day, total, and the minutes past 40 (marked 1.5x, Koy's Simpro rule).
 function weekSummary(monday, docsByDay, nowIso, week) {
   const days = weekDays(monday).map(day => { const s = summary(docsByDay[day] || null, nowIso); return { day, workedMinutes: s.workedMinutes, state: s.state }; });
   const total = days.reduce((t, x) => t + x.workedMinutes, 0);
+  const ot = overtimeOf(monday, docsByDay, nowIso);
   return { monday, days, totalMinutes: total, overtimeMinutes: Math.max(0, total - 40 * 60),
+    regularMinutes: ot.regularMinutes, split: ot.split, byJob: ot.byJob, crossAt: ot.crossAt, crossDay: ot.crossDay,
     sentAt: (week && week.sentAt) || "", approvedAt: (week && week.approvedAt) || "", approvedBy: (week && week.approvedBy) || "" };
 }
 
@@ -149,6 +238,8 @@ function apply(doc0, action, args, nowIso, newId) {
       }
       doc.clockOff = nowIso; log(gaps.length ? (a.fill ? "clock off, gaps filled" : "clock off anyway") : "clock off"); return { doc };
     }
+    case "look":   // v797: "Off the clock, just looking" on the lock screen. Never clocks on; the office sees each one.
+      doc.looks = (doc.looks || []).concat([nowIso]).slice(-50); log("just looking"); return { doc };
     case "undoClockOff":
       if (!doc.clockOff) return { refused: "You're not clocked off." };
       doc.clockOff = ""; log("undo clock off"); return { doc };
@@ -288,4 +379,4 @@ function openCostCenters(sections) {
 }
 
 module.exports = { TZ, DEFAULT_TESTERS, ACTIVITIES, GAP_MIN, denverDay, addDays, mondayOf, weekDays, docId, weekId, okUid, testersOf, isTester,
-  blankDay, running, blockMinutes, gapsOf, summary, weekSummary, whatOf, apply, applyOffice, editBlock, setClock, denverIso, bookedFor, bookedHours, openCostCenters, isDay };
+  blankDay, running, blockMinutes, gapsOf, summary, weekSummary, WEEK_LIMIT, workedSpans, crossTime, overtimeOf, dayFlags, denverHHMM, LOCK_DEFAULT, lockOf, lockActive, whatOf, apply, applyOffice, editBlock, setClock, denverIso, bookedFor, bookedHours, openCostCenters, isDay };
