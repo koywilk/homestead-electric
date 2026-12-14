@@ -406,7 +406,7 @@ function WeekGrid({ d, onPick }) {
       <thead><tr style={{ background: K.bg, color: K.dim, textAlign: "left", fontSize: 12.5 }}>
         <th style={{ padding: "8px 10px" }}>Person</th>{show.map(day => <th key={day} style={{ padding: "8px 6px" }}>{wd(day)} {md(day)}</th>)}<th style={{ padding: "8px 10px" }}>Week</th></tr></thead>
       <tbody>{d.people.map(p => <tr key={p.uid} style={{ borderTop: `1px solid ${K.line}`, verticalAlign: "top" }}>
-        <td style={{ padding: "8px 10px" }}><b>{p.name}</b>{p.title ? <div style={{ color: K.dim, fontSize: 12 }}>{({ crew: "Crew", lead: "Lead", jrforeman: "Jr. Foreman", foreman: "Foreman", admin: "Admin" })[p.title] || p.title}</div> : null}</td>
+        <td style={{ padding: "8px 10px" }}><b>{p.name}</b>{p.title ? <div style={{ color: K.dim, fontSize: 12 }}>{titleName(p.title)}</div> : null}</td>
         {show.map(day => { const x = p.days.find(y => y.day === day) || { day, flags: [] }; const bad = (x.flags || []).some(f => ["missed", "open", "late"].includes(f.k));
           const any = x.clockOn || (x.blocks || []).length;
           return <td key={day} style={{ padding: 4 }}>
@@ -513,6 +513,75 @@ export function ClockLock({ identity, call, jobs = [], readTesters }) {
   );
 }
 
+
+// ── v797: the office timesheet (Koy: "the office would need a more detailed breakdown of each
+// person's job cards and timesheets") — every job card of the week as a row, day totals, the week by
+// job and cost center, and one download for payroll. Worked out from the same week data; nothing new saved.
+const titleName = (t) => ({ crew: "Crew", lead: "Lead", jrforeman: "Jr. Foreman", foreman: "Foreman", admin: "Admin" })[t] || t || "";
+const h2 = (m) => (Math.round((m || 0) / 60 * 100) / 100).toFixed(2);
+export function timesheetRows(p, jobs) {
+  const rows = [];
+  (p.days || []).forEach(x => (x.blocks || []).forEach(b => {
+    const o = otOf(p.week, b) || { reg: b.minutes || 0, ot: 0 };
+    const job = b.kind === "job" ? CU.findJob(jobs, b.jobNo) : null;
+    rows.push({ day: x.day, clockOn: x.clockOn, clockOff: x.clockOff, b, reg: o.reg, ot: o.ot,
+      update: b.kind !== "job" ? "" : job ? (CU.hasUpdateToday(job, x.day) ? "Yes" : "No") : "" });
+  }));
+  return rows;
+}
+const csvCell = (v) => { const t = String(v == null ? "" : v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+export function timesheetCsv(d, jobs) {
+  const head = ["Person", "Title", "Day", "Clock on", "Clock off", "Job #", "Job name", "Cost center / activity", "Start", "End", "Lunch (min)", "Hours", "Regular hours", "1.5x hours", "Daily update that day", "Work note", "Changed by", "Week status"];
+  const out = [head];
+  (d.people || []).forEach(p => {
+    const st = p.week.approvedAt ? `Approved by ${p.week.approvedBy}` : p.week.closed ? "Week done" : "Open";
+    timesheetRows(p, jobs).forEach(r => out.push([p.name, titleName(p.title), r.day, tm(r.clockOn), r.clockOff ? tm(r.clockOff) : "", r.b.kind === "job" ? r.b.jobNo : "", r.b.kind === "job" ? (r.b.jobName || "") : "",
+      r.b.kind === "job" ? (r.b.ccName || "") : r.b.activity, tm(r.b.start), r.b.end ? tm(r.b.end) : "", r.b.lunchMinutes || 0, h2(r.b.minutes), h2(r.reg), h2(r.ot), r.update, r.b.note || "", (r.b.edited && r.b.edited.by) || "", st]));
+  });
+  return out.map(r => r.map(csvCell).join(",")).join("\n");
+}
+function downloadCsv(name, text) {
+  if (typeof document === "undefined") return;
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function Timesheet({ p, jobs }) {
+  const rows = timesheetRows(p, jobs);
+  if (!rows.length) return null;
+  const th = { textAlign: "left", fontSize: 12, color: K.dim, fontWeight: 700, padding: "6px 8px", borderBottom: `1px solid ${K.line}`, whiteSpace: "nowrap" };
+  const td = { fontSize: 13.5, padding: "6px 8px", borderBottom: `1px solid ${K.line}`, verticalAlign: "top" };
+  const num = { ...td, textAlign: "right", whiteSpace: "nowrap" };
+  const days = [...new Set(rows.map(r => r.day))];
+  const tot = (rs, k) => rs.reduce((t, r) => t + (k === "lunch" ? (r.b.lunchMinutes || 0) : k === "all" ? (r.b.minutes || 0) : r[k]), 0);
+  return <details open style={{ marginTop: 8 }}>
+    <summary style={{ cursor: "pointer", fontSize: 14, fontWeight: 700, minHeight: 32 }}>Timesheet</summary>
+    <div style={{ overflowX: "auto", border: `1px solid ${K.line}`, borderRadius: 10, marginTop: 4 }}>
+      <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1000 }}>
+        <thead><tr style={{ background: "#F4F6F8" }}>{["Day", "Job", "Cost center", "Start", "End", "Lunch", "Hours", "Regular", "1.5x", "Daily update", "Work note"].map(h => <th key={h} style={["Lunch", "Hours", "Regular", "1.5x"].includes(h) ? { ...th, textAlign: "right" } : th}>{h}</th>)}</tr></thead>
+        <tbody>{days.map(day => { const rs = rows.filter(r => r.day === day); const x = rs[0]; return <React.Fragment key={day}>
+          {rs.map((r, i) => <tr key={r.b.id}>
+            <td style={{ ...td, whiteSpace: "nowrap" }}>{i === 0 ? <><b>{wd(day)} {md(day)}</b><div style={{ fontSize: 12, color: K.dim }}>In {tm(x.clockOn)}{x.clockOff ? ` · Out ${tm(x.clockOff)}` : ""}</div></> : null}</td>
+            <td style={{ ...td, minWidth: 210 }}>{r.b.kind === "job" ? <><b>{r.b.jobNo}</b>{r.b.jobName ? ` · ${r.b.jobName}` : ""}</> : r.b.activity}</td>
+            <td style={td}>{r.b.kind === "job" ? r.b.ccName : ""}</td>
+            <td style={{ ...td, whiteSpace: "nowrap" }}>{tm(r.b.start)}</td>
+            <td style={{ ...td, whiteSpace: "nowrap" }}>{r.b.end ? tm(r.b.end) : "now"}</td>
+            <td style={num}>{r.b.lunchMinutes ? `${r.b.lunchMinutes}m` : ""}</td>
+            <td style={num}><b>{hm(r.b.minutes)}</b></td>
+            <td style={num}>{hm(r.reg)}</td>
+            <td style={num}>{r.ot ? <span style={otChip}>{hm(r.ot)}</span> : ""}</td>
+            <td style={{ ...td, color: r.update === "No" ? K.orange : K.ink, fontWeight: r.update === "No" ? 700 : 400 }}>{r.update}</td>
+            <td style={{ ...td, color: K.dim, minWidth: 160 }}>{r.b.note || ""}{r.b.edited ? <div style={{ fontSize: 12 }}>Changed by {r.b.edited.by}</div> : null}</td>
+          </tr>)}
+          <tr style={{ background: "#F7F9FC" }}><td style={td} colSpan={5}><b>{wd(day)} total</b></td><td style={num}>{tot(rs, "lunch") ? `${tot(rs, "lunch")}m` : ""}</td><td style={num}><b>{hm(tot(rs, "all"))}</b></td><td style={num}>{hm(tot(rs, "reg"))}</td><td style={num}>{tot(rs, "ot") ? <span style={otChip}>{hm(tot(rs, "ot"))}</span> : ""}</td><td style={td} colSpan={2}></td></tr>
+        </React.Fragment>; })}
+          <tr style={{ background: "#EAF0FA" }}><td style={td} colSpan={5}><b>Week</b></td><td style={num}>{tot(rows, "lunch") ? `${tot(rows, "lunch")}m` : ""}</td><td style={num}><b>{hm(tot(rows, "all"))}</b></td><td style={num}><b>{hm(tot(rows, "reg"))}</b></td><td style={num}>{tot(rows, "ot") ? <span style={otChip}>{hm(tot(rows, "ot"))}</span> : ""}</td><td style={td} colSpan={2}></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>;
+}
+
 // ── The office's view (Koy, Justin) ──────────────────────────────────────────
 export function ClockInAdmin({ identity, call, jobs = [] }) {
   const [open, setOpen] = useState(false);
@@ -550,6 +619,7 @@ export function ClockInAdmin({ identity, call, jobs = [] }) {
             <b style={{ flex: 1, textAlign: "center", fontSize: 15 }}>Week of {md(d.monday)}</b>
             <button type="button" aria-label="Week after" style={{ ...btn(), minHeight: 40, padding: "0 12px" }} disabled={busy} onClick={() => shift(1)}>›</button>
             <button type="button" style={{ ...btn(), minHeight: 40, fontSize: 14 }} disabled={busy} onClick={() => go({ action: "list" })}>Refresh</button>
+            <button type="button" style={{ ...btn("blue"), minHeight: 40, fontSize: 14 }} disabled={busy || !d.people.length} onClick={() => downloadCsv(`timesheets-week-of-${d.monday}.csv`, timesheetCsv(d, jobs))}>Download timesheets</button>
           </div>
           <WeekGrid d={d} onPick={jump} />
           {d.people.map(p => <div key={p.uid} style={{ border: `1px solid ${K.line}`, borderRadius: 12, padding: 12 }}>
@@ -560,6 +630,8 @@ export function ClockInAdmin({ identity, call, jobs = [] }) {
             <WeekBar w={p.week} />
             <div style={{ fontSize: 13, color: K.dim }}>{hm(p.week.regularMinutes != null ? p.week.regularMinutes : Math.min(p.week.totalMinutes, 2400))} regular{p.week.overtimeMinutes ? ` · ${hm(p.week.overtimeMinutes)} at 1.5x · ${crossLine(p.week)}` : ""}</div>
             <ByJob w={p.week} />
+            <Timesheet p={p} jobs={jobs} />
+            <div style={{ fontSize: 13.5, fontWeight: 700, marginTop: 10 }}>Day by day (fix times here)</div>
             {p.days.filter(x => x.clockOn || (x.officeEdited && x.officeEdited.cleared) || (x.blocks || []).length).map(x => { const k = (w) => `${p.uid}|${x.day}|${w}`; return <div key={x.day} id={`ci-${p.uid}-${x.day}`} style={{ marginTop: 8, scrollMarginTop: 80 }}>
               <div style={{ fontSize: 13.5, fontWeight: 700, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>{wd(x.day)} {md(x.day)} · {x.clockOn || x.blocks.length ? `${hm(x.workedMinutes)} on jobs${x.lunchMinutes ? `, ${x.lunchMinutes}m lunch` : ""}` : `deleted by ${x.officeEdited.by}`}
                 {x.clockOn || x.blocks.length ? <button type="button" style={{ ...lnk, color: K.red }} onClick={() => setEd(ed === k("clear") ? "" : k("clear"))}>Delete day</button> : null}</div>
