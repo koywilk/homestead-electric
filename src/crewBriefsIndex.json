@@ -35,6 +35,11 @@
    },
    {
     "h": "OFFICE",
+    "t": "Timesheet for each person",
+    "d": "Every job card of the week in one table: job, cost center, start, end, lunch, hours, regular, 1.5x, daily update that day and the work note, with day and week totals. Download timesheets saves everyon"
+   },
+   {
+    "h": "OFFICE",
     "t": "Clock-in lock box",
     "d": "Turn the lock on or off, pick the work days and hours. It starts off."
    }
