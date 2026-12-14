@@ -1,5 +1,47 @@
 [
  {
+  "v": 802,
+  "heads": [],
+  "items": [
+   {
+    "h": "GC REQUESTS AND MY DAY (FOREMEN, LEADS, OFFICE)",
+    "t": "What builders and designers send goes straight onto the job",
+    "d": "Answers, punch items, dates, inspections and plans from their portal land on the job by themselves. Nobody has to tap Apply. Stage and rough/finish status never change."
+   },
+   {
+    "h": "GC REQUESTS AND MY DAY (FOREMEN, LEADS, OFFICE)",
+    "t": "New for 2 days",
+    "d": "The job's GC Requests tab and My Day's From GCs show each one as New, with where it went."
+   },
+   {
+    "h": "GC REQUESTS AND MY DAY (FOREMEN, LEADS, OFFICE)",
+    "t": "Undo takes one back off",
+    "d": "If something landed wrong, tap Undo on its card. If someone changed that item since, it stays and the card says so."
+   },
+   {
+    "h": "GC REQUESTS AND MY DAY (FOREMEN, LEADS, OFFICE)",
+    "t": "Needs a look",
+    "d": "The few that can't go on by themselves, like an unreadable date, wait there with the reason and keep Accept and Dismiss."
+   },
+   {
+    "h": "GC REQUESTS AND MY DAY (FOREMEN, LEADS, OFFICE)",
+    "t": "Builders see \"It's on the job\"",
+    "d": "on their portal once it lands. Reply still works."
+   }
+  ]
+ },
+ {
+  "v": 801,
+  "heads": [],
+  "items": [
+   {
+    "h": "CONTRACTORS (ADMINS)",
+    "t": "Every builder and design team logo now shows clearly",
+    "d": "Logos that were too dark, blurry or didn't load now show as clean white logos next to ours, in their emails, their portal and the link preview."
+   }
+  ]
+ },
+ {
   "v": 800,
   "heads": [],
   "items": [
@@ -561,33 +603,6 @@
     "h": "FIXED",
     "t": "Big sends reach Drive every time",
     "d": "A large send could run out of time on its way to Drive and lose its last files. It now keeps going until every file is in the job's GC uploads folder. A very big send can take a while to show up; the "
-   }
-  ]
- },
- {
-  "v": 767,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**Builders and design teams can copy a questions link from their portal.** Each job's questions links now show in the builder portal and the design team portal with a Copy link button, so they can sen"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "Builders and design teams can copy a questions link from their portal",
-    "d": "Each job's questions links now show in the builder portal and the design team portal with a Copy link button, so they can send the questions to whoever has the answer. They can still answer right ther"
-   }
-  ]
- },
- {
-  "v": 763,
-  "heads": [],
-  "items": [
-   {
-    "h": "FIXES",
-    "t": "Builders and design teams can send files from their portal on an iPhone",
-    "d": "On the portal's Send us plans box, and the Upload it box when we ask a builder or designer for plans, picking a file on an iPhone added nothing, so no file ever reached us. Picked files now show up an"
    }
   ]
  }

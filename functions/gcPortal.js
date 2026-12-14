@@ -776,7 +776,7 @@ function gcInboxDocFrom(id, req) {
     jobId: s(r.jobId, 64),
     jobName: s(r.jobName, 80),
     simproNo: s(r.simproNo, 20),
-    quoteNo: /^\d{1,9}$/.test(String(r.quoteNo || "")) ? String(r.quoteNo) : "",   // v794: a quote that isn't signed yet
+    quoteNo: /^\d{1,9}$/.test(String(r.quoteNo || "")) && !(r.carriedAt || r.fromQuote) ? String(r.quoteNo) : "",   // v794: a quote that isn't signed yet (v802: not once it's moved onto its job)
     gcLabel: s(r.gcLabel, 80),
     type: s(r.type, 20),
     by: s(r.by, 60),
@@ -799,6 +799,14 @@ function gcInboxDocFrom(id, req) {
     handledBy: s(r.handledBy, 60),
     handledAt: s(r.handledAt, 40),
     reply: s(r.reply, 1000),
+    // v802: it went straight onto the job (gcAutoApply). The undo material stays
+    // server-only on gc_requests; the crew copy only says whether there is one.
+    landedAt: r.auto && r.auto.landedAt ? s(r.auto.landedAt, 40) : "",
+    autoSummary: r.auto ? s(r.auto.summary, 300) : "",
+    canUndo: !!(r.auto && Array.isArray(r.auto.undo) && r.auto.undo.length && !r.auto.undoneAt && r.status === "applied"),
+    autoUndoneAt: r.auto && r.auto.undoneAt ? s(r.auto.undoneAt, 40) : "",
+    autoUndoneBy: r.auto && r.auto.undoneBy ? s(r.auto.undoneBy, 60) : "",
+    autoWhy: s(r.autoWhy, 300),
   };
 }
 // link.requestStatuses: keep the newest `max` entries by at/respondedAt, but

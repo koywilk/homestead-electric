@@ -473,7 +473,7 @@ console.log("gc_inbox copy (v737):");
   const d = gcInboxDocFrom("req1", REQ);
   const dj = JSON.stringify(d);
   t("no token / portalId / gcKey anywhere", !dj.includes("TOKENSECRET") && !dj.includes("PORTALSECRET") && !("token" in d) && !("portalId" in d) && !("gcKey" in d));
-  t("keys are exactly the contract", Object.keys(d).sort().join(",") === "attachments,by,createdAt,date,dateIso,dateKind,fileName,fileUrl,gcLabel,handledAt,handledBy,id,inspItems,inspResult,inspWhich,itemId,jobId,jobName,quoteNo,reply,simproNo,status,text,timeNote,type,updatedAt", Object.keys(d).sort().join(","));
+  t("keys are exactly the contract", Object.keys(d).sort().join(",") === "attachments,autoSummary,autoUndoneAt,autoUndoneBy,autoWhy,by,canUndo,createdAt,date,dateIso,dateKind,fileName,fileUrl,gcLabel,handledAt,handledBy,id,inspItems,inspResult,inspWhich,itemId,jobId,jobName,landedAt,quoteNo,reply,simproNo,status,text,timeNote,type,updatedAt", Object.keys(d).sort().join(","));
   t("fields copied, defaults blank", d.id === "req1" && d.jobId === "1773092930059" && d.simproNo === "1107" && d.status === "new" && d.handledBy === "" && d.handledAt === "" && d.reply === "" && d.updatedAt === "2026-12-07T15:00:00.000Z");
   t("non-https file url / attachment dropped", d.fileUrl === "" && d.attachments.length === 1 && d.attachments[0].name === "a.pdf");
   t("handled copy keeps handled fields", (() => { const h = gcInboxDocFrom("r", { ...REQ, status: "applied", handledBy: "Keegan", handledAt: "2026-12-07T16:00:00.000Z", reply: "Works for us" }); return h.status === "applied" && h.handledBy === "Keegan" && h.reply === "Works for us"; })());

@@ -495,8 +495,16 @@ function quietSchedule(rawBefore, rawAfter) {
   return !!a.gc_quiet && typeof a.gc_quiet === "string" && a.gc_quiet === a.tab && a.w !== b.w;
 }
 
+// v802: a portal request that landed on its job by itself (gcAutoLand) writes with gc_auto = its own tab id. The GC
+// sent that change, so that one write sends them no email about it (schedule or inspection). Same one-write rule.
+function quietAuto(rawBefore, rawAfter) {
+  const a = rawAfter || {}, b = rawBefore || {};
+  return !!a.gc_auto && typeof a.gc_auto === "string" && a.gc_auto === a.tab && a.w !== b.w;
+}
+
 module.exports = {
   quietSchedule,
+  quietAuto,
   renderGcEmail,
   newAttempts,
   digestSections,

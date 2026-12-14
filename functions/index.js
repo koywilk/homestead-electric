@@ -1767,7 +1767,8 @@ exports.onJobUpdate = functions.firestore
     // the job's CURRENT gc — only GCs with an active link get notified.
     try {
       const gcQuiet = gcNotify.quietSchedule(_rawB, _rawA);   // an estimated start saved quietly: no schedule email for this one write
-      const triggers = gcNotify.detectTriggers(before, after).filter(t => !(bySimproSync && t.type === "milestone") && !(gcQuiet && t.type === "schedule"));
+      const gcAuto = gcNotify.quietAuto(_rawB, _rawA);   // v802: the GC's own request landing on the job: no email back about it
+      const triggers = gcAuto ? [] : gcNotify.detectTriggers(before, after).filter(t => !(bySimproSync && t.type === "milestone") && !(gcQuiet && t.type === "schedule"));
       if (triggers.length) {
         // Review fix: recipients follow the SAME membership rule as the mirror
         // (name-matched GC, customer-id matched links, force-includes, minus
@@ -7215,12 +7216,16 @@ async function gcCarryQuoteRequests(quoteNo, jobId) {
       }
       patch.driveSync = next;
     }
+    // v802: files sent to the quote go on the job's Plans now that there is a job (gcAutoLand below).
+    const landAfter = r.type === "upload" && r.auto && r.auto.waitsForJob && !r.auto.undoneAt && r.status === "applied";
+    if (landAfter) { patch.status = "new"; patch.auto = admin.firestore.FieldValue.delete(); }
     await d.ref.update(patch);   // eslint-disable-line no-await-in-loop
     try {
-      await db.collection("gc_inbox").doc(d.id).set({ jobId: patch.jobId, simproNo: patch.simproNo, jobName: patch.jobName,
+      await db.collection("gc_inbox").doc(d.id).set({ jobId: patch.jobId, simproNo: patch.simproNo, jobName: patch.jobName, quoteNo: "",   // v802: on its job now
         ...(patch.driveSync ? { driveSync: patch.driveSync.map((x) => ({ name: String((x && x.name) || "").slice(0, 120), status: x && x.status, why: String((x && x.why) || "").slice(0, 160) })) } : {}) }, { merge: true });   // eslint-disable-line no-await-in-loop
     } catch (e) { functions.logger.warn("[gcQuotes] inbox copy move failed", e.message); }
     if (r.token) await db.collection("gc_links").doc(String(r.token)).update({ ["requestStatuses." + d.id + ".jobId"]: String(jobId) }).catch(() => {});   // eslint-disable-line no-await-in-loop
+    if (landAfter) await gcAutoLand(d.id);   // eslint-disable-line no-await-in-loop
     n++;
   }
   functions.logger.info("[gcQuotes] carried", { quoteNo, jobId, requests: n });
@@ -7636,6 +7641,7 @@ exports.fieldinkContractorNotice = functions.https.onRequest(async (req, res) =>
     });
     if (out.why) { res.status(200).json({ ok: false, why: out.why }); return; }
     await gcWriteInboxCopy(reqRef.id, out.req);
+    await gcAutoLand(reqRef.id);   // v802: nothing to put on the job; it shows as New on GC Requests without a Mark seen
     await gcRecountInbox();
 
     let pushed = false;
@@ -8636,7 +8642,8 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
       await gcWriteInboxCopy(dup.id, { ...(dup.data() || {}), ...dupPatch, simproNo: (dup.data() || {}).simproNo || req.simproNo });
       await gcSetRequestStatus(token, dup.id, { status: "new", type, jobId, itemId, at: dupPatch.updatedAt, said: gcPortal.requestEcho({ ...(dup.data() || {}), ...dupPatch }) });
       functions.logger.info("[gcPortal] date request superseded", { type, jobId, itemId, requestId: dup.id });
-      return { ok: true, requestId: dup.id, filed: type, superseded: true };
+      const landedDup = await gcAutoLand(dup.id);   // v802: their newer date may land now
+      return { ok: true, requestId: dup.id, filed: type, superseded: true, landed: !!(landedDup && landedDup.landed) };
     }
   }
   const ref = await db.collection("gc_requests").add(req);
@@ -8645,6 +8652,7 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
   // marker on the link the portal reads ("Sent, we'll confirm").
   await gcWriteInboxCopy(ref.id, req);
   await gcSetRequestStatus(token, ref.id, { status: "new", type, jobId, itemId: req.itemId, at: req.createdAt, said: gcPortal.requestEcho(req) });   // v749: "You said"
+  const landed = await gcAutoLand(ref.id);   // v802: straight onto the job
   await gcRecountInbox();
   // Alert so a contractor request never sits unseen. v737: the JOB's foreman,
   // lead (and junior foreman when the job has one) + admins — not every
@@ -8658,12 +8666,12 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
         (req.inspResult === "scheduled" ? "set for " + (req.date || req.dateIso) : req.inspResult === "pass" ? "passed" : "failed")) : "sent an inspection" }[type] || "sent a request";
     const notif = {
       title: "📥 " + (req.gcLabel || "Contractor") + " — " + (req.quoteNo ? "Quote #" + req.quoteNo + " " : req.simproNo ? "#" + req.simproNo + " " : "") + (req.jobName || "a job"),
-      body: (req.by || "The contractor") + " " + verb + (req.text ? ": " + String(req.text).slice(0, 120) : ""),
+      body: (req.by || "The contractor") + " " + verb + (req.text ? ": " + String(req.text).slice(0, 120) : "") + (landed && landed.landed ? " (it's on the job)" : ""),
       jobId: String(jobId), section: "GC Requests",   // v749: a tap opens the job's GC Requests tab
     };
     await gcNotifyRequest(jobId, notif);
   } catch (e) { functions.logger.warn("[gcPortal] request alert failed (non-fatal)", e.message); }
-  return { ok: true, requestId: ref.id, filed: type };
+  return { ok: true, requestId: ref.id, filed: type, landed: !!(landed && landed.landed) };
 });
 
 // ─── v737: GC requests reach the crew ────────────────────────────────────────
@@ -8675,6 +8683,138 @@ async function gcWriteInboxCopy(id, req) {
   try { await db.collection("gc_inbox").doc(id).set(gcPortal.gcInboxDocFrom(id, req)); }
   catch (e) { functions.logger.warn("[gcPortal] gc_inbox write failed (non-fatal)", e.message); }
 }
+// ─── v802: portal requests land on their job by themselves ───────────────────
+// Koy, 2026-12-14: "any info or anything submitted by the GC or designers should
+// just go straight to the job, and we can move it from there if we want to. But
+// I don't want to be having to go through and do this all and approve it all
+// manually." gcAutoLand puts a request on its job the moment it's filed, the same
+// way the Apply / Accept button did (functions/gcAutoApply.js, pure), in ONE
+// transaction with the request: status "applied", handledBy "" (nobody), auto =
+// { landedAt, summary, undo, fields }. Never a stage or status; never Simpro. The
+// job write carries gc_auto (its own tab id) so the GC gets no email echoing
+// their own update (gcNotify.quietAuto). A request that can't land (unreadable
+// date, deleted question, the job already has another date) stays "new" with
+// autoWhy, and Accept / Dismiss work as before. A request someone took back
+// (gcInboxUndo) never lands by itself again.
+const GA = require("./gcAutoApply.js");
+const GC_AUTO_BUILD = 802;   // version-lock stamp on the job write (app_build int + a fresh w)
+const _gcDropUndef = (o) => (Array.isArray(o) ? o.map(_gcDropUndef)
+  : (o && typeof o === "object" && Object.getPrototypeOf(o) === Object.prototype) ? Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, _gcDropUndef(v)])) : o);
+function _gcJobEnvelope(raw, id, who) {
+  let t = Date.now(); const prev = Date.parse((raw && raw.updated_at) || ""); if (!isNaN(prev) && t <= prev) t = prev + 1;
+  const tab = "gcauto-" + String(id).slice(0, 12);
+  return { updated_at: new Date(t).toISOString(), lastActivityAt: admin.firestore.FieldValue.serverTimestamp(),
+    saved_by: ("GC portal (" + String(who || "contractor") + ")").slice(0, 100), device: "server", tab,
+    app_build: GC_AUTO_BUILD, w: `${GC_AUTO_BUILD}.gc${Math.random().toString(36).slice(2, 10)}`, merged: false, gc_auto: tab };
+}
+async function gcAutoLand(id) {
+  if (!id) return null;
+  const reqRef = db.collection("gc_requests").doc(String(id));
+  let out = null;
+  try {
+    await db.runTransaction(async (tx) => {
+      out = null;
+      const rs = await tx.get(reqRef);
+      if (!rs.exists) return;
+      const r = rs.data() || {};
+      if (r.type === "contact" || (r.status && r.status !== "new") || (r.auto && r.auto.undoneAt)) return;
+      const nowIso = new Date().toISOString();
+      const ctx = { nowIso, todayYmd: new Date().toLocaleDateString("en-CA", { timeZone: TZ }) };
+      let jobRef = null, raw = null, job = null;
+      if (!GA.NO_WRITE[r.type] && !GA.isQuoteReq(r) && r.jobId && !/[/]/.test(String(r.jobId))) {
+        jobRef = db.collection("jobs").doc(String(r.jobId));
+        const js = await tx.get(jobRef);
+        raw = js.exists ? js.data() : null;
+        job = raw && raw.data && typeof raw.data === "object" ? raw.data : null;
+      }
+      const p = GA.planLand(job, r, ctx);
+      if (!p.land) {
+        const why = String(p.reason || "").slice(0, 300);
+        tx.update(reqRef, { autoWhy: why });
+        out = { land: false, req: { ...r, autoWhy: why } };
+        return;
+      }
+      const keys = Object.keys(p.fields || {});
+      if (keys.length) {
+        if (!jobRef || !raw) throw new Error("no job to write");
+        const upd = _gcJobEnvelope(raw, id, r.by || r.gcLabel);
+        keys.forEach((k) => { upd["data." + k] = _gcDropUndef(p.fields[k]); });
+        tx.update(jobRef, upd);
+      }
+      const auto = _gcDropUndef({ landedAt: nowIso, summary: String(p.summary || "").slice(0, 300), undo: p.undo || [], fields: keys, ...(p.waitsForJob ? { waitsForJob: true } : {}) });
+      tx.update(reqRef, { status: "applied", handledBy: "", handledAt: nowIso, updatedAt: nowIso, auto, autoWhy: "" });
+      out = { land: true, req: { ...r, status: "applied", handledBy: "", handledAt: nowIso, updatedAt: nowIso, auto, autoWhy: "" } };
+    });
+  } catch (e) {
+    functions.logger.warn("[gcAuto] land failed (left waiting)", { id, error: e && e.message });
+    return null;
+  }
+  if (!out) return null;
+  await gcWriteInboxCopy(String(id), out.req);
+  if (out.land) {
+    const r = out.req;
+    if (r.token) await gcSetRequestStatus(r.token, String(id), { status: "applied", auto: true, respondedAt: r.auto.landedAt, type: r.type || "", jobId: r.jobId || "", itemId: r.itemId || "", said: gcPortal.requestEcho(r) });
+    await gcRecountInbox();
+    functions.logger.info("[gcAuto] landed", { id, type: r.type, jobId: r.jobId, fields: r.auto.fields });
+  }
+  return { landed: out.land, summary: out.land ? out.req.auto.summary : "", why: out.land ? "" : out.req.autoWhy };
+}
+
+// Take a landed request back off its job (the card's Undo). Same people as
+// Accept (gcPortal.canRespondToGcRequest, live PIN). Item by item: anything
+// changed on the job since is left alone and the Undo says so. The request goes
+// back to waiting ("new") with Accept / Dismiss, and never lands by itself again.
+// → { ok, id, summary }
+exports.gcInboxUndo = functions.https.onCall(async (data) => {
+  const user = await requireMember(data);
+  const id = String((data && data.id) || "").trim();
+  if (!id || id.length > 64 || /[/]/.test(id)) throw new functions.https.HttpsError("invalid-argument", "bad request id");
+  const reqRef = db.collection("gc_requests").doc(id);
+  const first = await reqRef.get();
+  if (!first.exists) throw new functions.https.HttpsError("not-found", "no such request");
+  const r0 = first.data() || {};
+  let job0 = null;
+  try { const js = await db.collection("jobs").doc(String(r0.jobId || "-")).get(); job0 = js.exists ? ((js.data() || {}).data || null) : null; } catch (e) {}
+  let rosterNames = null;
+  try { rosterNames = (await getUsers()).map((u) => (u && u.name) || ""); } catch (e) { rosterNames = null; }
+  if (!gcPortal.canRespondToGcRequest(user, gcAdminAccessOf(user), job0, rosterNames)) {
+    throw new functions.https.HttpsError("permission-denied", "Only this job's foreman, lead or the office can take this back.");
+  }
+  const who = String(user.name || "").slice(0, 60);
+  let out = null;
+  await db.runTransaction(async (tx) => {
+    const rs = await tx.get(reqRef);
+    const r = rs.exists ? (rs.data() || {}) : null;
+    if (!r || !r.auto || r.status !== "applied") throw new functions.https.HttpsError("failed-precondition", "This one isn't on the job by itself.");
+    if (r.auto.undoneAt) throw new functions.https.HttpsError("failed-precondition", "Already taken back.");
+    const undo = Array.isArray(r.auto.undo) ? r.auto.undo : [];
+    if (!undo.length) throw new functions.https.HttpsError("failed-precondition", "Nothing was put on the job for this.");
+    const jobRef = db.collection("jobs").doc(String(r.jobId));
+    const js = await tx.get(jobRef);
+    const raw = js.exists ? js.data() : null;
+    const job = raw && raw.data && typeof raw.data === "object" ? raw.data : null;
+    const p = GA.planUndo(job, undo);
+    if (p.refused) throw new functions.https.HttpsError("failed-precondition", p.refused);
+    const keys = Object.keys(p.fields || {});
+    if (keys.length) {
+      const upd = _gcJobEnvelope(raw, id, who);
+      upd.saved_by = String(who || "office").slice(0, 60);
+      delete upd.gc_auto;
+      keys.forEach((k) => { upd["data." + k] = _gcDropUndef(p.fields[k]); });
+      tx.update(jobRef, upd);
+    }
+    const nowIso = new Date().toISOString();
+    const auto = { ...r.auto, undoneAt: nowIso, undoneBy: who };
+    tx.update(reqRef, { status: "new", handledBy: "", handledAt: "", updatedAt: nowIso, auto });
+    out = { ...r, status: "new", handledBy: "", handledAt: "", updatedAt: nowIso, auto };
+  });
+  await gcWriteInboxCopy(id, out);
+  if (out.token) await gcSetRequestStatus(out.token, id, { status: "new", auto: false, respondedAt: "", type: out.type || "", jobId: out.jobId || "", itemId: out.itemId || "", said: gcPortal.requestEcho(out) });
+  await gcRecountInbox();
+  functions.logger.info("[gcAuto] undone", { id, by: who, type: out.type, jobId: out.jobId });
+  return { ok: true, id, summary: "Taken off the job. It's waiting for Accept or Dismiss." };
+});
+
 // link.requestStatuses[id] — merged into any existing entry, trimmed to the
 // newest 60 without ever dropping a "new" one. Transaction so two quick submits
 // on one link can't lose each other's marker. Non-fatal.
@@ -8751,7 +8891,10 @@ exports.gcInboxRespond = functions.https.onCall(async (data) => {
   if (!snap.exists) throw new functions.https.HttpsError("not-found", "no such request");
   const req = snap.data() || {};
   if (req.type === "contact" || !req.jobId) throw new functions.https.HttpsError("failed-precondition", "roster changes are handled in the office");
-  if (req.status && req.status !== "new") throw new functions.https.HttpsError("failed-precondition", "already handled");
+  // v802: a request that landed on the job by itself still takes a reply (nothing else changes).
+  const replyOnly = !!(data && data.replyOnly) && req.status === "applied" && !!req.auto && !req.auto.undoneAt;
+  if (!replyOnly && req.status && req.status !== "new") throw new functions.https.HttpsError("failed-precondition", "already handled");
+  if (replyOnly && !reply.trim()) throw new functions.https.HttpsError("invalid-argument", "type a reply");
   let job = null;
   try { const js = await db.collection("jobs").doc(String(req.jobId)).get(); job = js.exists ? ((js.data() || {}).data || null) : null; } catch (e) {}
   // Roster names let a one-word job field ("Gage") match its only owner.
@@ -8762,6 +8905,13 @@ exports.gcInboxRespond = functions.https.onCall(async (data) => {
   }
   const handledAt = new Date().toISOString();
   const handledBy = String(user.name || "").slice(0, 60);
+  if (replyOnly) {
+    await ref.update({ reply, repliedBy: handledBy, repliedAt: handledAt, updatedAt: handledAt });
+    await db.collection("gc_inbox").doc(id).set({ reply, updatedAt: handledAt }, { merge: true });
+    if (req.token) await gcSetRequestStatus(req.token, id, { reply, respondedAt: handledAt });
+    functions.logger.info("[gcPortal] reply on a landed request", { id, by: handledBy, jobId: req.jobId });
+    return { ok: true, id, status: req.status, reply, handledBy: req.handledBy || "", handledAt: req.handledAt || "" };
+  }
   // Review fix: claim the request in a transaction — only a request still
   // "new" can be answered, so two people (or a retry) can never both apply it.
   // The client patches the job only AFTER this succeeds.

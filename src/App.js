@@ -35512,7 +35512,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
   // contractor-link markups, inspections and uploads have their own tab; its
   // badge is the open count (live from gc_inbox).
   const gcRows = useGcInbox("jobId", job && job.id ? String(job.id) : "");
-  const gcOpenCount = (gcRows || []).filter(_gcIsNewReq).length;
+  const gcOpenCount = (gcRows || []).filter(r => _gcIsNewReq(r) || _gcLandedFresh(r)).length;   // v802: waiting + new on the job
   // v574: open approved COs per punch list — shown on the Rough/Finish tab and the Punch List header
   const coOpenRough = approvedCOsOnPhase(job, "rough").filter(e => !e.done).length;
   const coOpenFinish = approvedCOsOnPhase(job, "finish").filter(e => !e.done).length;
@@ -66195,6 +66195,27 @@ function useGcInbox(field, value) {
   }, [field, value]);
   return rows;
 }
+// v802: requests that landed on their job by themselves (gcAutoLand) in the last
+// 2 days. ONE range filter on landedAt (no composite index needed); only landed
+// copies carry landedAt. They show as New with no tap needed.
+const GC_LANDED_NEW_MS = 2 * 86400000;
+const _gcLanded = (r) => !!r && r.status === "applied" && !!r.landedAt && !r.autoUndoneAt;
+const _gcLandedFresh = (r) => _gcLanded(r) && (Date.now() - (Date.parse(r.landedAt) || 0)) < GC_LANDED_NEW_MS;
+function useGcInboxLanded() {
+  const [rows, setRows] = useState(null);
+  const sinceRef = useRef(new Date(Date.now() - GC_LANDED_NEW_MS).toISOString());
+  useEffect(() => {
+    let live = true;
+    let unsub = () => {};
+    try {
+      unsub = onSnapshot(query(collection(db, "gc_inbox"), where("landedAt", ">=", sinceRef.current)),
+        snap => { if (live) setRows(snap.docs.map(d => ({ ...d.data(), id: d.id }))); },
+        () => { if (live) setRows([]); });
+    } catch (e) { setRows([]); }
+    return () => { live = false; try { unsub(); } catch (e) {} };
+  }, []);
+  return rows;
+}
 const GC_REQ_TYPE = { answer: "Answered a question", punch: "Added an item", date: "Asked for a date", thread: "Sent a message", file: "Shared a file", rsvp: "Replied", inspection: "Inspection", upload: "Sent files", markup: "Marked up the plan" };
 function _gcAnchorOf(r, job) {
   const id = String((r && r.itemId) || "");
@@ -66219,6 +66240,31 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
   const landedRef = useRef(false); // the answer is recorded on the server — never send it again from this card
   const isNew = _gcIsNewReq(r);
   const canAct = isNew && !landedRef.current && gcCanRespond(identity, job, users);
+  const landed = _gcLanded(r);   // v802: it went straight onto the job
+  const fresh = _gcLandedFresh(r);
+  const canTouchLanded = landed && gcCanRespond(identity, job, users);
+  const undo = async () => {
+    if (busy) return;
+    setBusy(true); setErr("");
+    try {
+      const x = await memberCallable("gcInboxUndo", identity)({ id: r.id });
+      toast.success(((x && x.data && x.data.summary) || "Taken off the job") + " — " + jobLine);
+    } catch (e) {
+      setErr(String((e && e.message) || "").replace(/^.*?:\s*/, "") || "Couldn't take it back. Try again.");
+    }
+    setBusy(false);
+  };
+  const sendLandedReply = async () => {
+    const t = reply.trim();
+    if (busy || !t) return;
+    setBusy(true); setErr("");
+    try {
+      await memberCallable("gcInboxRespond", identity)({ id: r.id, status: "applied", replyOnly: true, reply: t.slice(0, 1000) });
+      setReply(""); setReplyOpen(false);
+      toast.success("Reply sent — " + jobLine);
+    } catch (e) { setErr("Couldn't send the reply. Try again."); }
+    setBusy(false);
+  };
   const onQuote = _gcIsQuoteReq(r);   // v794
   const structural = !onQuote && (r.type === "answer" || r.type === "punch" || r.type === "date" || r.type === "inspection" || r.type === "upload");
   const who = r.by ? (r.by + " · " + (r.gcLabel || "GC")) : ("GC — " + (r.gcLabel || ""));
@@ -66271,6 +66317,7 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
         <b style={{ color: C.text, fontSize: 14 }}>{r.gcLabel || "Contractor"}</b>
         <span style={{ fontSize: 13, color: C.text }}>{GC_REQ_TYPE[r.type] || "Sent a request"}{_gcAnchorOf(r, job) ? " · " + _gcAnchorOf(r, job) : ""}</span>
+        {fresh ? <span style={{ fontSize: 11.5, fontWeight: 800, color: "#fff", background: C.blue, borderRadius: 99, padding: "1px 8px", lineHeight: 1.6 }}>New</span> : null}
         <span style={{ marginLeft: "auto", fontSize: 12.5, color: C.faint }}>{r.by ? r.by + " · " : ""}{_gcAgo(r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toISOString() : r.createdAt)}</span>
       </div>
       {showJob ? (
@@ -66304,7 +66351,30 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
             : "Drive: copying…"}
         </div>
       ) : null}
-      {!isNew ? (
+      {landed ? (
+        <div style={{ fontSize: 13.5, color: C.text, marginBottom: 4 }}>
+          <b style={{ color: C.green }}>On the job</b>{r.autoSummary ? ": " + r.autoSummary : ""}
+          {r.reply ? <div style={{ marginTop: 3, color: C.text }}>Reply: {r.reply}</div> : null}
+          {canTouchLanded ? (
+            <Fragment>
+              {replyOpen ? (
+                <textarea value={reply} onChange={e => setReply(e.target.value.slice(0, 1000))} rows={2} placeholder="Reply to them (they see this on their portal)"
+                  style={{ width: "100%", boxSizing: "border-box", border: "1px solid " + C.border, borderRadius: 8, padding: "8px 10px", fontSize: 14, fontFamily: "inherit", margin: "6px 0", resize: "vertical" }} />
+              ) : null}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 6 }}>
+                {replyOpen
+                  ? <button disabled={busy || !reply.trim()} onClick={sendLandedReply} style={{ ...btn(true), opacity: (busy || !reply.trim()) ? 0.5 : 1 }}>{busy ? "Sending…" : "Send reply"}</button>
+                  : <button disabled={busy} onClick={() => setReplyOpen(true)} style={btn(false)}>Reply</button>}
+                {r.canUndo && !replyOpen ? <button disabled={busy} onClick={undo} style={btn(false)}>{busy ? "Taking it back…" : "Undo"}</button> : null}
+                {replyOpen ? <button disabled={busy} onClick={() => { setReplyOpen(false); setReply(""); }} style={{ ...btn(false), border: "none" }}>Cancel</button> : null}
+              </div>
+            </Fragment>
+          ) : null}
+        </div>
+      ) : null}
+      {isNew && r.autoUndoneAt ? <div style={{ fontSize: 13, color: C.dim, marginBottom: 6 }}>Taken off the job{r.autoUndoneBy ? " by " + r.autoUndoneBy : ""}. Accept puts it back.</div> : null}
+      {isNew && r.autoWhy && !r.autoUndoneAt ? <div style={{ fontSize: 13, color: C.dim, marginBottom: 6 }}>Didn't go on the job by itself: {r.autoWhy}</div> : null}
+      {!isNew && !landed ? (
         <div style={{ fontSize: 13, color: C.dim }}>
           <b style={{ color: r.status === "applied" ? C.green : C.dim }}>{handledWord}</b>{r.handledBy ? " by " + r.handledBy : ""}{r.handledAt ? " · " + _gcAgo(r.handledAt && r.handledAt.toDate ? r.handledAt.toDate().toISOString() : r.handledAt) : ""}
           {r.reply ? <div style={{ marginTop: 3, color: C.text }}>Reply: {r.reply}</div> : null}
@@ -66398,13 +66468,17 @@ function GCInboxJobSection({ job, identity, users, onUpdateJob, rows: rowsIn, al
   if (!rows) return alwaysShow ? <div style={{ fontSize: 13.5, color: C.faint, padding: "6px 0" }}>Loading…</div> : null;
   if (!alwaysShow && !rows.length && !hasAsks && !(canAsk && job && String(job.gc || "").trim())) return null;
   const open = rows.filter(_gcIsNewReq).sort((a, b) => _gcTsMs(b.createdAt) - _gcTsMs(a.createdAt));
-  const done = rows.filter(r => !_gcIsNewReq(r)).sort((a, b) => _gcTsMs(b.handledAt || b.updatedAt) - _gcTsMs(a.handledAt || a.updatedAt));
+  // v802: what landed on the job by itself in the last 2 days shows as New, with no tap needed.
+  const fresh = rows.filter(_gcLandedFresh).sort((a, b) => _gcTsMs(b.landedAt) - _gcTsMs(a.landedAt));
+  const done = rows.filter(r => !_gcIsNewReq(r) && !_gcLandedFresh(r)).sort((a, b) => _gcTsMs(b.handledAt || b.updatedAt) - _gcTsMs(a.handledAt || a.updatedAt));
+  const sub = (t) => <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", color: C.dim, margin: "6px 0 6px" }}>{t}</div>;
   return (
-    <Section label={"GC requests" + (open.length ? " · " + open.length + " open" : "")} color={C.blue} defaultOpen={alwaysShow || open.length > 0 || hasAsks}>
-      {alwaysShow ? <div style={{ fontSize: 13, color: C.dim, marginBottom: 8 }}>Messages, items, dates, inspections and files from the builder's portal, plus marks they make on a FieldInk contractor link.</div> : null}
+    <Section label={"GC requests" + (fresh.length ? " · " + fresh.length + " new" : "") + (open.length ? " · " + open.length + " waiting" : "")} color={C.blue} defaultOpen={alwaysShow || open.length > 0 || fresh.length > 0 || hasAsks}>
+      {alwaysShow ? <div style={{ fontSize: 13, color: C.dim, marginBottom: 8 }}>What the builder or design team sends from their portal goes straight onto this job. Undo takes one back off.</div> : null}
       <GCAskBuilder job={job} identity={identity} onUpdateJob={onUpdateJob} canAsk={canAsk}/>
-      {open.length ? open.map(r => <GCRequestCard key={r.id} req={r} job={job} identity={identity} users={users} onUpdateJob={onUpdateJob} />)
-        : <div style={{ fontSize: 13.5, color: C.faint, marginBottom: 6 }}>Nothing open from the contractor.</div>}
+      {fresh.length ? <Fragment>{sub("New on the job")}{fresh.map(r => <GCRequestCard key={r.id} req={r} job={job} identity={identity} users={users} onUpdateJob={onUpdateJob} />)}</Fragment> : null}
+      {open.length ? <Fragment>{sub("Needs a look")}{open.map(r => <GCRequestCard key={r.id} req={r} job={job} identity={identity} users={users} onUpdateJob={onUpdateJob} />)}</Fragment>
+        : !fresh.length ? <div style={{ fontSize: 13.5, color: C.faint, marginBottom: 6 }}>Nothing new from the contractor.</div> : null}
       {done.length ? (
         <Fragment>
           <button onClick={() => setShowDone(x => !x)} style={{ border: "none", background: "none", padding: "4px 0", color: C.blue, fontWeight: 700, fontSize: 13.5, cursor: "pointer", fontFamily: "inherit" }}>
@@ -66418,18 +66492,20 @@ function GCInboxJobSection({ job, identity, users, onUpdateJob, rows: rowsIn, al
 // My Day → "From GCs": open requests on my jobs (foreman / lead / junior
 // foreman); admins and managers see every open one. Hidden when there are none.
 function GCInboxMyDay({ identity, users, jobs, onUpdateJob, onOpenJob }) {
-  const rows = useGcInbox("status", "new");
+  const waiting = useGcInbox("status", "new");
+  const landedRows = useGcInboxLanded();   // v802: landed on the job by itself, last 2 days
   const [open, setOpen] = useState(true);
-  if (!rows || !identity) return null;
+  if (!waiting || !identity) return null;
+  const rows = waiting.concat((landedRows || []).filter(_gcLandedFresh));
   const acc = getAccess(identity);
   const office = acc === "admin" || acc === "manager";
   const byId = new Map((jobs || []).map(j => [String(j.id), j]));
   const mine = rows.filter(r => {
-    if (!_gcIsNewReq(r)) return false;
+    if (!_gcIsNewReq(r) && !_gcLandedFresh(r)) return false;
     if (office) return true;
     const j = byId.get(String(r.jobId));
     return !!j && gcCanRespond(identity, j, users);
-  }).sort((a, b) => _gcTsMs(b.createdAt) - _gcTsMs(a.createdAt));
+  }).sort((a, b) => (_gcIsNewReq(b) - _gcIsNewReq(a)) || (_gcTsMs(b.landedAt || b.createdAt) - _gcTsMs(a.landedAt || a.createdAt)));
   if (!mine.length) return null;
   return (
     <div style={{ marginTop: 14 }}>
@@ -70968,10 +71044,13 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-14 · App SW version: v800
+**Last manifest update:** 2026-12-14 · App SW version: v802
 ---
 
+- **What builders and design teams send from their portal goes straight onto the job; Undo takes it back** · 'built 2026-12-14' · 'SW v802' · 'gcAutoLand' · 'gcAutoApply.planLand' · 'gcAutoApply.planUndo' · 'gcInboxUndo' · 'gcInboxRespond replyOnly' · 'gcNotify.quietAuto' · 'gc_auto' · 'useGcInboxLanded' · '_gcLandedFresh' · 'GC_ON_JOB_WORDS' · Koy, 2026-12-14: *"can we make it so I don't have to apply every single answer that the GC submits ... any info or anything submitted by the GC or designers should just go straight to the job, and we can move it from there if we want to. But I don't want to be having to go through and do this all and approve it all manually."* **Server:** 'gcPortalSubmit' (and a superseded date, a FieldInk contractor markup in 'fieldinkContractorNotice', and a quote upload once 'gcCarryQuoteRequests' moves it onto its job) calls 'gcAutoLand': ONE transaction reads the request and the job, plans with the pure 'functions/gcAutoApply.js' (the same writes the Apply / Accept button made: answer on its question with 'answeredVia:"gc"', item on the rough / finish punch or a new unscheduled return trip past finish, finish projected start / Matterport date / return trip 'gcRequestedDate', inspection target date or Pass / Fail with one attempt, failed items and their report, files on 'planFiles' and the ask marked answered; a message, file link, reply or markup writes nothing), writes the job with the version-lock stamp ('app_build' 802, fresh 'w', 'saved_by' "GC portal (name)", 'tab' gcauto-id) and marks the request 'status:"applied"', 'handledBy:""', 'auto:{landedAt, summary, undo, fields}'. Never a stage, rough / finish status, phase or trip-scheduled flag; never Simpro. The job write carries 'gc_auto' = its tab, and 'gcNotify.quietAuto' stops every GC instant email for that one write (the builder sent it); a failed inspection's attempt carries 'noGcEmail', and the foreman / coordinator alert still fires. A request that can't land (unreadable date, deleted question or trip, archived job, the job already has a different date while 'REPLACE_EXISTING_DATES' is false) stays 'new' with 'autoWhy' and keeps Apply / Accept / Dismiss. **Undo:** 'gcInboxUndo' (live PIN, same people as Accept) takes back exactly what landed, item by item, refuses when that item changed since, and puts the request back to 'new' (it never lands by itself again). 'gcInboxRespond { replyOnly }' replies on a landed request. **App:** the job's GC Requests tab shows **New on the job** (landed in the last 2 days, New chip, "On the job: summary", Reply, Undo) above **Needs a look** (waiting, with the reason); the tab badge counts both; My Day's From GCs reads 'gc_inbox' where 'landedAt' is in the last 2 days (one range filter) beside the waiting ones. **Portal:** 'link.requestStatuses[id].auto' reads "✓ It's on the job." Crew copy ('gcInboxDocFrom') adds 'landedAt', 'autoSummary', 'canUndo', 'autoUndoneAt', 'autoUndoneBy', 'autoWhy' (undo material stays server-only) and drops 'quoteNo' once a quote request is carried. Guides gcrequests, myday, gcportal. Gates: new 'gc-auto-apply-test' (prebuild), 'gcportal-test' (inbox key contract). **Deploy:** hosting and 'Deploy-functions: gcPortalSubmit,gcInboxRespond,gcInboxUndo,fieldinkContractorNotice,onJobUpdate,gcPortalQuotesSync,gcPortalQuotesRefresh,gcPortalUpdateLink,gcPortalCreateLink,gcPortalSetRevoked,gcPortalListRequests,gcPortalHealMirrors,gcPortalHandleRequest,gcUploadToDrive,gcDriveCopyContinue,duetApi'. **Why it won't lose data:** every job write is the same per-field patch Apply already made, in a transaction against the live job with the version-lock stamp; lists are appended to, never rewritten from an old copy; Undo removes only the items that landed and leaves anything changed since; no stage, status, rule, loader or Simpro write.
+- **Every builder and design team logo reads on the navy header** · 'built 2026-12-14' · 'SW v801' · 'BUNDLED_LOGOS' · 'CARD_BUNDLED_LOGOS' · 'GC_LOGOS' · 'gcLogoCandidatesFor' · Koy, 2026-12-14: *"Are you fixing the other logos still?"* (after *"you said all logos were good"*). Nine links had logos that were too dark for the navy header, wouldn't load (Aspen Lane's site blocks outside image requests) or were an SVG Gmail can't show. New see-through white copies, matching his Dec 11 ask for see-through white logos like ours: 'public/gc-logo-aspen-lane.png', '-iconic', '-styled-life', '-bri-duncan', '-jorgenson', '-ebuilders', '-wentworth', and '-copperhaus-white' (CopperHAUS's thin copper outline was faint). Keyed by gcKey in all three maps (email, link card, portal), which now agree; the portal page's own header ('gcLogoCandidatesFor') now puts our copy first too, so Robison's favicon no longer shows there either. Links keep their stored 'logoUrl'; nothing on a link changes. Gate 'gcnotify-test' (+4). Guide 'gcportal.html' (logo line). **Deploy:** hosting + 'Deploy-functions: gcPortalDailyDigest,gcPortalSendTestMail,gcPortalSendWelcome,gcPortalUpdateLink,gcPortalSubmit,onJobUpdate,gcPortalCardImage,gcPortalHtml,gcPortalManifest'. **Why it won't lose data:** pictures and lookup tables only; no link, job or rule changes.
 - **Log an inspection Fail without emailing the GC** · 'built 2026-12-14' · 'SW v800' · 'inspFailAsk' · 'inspTapPatch' · 'inspResultPatch opts.noGc' · 'noGcEmail' · 'gcNotify.detectTriggers' · 'inspection.setResult tellGc' · Koy 2026-12-14: *"Add a skip option."* A rough or final Fail (job card, dashboard job sheet) and Failed again now ask **Email the GC?** with **Email the GC** (the main button, same as before), **Don't email the GC**, or Cancel. Don't email the GC marks the new attempt 'noGcEmail:true'; 'gcNotify.detectTriggers' drops the inspection email when every new failed attempt in that write carries the mark. The foreman / coordinator 'failed_inspection' push is unchanged (it reads 'newAttempts', not the mark). History shows "GC not emailed" on that row. Duet: 'cc_set_inspection' takes 'tellGc:false' with a fail or failedAgain (refused with pass / clear); the answer says 'gcNotEmailed'. Not changed: the nightly GC summary and the portal still show the job's inspection result; a fail applied from a builder's own portal report still emails as before. Tests: 'scripts/gcnotify-test.js' (+6), 'scripts/duet-stages-test.js' (+1). Guides 'rough.html', 'finish.html'. **Why it won't lose data:** one optional flag on the attempt the tap already writes; no field renamed or removed, no rules change. Deploy: hosting + functions onJobUpdate, duetApi.
+- **Portal emails: the right Robison logo, no team name beside a logo, and Send welcome email again** · 'built 2026-12-14' · 'SW v799' · 'gcEmailDesign.logoFor' · 'gcEmailDesign.header' · 'sendWelcome' · Koy, 2026-12-14: *"you said all logos were good, and the design ones all have their name next to it"* and *"need it resent to terrance"*. 'logoFor' now puts our bundled copies first (Robison, CopperHAUS), then the link's own 'logoUrl', the same order as 'cardLogoFor': Robison's stored logo is its site's favicon (an SVG), which showed as a garbled square. The email header no longer prints the team name beside a logo (design emails did, 'withName'); the name stays only beside the initials badge. Contractors tab **Send welcome email**: when everyone with email on already had it, a second confirm lists them and sends it again ('gcPortalSendWelcome' 'again:true', already on the server). Gate 'gcnotify-test' (+4). Guide 'gcportal.html'. **Deploy:** hosting + 'Deploy-functions: gcPortalDailyDigest,gcPortalSendTestMail,gcPortalSendWelcome,gcPortalUpdateLink,gcPortalSubmit,onJobUpdate'. **Why it won't lose data:** email drawing only; no link, job or rule changes; a resend only happens after the second confirm.
 - **See whether each contractor portal link was opened, and how often** · 'built 2026-12-14' · 'SW v798' · 'recordGcPortalOpen' · 'gcPortalSubmit type "open"' · 'gcPortal.nextPortalOpens' · 'gcPortal.portalOpensView' · 'gc_link_opens/{token}' · 'GCOpensSummary' · 'GC_OPENS_SINCE' · Koy, 2026-12-13 (voice): *"Can you check and see if anybody has used the portals yet?"* and, on counting opens, *"I would like to know, yes."* The builder, design team and personal portal pages ('/p/<token>' and the old '?gcportal=') now count their own opens, like the share links do ('link_opens'): once the link loads, the page calls 'gcPortalSubmit' '{ type:"open", device, label }' with a rough device label only (iPhone · Safari). Same skips as 'recordLinkOpen': staff phones ('isStaffDevice'), the office Preview, branch previews, bots; the same phone counts again after 30 minutes (page and server both hold back). Handled before the send rate limit, so opening never uses up a builder's sends. Server keeps 'gc_link_opens/{token}' ('opens', 'firstAt', 'lastAt', 'devices{id:{label,opens,firstAt,lastAt}}', at most 40 phones then "Other phones"); function-only (no client rule, the catch-all denies). 'gcPortalListLinks' (admins) returns 'opens' per link and 'opensTracked:true'. **Contractors tab:** each company line shows "Opened 4× · 2 devices · last today 9:12 am" (blue), "Not opened · sent N days ago" (red, links made after Dec 14 only) or "No opens since Dec 14"; the card's Link section and each personal link have the tap-to-unfold line (first opened, last opened, each phone). An older server shows nothing. Tokens and addresses unchanged. Design teams' Who opened it (name + email, 'gc_opens') stays as it was. Gate 'gcportal-test' (+12). Guide 'gcportal.html'. **Deploy:** hosting + 'Deploy-functions: gcPortalSubmit,gcPortalListLinks'. **Why it won't lose data:** a new function-only collection; 'gc_links', the mirrors, jobs and rules are untouched; a failed count is dropped quietly and never stops the page.
 - **Report a problem or share an idea from the builder and design portals** · 'built 2026-12-11' · 'SW v795' · 'GCFeedbackSheet' · 'gcPortalSubmit type "feedback"' · 'gcPortal.feedbackFrom' · 'gcPortal.feedbackFlagSpec' · 'gc_feedback' · Koy, 2026-12-11 (voice): *"I want that feature added. I think we need that."* A link at the bottom of both portals opens a short form: "Something's not working" or "An idea for the portal", what happened, an optional job, their name and one optional screenshot. It lands on Koy's Needs you / My Day as a From Claude item with the company, who sent it and the job, plus one phone alert to Koy. Nothing is emailed and nothing is sent back to the portal. Office Preview hides it.
 - **Builders see their quotes that aren't signed yet ("Coming up") on their portal and can send plans to them** · 'built 2026-12-11' · 'SW v794' · 'gcPortal.quoteIsPending' · 'quoteBelongsToLink' · 'projectQuoteForPortal' · 'gcSyncPortalQuotes' · 'gcPortalQuotesSync' · 'gcPortalQuotesRefresh' · 'gcCarryQuoteRequests' · 'GCComingUp' · '_gcQuotePickRows' · 'gc_portal/{id}/quotes' · Koy, 2026-12-11: *"I think we need to add in the builders' quotes on their pending jobs so they can see their pending jobs that are coming up and upload files to those ... for example, Whitaker Farms for Barranca. We did the redline walk, and I wanted to send it to them so they could upload their plans and stuff. They haven't signed the job quote yet, so it's still a quote in Simpro."* **Which quotes:** open in Simpro, no job made from it, not archived, not Convert to Job, not a change order quote (status 395), not our own (customer Homestead Electric); matched to a builder by the link's Simpro customers, or by the Simpro customer's name when the link lists none (Branca Homes = customer 464: quote 2443 Whitaker Farms 27). Design teams and personal (super) links get none. **Server:** 'gcPortalQuotesSync' (every 30 min, 6 AM to 9 PM Denver) reads the open quotes from Simpro (read-only, one list call; a page that fails skips the run so nothing is taken off) and writes 'gc_portal/{portalId}/quotes/q<N>' ('{ id, kind:"quote", quoteNo, name, address (site name), issued }', never a price); also runs on Refresh portal, Save on the link, create, turn off / back on ('gcSyncPortalQuotesSafe', never fails the office call). Hidden quotes use the link's 'jobIdsExclude' ('q<N>'). 'gc_quote_index/{portalId}' (server-only) lists every matching quote, hidden ones too, for the edit form. **Uploads:** 'gcPortalUploadStart' / 'gcPortalSubmit' accept a quote on the portal ('gcPortalMirrorEntry'); on a quote only 'upload' and 'thread'; the request carries 'quoteNo' (also on the 'gc_inbox' copy) and the alert reads "Quote #N"; Drive copy goes to the quote's plan-intake folder ('planIntakeState/quote_<N>', live mode) under GC uploads, else '_GC uploads' named "Quote #N name - file". **Signed:** 'gc_quote_track/{N}' (server-only) remembers each quote a builder saw; once Simpro shows a job made from it and that job is in the app, 'gcCarryQuoteRequests' moves the requests (and their crew copies and the builder's Sent marker) onto the job and moves files still in '_GC uploads' into the job folder's GC uploads (Drive move, nothing deleted). **Portal:** "Coming up · quote not signed yet" cards under the job cards (name, Quote #, Not signed yet, files sent, Send us plans); the top Send us plans box lists them as "<name> (not signed yet)". A branch preview shows one marked sample. **Office:** a quote request shows on My Day From GCs as "Quote #N … (not signed yet)" with Mark seen only; Edit name, people, jobs lists **Quotes not signed yet (Coming up)** with a tick to hide one. Rules: 'gc_portal/{id}/quotes' read like 'jobs', no client writes. Gates 'gcportal-test' (+13), 'gc-send-plans-home-test' (+3). Guides gcportal.html, gcrequests.html. **Deploy:** rules (the deploy workflow runs 'firestore:rules --project homestead-electric' on its own), hosting and 'Deploy-functions: gcPortalQuotesSync,gcPortalQuotesRefresh,gcPortalUploadStart,gcPortalSubmit,gcPortalShared,gcUploadToDrive,gcDriveCopyContinue,gcPortalBackfill,gcPortalUpdateLink,gcPortalCreateLink,gcPortalSetRevoked,gcPortalListLinks,gcPortalListRequests,gcPortalHealMirrors,gcPortalHandleRequest,gcInboxRespond,duetApi' (the new two, every function that takes a quote or writes a gc_inbox copy, and duetApi for its link edits). **Why it won't lose data:** Simpro is read only; the quotes are a new mirror collection the server rebuilds; a request moved onto its job keeps its id and everything in it; Drive files are moved, never deleted; no job field, loader or app save path changes.
@@ -81650,6 +81729,8 @@ function _gcReqState(link, jobId, itemId, type){
   return best;
 }
 // Sent and waiting on us, or already confirmed: either way it isn't the GC's to-do.
+// v802: what the portal says once a request went straight onto the job (link.requestStatuses[id].auto).
+const GC_ON_JOB_WORDS = "✓ It's on the job.";
 const _gcReqOpen = (st) => !!st && (st.status === "new" || st.status === "applied");
 // Every entry for one job of the given types, newest first (messages, items).
 function _gcReqList(link, jobId, types){
@@ -82844,7 +82925,7 @@ function GCSendBox({ P, label, placeholder, cta, multiline = true, onSend, doneT
       <div style={{ fontSize:13, color:"#2C5C40", fontWeight:700, marginTop:6 }}>
         {doneText || "✓ Sent to Homestead — we’ll follow up."}
         <span style={{display:"block",fontWeight:600,color:(P&&P.dim)||"#5E6670",marginTop:2}}>
-          {st && st.status==="applied" ? _appliedWords
+          {st && st.status==="applied" ? (st.auto ? GC_ON_JOB_WORDS : _appliedWords)
             : st && st.status==="dismissed" ? "Homestead reviewed this."
             : "Sent " + (_gcAgo(_priorSent.at) || "recently") + ", we'll confirm."}
           {st && st.reply ? <span style={{display:"block",color:(P&&P.ink)||"#1B1F24",marginTop:2}}>Homestead: {_gcTxt(st.reply)}</span> : null}
@@ -82861,7 +82942,7 @@ function GCSendBox({ P, label, placeholder, cta, multiline = true, onSend, doneT
         {doneText || "✓ Sent to Homestead — we’ll follow up."}
         {st ? (
           <span style={{display:"block",fontWeight:600,color:(P&&P.dim)||"#5E6670",marginTop:2}}>
-            {st.status==="applied" ? _appliedWords : st.status==="dismissed" ? "Homestead reviewed this." : "Sent, we'll confirm."}
+            {st.status==="applied" ? (st.auto ? GC_ON_JOB_WORDS : _appliedWords) : st.status==="dismissed" ? "Homestead reviewed this." : "Sent, we'll confirm."}
             {st.reply ? <span style={{display:"block",color:(P&&P.ink)||"#1B1F24",marginTop:2}}>Homestead: {_gcTxt(st.reply)}</span> : null}
           </span>
         ) : null}
@@ -83472,7 +83553,7 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
   const reqLine = (st, okWord, showSaid) => (
     <div style={{fontSize:13,fontWeight:700,color:st.status==="applied"?"#2C5C40":P.dim,margin:"4px 0"}}>
       {showSaid || st.reply ? saidLine(st.said) : null}
-      {st.status==="new" ? "Sent, we'll confirm." : st.status==="applied" ? (okWord||"Confirmed.") : "We looked at this."}
+      {st.status==="new" ? "Sent, we'll confirm." : st.status==="applied" ? (st.auto ? GC_ON_JOB_WORDS : (okWord||"Confirmed.")) : "We looked at this."}
       {st.reply ? <span style={{display:"block",fontWeight:600,color:P.ink,marginTop:2}}>Homestead: {_gcTxt(st.reply)}</span> : null}
     </div>
   );
