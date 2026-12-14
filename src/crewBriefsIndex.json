@@ -1,5 +1,47 @@
 [
  {
+  "v": 800,
+  "heads": [],
+  "items": [
+   {
+    "h": "INSPECTIONS",
+    "t": "Fail now asks whether to email the GC",
+    "d": "Tap Fail or Failed again and pick Email the GC or Don't email the GC. Email the GC works like before."
+   },
+   {
+    "h": "INSPECTIONS",
+    "t": "The foreman and coordinator still get their alert",
+    "d": "Don't email the GC only skips the builder's email."
+   },
+   {
+    "h": "INSPECTIONS",
+    "t": "History shows it",
+    "d": "A fail logged without the email says \"GC not emailed\" in History."
+   }
+  ]
+ },
+ {
+  "v": 799,
+  "heads": [],
+  "items": [
+   {
+    "h": "CONTRACTORS TAB (ADMINS)",
+    "t": "Builder and design team emails show the right logo",
+    "d": "Robison's emails now use the clean Robison logo, not a small blurry icon."
+   },
+   {
+    "h": "CONTRACTORS TAB (ADMINS)",
+    "t": "No team name next to a logo",
+    "d": "Design team emails show just their logo beside ours. The name only shows when a team has no logo."
+   },
+   {
+    "h": "CONTRACTORS TAB (ADMINS)",
+    "t": "Send welcome email can send it again",
+    "d": "If everyone already got it, the app asks if you want to send it again to the same people."
+   }
+  ]
+ },
+ {
   "v": 798,
   "heads": [],
   "items": [
@@ -546,38 +588,6 @@
     "h": "FIXES",
     "t": "Builders and design teams can send files from their portal on an iPhone",
     "d": "On the portal's Send us plans box, and the Upload it box when we ask a builder or designer for plans, picking a file on an iPhone added nothing, so no file ever reached us. Picked files now show up an"
-   }
-  ]
- },
- {
-  "v": 762,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**ETA, Shipped and Tracking # on supplier POs.** On a supplier PO card, Pick Up Date is now called ETA. Tick Shipped when the supplier ships it, and paste the tracking number. UPS, FedEx and USPS numb"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "ETA, Shipped and Tracking # on supplier POs",
-    "d": "On a supplier PO card, Pick Up Date is now called ETA. Tick Shipped when the supplier ships it, and paste the tracking number. UPS, FedEx and USPS numbers get a Track button. The card reads \"Ordered D"
-   },
-   {
-    "h": "NEW",
-    "t": "Waiting on deliveries on the Dashboard",
-    "d": "Office: the Dashboard Overview lists every PO that's ordered or shipped and not picked up, on every job, with late ones first."
-   }
-  ]
- },
- {
-  "v": 761,
-  "heads": [],
-  "items": [
-   {
-    "h": "EVERYONE",
-    "t": "Files and links on meeting items",
-    "d": "Any meeting line can now carry a PDF, Word, Excel or PowerPoint file, or a link like a Google Doc or Drive folder. Tap a file or link to open it. Brady's request from the Weekly Scramble."
    }
   ]
  }

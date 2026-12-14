@@ -272,6 +272,20 @@ await ok("inspection.setResult failedAgain: only while it reads fail; appends {â
   assert.deepStrictEqual(att, { id: att.id, date: MDY, result: "fail", items: [{ text: I1.text }, { text: I3.text }], by: "Koy", repeat: true });
   assert.strictEqual(p.result.failureNumber, 2); assert.strictEqual(p.result.result, "fail"); assert.deepStrictEqual(p.result.pushes.map(x => x.push), ["failed_inspection"]); assert.deepStrictEqual(p.result.gcEmail, ["repeat fail (gcNotify)"]);
 });
+await ok("v800 inspection.setResult tellGc:false: a fail / failed again logs the attempt marked noGcEmail, keeps the foreman push, drops the GC email line; refused with pass / clear / non-boolean", () => {
+  const f = SG.planSetInspection({ which: "final", result: "fail", tellGc: false }, J());
+  const att = f.fields.finalInspectionAttempts[0];
+  assert.deepStrictEqual(att, { id: att.id, date: MDY, result: "fail", items: [], by: "Koy", noGcEmail: true });
+  assert.deepStrictEqual(f.result.pushes.map(x => x.push), ["failed_inspection"]); assert.strictEqual(f.result.gcEmail, undefined); assert.strictEqual(f.result.gcNotEmailed, true);
+  const r = SG.planSetInspection({ which: "rough", failedAgain: true, tellGc: false }, J());
+  const ra = r.fields.roughInspectionAttempts[1];
+  assert.strictEqual(ra.noGcEmail, true); assert.strictEqual(ra.repeat, true); assert.strictEqual(r.result.gcEmail, undefined); assert.strictEqual(r.result.gcNotEmailed, true);
+  const loud = SG.planSetInspection({ which: "final", result: "fail", tellGc: true }, J());
+  assert.ok(!("noGcEmail" in loud.fields.finalInspectionAttempts[0])); assert.deepStrictEqual(loud.result.gcEmail, ["final inspection fail (gcNotify)"]);
+  assert.ok(/goes with a fail/.test(SG.planSetInspection({ which: "rough", result: "pass", tellGc: false }, J()).refused));
+  assert.ok(/goes with a fail/.test(SG.planSetInspection({ which: "rough", result: "clear", tellGc: false }, J()).refused));
+  assert.ok(/true or false/.test(SG.planSetInspection({ which: "final", result: "fail", tellGc: "no" }, J()).refused));
+});
 await ok("odRealAtts (copied): same result + same date collapses unless repeat; a blank result pops the last", () => {
   const a = { id: 1, date: MDY, result: "fail" }, b = { id: 2, date: MDY, result: "fail" }, c = { id: 3, date: MDY, result: "fail", repeat: true };
   assert.strictEqual(SG.inspFailCount([a, b], "fail"), 1); assert.strictEqual(SG.inspFailCount([a, c], "fail"), 2); assert.strictEqual(SG.inspFailCount([a, c], ""), 1);
