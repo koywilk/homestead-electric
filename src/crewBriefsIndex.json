@@ -1,5 +1,31 @@
 [
  {
+  "v": 798,
+  "heads": [],
+  "items": [
+   {
+    "h": "CONTRACTORS TAB (ADMINS)",
+    "t": "You can now see whether a builder or design team opened their portal link",
+    "d": "Each company's line says how many times, on how many phones, and when last, like \"Opened 4× · 2 devices · last today 9:12 am.\""
+   },
+   {
+    "h": "CONTRACTORS TAB (ADMINS)",
+    "t": "Open the card for the details",
+    "d": "Under the link's address, tap the opens line to see first opened, last opened and each phone. Personal links have their own line."
+   },
+   {
+    "h": "CONTRACTORS TAB (ADMINS)",
+    "t": "Counting started Dec 14",
+    "d": "Older links say \"No opens since Dec 14\" until someone opens them."
+   },
+   {
+    "h": "CONTRACTORS TAB (ADMINS)",
+    "t": "Your own phone doesn't count",
+    "d": "Phones signed into our app and the office Preview are skipped."
+   }
+  ]
+ },
+ {
   "v": 795,
   "heads": [],
   "items": [
@@ -552,22 +578,6 @@
     "h": "EVERYONE",
     "t": "Files and links on meeting items",
     "d": "Any meeting line can now carry a PDF, Word, Excel or PowerPoint file, or a link like a Google Doc or Drive folder. Tap a file or link to open it. Brady's request from the Weekly Scramble."
-   }
-  ]
- },
- {
-  "v": 760,
-  "heads": [
-   {
-    "h": "FIXED",
-    "first": "**Upcoming on the dashboard reads Simpro all day.** Quotes, hours and bookings now refresh every 15 minutes from 5 AM to 9:45 PM, not just once in the morning. A number added to the Upcoming board is "
-   }
-  ],
-  "items": [
-   {
-    "h": "FIXED",
-    "t": "Upcoming on the dashboard reads Simpro all day",
-    "d": "Quotes, hours and bookings now refresh every 15 minutes from 5 AM to 9:45 PM, not just once in the morning. A number added to the Upcoming board is read from Simpro right away, and a row typed as just"
    }
   ]
  }

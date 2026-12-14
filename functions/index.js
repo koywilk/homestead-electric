@@ -8336,6 +8336,23 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
   if (!linkSnap.exists) throw new functions.https.HttpsError("permission-denied", "invalid link");
   const link = linkSnap.data();
   if (link.revoked === true) throw new functions.https.HttpsError("permission-denied", "link revoked");
+  // v798 (Koy 2026-12-13: "Can you check and see if anybody has used the
+  // portals yet?" ... "I would like to know, yes."): the portal page counts
+  // one open per phone per 30 minutes. Before the rate limit, so opening the
+  // page never uses up a builder's sends. Writes ONLY gc_link_opens/{token}
+  // (function-only; the office reads it through gcPortalListLinks).
+  if (String(data.type || "") === "open") {
+    const ref = db.collection("gc_link_opens").doc(token);
+    const counted = await db.runTransaction(async (t) => {
+      const cur = await t.get(ref);
+      const next = gcPortal.nextPortalOpens(cur.exists ? cur.data() : null,
+        { deviceId: data.device, label: data.label, nowIso: new Date().toISOString() });
+      if (!next) return false;
+      t.set(ref, { ...next, token, portalId: String(link.portalId || ""), updatedAt: next.lastAt });
+      return true;
+    });
+    return { ok: true, counted };
+  }
   await gcCheckRateLimit(token);
   const type = String(data.type || "");
   const jobId = String(data.jobId || "");
@@ -8976,9 +8993,19 @@ exports.gcPortalListLinks = functions.runWith({ timeoutSeconds: 120 }).https.onC
       openersByToken[l.token] = [...seen.values()].slice(0, 25);
     } catch (e) { openersByToken[l.token] = []; }
   }));
-  return { lastDigestByPortal, mailHealth, soakLive, customers: lite ? null : customers, customersDeferred: lite, jobLinkToken, links: snap.docs.map((d) => {
+  // v798: how often each link was opened (gc_link_opens, one batch read).
+  const opensByToken = {};
+  try {
+    const toks = snap.docs.map((d) => d.data()).filter((l) => l && l.token).map((l) => String(l.token));
+    if (toks.length) {
+      const os = await db.getAll(...toks.map((tk) => db.collection("gc_link_opens").doc(tk)));
+      os.forEach((o) => { if (o.exists) opensByToken[o.id] = gcPortal.portalOpensView(o.data()); });
+    }
+  } catch (e) { functions.logger.warn("[gcPortal] opens read failed (non-fatal)", e.message); }
+  return { lastDigestByPortal, mailHealth, soakLive, customers: lite ? null : customers, customersDeferred: lite, jobLinkToken, opensTracked: true, links: snap.docs.map((d) => {
     const l = d.data();
     return {
+      opens: opensByToken[l.token] || null,                           // v798: how often the link was opened
       audience: l.audience === "designer" ? "designer" : "builder",   // v757
       openers: openersByToken[l.token] || [],                         // v757: who opened a design link
       welcomed: (l.welcomed && typeof l.welcomed === "object") ? l.welcomed : {},

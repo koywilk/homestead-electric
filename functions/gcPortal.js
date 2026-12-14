@@ -590,6 +590,57 @@ function feedbackFlagSpec(rec) {
   };
 }
 
+// v798 (Koy 2026-12-13, voice: "Can you check and see if anybody has used the
+// portals yet?" ... "I would like to know, yes."): each portal link counts its
+// own opens, like the question links do (link_opens). Pure: the next state of
+// gc_link_opens/{token} after one open, or null when the same phone opened it
+// in the last 30 minutes (the page also holds back for 30 minutes). Rough
+// device label only (iPhone · Safari); no IP, place or name. At most 40 phones
+// are kept one by one; past that they add up under "d_more".
+const PORTAL_OPEN_THROTTLE_MS = 30 * 60 * 1000;
+const PORTAL_OPEN_MAX_DEVICES = 40;
+function portalOpenDeviceId(v) { const s = String(v == null ? "" : v); return /^[A-Za-z0-9_-]{3,40}$/.test(s) ? s : "d_unknown"; }
+function portalOpenLabel(v) {
+  const s = stripHtml(String(v == null ? "" : v)).replace(/[^A-Za-z0-9 ·]/g, "").trim().slice(0, 40);
+  return s || "Unknown device";
+}
+function nextPortalOpens(prev, open) {
+  const p = prev && typeof prev === "object" ? prev : {};
+  const o = open && typeof open === "object" ? open : {};
+  const nowIso = String(o.nowIso || "");
+  const nowMs = Date.parse(nowIso);
+  if (!isFinite(nowMs)) return null;
+  const devices = p.devices && typeof p.devices === "object" ? { ...p.devices } : {};
+  let id = portalOpenDeviceId(o.deviceId);
+  if (!devices[id] && Object.keys(devices).length >= PORTAL_OPEN_MAX_DEVICES) id = "d_more";
+  const cur = devices[id] && typeof devices[id] === "object" ? devices[id] : null;
+  const lastMs = cur ? Date.parse(cur.lastAt || "") : NaN;
+  if (isFinite(lastMs) && nowMs - lastMs < PORTAL_OPEN_THROTTLE_MS && nowMs >= lastMs) return null;
+  devices[id] = {
+    label: id === "d_more" ? "Other phones" : portalOpenLabel(o.label),
+    opens: ((cur && Number(cur.opens)) || 0) + 1,
+    firstAt: (cur && cur.firstAt) || nowIso,
+    lastAt: nowIso,
+  };
+  return {
+    opens: (Number(p.opens) || 0) + 1,
+    firstAt: p.firstAt || nowIso,
+    lastAt: nowIso,
+    devices,
+  };
+}
+// What the office sees for one link (the Contractors tab, admins only).
+function portalOpensView(d) {
+  const x = d && typeof d === "object" ? d : null;
+  if (!x || !(Number(x.opens) > 0)) return null;
+  const devices = {};
+  Object.entries(x.devices && typeof x.devices === "object" ? x.devices : {}).slice(0, PORTAL_OPEN_MAX_DEVICES + 1).forEach(([k, v]) => {
+    if (!v || typeof v !== "object") return;
+    devices[k] = { label: String(v.label || "Unknown device").slice(0, 40), opens: Number(v.opens) || 0, lastAt: String(v.lastAt || "") };
+  });
+  return { opens: Number(x.opens) || 0, firstAt: String(x.firstAt || ""), lastAt: String(x.lastAt || ""), devices };
+}
+
 function isQuoteMirrorId(id) { return /^q\d{1,9}$/.test(String(id == null ? "" : id)); }
 function quoteCustomerOf(q) {
   const c = q && q.Customer && typeof q.Customer === "object" ? q.Customer : {};
@@ -1444,6 +1495,7 @@ function cleanAddedBy(a) {
 }
 
 module.exports = {
+  PORTAL_OPEN_THROTTLE_MS, nextPortalOpens, portalOpensView, portalOpenDeviceId,   // v798
   FEEDBACK_KINDS, feedbackFrom, feedbackFlagSpec,
   sideOf, partnerView, partnerLinksFor, sharedFilesView, teamAddContact, portalCanRemoveContact, cleanAddedBy, GC_UPLOAD_URL_PREFIX,   // v771
   designKeyOf, isDesignKey, designerNamesOf, questionIsForDesigner, DESIGN_KEY_PREFIX,   // v757

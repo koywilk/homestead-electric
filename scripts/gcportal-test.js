@@ -891,5 +891,30 @@ console.log("design-team portals (v757):");
   t("feedback flag: no name still reads plainly", /^They wrote: "/.test(FS({ id: "z", kind: "idea", text: "hi there" }).detail));
 }
 
+// v798: portal link opens (gc_link_opens)
+{
+  const { nextPortalOpens: NO, portalOpensView: OV, portalOpenDeviceId: DI } = require("../functions/gcPortal.js");
+  const t0 = "2026-12-14T15:00:00.000Z";
+  const at = (min) => new Date(Date.parse(t0) + min * 60000).toISOString();
+  const a = NO(null, { deviceId: "d_abc123", label: "iPhone · Safari", nowIso: t0 });
+  t("opens: first open counts 1 with first and last the same", a && a.opens === 1 && a.firstAt === t0 && a.lastAt === t0, JSON.stringify(a));
+  t("opens: the phone is kept with its label", a.devices.d_abc123 && a.devices.d_abc123.label === "iPhone · Safari" && a.devices.d_abc123.opens === 1);
+  t("opens: same phone inside 30 minutes is not counted again", NO(a, { deviceId: "d_abc123", label: "iPhone · Safari", nowIso: at(10) }) === null);
+  const b = NO(a, { deviceId: "d_abc123", label: "iPhone · Safari", nowIso: at(31) });
+  t("opens: same phone after 30 minutes counts again, first stays", b.opens === 2 && b.firstAt === t0 && b.lastAt === at(31) && b.devices.d_abc123.opens === 2);
+  const c = NO(b, { deviceId: "d_zzz999", label: "Windows · Chrome", nowIso: at(32) });
+  t("opens: a second phone counts at once and is kept apart", c.opens === 3 && Object.keys(c.devices).length === 2 && c.devices.d_zzz999.opens === 1);
+  t("opens: a bad device id is filed as unknown", DI("../x") === "d_unknown" && DI("") === "d_unknown" && DI("d_ok12") === "d_ok12");
+  t("opens: tags are stripped from the label", NO(null, { deviceId: "d_x1", label: "<b>iPad</b> · Safari", nowIso: t0 }).devices.d_x1.label === "iPad · Safari");
+  t("opens: no time, nothing written", NO(null, { deviceId: "d_x1", label: "x", nowIso: "" }) === null);
+  let many = null;
+  for (let i = 0; i < 40; i++) many = NO(many, { deviceId: "d_dev" + i, label: "Mac · Safari", nowIso: at(i) });
+  const over = NO(many, { deviceId: "d_new41", label: "Mac · Safari", nowIso: at(50) });
+  t("opens: past 40 phones the rest add up under Other phones", over.opens === 41 && over.devices.d_more && over.devices.d_more.label === "Other phones" && Object.keys(over.devices).length === 41);
+  t("opens view: nothing opened reads as null", OV(null) === null && OV({ opens: 0 }) === null);
+  const v = OV(Object.assign({}, c, { token: "secret", portalId: "p1" }));
+  t("opens view: office gets counts, first, last and phones only", v.opens === 3 && v.firstAt === t0 && !("token" in v) && !("portalId" in v) && Object.keys(v.devices).length === 2);
+}
+
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");
 process.exit(failures ? 1 : 0);

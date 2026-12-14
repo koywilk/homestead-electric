@@ -66800,7 +66800,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
     if (Array.isArray(d.customers)) setCustList(d.customers);   // an older server answers everything at once
     if (d.jobLinkToken && Object.keys(d.jobLinkToken).length) setJobLinkToken(d.jobLinkToken);
     if (onCount) onCount(ls.filter(l => l && !l.revoked && l.kind !== "super").length);
-    setDigestInfo({ byPortal: d.lastDigestByPortal||{}, health: d.mailHealth||null, soakLive: d.soakLive||null });
+    setDigestInfo({ byPortal: d.lastDigestByPortal||{}, health: d.mailHealth||null, soakLive: d.soakLive||null, opensTracked: d.opensTracked === true });
   };
   const applyCust = (d) => {
     if (Array.isArray(d.customers)) setCustList(d.customers);
@@ -67202,6 +67202,8 @@ function GCPortalManager({ jobs, identity, onCount }) {
               {count} job{count===1?"":"s"} · {people.length} {people.length===1?"person":"people"}{people.length ? " (" + emailOn + " get" + (emailOn===1?"s":"") + " emails)" : ""}{liveKids ? " · " + liveKids + " personal link" + (liveKids===1?"":"s") : ""}
             </div>
             {note ? <div style={{fontSize:12.5,fontWeight:700,color:C.slate,marginTop:2}}>{note}</div> : null}
+            {/* v798: how often the link was opened (one line; Open shows first, last and each phone) */}
+            {!l.revoked && digestInfo.opensTracked ? <GCOpensSummary link={l}/> : null}
           </div>
           {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); setPreviewOf(l); }} style={{...B.gbtn,flexShrink:0}}>Preview</button> : null}
           {!l.revoked ? <button onClick={(e)=>{ e.stopPropagation(); copy(gcWelcomeText({ link: l, url: urlOf(l.token), sender: identity?.name })); toast.success("Welcome text copied"); }} style={{...B.gbtn,flexShrink:0}}>Copy welcome text</button> : null}
@@ -67215,7 +67217,10 @@ function GCPortalManager({ jobs, identity, onCount }) {
             {!l.revoked ? sec("Link", soak
                 ? "Test mode is on, so this portal's emails go only to " + (soakLive.soakTo || "the test inbox") + "."
                 : "Last daily email: " + (digestInfo.byPortal[l.portalId] ? _gcAgo(digestInfo.byPortal[l.portalId]) : "not sent yet") + ".",
-              <code style={{display:"block",background:C.surface,borderRadius:6,padding:"3px 7px",fontSize:12.5,color:C.dim,wordBreak:"break-all"}}>{urlOf(l.token)}</code>) : null}
+              <Fragment>
+                <code style={{display:"block",background:C.surface,borderRadius:6,padding:"3px 7px",fontSize:12.5,color:C.dim,wordBreak:"break-all"}}>{urlOf(l.token)}</code>
+                {digestInfo.opensTracked ? <LinkOpensLine opens={{ portal: l.opens || null }} linkKey="portal" createdAt={l.createdAt || null} tone="blue" style={{marginTop:6}}/> : null}
+              </Fragment>) : null}
 
             {!isEditing ? (
               <Fragment>
@@ -67262,6 +67267,7 @@ function GCPortalManager({ jobs, identity, onCount }) {
                                 <button disabled={busy===k.token||deleting[k.token]==="busy"} onClick={()=>deleteLink({ ...k, label: k.viewName ? k.viewName + "'s" : k.label })} style={{...B.gbtn,borderColor:"#E5B4B4",color:"#8A2A2A"}}>{deleting[k.token]==="busy"?"Deleting…":deleting[k.token]?"Try again":"Delete"}</button>
                               </span>
                             </div>
+                            {!k.revoked && digestInfo.opensTracked ? <LinkOpensLine opens={{ portal: k.opens || null }} linkKey="portal" createdAt={k.createdAt || null} tone="blue"/> : null}
                           </div>
                         ))}
                       </div>
@@ -70932,9 +70938,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-11 · App SW version: v795
+**Last manifest update:** 2026-12-14 · App SW version: v798
 ---
 
+- **See whether each contractor portal link was opened, and how often** · 'built 2026-12-14' · 'SW v798' · 'recordGcPortalOpen' · 'gcPortalSubmit type "open"' · 'gcPortal.nextPortalOpens' · 'gcPortal.portalOpensView' · 'gc_link_opens/{token}' · 'GCOpensSummary' · 'GC_OPENS_SINCE' · Koy, 2026-12-13 (voice): *"Can you check and see if anybody has used the portals yet?"* and, on counting opens, *"I would like to know, yes."* The builder, design team and personal portal pages ('/p/<token>' and the old '?gcportal=') now count their own opens, like the share links do ('link_opens'): once the link loads, the page calls 'gcPortalSubmit' '{ type:"open", device, label }' with a rough device label only (iPhone · Safari). Same skips as 'recordLinkOpen': staff phones ('isStaffDevice'), the office Preview, branch previews, bots; the same phone counts again after 30 minutes (page and server both hold back). Handled before the send rate limit, so opening never uses up a builder's sends. Server keeps 'gc_link_opens/{token}' ('opens', 'firstAt', 'lastAt', 'devices{id:{label,opens,firstAt,lastAt}}', at most 40 phones then "Other phones"); function-only (no client rule, the catch-all denies). 'gcPortalListLinks' (admins) returns 'opens' per link and 'opensTracked:true'. **Contractors tab:** each company line shows "Opened 4× · 2 devices · last today 9:12 am" (blue), "Not opened · sent N days ago" (red, links made after Dec 14 only) or "No opens since Dec 14"; the card's Link section and each personal link have the tap-to-unfold line (first opened, last opened, each phone). An older server shows nothing. Tokens and addresses unchanged. Design teams' Who opened it (name + email, 'gc_opens') stays as it was. Gate 'gcportal-test' (+12). Guide 'gcportal.html'. **Deploy:** hosting + 'Deploy-functions: gcPortalSubmit,gcPortalListLinks'. **Why it won't lose data:** a new function-only collection; 'gc_links', the mirrors, jobs and rules are untouched; a failed count is dropped quietly and never stops the page.
 - **Report a problem or share an idea from the builder and design portals** · 'built 2026-12-11' · 'SW v795' · 'GCFeedbackSheet' · 'gcPortalSubmit type "feedback"' · 'gcPortal.feedbackFrom' · 'gcPortal.feedbackFlagSpec' · 'gc_feedback' · Koy, 2026-12-11 (voice): *"I want that feature added. I think we need that."* A link at the bottom of both portals opens a short form: "Something's not working" or "An idea for the portal", what happened, an optional job, their name and one optional screenshot. It lands on Koy's Needs you / My Day as a From Claude item with the company, who sent it and the job, plus one phone alert to Koy. Nothing is emailed and nothing is sent back to the portal. Office Preview hides it.
 - **Builders see their quotes that aren't signed yet ("Coming up") on their portal and can send plans to them** · 'built 2026-12-11' · 'SW v794' · 'gcPortal.quoteIsPending' · 'quoteBelongsToLink' · 'projectQuoteForPortal' · 'gcSyncPortalQuotes' · 'gcPortalQuotesSync' · 'gcPortalQuotesRefresh' · 'gcCarryQuoteRequests' · 'GCComingUp' · '_gcQuotePickRows' · 'gc_portal/{id}/quotes' · Koy, 2026-12-11: *"I think we need to add in the builders' quotes on their pending jobs so they can see their pending jobs that are coming up and upload files to those ... for example, Whitaker Farms for Barranca. We did the redline walk, and I wanted to send it to them so they could upload their plans and stuff. They haven't signed the job quote yet, so it's still a quote in Simpro."* **Which quotes:** open in Simpro, no job made from it, not archived, not Convert to Job, not a change order quote (status 395), not our own (customer Homestead Electric); matched to a builder by the link's Simpro customers, or by the Simpro customer's name when the link lists none (Branca Homes = customer 464: quote 2443 Whitaker Farms 27). Design teams and personal (super) links get none. **Server:** 'gcPortalQuotesSync' (every 30 min, 6 AM to 9 PM Denver) reads the open quotes from Simpro (read-only, one list call; a page that fails skips the run so nothing is taken off) and writes 'gc_portal/{portalId}/quotes/q<N>' ('{ id, kind:"quote", quoteNo, name, address (site name), issued }', never a price); also runs on Refresh portal, Save on the link, create, turn off / back on ('gcSyncPortalQuotesSafe', never fails the office call). Hidden quotes use the link's 'jobIdsExclude' ('q<N>'). 'gc_quote_index/{portalId}' (server-only) lists every matching quote, hidden ones too, for the edit form. **Uploads:** 'gcPortalUploadStart' / 'gcPortalSubmit' accept a quote on the portal ('gcPortalMirrorEntry'); on a quote only 'upload' and 'thread'; the request carries 'quoteNo' (also on the 'gc_inbox' copy) and the alert reads "Quote #N"; Drive copy goes to the quote's plan-intake folder ('planIntakeState/quote_<N>', live mode) under GC uploads, else '_GC uploads' named "Quote #N name - file". **Signed:** 'gc_quote_track/{N}' (server-only) remembers each quote a builder saw; once Simpro shows a job made from it and that job is in the app, 'gcCarryQuoteRequests' moves the requests (and their crew copies and the builder's Sent marker) onto the job and moves files still in '_GC uploads' into the job folder's GC uploads (Drive move, nothing deleted). **Portal:** "Coming up · quote not signed yet" cards under the job cards (name, Quote #, Not signed yet, files sent, Send us plans); the top Send us plans box lists them as "<name> (not signed yet)". A branch preview shows one marked sample. **Office:** a quote request shows on My Day From GCs as "Quote #N … (not signed yet)" with Mark seen only; Edit name, people, jobs lists **Quotes not signed yet (Coming up)** with a tick to hide one. Rules: 'gc_portal/{id}/quotes' read like 'jobs', no client writes. Gates 'gcportal-test' (+13), 'gc-send-plans-home-test' (+3). Guides gcportal.html, gcrequests.html. **Deploy:** rules (the deploy workflow runs 'firestore:rules --project homestead-electric' on its own), hosting and 'Deploy-functions: gcPortalQuotesSync,gcPortalQuotesRefresh,gcPortalUploadStart,gcPortalSubmit,gcPortalShared,gcUploadToDrive,gcDriveCopyContinue,gcPortalBackfill,gcPortalUpdateLink,gcPortalCreateLink,gcPortalSetRevoked,gcPortalListLinks,gcPortalListRequests,gcPortalHealMirrors,gcPortalHandleRequest,gcInboxRespond,duetApi' (the new two, every function that takes a quote or writes a gc_inbox copy, and duetApi for its link edits). **Why it won't lose data:** Simpro is read only; the quotes are a new mirror collection the server rebuilds; a request moved onto its job keeps its id and everything in it; Drive files are moved, never deleted; no job field, loader or app save path changes.
 - **Portal home screen icon: Homestead + their logo** · 'built 2026-12-11' · 'functions + vercel.json, no SW bump' · 'portalCard.drawIcon' · 'gcPortal.portalIconFor' · '/gc/icon/<token>' · Koy, 2026-12-11: *"I would absolutely love if we could make their logo, when they download it onto their home screen from Safari, be the Homestead and their logo too."* A link with a logo (its own, or our Robison / CopperHAUS copies) gets a drawn square icon: the link card's blue, the white longhorn on top, a thin line, their logo in white under it (same white treatment and same logo tries as the card, so Aspen Lane uses its site icon). 'gcPortalHtml' swaps the page's apple-touch-icons for '/gc/icon/<token>?s=180&v=…' (what Safari's Add to Home Screen takes); the portal manifest lists '?s=192' and '?s=512' (purpose "any": the horns run past a maskable circle). 'gcPortalCardImage' answers 'kind=icon' through the new 'vercel.json' rewrite '/gc/icon/:token'; a failed draw falls back to '/icon-512.png'. No logo → the longhorn icons as before. An icon already on a phone stays until it's added again. Gate 'gcportal-test' (+6). Guide 'gcportal.html'. **Deploy:** Vercel (rewrite) and 'Deploy-functions: gcPortalCardImage,gcPortalHtml,gcPortalManifest'. **Why it won't lose data:** a drawn picture and two head tags; no write, rules or app change.
@@ -78099,6 +78106,15 @@ function LinkOpensLine({ opens, linkKey, createdAt = null, style, tone = "" }) {
     </div>
   );
 }
+// v798: portal links (Contractors tab). Opens are counted from this day on, so a
+// link made before it reads "No opens since Dec 14", never a wrong "Not opened".
+const GC_OPENS_SINCE = "2026-12-14T00:00:00";
+// One plain line on a company's row: Opened 3× · 2 devices · last today 9:12 am.
+function GCOpensSummary({ link }) {
+  const st = linkOpenState((link && link.opens) || null, (link && link.createdAt) || null, Date.now(), GC_OPENS_SINCE);
+  const color = st.state === "on" ? OD_B : st.state === "late" ? C.red : C.dim;
+  return <div style={{ fontSize:12.5, fontWeight:600, color, marginTop:2, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{st.label}</div>;
+}
 // Self-subscribing variant for spots that show one link (Task 4).
 function LinkOpens({ jobId, linkKey, createdAt = null, style }) {
   const opens = useLinkOpens(jobId);
@@ -81173,6 +81189,8 @@ function GCPortalPage({ token, deepJobId }) {
     if(link && link.label) { try { document.title = link.label + " · Homestead Electric"; } catch(e){} }
     if(link) _gcApplyInstallIdentity(token, link);
   }, [link, token]);
+  // v798: count this open once the link is live (a turned-off or wrong link isn't counted).
+  useEffect(() => { if (link && link.revoked !== true) recordGcPortalOpen(token); }, [link, token]);
 
   const accent = (link && /^#[0-9a-fA-F]{6}$/.test(link.accentColor||"")) ? link.accentColor : "#2F5BD9";
   const P = { board:"#F2F3F6", card:"#FFFFFF", line:"#E3E5EA", ink:"#232936", dim:"#5E6670",
@@ -81774,6 +81792,35 @@ function gcWelcomeText({ link, url, sender }) {
 const _gcSubmitCall = (payload) => _gcIsOfficePreview()
   ? Promise.reject(Object.assign(new Error(_GC_PREVIEW_MSG), { message: _GC_PREVIEW_MSG }))
   : httpsCallable(functions, "gcPortalSubmit")(payload);
+// v798 (Koy 2026-12-13: "Can you check and see if anybody has used the portals
+// yet?"): count this page load as one open of the portal link, like the share
+// links do (recordLinkOpen). Same skips: staff phones, the office Preview, a
+// branch preview, bots; the same phone counts again after 30 minutes. Sends a
+// rough device label only (iPhone · Safari). Fire and forget: never throws,
+// never blocks, never shows anything. The server keeps it in gc_link_opens.
+let _gcOpenDone = "";
+function recordGcPortalOpen(token) {
+  try {
+    if (!token || _gcOpenDone === token) return;
+    _gcOpenDone = token;
+    if (_gcIsOfficePreview() || _gcIsBranchPreview() || _gcPreviewAsDesigner()) return;
+    let ls = null;
+    try { ls = window.localStorage; } catch (e) {}
+    const get = (k) => { try { return ls ? ls.getItem(k) : null; } catch (e) { return null; } };
+    const put = (k, v) => { try { if (ls) ls.setItem(k, v); } catch (e) {} };
+    if (isStaffDevice(get)) return;
+    if (typeof navigator !== "undefined" && isBotAgent(navigator.userAgent, navigator.webdriver)) return;
+    const nowMs = Date.now();
+    const throttleKey = "he_gco_" + token;
+    if (!shouldRecordOpen(get(throttleKey), nowMs)) return;
+    let deviceId = get("he_link_device");
+    if (!deviceId || !LINK_KEY_SAFE.test(deviceId)) { deviceId = "d_" + Math.random().toString(36).slice(2, 12); put("he_link_device", deviceId); }
+    const label = deviceLabel(typeof navigator !== "undefined" ? navigator.userAgent : "");
+    httpsCallable(functions, "gcPortalSubmit")({ token, type: "open", device: deviceId, label })
+      .then(() => put(throttleKey, new Date(nowMs).toISOString()))
+      .catch((e) => console.warn("[HE portal-opens] not counted:", e && e.message));
+  } catch (e) { console.warn("[HE portal-opens] skipped:", e && e.message); }
+}
 function GCOfficePreviewBar({ label }) {
   return <div role="status" style={{ position:"sticky", top:0, zIndex:50, background:"#0E2240", color:"#fff", padding:"9px 14px", fontSize:13.5, fontWeight:700, textAlign:"center" }}>
     Preview: this is what {label || "they"} see. Nothing you tap here is sent.</div>;
