@@ -67079,7 +67079,11 @@ function GCPortalManager({ jobs, identity, onCount }) {
     if (!window.confirm("Send the welcome email for " + (l.label || "this builder") + " to:\n" + on.map(c => (c.name || "") + " <" + c.emailAddr + ">").join("\n") + "\n\nWhile test mode is on it goes to the test inbox instead.")) return;
     setBusy(l.token + "_welcome"); setErr("");
     try {
-      const r = await gc("gcPortalSendWelcome", { token: l.token });
+      let r = await gc("gcPortalSendWelcome", { token: l.token });
+      // v799 (Koy 2026-12-14: "need it resent to terrance"): everyone already
+      // had it → offer to send it again to the same people.
+      if (r && r.data && r.data.none && window.confirm("They already got the welcome email. Send it again to:\n" + on.map(c => (c.name || "") + " <" + c.emailAddr + ">").join("\n") + "?"))
+        r = await gc("gcPortalSendWelcome", { token: l.token, again: true });
       const d = (r && r.data) || {};
       setTestSent(s => ({ ...s, [l.token]: d.none ? "Everyone with email on already got the welcome email." :
         (d.soakedTo ? "Test mode is ON: " + d.sent + " welcome email" + (d.sent === 1 ? "" : "s") + " went to " + d.soakedTo + "." : "Welcome email sent to " + (d.to || []).join(", ") + ".") +
