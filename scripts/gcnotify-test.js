@@ -276,6 +276,10 @@ console.log("designed builder emails (v756):");
   t("welcomes: the guide button says See how it works (no video, Koy 2026-12-08)", /See how it works/.test(w.html) && /See how it works/.test(D.welcomeEmail(b, 1, "https://x/p/tok").html) && !/1-minute/.test(w.html + D.welcomeEmail(b, 1, "https://x/p/tok").html));
   t("design emails: footer says design teams; builder emails still say builders", /for the design teams we work with/.test(w.html + em.html) && !/for the builders we work with/.test(w.html + em.html) && /for the builders we work with/.test(D.welcomeEmail(b, 1, "https://x/p/tok").html));
   t("design welcome: name + email step, Safari, guide link", /name and email once/.test(w.html) && /it has to be Safari/.test(w.html) && w.html.includes("/trainings/designer-tutorial.html"));
+  t("v799: bundled logo beats the link's stored one (Robison favicon)", D.logoFor({ gcKey: "robison", logoUrl: "https://www.robisonbuildco.com/favicon.svg" }, "https://site.example") === "https://site.example/gc-logo-robison.png");
+  t("v799: other builders keep their own logo", D.logoFor({ gcKey: "harwood", logoUrl: "https://h.example/logo.png" }, "https://site.example") === "https://h.example/logo.png");
+  t("v799: no team name beside a design team's logo", !w.html.includes('font-size:19px;font-weight:800;color:#ffffff">CopperHAUS'));
+  t("v799: name still shows with the initials badge", D.designWelcomeEmail(D.brandFor({ label: "Zire Design Co", gcKey: "design:zire design co", audience: "designer" }, "https://site.example"), 1, "https://x/p/tok").html.includes(">Zire Design Co</td>"));
 }
 
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");

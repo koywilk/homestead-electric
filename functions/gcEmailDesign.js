@@ -48,7 +48,7 @@ function header(b) {
     : '<span style="' + FONT + ';font-size:20px;font-weight:800;color:#fff">Homestead</span>';
   const gc = httpsUrl(b.logoUrl)
     ? '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td><img src="' + esc(b.logoUrl) + '" alt="' + esc(b.label) + '" height="46" style="display:block;height:46px;width:auto;max-width:200px;border:0"></td>' +
-      (b.withName ? '<td style="padding-left:10px;' + FONT + ';font-size:19px;font-weight:800;color:#ffffff">' + esc(b.label) + "</td>" : "") + "</tr></table>"
+      "</tr></table>"   // v799 (Koy: no team name beside a logo; the name shows only with the initials badge)
     : '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="46" height="46" align="center" bgcolor="#ffffff" style="width:46px;height:46px;border-radius:23px;background:#ffffff;' + FONT + ';font-size:17px;font-weight:800;color:' + b.accent + '">' + esc(initialsOf(b.label)) + "</td>" +
       '<td style="padding-left:10px;' + FONT + ';font-size:17px;font-weight:800;color:#ffffff">' + esc(b.label) + "</td></tr></table>";
   return '<tr><td bgcolor="' + NAVY + '" style="background:' + NAVY + ';padding:26px 24px 22px" align="center">' +
@@ -336,13 +336,15 @@ function alertWords(type, p) {
     default: return { headline: "There's an update", detail: job };
   }
 }
-// The builder's logo for the email header: the link's own (https, or a path on
-// our site), else a bundled one by builder (same as the portal's GC_LOGOS).
+// The builder's logo for the email header. v799: our own cleaned-up copies win
+// (Robison's stored logo is its site's favicon, which showed as a garbled
+// square), then the link's own (https, or a path on our site). Same order as
+// cardLogoFor in gcPortal.js.
 const BUNDLED_LOGOS = { robison: "/gc-logo-robison.png", "robison build co": "/gc-logo-robison.png",
   "design:copperhaus": "/gc-logo-copperhaus.png", "design:copperhaus design": "/gc-logo-copperhaus.png", "design:copper haus": "/gc-logo-copperhaus.png" };   // v757
 function logoFor(link, origin) {
   const o = String(origin || "").replace(/\/+$/, "");
-  const u = String((link && link.logoUrl) || "").trim() || BUNDLED_LOGOS[String((link && link.gcKey) || "").toLowerCase()] || "";
+  const u = BUNDLED_LOGOS[String((link && link.gcKey) || "").trim().toLowerCase()] || String((link && link.logoUrl) || "").trim() || "";
   if (/^https:\/\//.test(u)) return u;
   if (/^\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(u) && /^https:\/\//.test(o)) return o + u;
   return "";
