@@ -93,35 +93,35 @@ t("a first fail fires once, not twice", (() => {
     { name: "Rose", roughInspectionResult: "fail", roughInspectionAttempts: [{ result: "fail" }] });
   return tr.filter((x) => x.type === "inspection").length === 1;
 })());
-t("v799: a first fail logged with Don't email the GC sends no GC email", (() => {
+t("v800: a first fail logged with Don't email the GC sends no GC email", (() => {
   const tr = N.detectTriggers(
     { name: "Rose", roughInspectionResult: "", roughInspectionAttempts: [{ id: "a1", result: "pass" }] },
     { name: "Rose", roughInspectionResult: "fail", roughInspectionAttempts: [{ id: "a1", result: "pass" }, { id: "a2", result: "fail", noGcEmail: true }] });
   return !tr.some((x) => x.type === "inspection");
 })());
-t("v799: a pass corrected to a quiet fail the same day (replaced attempt) stays quiet", (() => {
+t("v800: a pass corrected to a quiet fail the same day (replaced attempt) stays quiet", (() => {
   const tr = N.detectTriggers(
     { name: "Rose", finalInspectionResult: "pass", finalInspectionAttempts: [{ id: "a1", result: "pass" }] },
     { name: "Rose", finalInspectionResult: "fail", finalInspectionAttempts: [{ id: "a2", result: "fail", noGcEmail: true }] });
   return !tr.some((x) => x.type === "inspection");
 })());
-t("v799: a quiet Failed again sends no GC email", (() => {
+t("v800: a quiet Failed again sends no GC email", (() => {
   const tr = N.detectTriggers(
     { name: "Rose", finalInspectionResult: "fail", finalInspectionAttempts: [{ id: "a1", result: "fail" }] },
     { name: "Rose", finalInspectionResult: "fail", finalInspectionAttempts: [{ id: "a1", result: "fail" }, { id: "a2", result: "fail", repeat: true, noGcEmail: true }] });
   return !tr.some((x) => x.type === "inspection");
 })());
-t("v799: an unmarked Failed again still emails", (() => {
+t("v800: an unmarked Failed again still emails", (() => {
   const tr = N.detectTriggers(
     { name: "Rose", finalInspectionResult: "fail", finalInspectionAttempts: [{ id: "a1", result: "fail", noGcEmail: true }] },
     { name: "Rose", finalInspectionResult: "fail", finalInspectionAttempts: [{ id: "a1", result: "fail", noGcEmail: true }, { id: "a2", result: "fail", repeat: true }] });
   return tr.filter((x) => x.type === "inspection").length === 1;
 })());
-t("v799: a fail with no new attempt still emails (connector field write)", (() => {
+t("v800: a fail with no new attempt still emails (connector field write)", (() => {
   const tr = N.detectTriggers({ name: "Rose", roughInspectionResult: "" }, { name: "Rose", roughInspectionResult: "fail" });
   return tr.filter((x) => x.type === "inspection").length === 1;
 })());
-t("v799: a quiet rough fail leaves the final's pass email alone", (() => {
+t("v800: a quiet rough fail leaves the final's pass email alone", (() => {
   const tr = N.detectTriggers(
     { name: "Rose", roughInspectionResult: "", finalInspectionResult: "", roughInspectionAttempts: [], finalInspectionAttempts: [] },
     { name: "Rose", roughInspectionResult: "fail", finalInspectionResult: "pass", roughInspectionAttempts: [{ id: "r1", result: "fail", noGcEmail: true }], finalInspectionAttempts: [{ id: "f1", result: "pass" }] });

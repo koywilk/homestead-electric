@@ -221,7 +221,7 @@ function planSetStage(args, ctx) {
 
 // ── 3. inspection result (Pass / Fail / clear / Failed again) ────────────────
 // args: { jobId, which: rough|final, result?: pass|fail|clear, failedAgain?: true, tellGc?: false }
-// tellGc: false (v799, Koy 2026-12-14 "Add a skip option"): a fail or failed again logged without the GC's email.
+// tellGc: false (v800, Koy 2026-12-14 "Add a skip option"): a fail or failed again logged without the GC's email.
 // The new attempt carries noGcEmail and gcNotify.detectTriggers skips it; the foreman / coordinator push is unchanged.
 const inspKeys = (w) => ({ result: `${w}InspectionResult`, attempts: `${w}InspectionAttempts`, items: `${w}InspectionItems`, reports: `${w}InspectionReports`, target: w === "rough" ? "fourWayTargetDate" : "finalInspectionTargetDate" });
 const whichOf = (a) => { const w = String(a.which || "").toLowerCase(); return WHICH[w] || null; };

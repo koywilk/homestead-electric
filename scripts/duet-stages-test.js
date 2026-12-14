@@ -272,7 +272,7 @@ await ok("inspection.setResult failedAgain: only while it reads fail; appends {â
   assert.deepStrictEqual(att, { id: att.id, date: MDY, result: "fail", items: [{ text: I1.text }, { text: I3.text }], by: "Koy", repeat: true });
   assert.strictEqual(p.result.failureNumber, 2); assert.strictEqual(p.result.result, "fail"); assert.deepStrictEqual(p.result.pushes.map(x => x.push), ["failed_inspection"]); assert.deepStrictEqual(p.result.gcEmail, ["repeat fail (gcNotify)"]);
 });
-await ok("v799 inspection.setResult tellGc:false: a fail / failed again logs the attempt marked noGcEmail, keeps the foreman push, drops the GC email line; refused with pass / clear / non-boolean", () => {
+await ok("v800 inspection.setResult tellGc:false: a fail / failed again logs the attempt marked noGcEmail, keeps the foreman push, drops the GC email line; refused with pass / clear / non-boolean", () => {
   const f = SG.planSetInspection({ which: "final", result: "fail", tellGc: false }, J());
   const att = f.fields.finalInspectionAttempts[0];
   assert.deepStrictEqual(att, { id: att.id, date: MDY, result: "fail", items: [], by: "Koy", noGcEmail: true });

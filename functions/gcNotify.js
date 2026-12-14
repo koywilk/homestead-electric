@@ -375,7 +375,7 @@ function detectTriggers(before, after) {
 
   // 2. Inspection result entered/changed (rough or final). A repeat fail leaves
   // the result on "fail", so only the attempts list grows.
-  // v799 (Koy 2026-12-14: "Add a skip option"): a Fail logged with "Don't email
+  // v800 (Koy 2026-12-14: "Add a skip option"): a Fail logged with "Don't email
   // the GC" marks its attempt noGcEmail. When every new failed attempt in this
   // write carries the mark, the GC gets no inspection email. A fail written with
   // no new attempt (or an unmarked one) emails as before.
