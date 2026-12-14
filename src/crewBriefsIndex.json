@@ -1,5 +1,26 @@
 [
  {
+  "v": 799,
+  "heads": [],
+  "items": [
+   {
+    "h": "INSPECTIONS",
+    "t": "Fail now asks whether to email the GC",
+    "d": "Tap Fail or Failed again and pick Email the GC or Don't email the GC. Email the GC works like before."
+   },
+   {
+    "h": "INSPECTIONS",
+    "t": "The foreman and coordinator still get their alert",
+    "d": "Don't email the GC only skips the builder's email."
+   },
+   {
+    "h": "INSPECTIONS",
+    "t": "History shows it",
+    "d": "A fail logged without the email says \"GC not emailed\" in History."
+   }
+  ]
+ },
+ {
   "v": 798,
   "heads": [],
   "items": [
@@ -567,17 +588,6 @@
     "h": "NEW",
     "t": "Waiting on deliveries on the Dashboard",
     "d": "Office: the Dashboard Overview lists every PO that's ordered or shipped and not picked up, on every job, with late ones first."
-   }
-  ]
- },
- {
-  "v": 761,
-  "heads": [],
-  "items": [
-   {
-    "h": "EVERYONE",
-    "t": "Files and links on meeting items",
-    "d": "Any meeting line can now carry a PDF, Word, Excel or PowerPoint file, or a link like a Google Doc or Drive folder. Tap a file or link to open it. Brady's request from the Weekly Scramble."
    }
   ]
  }

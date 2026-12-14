@@ -69,8 +69,10 @@ const idx = fs.readFileSync(path.join(__dirname, "../functions/index.js"), "utf8
 t("both Pass / Fail rows log through inspLogTap", () => {
   // v727: one shared helper (inspResultPatch) logs through inspLogTap; the job card's two rows and the dashboard's job
   // sheet all call it.
-  assert.ok(/patch\[A\] = inspAtt\.inspLogTap\(job\[A\], \{ id: uid\(\), date: ymd, result: newResult, items: snapshot, by: who\?\.name \|\| "" \}\)/.test(app), "inspResultPatch logs through inspLogTap");
-  assert.strictEqual((app.match(/u\(inspResultPatch\(job, "(rough|final)", r\)\)/g) || []).length, 2, "both job card rows use it");
+  assert.ok(/patch\[A\] = inspAtt\.inspLogTap\(job\[A\], \{ id: uid\(\), date: ymd, result: newResult, items: snapshot, by: who\?\.name \|\| "", \.\.\.\(opts && opts\.noGc && newResult === "fail" \? \{ noGcEmail: true \} : \{\}\) \}\)/.test(app), "inspResultPatch logs through inspLogTap");
+  // v799: the job card rows go through inspTapPatch (asks Email the GC? on a Fail), which calls inspResultPatch.
+  assert.strictEqual((app.match(/await inspTapPatch\(job, "(rough|final)", r\); if \(t\) \{ u\(t\.patch\)/g) || []).length, 2, "both job card rows use it");
+  assert.ok(/await inspTapPatch\(j, w, r\); if \(!t\) return; writeJob\(j, t\.patch/.test(app), "the dashboard job sheet uses it");
   assert.ok(!/\.\.\.\(job\.(rough|final)InspectionAttempts\|\|\[\]\),\s*\{ id:uid\(\), date:ymd/.test(app), "no raw append left on the Pass / Fail buttons");
 });
 t("v731: start date and Confirm save the same way on the job card and the dashboard's Schedule lists", () => {

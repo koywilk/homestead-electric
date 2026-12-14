@@ -220,7 +220,9 @@ function planSetStage(args, ctx) {
 }
 
 // ── 3. inspection result (Pass / Fail / clear / Failed again) ────────────────
-// args: { jobId, which: rough|final, result?: pass|fail|clear, failedAgain?: true }
+// args: { jobId, which: rough|final, result?: pass|fail|clear, failedAgain?: true, tellGc?: false }
+// tellGc: false (v799, Koy 2026-12-14 "Add a skip option"): a fail or failed again logged without the GC's email.
+// The new attempt carries noGcEmail and gcNotify.detectTriggers skips it; the foreman / coordinator push is unchanged.
 const inspKeys = (w) => ({ result: `${w}InspectionResult`, attempts: `${w}InspectionAttempts`, items: `${w}InspectionItems`, reports: `${w}InspectionReports`, target: w === "rough" ? "fourWayTargetDate" : "finalInspectionTargetDate" });
 const whichOf = (a) => { const w = String(a.which || "").toLowerCase(); return WHICH[w] || null; };
 // odRealAtts (App.js ~L49222) → inspFailCount: how many real fails the app counts.
@@ -242,16 +244,20 @@ function planSetInspection(args, ctx) {
   const items = Array.isArray(data[K.items]) ? data[K.items] : [];
   const what = w === "rough" ? "rough (4-way) inspection" : "final inspection";
   const date = mdy(ctx.nowIso, ctx.tz);
+  if (a.tellGc != null && typeof a.tellGc !== "boolean") return refuse("tellGc must be true or false.");
+  const quiet = a.tellGc === false;
+  if (quiet && a.failedAgain !== true && String(a.result || "").toLowerCase() !== "fail") return refuse("tellGc: false goes with a fail or failedAgain (it logs the failure without emailing the GC). A pass always emails the GC. Nothing was written.");
+  const gcLine = (r2) => quiet ? undefined : [r2];
   if (a.failedAgain === true) {
     // InspFailAgain: only while the result reads "fail"; result unchanged.
     if (a.result != null && String(a.result) !== "fail") return refuse("failedAgain logs another failure of an inspection that already reads failed — leave result out or say fail.");
     if (cur !== "fail") return refuse(`The ${what} on ${name} reads ${cur ? `"${cur}"` : "unset"}, not failed — Failed again is only offered while it reads failed. Mark it fail first (that logs failure number 1). Nothing was written.`);
-    const attempt = { id: attemptId(ctx.nowIso, atts), date, result: "fail", items: items.filter(x => x && !x.done).map(x => ({ text: x.text || "" })), by: ME, repeat: true };
+    const attempt = { id: attemptId(ctx.nowIso, atts), date, result: "fail", items: items.filter(x => x && !x.done).map(x => ({ text: x.text || "" })), by: ME, repeat: true, ...(quiet ? { noGcEmail: true } : {}) };
     const next = [...atts, attempt];
     const n = inspFailCount(next, cur);
     return { fields: { [K.attempts]: next }, before: { [K.attempts]: atts }, after: { [K.attempts]: attempt }, itemId: attempt.id,
       result: { which: w, result: cur, failedAgain: true, failureNumber: n, attemptId: attempt.id, date, itemsOnAttempt: attempt.items.length, attempts: next.length,
-        pushes: [{ push: "failed_inspection", to: ["foreman", "coordinator"], why: "a new failed attempt" }], pushTo: ["foreman", "coordinator"], gcEmail: ["repeat fail (gcNotify)"] } };
+        pushes: [{ push: "failed_inspection", to: ["foreman", "coordinator"], why: "a new failed attempt" }], pushTo: ["foreman", "coordinator"], gcEmail: gcLine("repeat fail (gcNotify)"), gcNotEmailed: quiet || undefined } };
   }
   const r = a.result == null ? "" : String(a.result).toLowerCase();
   if (!["pass", "fail", "clear"].includes(r)) return refuse("result must be pass, fail or clear (or failedAgain:true while it reads failed).");
@@ -261,17 +267,17 @@ function planSetInspection(args, ctx) {
   const patch = { [K.result]: newResult };
   let attempt = null;
   if (newResult && newResult !== cur) {
-    attempt = { id: attemptId(ctx.nowIso, atts), date, result: newResult, items: items.map(x => ({ text: (x && x.text) || "" })), by: ME };
+    attempt = { id: attemptId(ctx.nowIso, atts), date, result: newResult, items: items.map(x => ({ text: (x && x.text) || "" })), by: ME, ...(quiet ? { noGcEmail: true } : {}) };
     patch[K.attempts] = [...atts, attempt];
   }
   const before = { [K.result]: prior(data, K.result), ...(attempt ? { [K.attempts]: atts } : {}) };
   const after = { [K.result]: newResult, ...(attempt ? { [K.attempts]: attempt } : {}) };
   const pushes = newResult === "fail" ? [{ push: "failed_inspection", to: ["foreman", "coordinator"], why: "a new failed attempt" }] : [];
-  const gcEmail = newResult ? [`${w === "rough" ? "4-way" : "final"} inspection ${newResult} (gcNotify)`] : [];
+  const gcEmail = newResult && !quiet ? [`${w === "rough" ? "4-way" : "final"} inspection ${newResult} (gcNotify)`] : [];
   return { fields: patch, before, after, itemId: attempt ? attempt.id : undefined,
     result: { which: w, from: cur, to: newResult, attemptAdded: !!attempt, attemptId: attempt ? attempt.id : undefined, date: attempt ? date : undefined, itemsOnAttempt: attempt ? attempt.items.length : undefined, attempts: (patch[K.attempts] || atts).length,
       failureNumber: newResult === "fail" ? inspFailCount(patch[K.attempts], newResult) : undefined, openFailedItems: items.filter(x => x && !x.done).length,
-      pushes, pushTo: [...new Set(pushes.flatMap(x => x.to))], gcEmail: gcEmail.length ? gcEmail : undefined,
+      pushes, pushTo: [...new Set(pushes.flatMap(x => x.to))], gcEmail: gcEmail.length ? gcEmail : undefined, gcNotEmailed: quiet || undefined,
       note: newResult === "fail" && !items.length ? "No failed items on the list yet — add what the inspector called with cc_inspection_items, then make the trip with cc_create_inspection_trip." : undefined } };
 }
 
