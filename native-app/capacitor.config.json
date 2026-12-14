@@ -1,0 +1,17 @@
+{
+  "appId": "com.koywilk.commandcenter",
+  "appName": "Command Center",
+  "webDir": "www",
+  "server": {
+    "url": "https://homestead-electric.web.app",
+    "allowNavigation": [
+      "homestead-electric.web.app",
+      "homestead-electric.vercel.app",
+      "*.cloudfunctions.net"
+    ]
+  },
+  "ios": {
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": false
+  }
+}

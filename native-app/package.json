@@ -1,0 +1,17 @@
+{
+  "name": "command-center-native-shell",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Test iPhone/iPad app shell for Command Center. Opens the live web app; no web code lives here.",
+  "scripts": {
+    "sync": "cap sync ios",
+    "ios": "cap sync ios && cap run ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.1.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.1",
+    "@capacitor/ios": "^9.1.1"
+  }
+}
