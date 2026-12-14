@@ -266,7 +266,7 @@ console.log("designed builder emails (v756):");
   t("design digest: completed projects left out", dg.activeCount === 1);
   t("design digest: an ask already sent drops off", N.designDigestSections(jobs, { link: { ...link, requestStatuses: { r1: { jobId: "J1", itemId: "a1", status: "new" } } } }).waitingCount === 1);
   const b = D.brandFor(link, "https://site.example");
-  t("design brand: bundled CopperHAUS logo + projects kicker", b.logoUrl === "https://site.example/gc-logo-copperhaus.png" && /projects/.test(b.kicker));
+  t("design brand: bundled CopperHAUS logo + projects kicker", b.logoUrl === "https://site.example/gc-logo-copperhaus-white.png" && /projects/.test(b.kicker));
   const em = D.designDailyEmail(b, jobs, dg, "https://x/p/tok", 1);
   t("design daily: subject has the count", em.subject === "CopperHAUS — 2 things need you");
   t("design daily: no % bars, no inspections", !/ROUGH<\/td>|%<\/td>|inspection/i.test(em.html));
@@ -280,6 +280,17 @@ console.log("designed builder emails (v756):");
   t("v799: other builders keep their own logo", D.logoFor({ gcKey: "harwood", logoUrl: "https://h.example/logo.png" }, "https://site.example") === "https://h.example/logo.png");
   t("v799: no team name beside a design team's logo", !w.html.includes('font-size:19px;font-weight:800;color:#ffffff">CopperHAUS'));
   t("v799: name still shows with the initials badge", D.designWelcomeEmail(D.brandFor({ label: "Zire Design Co", gcKey: "design:zire design co", audience: "designer" }, "https://site.example"), 1, "https://x/p/tok").html.includes(">Zire Design Co</td>"));
+  {
+    const fs = require("fs"), path = require("path");
+    const keys = ["aspen lane homes", "design:aspen lane homes design", "design:iconic home studio", "design:styled life design co", "design:bri duncan designs", "jorgenson builders", "design:jorgenson builders design", "ebuilders", "design:wentworth interiors", "design:copperhaus"];
+    const urls = keys.map(k => D.logoFor({ gcKey: k, logoUrl: "https://x.example/old.svg" }, "https://site.example"));
+    t("v801: the 10 fixed logos use our white copies over their stored ones", urls.every(u => /^https:\/\/site\.example\/gc-logo-[a-z-]+\.png$/.test(u)));
+    t("v801: every bundled logo file exists", urls.every(u => fs.existsSync(path.join(__dirname, "../public", u.replace("https://site.example/", "")))));
+    const G = require("../functions/gcPortal.js");
+    t("v801: link card uses the same copies", keys.every((k, i) => "https://site.example" + G.cardLogoFor({ gcKey: k, logoUrl: "https://x.example/old.svg" }) === urls[i]));
+    const app = fs.readFileSync(path.join(__dirname, "../src/App.js"), "utf8");
+    t("v801: portal header uses the same copies, bundled first", keys.every((k, i) => app.includes('"' + k + '": "' + urls[i].replace("https://site.example", "") + '"')) && /if \(builtin\) out\.push\(builtin\);\n  if \(link\.logoUrl/.test(app));
+  }
 }
 
 console.log(failures ? "\n" + failures + " FAILURES" : "\nALL PASS");

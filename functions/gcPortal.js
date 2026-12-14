@@ -1147,7 +1147,13 @@ const PORTAL_CARD_IMAGE = "https://homestead-electric.vercel.app/og-portal.png?v
 // stored logo is its site's favicon, CopperHAUS has none stored), then the
 // link's logo. Keep in step with GC_LOGOS in src/App.js.
 const CARD_BUNDLED_LOGOS = { robison: "/gc-logo-robison.png", "robison build co": "/gc-logo-robison.png",
-  "design:copperhaus": "/gc-logo-copperhaus.png", "design:copperhaus design": "/gc-logo-copperhaus.png", "design:copper haus": "/gc-logo-copperhaus.png" };
+  "design:copperhaus": "/gc-logo-copperhaus-white.png", "design:copperhaus design": "/gc-logo-copperhaus-white.png", "design:copper haus": "/gc-logo-copperhaus-white.png",
+  // v801 (Koy 2026-12-14: "Are you fixing the other logos still?"): our own see-through white copies, so every logo reads on the navy header
+  "aspen lane homes": "/gc-logo-aspen-lane.png", "design:aspen lane homes design": "/gc-logo-aspen-lane.png",
+  "design:iconic home studio": "/gc-logo-iconic.png", "design:styled life design co": "/gc-logo-styled-life.png",
+  "design:bri duncan designs": "/gc-logo-bri-duncan.png", "jorgenson builders": "/gc-logo-jorgenson.png",
+  "design:jorgenson builders design": "/gc-logo-jorgenson.png", "ebuilders": "/gc-logo-ebuilders.png",
+  "design:wentworth interiors": "/gc-logo-wentworth.png" };
 function cardLogoFor(link) {
   const key = String((link && link.gcKey) || "").trim().toLowerCase();
   return CARD_BUNDLED_LOGOS[key] || cleanLogoUrl(link && link.logoUrl);

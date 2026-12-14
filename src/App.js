@@ -80752,15 +80752,22 @@ const _gcContactLine = (P, prefix) => (
     {HOMESTEAD_CONTACT.phone ? (<Fragment> · <a href={"tel:"+HOMESTEAD_CONTACT.phone.replace(/[^\d+]/g,"")} style={{color:(P&&P.ink)||"#1B1F24",fontWeight:700,textDecoration:"underline"}}>{HOMESTEAD_CONTACT.phone}</a></Fragment>) : null}
   </span>
 );
-const GC_LOGOS = { "robison": "/gc-logo-robison.png", "robison build co": "/gc-logo-robison.png",
-  "design:copperhaus": "/gc-logo-copperhaus.png", "design:copperhaus design": "/gc-logo-copperhaus.png", "copperhaus": "/gc-logo-copperhaus.png", "copperhaus design": "/gc-logo-copperhaus.png" };   // v757
+const GC_LOGOS = { robison: "/gc-logo-robison.png", "robison build co": "/gc-logo-robison.png",
+  "design:copperhaus": "/gc-logo-copperhaus-white.png", "design:copperhaus design": "/gc-logo-copperhaus-white.png", "design:copper haus": "/gc-logo-copperhaus-white.png", "copperhaus": "/gc-logo-copperhaus-white.png", "copperhaus design": "/gc-logo-copperhaus-white.png",
+  // v801 (Koy 2026-12-14: "Are you fixing the other logos still?"): our own see-through white copies, so every logo reads on the navy header
+  "aspen lane homes": "/gc-logo-aspen-lane.png", "design:aspen lane homes design": "/gc-logo-aspen-lane.png",
+  "design:iconic home studio": "/gc-logo-iconic.png", "design:styled life design co": "/gc-logo-styled-life.png",
+  "design:bri duncan designs": "/gc-logo-bri-duncan.png", "jorgenson builders": "/gc-logo-jorgenson.png",
+  "design:jorgenson builders design": "/gc-logo-jorgenson.png", "ebuilders": "/gc-logo-ebuilders.png",
+  "design:wentworth interiors": "/gc-logo-wentworth.png" };   // v757, v801: keep in step with BUNDLED_LOGOS (functions/gcEmailDesign.js) and CARD_BUNDLED_LOGOS (functions/gcPortal.js)
 const _gcNorm = (s) => String(s || "").toLowerCase().replace(/\s+/g," ").trim().replace(/[.\s]+$/,"");
 const gcLogoCandidatesFor = (link) => {
   if (!link) return [];
   const builtin = GC_LOGOS[_gcNorm(link.gcKey)] || GC_LOGOS[_gcNorm(link.gc)] || GC_LOGOS[_gcNorm(link.label)] || null;
+  // v801: our own clean copies first (same order as the emails and the link card), then the link's own logo.
   const out = [];
-  if (link.logoUrl) out.push(link.logoUrl);
-  if (builtin && builtin !== link.logoUrl) out.push(builtin);
+  if (builtin) out.push(builtin);
+  if (link.logoUrl && link.logoUrl !== builtin) out.push(link.logoUrl);
   return out;
 };
 // ── v757: the design team's portal (CopperHAUS etc.) ─────────────────────────
