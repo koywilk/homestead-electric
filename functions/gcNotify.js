@@ -373,14 +373,19 @@ function detectTriggers(before, after) {
   ];
   SCHED.forEach(([k, what]) => { if (a[k] && changed(k)) out.push({ type: "schedule", payload: { jobName: name, what, date: a[k] } }); });
 
-  // 2. Inspection result entered/changed (rough or final).
-  if (nowHas("roughInspectionResult")) out.push({ type: "inspection", payload: { jobName: name, phase: "Rough", result: a.roughInspectionResult } });
-  if (nowHas("finalInspectionResult")) out.push({ type: "inspection", payload: { jobName: name, phase: "Final", result: a.finalInspectionResult } });
-  // A repeat fail leaves the result on "fail", so only the attempts list grows.
+  // 2. Inspection result entered/changed (rough or final). A repeat fail leaves
+  // the result on "fail", so only the attempts list grows.
+  // v800 (Koy 2026-12-14: "Add a skip option"): a Fail logged with "Don't email
+  // the GC" marks its attempt noGcEmail. When every new failed attempt in this
+  // write carries the mark, the GC gets no inspection email. A fail written with
+  // no new attempt (or an unmarked one) emails as before.
   [["rough", "Rough"], ["final", "Final"]].forEach(([k, phase]) => {
     const rk = k + "InspectionResult", ak = k + "InspectionAttempts";
     const added = newAttempts(b[ak], a[ak]);
-    if (a[rk] === "fail" && !changed(rk) && added.some((x) => x && x.result === "fail")) out.push({ type: "inspection", payload: { jobName: name, phase, result: "fail" } });
+    const fails = added.filter((x) => x && x.result === "fail");
+    if (a[rk] === "fail" && fails.length && fails.every((x) => x.noGcEmail === true)) return;
+    if (nowHas(rk)) out.push({ type: "inspection", payload: { jobName: name, phase, result: a[rk] } });
+    else if (a[rk] === "fail" && fails.length) out.push({ type: "inspection", payload: { jobName: name, phase, result: "fail" } });
   });
 
   // 3. Milestone — rough/finish complete, or power on ("house is hot").
