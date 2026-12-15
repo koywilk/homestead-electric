@@ -55615,7 +55615,11 @@ const STC_STATE = {
   quote: ["Quote, estimated date", "#7DB8EA", "#1C2029"],
   trip: ["Return trip", "#FFFFFF", "#1E4FAF"],   // v738: a dated return trip, one day, outlined
 };
-function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 6, division = "resi" }) {
+// v805 (Koy 2026-12-15: "if I click on a job from the calendar view, I want to open up that job and be able to put in a
+// GC request and notes, etc. Everything you can do from the non-calendar screen of jobs. Let me click it"): with
+// onOpenItem, a tap on a bar opens the job straight away (the dashboard's job sheet, or the Upcoming row's panel for a
+// board row or a Simpro quote), carrying the bar's calendar details as one line. Without it, a tap shows the details strip.
+function OdStartCal({ jobs = [], upcoming = [], onOpenJob, onOpenItem = null, startWk = 0, weeks = 6, division = "resi" }) {
   const [pull, setPull] = useState(null);
   const [ph, setPh] = useState({});
   const [sched, setSched] = useState(undefined);   // undefined reading · null failed · [] entries
@@ -55644,7 +55648,14 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
   const it = sel ? cal.items.concat(cal.passed).find(x => x.key === sel) : null;
   const md = (d) => `${d.getMonth() + 1}/${d.getDate()}`, dow = (d) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()];
   const label = (x) => `${x.no ? "#" + x.no + " " : ""}${x.name}`;
-  const pick = (x) => { setSel(s => s === x.key ? "" : x.key); trackDash("dash_tap", { list: "start-cal" }); };
+  // The bar's details as one line, for the sheet it opens (v805).
+  const calText = (x) => x.isTrip
+    ? [`${x.scope || "Return trip"} · ${dow(x.tripDate)} ${md(x.tripDate)}`, x.booked ? `booked in Simpro that day: ${x.who.slice(0, 5).join(", ")}` : x.assigned ? `assigned to ${x.who[0]}, not booked in Simpro that day` : "nobody assigned, not booked in Simpro that day"].join(" · ")
+    : [`${x.phase}`, x.hours != null ? `${Math.round(x.hours)} h ÷ 40 = ${x.n} workday${x.n === 1 ? "" : "s"}` : "no hours yet, shown as 1 day", `${dow(x.start)} ${md(x.start)} → ${dow(x.end)} ${md(x.end)}`,
+        `${STC_STATE[x.state][0]}${x.state === "booked" && x.who.length ? `: ${x.who.slice(0, 5).join(", ")}${x.who.length > 5 ? ` +${x.who.length - 5}` : ""}` : ""}`].join(" · ");
+  const pick = (x) => {
+    if (onOpenItem) { onOpenItem(x, calText(x)); trackDash("dash_tap", { list: "start-cal-open" }); return; }
+    setSel(s => s === x.key ? "" : x.key); trackDash("dash_tap", { list: "start-cal" }); };
   const job = it && it.row && it.row.j ? it.row.j : null;
   return (
     <div className="stc">
@@ -55702,7 +55713,7 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, startWk = 0, weeks = 
           <button type="button" onClick={() => setWk(w => w + 1)} aria-label="Week after">›</button>
         </span>
       </div>
-      <div className="stc-rule">Each bar starts on the job's confirmed or estimated start day (a job in progress starts today, for its hours left) and runs its phase hours ÷ 40 (4 people × 10 h) in workdays, Mon–Thu, rounded up. Tap a bar for the details.
+      <div className="stc-rule">Each bar starts on the job's confirmed or estimated start day (a job in progress starts today, for its hours left) and runs its phase hours ÷ 40 (4 people × 10 h) in workdays, Mon–Thu, rounded up. {onOpenItem ? "Tap a bar to open the job." : "Tap a bar for the details."}
         {sched === undefined ? " Reading Simpro bookings…" : sched === null ? " Couldn't read Simpro bookings, so confirmed starts show red until it reads." : ""}</div>
       {it ? <div className="stc-det" role="status">
         <b>{label(it)} · {it.phase}</b>
@@ -59395,6 +59406,11 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
 
   const openJob = (job) => { if (job) setSheet({ kind: "job", id: job.id }); };
   const openPerson = (name) => setSheet({ kind: "person", name });
+  // v805 (Koy 2026-12-15, "Let me click it"): a tap on a Calendar bar opens the job the way the Jobs list does. A job (or
+  // its return trip or quick job) opens the job sheet; an Upcoming board row or a Simpro-only quote opens its row panel
+  // (kind "upcal"). cal is the bar's calendar line, shown at the top of the sheet.
+  const openCalItem = (it, cal) => { const r = (it && it.row) || null; if (!r) return;
+    if (r.j) setSheet({ kind: "job", id: r.j.id, cal: cal || "" }); else setSheet({ kind: "upcal", key: r.key, row: r, cal: cal || "" }); };
   const openFold = (k) => { setSchedFold(k); trackDash("dash_tap", { list: "fold-" + k, tab }); setTimeout(() => { try { const el = document.getElementById("od-dl-" + k); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {} }, 60); };
   const openList = (title, sub, rows) => { setSheet({ kind: "list", title, sub, rows }); trackDash("dash_tap", { list: String(title || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60), tab }); };
   // v552: the dashboard's one-tap writes (Reassign, Move / unconfirm, Coordinator) go through
@@ -59632,6 +59648,44 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     { k: "docs", label: "Automated docs that did not run", icon: "fileText", color: OD_R, n: docsMissed.length, extra: docsMissed.map(o => o.x.title).join(", "),
       open: () => pickTab("cc") },
   ].filter(x => x.n > 0);
+  // v805: the Upcoming row helpers live here (were in the Jobs tab) so the Calendar view's sheet for a board row or a
+  // Simpro quote uses the exact same panel, foreman pick and writers as the Jobs list.
+  const upLabel = (r) => r.no ? `#${r.no} · ${r.name}` : r.name || "this job";
+  const setUpFm = (r, fm) => {
+    if (!onUpdateUpcoming || !canManageUpcoming || !r.u) return;
+    const by = (identity && identity.name) || "";
+    onUpdateUpcoming(r.u.id, { foreman: fm, ...UpModel.changeEntry(r.u, { text: fm ? `Foreman: ${fm}` : "Foreman cleared", by, src: "dashboard" }) });
+    trackDash("dash_up_foreman", { set: !!fm });
+    toast.success(fm ? `${odFirst(fm)} is on ${upLabel(r)}` : `Foreman cleared on ${upLabel(r)}`);
+  };
+  const upOpts = (cur) => { const l = (foremenList || []).slice(); if (cur && !l.some(n => sameName(n, cur))) l.push(cur); return l; };
+  const upEdit = canWrite && !fview;                         // admins, not in Foreman view
+  const upBy = (identity && identity.name) || "";
+  // The one job panel, for a list row (job or board row).
+  const upPanelFor = (r) => r.src === "job"
+    ? <UpPanel key={r.key + (r.j[r.phase + "Status"] || "")} rec={r.j} isJob phase={r.phase} wide canEdit={upEdit} canGc={upEdit} by={upBy} src="dashboard"
+        onPatch={(p, label) => { writeJob(r.j, p, label); trackDash("dash_up_save", { kind: "job" }); }}/>
+    : <UpPanel key={r.key} rec={r.u} isJob={false} phase="rough" wide canEdit={upEdit && canManageUpcoming && !!onUpdateUpcoming} canGc={upEdit && canManageUpcoming && !!onUpdateUpcoming} by={upBy} src="dashboard"
+        onPatch={(p, label) => { if (!onUpdateUpcoming) return; onUpdateUpcoming(r.u.id, p); toast.success(label); trackDash("dash_up_save", { kind: "board" }); }}/>;
+  // v727 round 4 (Koy, Dec 4): the 4-week flag's two buttons. A dated log entry on the job or board row; both restart
+  // the 4 weeks. Same writers as the row's panel.
+  const gcCheckOk = (r) => upEdit && (r.src === "job" || (r.src === "board" && canManageUpcoming && !!onUpdateUpcoming));
+  const gcCheck = (r, kind) => {
+    const rec = r.src === "job" ? r.j : r.u, p = UpModel.gcCheckPatch(rec, { kind, by: upBy, src: "dashboard" });
+    if (p.error) { toast.error(p.error); return; }
+    const label = `${r.no ? "#" + r.no + " · " : ""}${r.name}: ${UpModel.GC_CHECK_TEXT[kind]}`;
+    if (r.src === "job") writeJob(r.j, p, label); else { onUpdateUpcoming(r.u.id, p); toast.success(label); }
+    trackDash("dash_up_gccheck", { kind });
+  };
+  // v727: a Won - Verbal quote that is only in Simpro has no board row yet; its fold offers Add to Upcoming.
+  const simproPanel = (r) => <div className="up-sq"><span>Won - Verbal in Simpro{r.last && r.last.date ? `, last changed there ${odShort(r.last.date)}` : ""}. Add it to the Upcoming board to give it a start date, foreman and notes.</span>
+    {canManageUpcoming && onAddUpcoming && !fview ? <button type="button" className="up-add on" onClick={() => addUp({ name: `#${r.no} - ${r.name}`, customer: r.gc || "", notes: "Verbal win in Simpro" }, `#${r.no} · ${r.name} added to Upcoming`)}>Add to Upcoming</button> : null}</div>;
+  const addUp = (item, label) => {
+    if (!onAddUpcoming || !canManageUpcoming) return;
+    onAddUpcoming({ ...item, gcLog: [UpModel.logEntry({ kind: "change", text: "Added to Upcoming from the dashboard", by: upBy, src: "dashboard" })] });
+    toast.success(label);
+    trackDash("dash_up_add", {});
+  };
   let main = null, right = null;
   if (tab === "overview") {
     // Before noon the greeting reports yesterday: today's count is still ~0 at 7 AM.
@@ -59913,39 +59967,9 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const upList = upAll.filter(upF[2]).map((r, i) => ({ r, i, g: upGroup(r) })).sort((a, b) => a.g - b.g || a.i - b.i).map(x => x.r);
     const upNoFm = upAll.filter(r => !r.foreman && r.kind !== "rt");
     const upFor = (name) => mode === "commercial" ? 0 : upM.rows.filter(r => r.foreman && sameName(r.foreman, name)).length;
-    const upLabel = (r) => r.no ? `#${r.no} · ${r.name}` : r.name || "this job";
-    const setUpFm = (r, fm) => {
-      if (!onUpdateUpcoming || !canManageUpcoming || !r.u) return;
-      const by = (identity && identity.name) || "";
-      onUpdateUpcoming(r.u.id, { foreman: fm, ...UpModel.changeEntry(r.u, { text: fm ? `Foreman: ${fm}` : "Foreman cleared", by, src: "dashboard" }) });
-      trackDash("dash_up_foreman", { set: !!fm });
-      toast.success(fm ? `${odFirst(fm)} is on ${upLabel(r)}` : `Foreman cleared on ${upLabel(r)}`);
-    };
-    const upOpts = (cur) => { const l = (foremenList || []).slice(); if (cur && !l.some(n => sameName(n, cur))) l.push(cur); return l; };
-    const upEdit = canWrite && !fview;                         // admins, not in Foreman view
-    const upBy = (identity && identity.name) || "";
-    // The one job panel, for a list row (job or board row).
-    const upPanelFor = (r) => r.src === "job"
-      ? <UpPanel key={r.key + (r.j[r.phase + "Status"] || "")} rec={r.j} isJob phase={r.phase} wide canEdit={upEdit} canGc={upEdit} by={upBy} src="dashboard"
-          onPatch={(p, label) => { writeJob(r.j, p, label); trackDash("dash_up_save", { kind: "job" }); }}/>
-      : <UpPanel key={r.key} rec={r.u} isJob={false} phase="rough" wide canEdit={upEdit && canManageUpcoming && !!onUpdateUpcoming} canGc={upEdit && canManageUpcoming && !!onUpdateUpcoming} by={upBy} src="dashboard"
-          onPatch={(p, label) => { if (!onUpdateUpcoming) return; onUpdateUpcoming(r.u.id, p); toast.success(label); trackDash("dash_up_save", { kind: "board" }); }}/>;
-    // v727 round 4 (Koy, Dec 4): the 4-week flag's two buttons. A dated log entry on the job or board row; both restart
-    // the 4 weeks. Same writers as the row's panel.
-    const gcCheckOk = (r) => upEdit && (r.src === "job" || (r.src === "board" && canManageUpcoming && !!onUpdateUpcoming));
-    const gcCheck = (r, kind) => {
-      const rec = r.src === "job" ? r.j : r.u, p = UpModel.gcCheckPatch(rec, { kind, by: upBy, src: "dashboard" });
-      if (p.error) { toast.error(p.error); return; }
-      const label = `${r.no ? "#" + r.no + " · " : ""}${r.name}: ${UpModel.GC_CHECK_TEXT[kind]}`;
-      if (r.src === "job") writeJob(r.j, p, label); else { onUpdateUpcoming(r.u.id, p); toast.success(label); }
-      trackDash("dash_up_gccheck", { kind });
-    };
     const flipUp = (k) => { setUpOpen(cur => cur === k ? "" : k); trackDash("dash_tap", { list: "upcoming-row", tab }); };
     // Return trips and quick jobs open the job's own sheet (its status, return trips and GC panel live there).
     const tapUp = (r) => { if (r.src === "rt" || r.src === "quick") { openJob(r.j); trackDash("dash_tap", { list: "upcoming-" + r.src, tab }); } else flipUp(r.key); };
-    // v727: a Won - Verbal quote that is only in Simpro has no board row yet; its fold offers Add to Upcoming.
-    const simproPanel = (r) => <div className="up-sq"><span>Won - Verbal in Simpro{r.last && r.last.date ? `, last changed there ${odShort(r.last.date)}` : ""}. Add it to the Upcoming board to give it a start date, foreman and notes.</span>
-      {canManageUpcoming && onAddUpcoming && !fview ? <button type="button" className="up-add on" onClick={() => addUp({ name: `#${r.no} - ${r.name}`, customer: r.gc || "", notes: "Verbal win in Simpro" }, `#${r.no} · ${r.name} added to Upcoming`)}>Add to Upcoming</button> : null}</div>;
     // v723 (Koy, Dec 4: "upcoming jobs that are quotes should be easier visibly"): quote rows get a Quote tag and a
     // light blue band; the quote's Simpro status (Verbal win / Quote out) comes only from the Simpro read.
     const UP_KIND = { signed: ["Signed", "sig"], verbal: ["Verbal win", "vwin"], sure: ["All their work", "vwin"], out: ["Quote out", "qout"], unread: ["Simpro not read yet", "grey"], nomatch: ["Not found in Simpro", "grey"], rt: ["Return trip", "vw"], quick: ["Quick job", "vw"] };
@@ -59983,12 +60007,6 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       setUpPullBusy(false);
     };
     const pulledAt = upM.pulledAt ? new Date(upM.pulledAt) : null;
-    const addUp = (item, label) => {
-      if (!onAddUpcoming || !canManageUpcoming) return;
-      onAddUpcoming({ ...item, gcLog: [UpModel.logEntry({ kind: "change", text: "Added to Upcoming from the dashboard", by: upBy, src: "dashboard" })] });
-      toast.success(label);
-      trackDash("dash_up_add", {});
-    };
     const saveUpForm = () => {
       const f = upForm, nm = String(f.name || "").trim();
       if (!nm) { toast.error("Give it a job number and name, like #2701 - Smith Residence"); return; }
@@ -60380,7 +60398,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           dated items (inspections, QC walks, Matterport, return trips) stay in the lists below and the old day grid folds away. */}
       {mode !== "commercial" ? <div className="od-white od-pad">
         <div className="od-ct">Start calendar<small>every job on its start day · navy confirmed and booked in Simpro · charcoal confirmed, nobody booked · gray estimated · red Not ready · outlined RT a return trip on its day</small></div>
-        <OdStartCal jobs={allJobs || jobs} upcoming={upcoming} onOpenJob={openJob} weeks={6}/>
+        <OdStartCal jobs={allJobs || jobs} upcoming={upcoming} onOpenJob={openJob} onOpenItem={openCalItem} weeks={6}/>
       </div> : null}
       <details className="od-white od-pad od-daygrid"><summary className="od-ct">Inspections, QC walks, Matterport and return trips by day<small>the old day grid</small></summary>
         <div className="od-ct">{week === 0 ? `Next ${range} days` : `${odShort(ws)} – ${odShort(we)}`}<small>tap an item for the job · 7, 14 or 30 days at the top of the page</small>
@@ -61276,6 +61294,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             {d.simOf(j) && d.billedPct(j) != null ? fact("Simpro", [d.simOf(j).stage, d.fullyBilled(j) ? "invoiced in full" : `${Math.round(d.billedPct(j))}% invoiced`,
               !fview && typeof d.simOf(j).inv === "number" && d.simOf(j).inv > 0 && `${odMoney(d.simOf(j).inv)} billed`, !fview && d.leftOf(j) ? `${odMoney(d.leftOf(j))} left to bill` : ""].filter(Boolean).join(" · ")) : null}
           </div>
+          {sheet.cal ? <div className="od-note od-calnote"><small>On the calendar</small>{sheet.cal}</div> : null}
           {canWrite && (
             <div className="od-edit">
               <label>Coordinator
@@ -61375,6 +61394,29 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         </OdSheet>
       );
     }
+  } else if (sheet && sheet.kind === "upcal") {
+    // v805: an Upcoming board row or a Simpro-only quote tapped on the Calendar. The same panel, foreman pick and
+    // GC-check buttons the Jobs list's Upcoming row opens, saving through the board's own save.
+    const r = ((upModel && upModel.rows) || []).find(x => x.key === sheet.key) || sheet.row;
+    sheetEl = (
+      <OdSheet title={r.name || "Upcoming job"} sub={[r.no ? "#" + r.no : "No job #", r.gc, r.src === "simpro" ? "in Simpro, not on the Upcoming board yet" : "Upcoming board"].filter(Boolean).join(" · ")} onClose={() => setSheet(null)}>
+        {sheet.cal ? <div className="od-note od-calnote"><small>On the calendar</small>{sheet.cal}</div> : null}
+        {r.src === "board" ? <div className="od-edit">
+          <label>Foreman
+            {canManageUpcoming && onUpdateUpcoming && !fview
+              ? <select value={r.foreman || ""} onChange={e => setUpFm(r, e.target.value)}>
+                  <option value="">No foreman</option>
+                  {upOpts(r.foreman).map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+              : <b>{r.foreman || "No foreman"}</b>}
+          </label>
+          {r.stale && gcCheckOk(r) ? <span className="up-gcchk">
+            <button type="button" onClick={() => gcCheck(r, "check")}>Checked with GC</button>
+            <button type="button" title="Not needed right now" onClick={() => gcCheck(r, "snooze")}>Not needed now</button></span> : null}
+        </div> : null}
+        <div className="upx">{r.src === "simpro" ? simproPanel(r) : r.u ? upPanelFor(r) : null}</div>
+      </OdSheet>
+    );
   } else if (sheet && sheet.kind === "person") {
     const p = d.people.find(x => sameName(x.name, sheet.name));
     const tasks = d.openNeeds.filter(n => sameName(needAssignee(n), sheet.name));
@@ -71040,8 +71082,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-15 · App SW version: v804
+**Last manifest update:** 2026-12-15 · App SW version: v805
 ---
+
+- **Dashboard Calendar: tap a job and it opens, with everything the Jobs list has** · 'built 2026-12-15' · 'SW v805' · 'OdStartCal onOpenItem' · 'openCalItem' · 'sheet kind "upcal"' · Koy, 2026-12-15: *"if I click on a job from the calendar view, I want to open up that job and be able to put in a GC request and notes, etc. Everything you can do from the non-calendar screen of jobs. Let me click it"*. On /dashboard › Jobs › Calendar a tap on a start-calendar bar (or a passed start under it) opens the job sheet straight away, the one a row on the Jobs list opens: GC request and the notes log (UpPanel), inspection dates and Pass / Fail, + Return trip, + Change order, Open job, reports and the rest; the bar's hours, days and Simpro booking show at the top as **On the calendar**. A return trip or quick job bar opens its job. An Upcoming board row with no job opens a sheet with the same row panel, foreman pick and GC-check buttons as its Jobs-list fold (the board's own save); a Simpro-only quote opens with Add to Upcoming. The Upcoming row helpers moved from the Jobs tab to OfficeDash scope so both views share them. The Weekly Scramble's calendar keeps its tap-for-details strip. Guide 'dashboard.html'. **Why it won't lose data:** no new field, write path, rule or function; every save goes through the same writers the Jobs list uses (writeJob → App.updateJob with Undo, onUpdateUpcoming the board's save).
 
 - **Every Simpro quote gets its own quote card named by its Simpro number, the card becomes the job card when Simpro makes the job, and every open Robison quote is on Upcoming** · 'built 2026-12-15' · 'SW v804' · 'functions/quoteCards.js' · 'quoteCardsSync' · 'quoteCardsNow' · 'settings/quoteCards' · 'quoteLabel' · 'modeJobs' · 'quoteJobs' · 'upcomingPull ALWAYS_CUSTOMERS' · 'kind "sure"' · 'scripts/quote-cards-test.js' · Koy, 2026-12-15 (voice, relayed): *"quotes need to have their own job cards, so they should automatically create a quote card And instead of like the quote zero zero one ... it should be quote whatever number it is in Simpro"*, *"Then it will just convert to a job card from there, right?"* and *"Pretty much any Robinson job should be on the upcoming. We get all of their work."* (this replaces his Nov 19 "leave that alone" on quote-stage cards). **Quote cards:** 'quoteCardsSync' (every 15 minutes, 5 AM to 9:45 PM Denver; 'quoteCardsNow' runs it now) reads every open Simpro quote and makes a quote card for each residential one (blankJob + 'type:"quote"', 'simproQuoteNo', Simpro name, customer as GC, site address, foreman Unassigned), at most 60 per run so the first ~150 land over a few runs. Left out: change-order quotes (IsVariation or status 395), commercial and multifamily ('settings/quoteCards.commercial: true' adds them), a quote whose card was made before (kept in 'settings/quoteCards.made', so a card someone deletes never comes back), a quote # already on any card or job, a quote Simpro already made a job that's on the board, and a quote whose name matches a job already on the board. An old card with no Simpro quote # (the app's own Q-001 numbering) whose name matches exactly one quote gets that quote # filled in instead of a second card. **Name:** every quote card reads **Quote 3272** (its Simpro quote #, 'quoteLabel') on the card, the Quotes list and the CO tracker's walk picker; the app's Q-001 counter is gone (+ New Quote and Upcoming's make-a-quote leave it blank; a board row the pull matched to a quote carries that quote # onto the card). **Becomes the job card:** when Simpro shows the quote's JobNo, the same card turns into the job (type cleared, Simpro job # set, the same save as the card's Convert to Job button, same push); if that job is already on the board the quote card is archived instead (reversible) so the job shows once. **Where quote cards show:** 'jobs' is now the mode's jobs without quote cards ('modeJobs' has both, 'quoteJobs' the quotes): the Job Board, foreman pages, Tasks, My Day and every other view show jobs only; quote cards live on the Quotes tab, and the Job Board's top search and the CO tracker still find them. **Robison on Upcoming:** the Upcoming pull also reads every open quote for Simpro customer 78 (Robison Build Co, 'ALWAYS_CUSTOMERS') and lists it like a verbal win, whatever its Simpro status (3272 Jones Residence - Alpine at Follow Up), with an **All their work** pill; change-order and commercial quotes left out; the Verbal win chip includes them. Test 'scripts/quote-cards-test.js' (prebuild). Guide 'dashboard.html'. Deploy-functions: quoteCardsSync,quoteCardsNow,upcomingPullDaily,upcomingPullOnBoard,upcomingPullNow. **Why it won't lose data:** Simpro is only read; a new card is 'create()' (an id that exists fails, never overwrites); every other job write is one transaction on the live copy that re-checks the card is still that quote and writes dotted keys with the version-lock stamp; archive is the reversible shape; no stage, rough / finish status or Simpro status is written; 'settings/quoteCards' is a new doc; the 'jobs' split only changes which lists show quote cards, and writes still go through 'allJobs'.
 - **The app stops making its own quote folders: it finds HQ's "Quote #N" folder in _Quotes and uses it** · 'built 2026-12-15' · 'SW v803' · 'hqQuoteFolder' · 'adoptHqFolders' · 'quoteFolderFor' · 'ensureQuoteFolder' · 'linkQuoteFolder' · 'createJobDriveFolder' · 'gcQuoteDriveFolder' · Josh, 2026-12-14 (email to Koy): HQ's side is live, every new quote gets a "Quote #N - name - city" folder in _Quotes with SIMPRO, MOST UPDATED and ARCHIVE (Simpro-made quotes within about an hour), tracked by Drive id; *"Go ahead and change your app so it stops making its own quote folders."* Koy, 2026-12-15: *"Sure."* **Before:** plan intake made _Quotes and a Quote #N folder for a walk, an emailed plan, a Routine walk match or a Simpro-watch quote; Create Drive folder on an app quote record made a new folder in Job Plans. **Now:** nothing in the app makes _Quotes or a quote folder. 'hqQuoteFolder' finds HQ's folder by its "Quote #N" / "Quote #N - " prefix in <jobs parent>/_Quotes (one listing per run); 'ensureQuoteFolder' uses it (or adopts an app quote record's folder as before) and adds only the SIMPRO / MOST UPDATED / ARCHIVE it's missing; with none yet the quote is saved with no folder, a "Waiting on HQ folder" finding is logged, and every watcher run looks again ('adoptHqFolders', before conversions; a quote signed while waiting is renamed + moved up and linked to the app job once the folder shows). An email/Simpro plan filed to a quote with no HQ folder yet gets a 409 (the item stays open; the Routine tries again). 'linkQuoteFolder' looks in _Quotes when plan intake has no folder for the quote, remembers it by Drive id ('planIntakeState/quote_<N>', 'hqOnly', not tracked by a link alone; a later walk / email turns tracking on), links a quote record in place and renames + moves it for the job it became. 'createJobDriveFolder' refuses to make a folder for a quote record ("HQ makes quote folders now… try again in an hour"). Builder uploads to a quote ('gcQuoteDriveFolder') go to HQ's folder through 'quoteFolderFor'. HQ's folder name is left as HQ wrote it. The quote-to-job rename into "#job - name" and the move into Job Plans (same id) are unchanged. Plan-intake copying stays off ('simproWatch' untouched). Walk push says "HQ's folder not in _Quotes yet" when it isn't. Labels: Folder found / Waiting on HQ folder. Gate: 'scripts/planintake-sim.js' (HQ folders seeded; new scenario: no folder made, wait, found next run with only missing subfolders added, signed-while-waiting rename + link, quote record link, builder uploads). Guides 'planslinks.html', 'dashboard.html'. **Deploy:** hosting and 'Deploy-functions: planIntakeWatcher,linkQuoteFolder,planRoutineApi,planIntakeDigest,planIntakeWalkPush,planFileByHand,planDismissByHand,duetApi,createJobDriveFolder,gcUploadToDrive,gcDriveCopyContinue'. **Why it won't lose data:** the change only removes Drive creates (folders) and adds Drive lookups; subfolders are added only where missing; renames and moves keep the same folder id; the only job write is still 'data.driveFolderId' through the transaction that never replaces a folder; no delete, no Simpro write, no rules or loader change.
