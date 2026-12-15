@@ -1,5 +1,21 @@
 [
  {
+  "v": 809,
+  "heads": [],
+  "items": [
+   {
+    "h": "DASHBOARD JOBS (OFFICE AND ADMINS)",
+    "t": "Trips to schedule",
+    "d": "A job with return trips that still need a date or a crew shows \"2 trips to schedule\" on its row and on the calendar. Tap it to jump to the job's return trips."
+   },
+   {
+    "h": "DASHBOARD JOBS (OFFICE AND ADMINS)",
+    "t": "Latest update on every row",
+    "d": "Each job on the Jobs list shows its newest status or daily update, with who and when, whichever filter is on."
+   }
+  ]
+ },
+ {
   "v": 808,
   "heads": [],
   "items": [
@@ -615,31 +631,6 @@
     "h": "OFFICE ONLY",
     "t": "New: an alert when a crew member marks a plan in FieldInk",
     "d": "Koy gets one phone alert and one My Day item per sitting, like \"Trever Worley added 6 marks\", with the job number and name. It comes with FieldInk v844."
-   }
-  ]
- },
- {
-  "v": 774,
-  "heads": [
-   {
-    "h": "CHANGED",
-    "first": "**Panelized Lighting is now Lighting Control.** Same tab on every job, new name. Everything on it stays the same."
-   },
-   {
-    "h": "NEW (office only)",
-    "first": "**Design team on the job.** On a job's Info tab, under the GC contact, admins now see Design team. Pick a designer from \"+ Link a design team\" and the job shows on their portal right away. Tap the × o"
-   }
-  ],
-  "items": [
-   {
-    "h": "CHANGED",
-    "t": "Panelized Lighting is now Lighting Control",
-    "d": "Same tab on every job, new name. Everything on it stays the same."
-   },
-   {
-    "h": "NEW (office only)",
-    "t": "Design team on the job",
-    "d": "On a job's Info tab, under the GC contact, admins now see Design team. Pick a designer from \"+ Link a design team\" and the job shows on their portal right away. Tap the × on a team to take the job off"
    }
   ]
  }
