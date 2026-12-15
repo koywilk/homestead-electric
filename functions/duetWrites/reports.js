@@ -30,6 +30,7 @@ const REPORT_ACTIONS = ["report.file", "report.archive"];
 const REPORT_TYPES = { plan: "Game plan", material: "Material report", margin: "Margin math", forecast: "Forecast", other: "Other" };
 const MAX_CONTENT = 100000;
 const ID = /^rep_[A-Za-z0-9_-]{6,48}$/;
+const QNO = /^\d{1,9}$/;
 const KEY = /^[A-Za-z0-9_-]{6,40}$/;
 // "$1,234", "$ 12", "$0.50", "-$300", "USD 400"
 const DOLLARS = /(\$\s?-?\d)|(\bUSD\s?\d)/i;
@@ -141,8 +142,16 @@ function planFile(args, job, prior, nowIso) {
   const jobId = String(a.jobId || "");
   if (!jobId) return { refused: "jobId is required (the Command Center job the report is about)" };
   if (!job) return { refused: `No Command Center job ${jobId}. Nothing was filed.` };
-  const jobNo = line(job.simproNo, 12).replace(/^#/, "");
-  if (!/^\d{1,6}$/.test(jobNo)) return { refused: "That job has no Simpro job number in Command Center, so the report can't be filed by number. Nothing was filed." };
+  // Quote-only jobs (functions only, after SW v805; Koy 2026-12-15, yes to "a job that's still only a quote can
+  // hold reports"): a CC job with no Simpro job number yet but a Simpro quote number files under its quote number.
+  // The report is tied to the job by jobId, so when the quote card turns into the job card (same jobId) the report
+  // stays put; liveNumber() reads the job number at list time, and the next filing or refresh writes it down.
+  const no = line(job.simproNo, 12).replace(/^#/, "");
+  const qno = line(job.simproQuoteNo, 12).replace(/^#/, "");
+  const hasNo = /^\d{1,6}$/.test(no);
+  if (!hasNo && !QNO.test(qno)) return { refused: "That job has no Simpro job number or quote number in Command Center, so the report can't be filed. Nothing was filed." };
+  const jobNo = hasNo ? no : "";
+  const quoteNo = hasNo ? "" : qno;
   const type = String(a.type || "");
   if (!REPORT_TYPES[type]) return { refused: `type must be one of ${Object.keys(REPORT_TYPES).join(", ")}` };
   const title = line(a.title, 160);
@@ -164,7 +173,7 @@ function planFile(args, job, prior, nowIso) {
   if (fid.refused) return fid;
   if (prior && String(prior.jobId || "") !== jobId) return { refused: "That key is already used by a report on another job. Nothing was filed." };
   const doc = {
-    jobId, jobNo, jobName: line(job.name, 120), type, title, content, ownersOnly, forWho: line(a.forWho, 80),
+    jobId, jobNo, quoteNo, jobName: line(job.name, 120), type, title, content, ownersOnly, forWho: line(a.forWho, 80),
     chars: content.length,
     filedAt: (prior && prior.filedAt) || nowIso, updatedAt: nowIso, filedBy: "Duet (Koy)",
     version: ((prior && prior.version) || 0) + 1, archived: false, archivedAt: "",
@@ -185,15 +194,31 @@ function planArchive(args, prior, nowIso) {
   return { id, patch: { archived, archivedAt: archived ? nowIso : "", updatedAt: nowIso } };
 }
 
+// A report filed while its job was only a quote (jobNo "", quoteNo set): the job number it has now.
+// job = the live jobs/<jobId> data, unwrapped, or null. → { jobNo, jobName } | null (still a quote, or unknown).
+//   • converted in place (quoteCards "convert": same jobId, type "" and simproNo set) → that number and name
+//   • archived because Simpro's job was already on the board (quoteCards "archive") → the number in its
+//     archivedWhy ("Quote 2443 became job #1460, which is already on the board (…)")
+const BECAME = /\bbecame job #(\d{1,6})\b/;
+function liveNumber(r, job) {
+  if (!r || r.jobNo || !r.quoteNo || !job || typeof job !== "object") return null;
+  const no = line(job.simproNo, 12).replace(/^#/, "");
+  if (/^\d{1,6}$/.test(no)) return { jobNo: no, jobName: line(job.name, 120) || r.jobName || "" };
+  const m = job.archived ? BECAME.exec(String(job.archivedWhy || "")) : null;
+  if (m) return { jobNo: m[1], jobName: r.jobName || "" };
+  return null;
+}
+
 // The callable's answer. viewer = the live-PIN member record; isAdmin = access tier admin.
 // List mode: every report the viewer may see, newest first, without content.
 // One mode (id): that report with its content, or not found (an owners-only
 // report reads as not found for a non-admin, so its title never leaks).
-function buildList(rows, { isAdmin, includeArchived }) {
+// jobs (optional): { [jobId]: live job data } for quote-only reports, so a converted quote shows its job number.
+function buildList(rows, { isAdmin, includeArchived, jobs }) {
   return (rows || [])
-    .map(([id, d]) => ({ id, ...d }))
+    .map(([id, d]) => { const r = { id, ...d }; const ln = liveNumber(r, jobs && r.jobId ? jobs[r.jobId] : null); return ln ? { ...r, ...ln } : r; })
     .filter(r => r && ID.test(r.id) && (isAdmin || (!r.ownersOnly && !r.shareOff)) && (includeArchived || !r.archived))
-    .map(r => ({ id: r.id, jobId: r.jobId || "", jobNo: r.jobNo || "", jobName: r.jobName || "", type: r.type || "other",
+    .map(r => ({ id: r.id, jobId: r.jobId || "", jobNo: r.jobNo || "", quoteNo: r.jobNo ? "" : (r.quoteNo || ""), jobName: r.jobName || "", type: r.type || "other",
       typeLabel: REPORT_TYPES[r.type] || "Other", title: r.title || "", forWho: r.forWho || "", ownersOnly: !!r.ownersOnly,
       filedAt: r.filedAt || "", updatedAt: r.updatedAt || r.filedAt || "", version: r.version || 1, chars: r.chars || 0, archived: !!r.archived, shareOff: !!r.shareOff }))
     .sort((x, y) => (y.updatedAt > x.updatedAt ? 1 : y.updatedAt < x.updatedAt ? -1 : 0));
@@ -203,10 +228,10 @@ function buildList(rows, { isAdmin, includeArchived }) {
 // sharing off on, reads as not found to them (that is how a share link stops).
 // Admins get the full text plus the foreman copy, so "Copy for foreman" in the
 // dashboard copies exactly what a foreman would see.
-function buildOne(id, d, { isAdmin }) {
+function buildOne(id, d, { isAdmin, job }) {
   if (!d || !ID.test(String(id || "")) || (d.ownersOnly && !isAdmin)) return { ok: false, notFound: true };
   if (!isAdmin && (d.archived || d.shareOff)) return { ok: false, notFound: true };
-  const [meta] = buildList([[id, d]], { isAdmin, includeArchived: true });
+  const [meta] = buildList([[id, d]], { isAdmin, includeArchived: true, jobs: job && d.jobId ? { [d.jobId]: job } : null });
   const full = String(d.content || "");
   const fm = foremanSafe(full);
   if (!isAdmin) return { ok: true, report: { ...meta, content: fm.content, cut: fm.cut, foremanCopy: true } };
@@ -227,4 +252,4 @@ function planShare(args, prior, nowIso) {
   return { id, patch: { shareOff: off, shareOffAt: off ? nowIso : "" } };
 }
 
-module.exports = { REPORT_ACTIONS, REPORT_TYPES, MAX_CONTENT, fileId, planFile, planArchive, planShare, buildList, buildOne, hasDollars, hasMoney, moneyText, foremanSafe };
+module.exports = { REPORT_ACTIONS, REPORT_TYPES, MAX_CONTENT, fileId, planFile, liveNumber, planArchive, planShare, buildList, buildOne, hasDollars, hasMoney, moneyText, foremanSafe };
