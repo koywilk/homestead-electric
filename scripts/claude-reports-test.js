@@ -301,5 +301,59 @@ const base = { jobId: "1755000000001", type: "plan", title: "889 Rose Residence:
     assert(!/dangerouslySetInnerHTML|innerHTML|setDoc|updateDoc|addDoc/.test(lv), "read-only, text only");
   });
 
+  // Quote-only jobs (Koy 2026-12-15): a CC job with a Simpro quote number and no job number yet holds reports.
+  const QCARD = { type: "quote", simproNo: "", simproQuoteNo: "2443", name: "Whitaker Farms 27", archived: false };
+  const qbase = { ...base, jobId: "1797353110905", type: "other", title: "Whitaker Farms 27: Post redline list", content: "# Adds\n\n- Kitchen: 2 cans" };
+  await check("quote-only job: files under its quote number, job number left blank", () => {
+    const p = RP.planFile({ ...qbase }, QCARD, null, NOW);
+    assert(!p.refused, p.refused);
+    assert.strictEqual(p.doc.jobNo, "");
+    assert.strictEqual(p.doc.quoteNo, "2443");
+    assert.strictEqual(p.doc.jobName, "Whitaker Farms 27");
+    assert.strictEqual(p.doc.jobId, "1797353110905");
+    // a job with a number files as before, no quote number on the report
+    const r = RP.planFile({ ...base }, { ...ROSE, simproQuoteNo: "2000" }, null, NOW);
+    assert.strictEqual(r.doc.jobNo, "889"); assert.strictEqual(r.doc.quoteNo, "");
+    // neither number: still refused
+    assert(/no Simpro job number or quote number/.test(RP.planFile({ ...qbase }, { type: "quote", name: "Q", simproQuoteNo: "" }, null, NOW).refused));
+    assert(RP.planFile({ ...qbase }, { type: "quote", name: "Q", simproQuoteNo: "abc" }, null, NOW).refused);
+  });
+  await check("quote-only report: lists under its quote; after Simpro makes the job it reads the job number, same job id", () => {
+    const p = RP.planFile({ ...qbase }, QCARD, null, NOW);
+    const [still] = RP.buildList([[p.id, p.doc]], { isAdmin: true, includeArchived: false, jobs: { "1797353110905": QCARD } });
+    assert.strictEqual(still.jobNo, ""); assert.strictEqual(still.quoteNo, "2443"); assert.strictEqual(still.jobId, "1797353110905");
+    // quoteCards "convert": same doc, type "" and simproNo set
+    const conv = { ...QCARD, type: "", simproNo: "1460", name: "Whitaker Farms 27" };
+    const [now] = RP.buildList([[p.id, p.doc]], { isAdmin: true, includeArchived: false, jobs: { "1797353110905": conv } });
+    assert.strictEqual(now.jobNo, "1460"); assert.strictEqual(now.quoteNo, ""); assert.strictEqual(now.jobId, "1797353110905");
+    const one = RP.buildOne(p.id, p.doc, { isAdmin: true, job: conv });
+    assert(one.ok && one.report.jobNo === "1460");
+    // no job read (old callers): unchanged
+    assert.strictEqual(RP.buildList([[p.id, p.doc]], { isAdmin: true, includeArchived: false })[0].jobNo, "");
+    // a report filed with a job number never takes another from the job
+    const r = RP.planFile({ ...base }, ROSE, null, NOW);
+    assert.strictEqual(RP.buildList([[r.id, r.doc]], { isAdmin: true, includeArchived: false, jobs: { [base.jobId]: { simproNo: "999" } } })[0].jobNo, "889");
+    // filing again after the conversion writes the job number down, same id (replaces, not a copy)
+    const again = RP.planFile({ ...qbase }, conv, p.doc, NOW);
+    assert.strictEqual(again.id, p.id); assert.strictEqual(again.doc.jobNo, "1460"); assert.strictEqual(again.doc.quoteNo, ""); assert.strictEqual(again.doc.version, 2);
+  });
+  await check("quote-only report: quote card archived because its job was already on the board reads that job's number", () => {
+    const QC = require("../functions/quoteCards.js");
+    const [c] = QC.planConversions({ cards: [{ id: "1797353110905", simproQuoteNo: "2443", type: "quote" }], info: { 2443: { jobNo: "1460" } }, appJobs: [{ id: "x", simproNo: "1460", name: "Whitaker 27" }] });
+    assert.strictEqual(c.action, "archive");
+    const arch = { ...QCARD, archived: true, archivedWhy: c.why };
+    const p = RP.planFile({ ...qbase }, QCARD, null, NOW);
+    assert.deepStrictEqual(RP.liveNumber(p.doc, arch), { jobNo: "1460", jobName: "Whitaker Farms 27" });
+    assert.strictEqual(RP.liveNumber(p.doc, { ...QCARD, archived: true, archivedWhy: "Deleted by hand" }), null);
+  });
+  await check("duetApi report.file answers with quoteNo; claudeReports reads quote jobs (read-only)", () => {
+    const api = fs.readFileSync(path.join(__dirname, "..", "functions", "duetWrites", "api.js"), "utf8");
+    assert(/simproNo: p\.doc\.jobNo, quoteNo: p\.doc\.quoteNo/.test(api));
+    const idx = fs.readFileSync(path.join(__dirname, "..", "functions", "index.js"), "utf8");
+    const i = idx.indexOf("async function quoteReportJobs("), fn = idx.slice(i, idx.indexOf("\n}\n", i));
+    assert(i > 0 && /db\.getAll/.test(fn) && !/\.set\(|\.update\(|\.delete\(/.test(fn), "reads only");
+    assert(/\.select\("jobId", "jobNo", "quoteNo"/.test(idx));
+  });
+
   console.log(`claude-reports-test: ${n} passed`);
 })();

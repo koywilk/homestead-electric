@@ -1492,7 +1492,7 @@ async function handle(body, io, opts) {
       const p = RP.planFile(args, job, await io.getReport(fid.id), nowIso);
       if (p.refused) return { status: 400, body: { ok: false, refused: p.refused } };
       await io.setReport(p.id, p.doc);
-      return { status: 200, body: { ok: true, requestId, action: b.action, reportId: p.id, jobId: p.doc.jobId, simproNo: p.doc.jobNo, jobName: p.doc.jobName, type: p.doc.type, title: p.doc.title, ownersOnly: p.doc.ownersOnly, version: p.doc.version, replaced: p.replaced } };
+      return { status: 200, body: { ok: true, requestId, action: b.action, reportId: p.id, jobId: p.doc.jobId, simproNo: p.doc.jobNo, quoteNo: p.doc.quoteNo, jobName: p.doc.jobName, type: p.doc.type, title: p.doc.title, ownersOnly: p.doc.ownersOnly, version: p.doc.version, replaced: p.replaced } };
     }
     const id = String(args.id || "");
     const prior = /^rep_[A-Za-z0-9_-]{6,48}$/.test(id) ? await io.getReport(id) : null;

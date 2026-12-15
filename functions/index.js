@@ -10059,6 +10059,18 @@ exports.meetingsApi = functions.https.onCall(async (data) => {
 // (admins: turn the share link off / on). Deploy ONLY this one:
 //   FUNCTIONS_DISCOVERY_TIMEOUT=120 firebase deploy --only functions:claudeReports,functions:duetApi --project homestead-electric
 const _claudeReports = require("./duetWrites/reports.js");
+// Reports filed on a quote-only job (no job number yet): read those jobs, so a quote Simpro has since made
+// a job shows that job's number (reports.js liveNumber). Read-only; at most 100 job reads per call.
+async function quoteReportJobs(docs) {
+  const ids = [...new Set((docs || []).filter(d => d && !d.jobNo && d.quoteNo && /^[A-Za-z0-9_-]{1,80}$/.test(String(d.jobId || ""))).map(d => String(d.jobId)))].slice(0, 100);
+  if (!ids.length) return {};
+  const out = {};
+  try {
+    const snaps = await db.getAll(...ids.map(id => db.collection("jobs").doc(id)));
+    snaps.forEach(s => { if (s.exists) out[s.id] = (s.data() || {}).data || null; });
+  } catch (e) { functions.logger.warn("[claudeReports] quote job read failed", { error: e.message }); }
+  return out;
+}
 exports.claudeReports = functions.https.onCall(async (data) => {
   const user = await requireMember(data);
   const isAdmin = gcAdminAccessOf(user) === "admin";
@@ -10081,11 +10093,13 @@ exports.claudeReports = functions.https.onCall(async (data) => {
       return out;
     }
     const s = await ref.get();
-    return _claudeReports.buildOne(id, s.exists ? s.data() : null, { isAdmin });
+    const d = s.exists ? s.data() : null;
+    return _claudeReports.buildOne(id, d, { isAdmin, job: (await quoteReportJobs(d ? [d] : []))[d && d.jobId] || null });
   }
   const snap = await db.collection("claude_reports").orderBy("updatedAt", "desc").limit(1000)
-    .select("jobId", "jobNo", "jobName", "type", "title", "forWho", "ownersOnly", "filedAt", "updatedAt", "version", "chars", "archived", "shareOff").get();
-  return { ok: true, isAdmin, reports: _claudeReports.buildList(snap.docs.map(d => [d.id, d.data()]), { isAdmin, includeArchived: false }) };
+    .select("jobId", "jobNo", "quoteNo", "jobName", "type", "title", "forWho", "ownersOnly", "filedAt", "updatedAt", "version", "chars", "archived", "shareOff").get();
+  const rows = snap.docs.map(d => [d.id, d.data()]);
+  return { ok: true, isAdmin, reports: _claudeReports.buildList(rows, { isAdmin, includeArchived: false, jobs: await quoteReportJobs(rows.map(r => r[1])) }) };
 });
 
 // ─── Nightly Margin Watch email (v788) ────────────────────────────────────────
@@ -10303,10 +10317,11 @@ exports.refreshReport = functions
     const s0 = await ref.get();
     const rep = s0.exists ? s0.data() : null;
     if (!rep || rep.archived) return { ok: false, refused: "That report isn't there any more." };
-    const no = String(rep.jobNo || "").replace(/^#/, "");
     const js = rep.jobId ? await db.collection("jobs").doc(String(rep.jobId)).get() : null;
     const job = js && js.exists ? ((js.data() || {}).data || null) : null;
     if (!job) return { ok: false, refused: "The report's job isn't in Command Center any more, so it can't be brought up to date." };
+    // A report filed while the job was a quote: once Simpro made the job, use its number now.
+    const no = String(rep.jobNo || ((_claudeReports.liveNumber(rep, job) || {}).jobNo) || "").replace(/^#/, "");
     if (!/^\d{1,6}$/.test(no)) return { ok: false, refused: "The report has no Simpro job number." };
     const nowIso = new Date().toISOString();
     // Live Simpro job costs (same as getJobCostsLive), saved for the Job Costs tab too.
@@ -10327,7 +10342,7 @@ exports.refreshReport = functions
       catch (e) { functions.logger.warn("[refreshReport] rewrite failed", { id, error: e.message }); return { ok: false, refused: `Couldn't rewrite the report: ${e.message}. Nothing was changed.` }; }
       if (!text) { lastRefusal = "It was empty."; continue; }
       plan = _claudeReports.planFile({ jobId: String(rep.jobId), type: rep.type, title: rep.title, content: text, ownersOnly: !!rep.ownersOnly, forWho: rep.forWho || "", key: id.slice(4) },
-        { simproNo: job.simproNo, name: job.name }, rep, nowIso);
+        { simproNo: job.simproNo || no, name: job.name, simproQuoteNo: job.simproQuoteNo }, rep, nowIso);
       if (plan.refused) { lastRefusal = plan.refused; plan = null; }
     }
     if (!plan || !plan.doc || plan.id !== id) return { ok: false, refused: `The rewrite didn't pass the report checks (${lastRefusal || "unknown"}). Nothing was changed.` };
