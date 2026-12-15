@@ -6,7 +6,7 @@
 const NEEDS_YOU = ["co_candidate", "folder_conflict", "unmatched_plan", "walk_unmatched", "watcher_error"];
 const LABEL = {
   co_candidate: "Possible CO", folder_conflict: "Two folders", unmatched_plan: "Plan not filed", walk_unmatched: "Walk not matched",
-  watcher_error: "Plan intake error", plans_filed: "Plans filed", folder_created: "Folder made", folder_adopted: "Folder linked",
+  watcher_error: "Plan intake error", plans_filed: "Plans filed", folder_created: "Quote folder found", folder_waiting: "Waiting on HQ folder", folder_adopted: "Folder linked",
   folder_renamed: "Renamed on conversion", folder_linked: "Folder linked", walk_existing_job: "Walk on a job", quote_merged: "Quote folded into a job",
   quote_closed: "Quote closed",
 };
@@ -65,6 +65,7 @@ function walkPush(walks = [], quotes = {}) {
     if (w.status === "matched" && w.quoteNo) {
       const q = quotes[w.quoteNo] || {};
       const n = Number(q.filedCount) || 0;
+      if (q.hasFolder === false) return `${w.title}: Quote #${w.quoteNo}, HQ's folder not in _Quotes yet`;
       return `${w.title}: Quote #${w.quoteNo} folder ready${n ? ` · ${n} plan${n === 1 ? "" : "s"} in SIMPRO` : ""}`;
     }
     if (w.status === "existing_job" && w.jobNo) return `${w.title}: existing job #${w.jobNo}`;

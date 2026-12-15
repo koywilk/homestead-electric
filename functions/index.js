@@ -6012,6 +6012,11 @@ exports.createJobDriveFolder = functions.https.onCall(async (data, context) => {
     if (existing.length >= 1) {
       folderId   = existing[0].id;
       folderName = existing[0].name;
+    } else if (job.type === "quote") {
+      // HQ makes every quote's folder in _Quotes (Josh, 2026-12-14: "stops making
+      // its own quote folders"). The app links it (linkQuoteFolder) and never makes one.
+      throw new functions.https.HttpsError("failed-precondition",
+        `HQ makes quote folders now. Quote #${String(job.simproQuoteNo || "").trim() || "?"}'s folder isn't in _Quotes yet. Try again in an hour.`);
     } else {
       const wantName = _jobFolderName(job);
       const createRes = await drive.files.create({
@@ -6028,6 +6033,7 @@ exports.createJobDriveFolder = functions.https.onCall(async (data, context) => {
       createdNew = true;
     }
   } catch (e) {
+    if (e instanceof functions.https.HttpsError) throw e;
     functions.logger.error("createJobDriveFolder drive error", { jobId, error: e.message });
     throw new functions.https.HttpsError("internal", e.message || "Drive request failed");
   }
@@ -7030,16 +7036,15 @@ async function gcPortalDropQuotes(portalId) {
     await db.collection("gc_quote_index").doc(String(portalId)).delete().catch(() => {});
   } catch (e) { functions.logger.warn("[gcQuotes] drop failed", { portalId, message: e.message }); }
 }
-// The quote's plan-intake folder ("Quote #N - name"), only when plan intake is
-// live and made one. "" otherwise (the files go to _GC uploads).
+// The quote's folder: HQ's "Quote #N - name - city" in _Quotes (HQ makes them
+// since 2026-12-14; the app only finds it and remembers its Drive id in
+// planIntakeState/quote_<N>). "" when it isn't there yet (files go to _GC uploads).
 async function gcQuoteDriveFolder(quoteNo) {
   const no = gcPortal.quoteNoKey(quoteNo);
   if (!no) return "";
   try {
-    const d = await db.collection("planIntakeState").doc("quote_" + no).get();
-    const v = d.exists ? (d.data() || {}) : {};
-    const id = String(v.folderId || "").trim();
-    return v.mode === "live" && /^[\w-]{10,}$/.test(id) ? id : "";
+    const id = String((await _planIntake.quoteFolderFor(no)) || "").trim();
+    return /^[\w-]{10,}$/.test(id) ? id : "";
   } catch (e) { return ""; }
 }
 // Every open Simpro quote (read-only). null when any page fails: a partial

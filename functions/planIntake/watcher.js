@@ -219,6 +219,25 @@ module.exports = function makePlanIntake(deps) {
     return (await listChildren(drive, quotesId)).find(f => f.mimeType === FOLDER_MIME
       && (String(f.name).trim() === bare || String(f.name).trim().startsWith(`${bare} - `))) || null;
   }
+  // HQ makes the quote folders now (Josh, 2026-12-14: every new quote gets a
+  // "Quote #N - name - city" folder in _Quotes with SIMPRO, MOST UPDATED and
+  // ARCHIVE; Simpro-made quotes within about an hour; "Go ahead and change your
+  // app so it stops making its own quote folders"). The app only ever FINDS that
+  // folder: never makes _Quotes, never makes a Quote #N folder. null = not there
+  // yet (the caller waits and looks again). cache: one _Quotes listing per run.
+  async function hqQuoteFolder(drive, cfg, quoteNo, cache) {
+    const home = homeParent(cfg);
+    if (!home || !quoteNo) return null;
+    let kids = cache && cache.kids;
+    if (!kids) {
+      const qf = (await listChildren(drive, home)).find(f => f.mimeType === FOLDER_MIME && String(f.name).trim() === QUOTES_FOLDER);
+      kids = qf ? (await listChildren(drive, qf.id)) : [];
+      if (cache) cache.kids = kids;
+    }
+    const bare = `Quote #${quoteNo}`;
+    return kids.find(f => f.mimeType === FOLDER_MIME
+      && (String(f.name).trim() === bare || String(f.name).trim().startsWith(`${bare} - `))) || null;
+  }
   async function findOrMakeFolder(drive, parentId, name, { create }) {
     const hit = (await listChildren(drive, parentId)).find(f => f.mimeType === FOLDER_MIME && String(f.name).trim() === name);
     if (hit) return { id: hit.id, made: false };
@@ -408,54 +427,117 @@ module.exports = function makePlanIntake(deps) {
     const ref = db.collection(STATE).doc(`${p}quote_${quoteNo}`);
     const snap = await ref.get();
     if (snap.exists && (snap.data().folderId || cfg.mode === "dry")) {
+      const cur = snap.data();
       if (why.eventId) await ref.update({ walkEventIds: arrayUnion(why.eventId) }).catch(() => {});
-      return snap.data();
+      // Found earlier only to link or to take builder uploads: a walk / email / watch
+      // now starts the normal tracking on it.
+      if (cur.hqOnly) {
+        const upd = { hqOnly: false, tracking: true, source: why.source || cur.source || "walk", updatedAt: nowIso(),
+          ...(why.quoteName && !cur.quoteName ? { quoteName: why.quoteName } : {}), ...(why.siteName && !cur.siteName ? { siteName: why.siteName } : {}) };
+        await ref.update(upd).catch(() => {});
+        return { ...cur, ...upd };
+      }
+      return cur;
     }
     // 1. An app quote record for this Simpro quote that already has a folder → adopt it.
     // (Never in test mode — a rehearsal must not rename a real folder later.)
     const appQuotes = cfg.mode === "test" ? [] : (await ccJobsBy("simproQuoteNo", quoteNo)).filter(j => folderIdOf(j.driveFolderId));
-    let folderId = "", folderName = "", adoptedFrom = "", inQuotes = false, made = false;
+    let folderId = "", folderName = "", adoptedFrom = "", inQuotes = false;
     if (appQuotes.length === 1) {
       folderId = folderIdOf(appQuotes[0].driveFolderId); adoptedFrom = appQuotes[0].id;
       try { folderName = (await drive.files.get({ fileId: folderId, fields: "name", supportsAllDrives: true })).data.name || ""; } catch (_) { /* name is cosmetic */ }
     } else {
-      // 2. Our own folder: <jobs parent>/_Quotes/Quote #N (found again if a run died mid-way).
-      const home = homeParent(cfg);
-      const create = cfg.mode !== "dry";
-      const qf = await findOrMakeFolder(drive, home, QUOTES_FOLDER, { create });
-      const name = quoteFolderName(quoteNo, why.quoteName || why.siteName);
-      folderName = name;
-      if (qf.id) {
-        const hit = await findQuoteFolder(drive, qf.id, quoteNo);
+      // 2. HQ's folder: <jobs parent>/_Quotes/Quote #N - name - city. Found, never made.
+      // Not there yet → saved with no folder; each run looks again (adoptHqFolders).
+      inQuotes = true;
+      if (cfg.mode !== "dry") {
+        const hit = await hqQuoteFolder(drive, cfg, quoteNo, ctx.hqCache || (ctx.hqCache = {}));
         if (hit) {
           folderId = hit.id; folderName = String(hit.name).trim();
-          if (create && folderName === `Quote #${quoteNo}` && name !== folderName) {
-            await drive.files.update({ fileId: folderId, requestBody: { name }, supportsAllDrives: true });
-            folderName = name;
-          }
-        } else if (create) {
-          folderId = (await drive.files.create({ requestBody: { name, parents: [qf.id], mimeType: FOLDER_MIME }, fields: "id", supportsAllDrives: true })).data.id;
-          made = true;
+          await ensureSkeleton(drive, folderId, { create: true });   // only the subfolders HQ's folder is missing
         }
-        if (folderId && create) await ensureSkeleton(drive, folderId, { create });
       }
-      inQuotes = true;
     }
     const st = {
       type: "quote", mode: cfg.mode, quoteNo: String(quoteNo), quoteName: why.quoteName || "", siteName: why.siteName || "",
-      folderId, folderName, inQuotesFolder: inQuotes, adoptedFromJobId: adoptedFrom, source: why.source || "walk",
+      folderId, folderName, inQuotesFolder: inQuotes, adoptedFromJobId: adoptedFrom, source: why.source || "walk", hqOnly: false,
       walkEventIds: why.eventId ? [why.eventId] : [], tracking: true, jobNo: "", ledger: {}, createdAt: nowIso(), updatedAt: nowIso(),
     };
+    if (snap.exists) {
+      // Already waiting on HQ's folder: keep what it holds (walks, ledger, created).
+      delete st.ledger; delete st.createdAt; delete st.jobNo;
+      st.walkEventIds = why.eventId ? arrayUnion(why.eventId) : (snap.data().walkEventIds || []);
+    }
     await ref.set(st, { merge: true });
     if (folderId && cfg.mode !== "dry") await reopenUnmatched(cfg.mode, `new folder for Quote #${quoteNo}`,
       [{ key: `Q${quoteNo}`, number: String(quoteNo), name: why.quoteName || "", site: why.siteName || "" }]);
-    const verb = cfg.mode === "dry" ? "Would create" : adoptedFrom ? "Using the app's folder for" : made ? "Created" : "Found";
-    await finding(cfg.mode, `folder_${quoteNo}`, {
-      number: `Q${quoteNo}`, type: adoptedFrom ? "folder_adopted" : "folder_created",
-      summary: `${verb} ${adoptedFrom ? `Quote #${quoteNo} (${folderName})` : `folder "${folderName}"`}${why.walkTitle ? ` · walk: ${why.walkTitle} (${why.walkDate})` : ""}`,
-      links: folderId ? [{ label: "Folder", url: folderUrl(folderId) }] : [],
-    });
+    const walk = why.walkTitle ? ` · walk: ${why.walkTitle} (${why.walkDate})` : "";
+    if (cfg.mode === "dry" || folderId) {
+      const verb = cfg.mode === "dry" ? "Would use HQ's folder for" : adoptedFrom ? "Using the app's folder for" : "Found HQ's folder for";
+      await finding(cfg.mode, `folder_${quoteNo}`, {
+        number: `Q${quoteNo}`, type: adoptedFrom ? "folder_adopted" : "folder_created",
+        summary: `${verb} Quote #${quoteNo}${folderName ? ` (${folderName})` : ""}${walk}`,
+        links: folderId ? [{ label: "Folder", url: folderUrl(folderId) }] : [],
+      });
+    } else {
+      await finding(cfg.mode, `folder_wait_${quoteNo}`, {
+        number: `Q${quoteNo}`, type: "folder_waiting",
+        summary: `Quote #${quoteNo}: HQ's folder isn't in ${QUOTES_FOLDER} yet. Looking again every run${walk}`,
+      });
+    }
     return st;
+  }
+
+  // Tracked quotes still waiting on HQ's folder: look in _Quotes again each run.
+  async function adoptHqFolders(ctx, tracked, counts) {
+    if (ctx.cfg.mode === "dry") return;
+    const waiting = tracked.filter(t => !t.st.folderId && !t.st.adoptedFromJobId);
+    if (!waiting.length) return;
+    const cache = ctx.hqCache || (ctx.hqCache = {});
+    for (const t of waiting) {
+      if (ctx.deadline() < 90 * 1000) break;
+      const hit = await hqQuoteFolder(ctx.drive, ctx.cfg, t.st.quoteNo, cache);
+      if (!hit) continue;
+      await ensureSkeleton(ctx.drive, hit.id, { create: true });
+      const upd = { folderId: hit.id, folderName: String(hit.name).trim(), inQuotesFolder: true, hqFoundAt: nowIso(), updatedAt: nowIso() };
+      await t.ref.update(upd);
+      Object.assign(t.st, upd);
+      counts.hqFolders = (counts.hqFolders || 0) + 1;
+      // Signed before HQ's folder showed up: rename + move it now (same id), link the app job if it has none.
+      if (t.st.jobNo && t.st.renamedTo && !t.st.renamedAt && !t.st.mergedIntoJob) {
+        const r = await promoteFolder(ctx.drive, hit.id, t.st.renamedTo, homeParent(ctx.cfg));
+        const cc = ctx.cfg.mode === "live" ? await ccJobsBy("simproNo", String(t.st.jobNo)) : [];
+        const stamp = cc.length === 1 ? await stampFolder(cc[0].ref, hit.id) : null;
+        const up2 = { renamedAt: nowIso(), inQuotesFolder: false, ...(stamp && stamp.ok ? { linkedCcJobId: cc[0].id } : {}), updatedAt: nowIso() };
+        await t.ref.update(up2);
+        Object.assign(t.st, up2, { folderName: r.name });
+      }
+      await resolveFinding(ctx.cfg.mode, `folder_wait_${t.st.quoteNo}`, "found", "plan intake");
+      await finding(ctx.cfg.mode, `folder_${t.st.quoteNo}`, { number: `Q${t.st.quoteNo}`, type: "folder_created",
+        summary: `Found HQ's folder for Quote #${t.st.quoteNo} (${upd.folderName})`, links: [{ label: "Folder", url: folderUrl(hit.id) }] });
+      await reopenUnmatched(ctx.cfg.mode, `new folder for Quote #${t.st.quoteNo}`,
+        [{ key: `Q${t.st.quoteNo}`, number: String(t.st.quoteNo), name: t.st.quoteName || "", site: t.st.siteName || "" }]);
+    }
+  }
+
+  // HQ's folder for a quote, remembered by Drive id in planIntakeState/quote_<N>
+  // (live). For builder uploads to a quote. "" when HQ hasn't made it yet.
+  async function quoteFolderFor(quoteNo) {
+    const no = String(quoteNo || "").replace(/\D/g, "");
+    if (!no) return "";
+    const cfg = await loadConfig();
+    if (cfg.mode !== "live") return "";
+    const ref = db.collection(STATE).doc(`quote_${no}`);
+    const st = (await ref.get()).data();
+    if (st && st.folderId) return st.folderId;
+    const { drive } = driveFullClient();
+    const hit = await hqQuoteFolder(drive, cfg, no, null);
+    if (!hit) return "";
+    if (st) await ref.update({ folderId: hit.id, folderName: String(hit.name).trim(), inQuotesFolder: true, hqFoundAt: nowIso(), updatedAt: nowIso() });
+    else await ref.set({ type: "quote", mode: "live", quoteNo: no, quoteName: "", siteName: "", folderId: hit.id, folderName: String(hit.name).trim(),
+      inQuotesFolder: true, adoptedFromJobId: "", source: "hq", hqOnly: true, walkEventIds: [], tracking: false, jobNo: "", ledger: {},
+      hqFoundAt: nowIso(), createdAt: nowIso(), updatedAt: nowIso() });
+    return hit.id;
   }
 
   // ── Step A: calendar walks ──────────────────────────────────────────────
@@ -852,7 +934,7 @@ module.exports = function makePlanIntake(deps) {
     await qref.set({ baselineIds: st.baselineIds || {}, tracking: true }, { merge: true });
     await ref.update({ tracking: false, stoppedWhy: "handed to quote tracking", handedAt: nowIso(), lastCheckAt: nowIso(), updatedAt: nowIso() });
     counts.watchQuotesStarted = (counts.watchQuotesStarted || 0) + 1;
-    if (!made.folderId) counts.errors.push(`watch quote ${st.no}: no folder made`);
+    if (!made.folderId) counts.hqWaiting = (counts.hqWaiting || 0) + 1;   // HQ's folder not there yet: tracking picks it up when it is
   }
 
   // ══ Phase 2 — email intake (PLAN_INTAKE_SPEC.md, Koy 2026-10-04) ═══════════
@@ -1277,6 +1359,7 @@ module.exports = function makePlanIntake(deps) {
     const q = await sget(`/quotes/${encodeURIComponent(number)}?columns=ID,Name,Site`).catch(() => null);
     if (!q || !q.ID) throw Object.assign(new Error(`no Simpro quote ${number}`), { code: 422 });
     const made = await ensureQuoteFolder(ctx, number, { quoteName: q.Name || "", siteName: (q.Site && q.Site.Name) || "", source: "email" });
+    if (!made.folderId && ctx.cfg.mode !== "dry") throw Object.assign(new Error(`HQ's folder for quote #${number} isn't in ${QUOTES_FOLDER} yet; try again later`), { code: 409 });
     return { folderId: made.folderId };
   }
   // ── MOST UPDATED listing + archive (Koy 2026-12-07: "if it goes to most
@@ -1584,7 +1667,7 @@ module.exports = function makePlanIntake(deps) {
     for (const w of walks) {
       if (!w.quoteNo || quotes[w.quoteNo]) continue;
       const q = (await db.collection(STATE).doc(`quote_${w.quoteNo}`).get()).data() || {};
-      quotes[w.quoteNo] = { folderName: q.renamedTo || q.folderName || "", filedCount: Object.values(q.ledger || {}).filter(x => x && x.status === "copied").length };
+      quotes[w.quoteNo] = { hasFolder: !!q.folderId, folderName: q.renamedTo || q.folderName || "", filedCount: Object.values(q.ledger || {}).filter(x => x && x.status === "copied").length };
     }
     const push = DIGEST.walkPush(walks, quotes);
     if (push) await sendToName("Koy", { ...push, view: "today" });
@@ -1673,6 +1756,7 @@ module.exports = function makePlanIntake(deps) {
       const snap = await db.collection(STATE).where("type", "==", "quote").get();
       const tracked = snap.docs.filter(d => d.id.startsWith(`${p}quote_`))
         .map(d => ({ ref: d.ref, st: d.data() })).filter(t => t.st.tracking !== false);
+      await adoptHqFolders(ctx, tracked, counts).catch(e => { counts.errors.push(`hq folders: ${e.message}`.slice(0, 200)); });
       await processConversions(ctx, tracked, counts);
       const fresh = (await db.collection(STATE).where("type", "==", "quote").get()).docs
         .filter(d => d.id.startsWith(`${p}quote_`)).map(d => ({ ref: d.ref, st: d.data() }));
@@ -1740,11 +1824,22 @@ module.exports = function makePlanIntake(deps) {
       }
       if (!quoteNo) return { linked: false };
       const ref = db.collection(STATE).doc(`quote_${quoteNo}`);
-      const st = (await ref.get()).data();
-      if (!st || !st.folderId) return { linked: false };
+      let st = (await ref.get()).data();
       const { drive } = driveFullClient();
+      let fresh = false;
+      if (!st || !st.folderId) {
+        // Not tracked yet: HQ's own folder in _Quotes (found, never made).
+        const hit = await hqQuoteFolder(drive, cfg, quoteNo, null);
+        if (!hit) return { linked: false, hqWaiting: true, quoteNo };
+        const base = { folderId: hit.id, folderName: String(hit.name).trim(), inQuotesFolder: true, hqFoundAt: nowIso(), updatedAt: nowIso() };
+        if (st) await ref.update(base);
+        else await ref.set({ type: "quote", mode: "live", quoteNo: String(quoteNo), quoteName: "", siteName: "", adoptedFromJobId: "", source: "hq",
+          hqOnly: true, walkEventIds: [], tracking: false, jobNo: "", ledger: {}, createdAt: nowIso(), ...base });
+        st = { ...(st || {}), ...base };
+        fresh = true;
+      }
       let folderName = st.renamedTo || st.folderName;
-      if (!isQuote && !st.renamedTo) {
+      if (!isQuote && (!st.renamedTo || fresh)) {
         const newName = jobFolderName({ name: job.name, simproNo: String(job.simproNo).trim() }) || `#${job.simproNo}`;
         const r = await promoteFolder(drive, st.folderId, newName, JOBS_PARENT_FOLDER_ID);
         folderName = r.name;
@@ -1759,5 +1854,5 @@ module.exports = function makePlanIntake(deps) {
       return { linked: true, folderId: st.folderId, folderName };
     });
 
-  return { planIntakeWatcher, linkQuoteFolder, planRoutineApi, planIntakeDigest, planIntakeWalkPush, planFileByHand, planDismissByHand, decideById, _runOnce: runOnce, _folderIdOf: folderIdOf, _decide: decide, _runDecide: runDecide, _reopenUnmatched: reopenUnmatched, _reopenSiblings: reopenSiblings };
+  return { quoteFolderFor, _hqQuoteFolder: hqQuoteFolder, planIntakeWatcher, linkQuoteFolder, planRoutineApi, planIntakeDigest, planIntakeWalkPush, planFileByHand, planDismissByHand, decideById, _runOnce: runOnce, _folderIdOf: folderIdOf, _decide: decide, _runDecide: runDecide, _reopenUnmatched: reopenUnmatched, _reopenSiblings: reopenSiblings };
 };

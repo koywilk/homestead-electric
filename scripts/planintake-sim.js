@@ -15,7 +15,7 @@ const { planDocPull } = require("../functions/docPull.js");
 const PARENT = "PARENT";
 const eq = (a, b, m) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b), m);
 
-function world({ ccJobs = {}, appQuoteFolder = null, seedFiles = [], mail = [], groups = {}, unconverted = false, chat = { spaces: [], messages: {}, media: {} }, chatSignIn = null, watch = null } = {}) {
+function world({ ccJobs = {}, appQuoteFolder = null, seedFiles = [], mail = [], groups = {}, unconverted = false, chat = { spaces: [], messages: {}, media: {} }, chatSignIn = null, watch = null, hq = ["2299", "2978"] } = {}) {
   // ── Firestore ──
   const store = new Map();               // "coll/id" → object
   const writes = [];
@@ -56,6 +56,12 @@ function world({ ccJobs = {}, appQuoteFolder = null, seedFiles = [], mail = [], 
   const files = new Map();               // id → {id,name,mimeType,parents,md5Checksum}
   let nextId = 1; const driveLog = [];
   files.set(PARENT, { id: PARENT, name: "Job Plans", mimeType: "application/vnd.google-apps.folder", parents: [] });
+  // HQ makes every quote's folder in _Quotes (Josh 2026-12-14); the app only finds it.
+  const HQ_NAMES = { 2299: "Quote #2299 - Tolbert Residence - Wasatch County", 2978: "Quote #2978 - Perkes Residence" };
+  if (hq.length) {
+    files.set("HQQUOTES0000", { id: "HQQUOTES0000", name: "_Quotes", mimeType: "application/vnd.google-apps.folder", parents: [PARENT] });
+    for (const n of hq) files.set(`HQQUOTE${n}00`, { id: `HQQUOTE${n}00`, name: HQ_NAMES[n] || `Quote #${n}`, mimeType: "application/vnd.google-apps.folder", parents: ["HQQUOTES0000"] });
+  }
   if (appQuoteFolder) files.set(appQuoteFolder, { id: appQuoteFolder, name: "Tolbert Residence", mimeType: "application/vnd.google-apps.folder", parents: [PARENT] });
   for (const f of seedFiles) files.set(f.id, { mimeType: "application/pdf", ...f });
   const drive = { files: {
@@ -189,7 +195,7 @@ const outsideAllowed = (w) => w.writes.filter(x => !/^(planIntakeState|agentQueu
   eq(jobWrites(w), [], "dry: no job writes");
   eq(outsideAllowed(w), [], "dry: writes only to planIntakeState / agentQueue / agentFindings");
   assert(w.docs("agentFindings").every(f => f.mode === "dry" && f.id.startsWith("dry_")), "dry findings are tagged + prefixed");
-  assert(w.docs("agentFindings").some(f => /Would create folder "Quote #2299 - Tolbert Residence - Wasatch County"/.test(f.summary)), "dry says what it would create");
+  assert(w.docs("agentFindings").some(f => /Would use HQ's folder for Quote #2299/.test(f.summary)), "dry says it would use HQ's folder");
   assert(w.docs("agentFindings").some(f => /Would rename Quote #2299 → "#1407 - Tolbert Residence"/.test(f.summary)), "dry says what it would rename");
   assert(w.docs("agentQueue").some(q => q.type === "walk_unmatched" && q.title === "Lot 91 - Redline Walk"), "Lot 91 queued for the Routine");
   assert(!w.docs("planIntakeState").some(d => d.id === "quote_2299"), "dry never writes un-prefixed (live) state");
@@ -200,9 +206,9 @@ const outsideAllowed = (w) => w.writes.filter(x => !/^(planIntakeState|agentQueu
   const w = world({ ccJobs: { j1407: { name: "Tolbert Residence", simproNo: "1407", driveFolderId: "" } } });
   w.setMode("live");
   await (w.pi._runOnce());
-  const quotes = [...w.files.values()].find(f => f.name === "_Quotes");
-  assert(quotes && quotes.parents[0] === PARENT, "_Quotes made under the jobs parent");
+  assert(!w.driveLog.some(x => x[0] === "create" && /^(_Quotes|Quote #)/.test(x[1])), "the app never makes _Quotes or a Quote # folder");
   const st = w.get("planIntakeState/quote_2299");
+  eq(st.folderId, "HQQUOTE229900", "HQ's folder is the one used (remembered by Drive id)");
   const folder = w.files.get(st.folderId);
   eq(folder.name, "#1407 - Tolbert Residence", "renamed to CC's job format");
   eq(folder.parents, [PARENT], "moved out of _Quotes into the jobs parent (same id)");
@@ -265,7 +271,7 @@ const outsideAllowed = (w) => w.writes.filter(x => !/^(planIntakeState|agentQueu
   w.setMode("live");
   await (w.pi._runOnce());
   eq(w.get("planIntakeState/quote_2299").folderId, "1AppQuoteFolder_abcdefghijkl", "the app quote's own folder is reused");
-  assert(![...w.files.values()].some(f => /^Quote #2299/.test(f.name)), "no second folder made");
+  assert(!w.driveLog.some(x => x[0] === "create" && /^Quote #2299/.test(x[1])), "no second folder made");
 }
 
 // 7 ── calendar sign-in missing: run still tracks quotes, Koy gets ONE push a day, an error finding is logged
@@ -406,7 +412,7 @@ const outsideAllowed = (w) => w.writes.filter(x => !/^(planIntakeState|agentQueu
 
 // 12 ── residential only (Koy, 2026-10-04): a commercial walk gets nothing; the API refuses commercial; dismiss tidies the inbox
 {
-  const w = world({ ccJobs: { j1407: { name: "Tolbert Residence", simproNo: "1407", driveFolderId: "" } }, groups: { quote_2299: "Commercial" } });
+  const w = world({ ccJobs: { j1407: { name: "Tolbert Residence", simproNo: "1407", driveFolderId: "" } }, groups: { quote_2299: "Commercial" }, hq: [] });
   w.setMode("live");
   const c = await (w.pi._runOnce());
   eq([c.matched, c.commercial], [0, 1], "commercial walk counted, not matched");
@@ -647,7 +653,7 @@ const outsideAllowed = (w) => w.writes.filter(x => !/^(planIntakeState|agentQueu
 
   // quotes: first look is a baseline (no folder); a new file → quote folder + tracking, only the new file queued
   eq(w.get("planIntakeState/watch_quote_2978").baselineIds, { q1: true }, "open quote baselined on the first look");
-  assert(![...w.files.values()].some(f => /Quote #2978/.test(f.name)), "no folder for a quote with nothing new");
+  assert(!w.get("planIntakeState/quote_2978"), "no quote tracking for a quote with nothing new");
   watch.quotes[2978].push({ ID: "q2", Filename: "Perkes Rev 1.pdf", folder: "Plans", added: recent, b: pdf("perkes-rev1") });
   w.store.set("planIntakeState/watch_quote_2978", { ...w.get("planIntakeState/watch_quote_2978"), lastCheckAt: "" });
   w.store.set("planIntakeState/config", { ...w.get("planIntakeState/config"), runLockAt: "" });
@@ -673,5 +679,72 @@ const outsideAllowed = (w) => w.writes.filter(x => !/^(planIntakeState|agentQueu
   assert(st && st.folderId, "walks still get their quote folder");
 }
 
-console.log("planintake-sim: dry / live / idempotent / conflict / import-link / adopt / sign-in-alert / layout / hand-filed / from-here-on / email+routine-api / phase-4 delivery / residential-only / quote-folder-name / texted-plans / chat-plans / simpro-watch / paused scenarios passed");
+// 19 ── HQ makes quote folders (Josh 2026-12-14 "stops making its own quote folders"):
+// no HQ folder yet → nothing made, the quote waits; HQ's folder appears → found next run (same id),
+// missing subfolders added; a quote record's Create Drive folder links HQ's folder; builder uploads find it.
+{
+  const w = world({ unconverted: true, hq: [] });
+  w.setMode("live");
+  await (w.pi._runOnce());
+  assert(!w.driveLog.some(x => x[0] === "create" && /^(_Quotes|Quote #)/.test(x[1])), "no _Quotes, no Quote # folder made");
+  let st = w.get("planIntakeState/quote_2299");
+  eq([st.folderId, st.tracking], ["", true], "the quote waits for HQ's folder, still tracked");
+  assert(w.docs("agentFindings").some(f => f.type === "folder_waiting" && /isn't in _Quotes yet/.test(f.summary)), "the wait is logged");
+  // HQ's folder shows up (SIMPRO already there, the rest missing)
+  w.files.set("HQQUOTES0000", { id: "HQQUOTES0000", name: "_Quotes", mimeType: "application/vnd.google-apps.folder", parents: [PARENT] });
+  w.files.set("HQQUOTE229900", { id: "HQQUOTE229900", name: "Quote #2299 - Tolbert Residence - Heber", mimeType: "application/vnd.google-apps.folder", parents: ["HQQUOTES0000"] });
+  w.files.set("HQSIMPRO2299", { id: "HQSIMPRO2299", name: "SIMPRO", mimeType: "application/vnd.google-apps.folder", parents: ["HQQUOTE229900"] });
+  w.store.set("planIntakeState/config", { ...w.get("planIntakeState/config"), runLockAt: "" });
+  await (w.pi._runOnce());
+  st = w.get("planIntakeState/quote_2299");
+  eq([st.folderId, st.folderName], ["HQQUOTE229900", "Quote #2299 - Tolbert Residence - Heber"], "HQ's folder found and remembered by id");
+  const kids = (id) => [...w.files.values()].filter(f => f.parents.includes(id));
+  eq(kids("HQQUOTE229900").filter(f => f.mimeType === "application/vnd.google-apps.folder").map(f => f.name).sort(), ["ARCHIVE", "MOST UPDATED", "SIMPRO"], "only the missing subfolders added");
+  eq(kids("HQQUOTE229900").filter(f => f.name === "SIMPRO").length, 1, "HQ's SIMPRO kept, not doubled");
+  assert(w.docs("agentFindings").find(f => f.id === "folder_wait_2299").resolved, "the wait finding is closed");
+  eq(w.files.get("HQQUOTE229900").name, "Quote #2299 - Tolbert Residence - Heber", "HQ's name left alone");
+}
+{
+  // Signed before HQ's folder showed up: found later, renamed + moved up (same id), app job linked
+  const w = world({ ccJobs: { j1407: { name: "Tolbert Residence", simproNo: "1407", driveFolderId: "" } }, hq: [] });
+  w.setMode("live");
+  await (w.pi._runOnce());
+  eq([w.get("planIntakeState/quote_2299").folderId, w.get("planIntakeState/quote_2299").jobNo], ["", "1407"], "converted while waiting: no folder made");
+  w.files.set("HQQUOTES0000", { id: "HQQUOTES0000", name: "_Quotes", mimeType: "application/vnd.google-apps.folder", parents: [PARENT] });
+  w.files.set("HQQUOTE229900", { id: "HQQUOTE229900", name: "Quote #2299 - Tolbert Residence - Heber", mimeType: "application/vnd.google-apps.folder", parents: ["HQQUOTES0000"] });
+  w.store.set("planIntakeState/config", { ...w.get("planIntakeState/config"), runLockAt: "" });
+  await (w.pi._runOnce());
+  eq([w.files.get("HQQUOTE229900").name, w.files.get("HQQUOTE229900").parents], ["#1407 - Tolbert Residence", [PARENT]], "renamed to the job and moved into Job Plans");
+  eq(w.get("jobs/j1407").data.driveFolderId, "HQQUOTE229900", "app job linked to HQ's folder");
+}
+{
+  // An app quote record with no tracking: Create Drive folder links HQ's folder (never makes one)
+  const w = world({ hq: ["2299"] });
+  w.setMode("live", { walksSince: "2099-01-01T00:00:00Z" });
+  w.store.set("jobs/q9", { data: { type: "quote", name: "Tolbert Residence", simproQuoteNo: "2299", driveFolderId: "" }, updated_at: "x" });
+  const r = await (w.pi.linkQuoteFolder({ jobId: "q9", _appKey: "k" }));
+  eq([r.linked, r.folderId], [true, "HQQUOTE229900"], "quote record linked to HQ's folder");
+  const st = w.get("planIntakeState/quote_2299");
+  eq([st.folderId, st.hqOnly, st.tracking], ["HQQUOTE229900", true, false], "remembered by id, not tracked by link alone");
+  eq(w.files.get("HQQUOTE229900").parents, ["HQQUOTES0000"], "a quote record leaves the folder in _Quotes");
+  // the job it becomes: renamed + moved up, same id
+  w.store.set("jobs/j9", { data: { name: "Tolbert Residence", simproNo: "1407", driveFolderId: "" }, updated_at: "x" });
+  const r2 = await (w.pi.linkQuoteFolder({ jobId: "j9", _appKey: "k" }));
+  eq([r2.linked, r2.folderId, w.files.get("HQQUOTE229900").name, w.files.get("HQQUOTE229900").parents], [true, "HQQUOTE229900", "#1407 - Tolbert Residence", [PARENT]], "signed: renamed to the job and moved into Job Plans, same id");
+  // no HQ folder → nothing made, says it's waiting
+  const w2 = world({ hq: [] });
+  w2.setMode("live");
+  w2.store.set("jobs/q8", { data: { type: "quote", name: "Perkes", simproQuoteNo: "2978", driveFolderId: "" }, updated_at: "x" });
+  const r3 = await (w2.pi.linkQuoteFolder({ jobId: "q8", _appKey: "k" }));
+  eq([r3.linked, r3.hqWaiting], [false, true], "no HQ folder yet → not linked, nothing made");
+  eq(w2.driveLog.filter(x => x[0] === "create"), [], "no Drive folder created");
+  // builder uploads to a quote find HQ's folder
+  eq(await w.pi.quoteFolderFor("2978"), "", "no HQ folder for 2978 in this world");
+  const w3 = world({ hq: ["2978"] });
+  w3.setMode("live");
+  eq(await w3.pi.quoteFolderFor("2978"), "HQQUOTE297800", "builder uploads go to HQ's quote folder");
+  eq(w3.get("planIntakeState/quote_2978").hqOnly, true, "remembered for next time");
+}
+
+console.log("planintake-sim: dry / live / idempotent / conflict / import-link / adopt / sign-in-alert / layout / hand-filed / from-here-on / email+routine-api / phase-4 delivery / residential-only / quote-folder-name / texted-plans / chat-plans / simpro-watch / paused / hq-folders scenarios passed");
 })().catch((e) => { console.error(e); process.exit(1); });
