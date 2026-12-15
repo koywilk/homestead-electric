@@ -57362,6 +57362,11 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
         <div className="mt-tt">
           {job ? <button type="button" className="mt-name" onClick={() => onOpenJob && onOpenJob(job)}>{r.title}</button> : <b>{r.title}</b>}
           {r.detail ? <small className={r.detail === "Nothing booked in Simpro this week" ? "warn" : ""}>{r.detail}</small> : null}
+          {/* v806 (Koy 2026-12-15): Schedule this week shows the job's latest update and its dates. Read only. */}
+          {sec === "schedule" && !strat && kind === "scramble" && job ? (() => { const g = M.jobGlance(job, new Date()); return <>
+            {g.latest ? <small className="mt-glance"><b>Latest:</b> {g.latest.text} <span className="mt-dim">· {[g.latest.by, `${g.latest.at.getMonth() + 1}/${g.latest.at.getDate()}`].filter(Boolean).join(" · ")}</span></small> : <small className="mt-glance mt-dim">No update yet</small>}
+            {g.dates.length ? <small className="mt-glance"><b>Dates:</b> {g.dates.join(" · ")}{g.more ? ` · +${g.more} more` : ""}</small> : null}
+          </>; })() : null}
           {ed ? <small className="mt-dim">Edited by {M.firstOf(ed.by)}</small> : null}
           {sec === "hours" && r.pct != null ? <div className="mt-bar"><i style={{ width: Math.min(100, r.pct / 1.5) + "%", background: r.pct >= 100 ? OD_R : "var(--o)" }}/><b style={{ left: (100 / 1.5) + "%" }}/></div> : null}
           {r.days && r.days.length ? <div className="mt-days">{r.days.map(d => <span key={d.d}><b>{d.d}</b>: {d.who.join(", ")}</span>)}</div> : null}

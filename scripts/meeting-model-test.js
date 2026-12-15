@@ -232,5 +232,16 @@ ok(F.team.length === 0, "Team check starts empty");
   ok(!/rep_f|rep_g|rep_h/.test(r), "job reports: no owners-only, no sharing-off, exact job number only");
   ok(M.reportsForJob(reps, "#1438").length === 5 && M.reportsForJob(null, "1438").length === 0 && M.reportsForJob(reps, "").length === 0, "job reports: # prefix, empty input");
 }
+{ // v806: Schedule this week shows the latest update and the job's dates
+  const now = new Date(2026, 11, 15, 14);
+  const j = { statusUpdate: "Waiting on paint", statusUpdateBy: "Koy Wilkinson", statusUpdateAt: "2026-12-10T20:00:00Z",
+    finishUpdates: [{ text: "<p>Trimmed kitchen</p>", addedBy: "Louis Hoffman", createdAt: "2026-12-14T23:00:00Z", date: "2026-12-14" }],
+    gcRequest: { wantsOn: "2026-12-28", ready: "not_ready" }, finishStatus: "date_confirmed", finishProjectedStart: "12/17/2026", finalInspectionTargetDate: "2026-12-22",
+    returnTrips: [{ number: 2, scheduledDate: "2026-12-18" }, { number: 3, scheduledDate: "2026-12-01" }], jobNotes: [{ title: "Walk", lines: [{ text: "12/23 meet homeowner" }, { text: "no date" }] }] };
+  const g = M.jobGlance(j, now);
+  ok(g.latest && g.latest.text === "Trimmed kitchen" && g.latest.by === "Louis" && g.latest.what === "Finish update", "v806: latest = newest of status and daily updates, with who");
+  ok(g.dates.join(" | ") === "Finish start 12/17 | Trip 2 12/18 | Final insp. 12/22 | 12/23 meet homeowner" && g.more === 1, "v806: dates soonest first, past trip left off, four then +N more");
+  ok(M.jobGlance({ gcRequest: { wantsOn: "2026-12-28", ready: "not_ready" } }, now).dates[0] === "GC wants us 12/28 · Not ready" && M.jobGlance(null).latest === null, "v806: GC request date with Ready / Not ready; empty job safe");
+}
 if (fails) { console.error(fails + " failed"); process.exit(1); }
 console.log("meeting-model-test: all passed");

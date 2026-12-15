@@ -902,7 +902,69 @@ function reportsForJob(reports, jobNo) {
     .filter(r => r && String(r.jobNo || "").replace(/^#/, "").trim() === no && !r.ownersOnly && !r.shareOff && !r.archived)
     .sort((a, b) => (reportRank(a.title) - reportRank(b.title)) || (String(b.updatedAt || "") > String(a.updatedAt || "") ? 1 : String(b.updatedAt || "") < String(a.updatedAt || "") ? -1 : 0));
 }
-module.exports = { SECS, ATTENDEES, WATCHES, ymd, parseYmd, anyDate, meetingDate, meetingId, prevMeetingDate, weekRange, safeKey, firstOf,
+// v806 (Koy 2026-12-15 on a call: "on the Tuesday scramble meeting in the uh, schedule this week lists a bunch of jobs.
+// Can we have it also list right here um, the latest update or status update so we can see it easily?", then "just the
+// latest update and any like dates would be good to see there"): what one Schedule this week row shows under the job.
+//   latest: the newest of the job's status update and its Rough / Finish daily updates, with who and when.
+//   dates:  the job's dates from today on (a GC request's wants-us date from a week back, with Ready / Not ready),
+//           soonest first: GC request, rough / finish start, inspection targets with no result, open return trips,
+//           and notes that START with a date (the start calendar's rule, StartCal.noteDate, kept in step here
+//           because this file has no requires). Read only.
+function glanceDate(text, now) {
+  const t = stripHtml(text);
+  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?![\d])/), y, mo, d;
+  if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else {
+    m = t.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?(?![\d\/])/);
+    if (!m) return null;
+    mo = +m[1]; d = +m[2];
+    if (m[3]) y = m[3].length === 2 ? 2000 + +m[3] : +m[3];
+    else { y = now.getFullYear(); if (new Date(y, mo - 1, d, 12).getTime() < now.getTime() - 60 * 864e5) y += 1; }
+  }
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const x = new Date(y, mo - 1, d, 12);
+  return x.getMonth() === mo - 1 ? x : null;
+}
+const md2 = (d) => (d.getMonth() + 1) + "/" + d.getDate();
+function jobGlance(j, today = new Date()) {
+  if (!j) return { latest: null, dates: [], more: 0 };
+  const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0);
+  let latest = null;
+  const take = (text, by, at, what) => { const tx = stripHtml(text); if (!tx || !at) return; if (!latest || at > latest.at) latest = { text: tx.slice(0, 160), by: firstOf(by), at, what }; };
+  const atOf = (v) => { const s = String(v || ""); const iso = /^\d{4}-\d\d-\d\dT/.test(s) ? new Date(s) : null; return iso && !isNaN(iso) ? iso : anyDate(s); };
+  take(j.statusUpdate, j.statusUpdateBy, atOf(j.statusUpdateAt), "Status update");
+  [["roughUpdates", "Rough update"], ["finishUpdates", "Finish update"]].forEach(([k, w]) =>
+    (Array.isArray(j[k]) ? j[k] : []).forEach(u => { if (u) take(u.text, u.addedBy || u.postedBy || u.by, atOf(u.createdAt) || atOf(u.date), w); }));
+  const dates = [];
+  const put = (at, text) => { if (at && at >= t0) dates.push({ at, text }); };
+  const g = j.gcRequest;
+  if (g && g.wantsOn) { const at = anyDate(g.wantsOn); if (at && at.getTime() >= t0.getTime() - 7 * 864e5) dates.push({ at, text: `GC wants us ${md2(at)} · ${g.ready === "not_ready" ? "Not ready" : "Ready"}` }); }
+  [["rough", "Rough"], ["finish", "Finish"]].forEach(([ph, L]) => {
+    const st = String(j[ph + "Status"] || "");
+    if (["inprogress", "complete", "invoice"].includes(st)) return;
+    const at = anyDate(j[ph + "ProjectedStart"]);
+    put(at, `${L} start ${at ? md2(at) : ""}${j[ph + "StartConfirmed"] || st === "date_confirmed" || st === "scheduled" ? "" : " (est.)"}`);
+  });
+  if (!j.roughInspectionResult) { const at = anyDate(j.fourWayTargetDate); put(at, `Rough insp. ${at ? md2(at) : ""}`); }
+  if (!j.finalInspectionResult) { const at = anyDate(j.finalInspectionTargetDate); put(at, `Final insp. ${at ? md2(at) : ""}`); }
+  (Array.isArray(j.returnTrips) ? j.returnTrips : []).forEach((rt, i) => {
+    if (!rt || rt.signedOff || rt.rtStatus === "complete") return;
+    const at = anyDate(rt.scheduledDate || rt.date || (rt.rtStatus === "scheduled" ? rt.rtStatusDate : ""));
+    put(at, `Trip ${Number(rt.number) || i + 1} ${at ? md2(at) : ""}`);
+  });
+  const noteAt = (text, label) => { const at = glanceDate(text, today); if (at) put(at, `${md2(at)} ${stripHtml(label).replace(/^\S+\s*[·:\-–]?\s*/, "").slice(0, 50)}`.trim()); };
+  (Array.isArray(j.jobNotes) ? j.jobNotes : []).forEach(n => {
+    if (!n || n.deleted || n.archived) return;
+    if (glanceDate(n.title, today)) { noteAt(n.title, n.title); return; }
+    (Array.isArray(n.lines) ? n.lines : []).forEach(l => { if (l && !l.deleted && !l.promoted) noteAt(l.text, l.text); });
+  });
+  (Array.isArray(j.gcLog) ? j.gcLog : []).filter(e => e && !e.archived && (e.kind === "note" || e.kind === "contact")).forEach(e => noteAt(e.text, e.text));
+  dates.sort((a, b) => a.at - b.at);
+  const seen = new Set(), uniq = dates.filter(x => (seen.has(x.text) ? false : (seen.add(x.text), true)));
+  return { latest, dates: uniq.slice(0, 4).map(x => x.text), more: Math.max(0, uniq.length - 4) };
+}
+
+module.exports = { jobGlance, SECS, ATTENDEES, WATCHES, ymd, parseYmd, anyDate, meetingDate, meetingId, prevMeetingDate, weekRange, safeKey, firstOf,
   bookingsByJob, buildSections, applyPrefs, carriedSteps, SEED_2026_11_10, needIdFor,
   CFG, LEAD_SECS, LEAD_OLD, TYPED, LEAD_WATCHES, buildLeadSections, rangeText, seedFor, SEED_LEAD_2026_11_11, leadRange, secHasContent, phaseOf,
   FOREMAN_SECS, marginRows, buildForemanSections, isMainGroup, STRATEGY_SECS, strategyNumbers, parkedRows, buildStrategySections, weekNotes, nextWeekRows,
