@@ -80,14 +80,76 @@ function inProgressRows(jobs, { effRS, effFS, division = "resi" } = {}) {
   return out;
 }
 
+// v806 (Koy 2026-12-15 on a call: "Any GC request with a date or note with a date, I guess, should show on the calendar",
+// and "even though there's no foreman or whatever assigned, it should show on the calendar, and maybe it flags that
+// there's nobody assigned to it yet"): one-day markers, like a return trip, for
+//   · every GC request with a wants-us date (Ready or Not ready), on any job or quote card and on Upcoming board rows;
+//   · every note that starts with a date: a Job Note's title or line, or a Notes-and-log note / Talked to GC entry.
+// Notes carry no date field of their own, so a note counts only when its text STARTS with a date (12/28, 12/28/26,
+// 2026-12-28); a month/day with no year is the next one on or after 60 days ago. Markers before this week's Monday are
+// left off (no passed list for them). Display only.
+const isFm = (f) => !!String(f || "").trim() && !/^unassigned$/i.test(String(f || "").trim());
+const markStrip = (t) => String(t || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+function noteDate(text, now = new Date()) {
+  const t = markStrip(text);
+  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?![\d])/);
+  let y, mo, d;
+  if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else {
+    m = t.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?(?![\d\/])/);
+    if (!m) return null;
+    mo = +m[1]; d = +m[2];
+    if (m[3]) y = m[3].length === 2 ? 2000 + +m[3] : +m[3];
+    else { y = now.getFullYear(); if (new Date(y, mo - 1, d, 12) < addDays(now, -60)) y += 1; }
+  }
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const x = new Date(y, mo - 1, d, 12);
+  return x.getMonth() === mo - 1 ? x : null;
+}
+const ymdDate = (v) => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3], 12) : null; };
+const rowTitleOf = (name) => String(name || "").trim().replace(/^#?\s*\d{3,6}\s*[-–:]?\s*/, "") || String(name || "").trim();
+const rowNoOf = (name) => { const m = String(name || "").trim().match(/^#?\s*(\d{3,6})\b/); return m ? m[1] : ""; };
+// jobs: the calendar's jobs (quote cards included) · upcoming: settings/upcoming_jobs.items · notesOf(j): the job's Job Notes.
+function markerRows({ jobs = [], upcoming = [], notesOf = null, now = new Date() } = {}) {
+  const out = [];
+  const add = (row, kind, day, text, extra = {}) => { if (day) out.push({ ...row, key: `m${kind}:${row.key}:${ymd(day)}:${out.length}`, kind: "mark", markKind: kind, markDay: day, markText: String(text || "").slice(0, 200), ...extra }); };
+  const logNotes = (rec, row) => (Array.isArray(rec && rec.gcLog) ? rec.gcLog : []).filter(e => e && !e.archived && (e.kind === "note" || e.kind === "contact"))
+    .forEach(e => add(row, "note", noteDate(e.text, now), e.text));
+  (jobs || []).forEach(j => {
+    if (!j || j.archived || j.deleted) return;
+    const no = String(j.simproNo || "").replace(/^#/, "").trim() || String(j.simproQuoteNo || "").replace(/^#/, "").trim();
+    const row = { key: "j" + j.id, src: "job", j, no, name: String(j.name || "").trim(), foreman: isFm(j.foreman) ? String(j.foreman).trim() : "", isQuote: j.type === "quote", gcRequest: j.gcRequest || null };
+    const g = j.gcRequest;
+    if (g && g.wantsOn) add(row, "gc", ymdDate(g.wantsOn), g.what, { gcReady: g.ready === "not_ready" ? "not_ready" : "ready" });
+    logNotes(j, row);
+    const notes = notesOf ? notesOf(j) : (Array.isArray(j.jobNotes) ? j.jobNotes : []);
+    (notes || []).forEach(n => {
+      if (!n || n.deleted || n.archived) return;
+      const td = noteDate(n.title, now);
+      if (td) { add(row, "note", td, n.title); return; }
+      (Array.isArray(n.lines) ? n.lines : []).forEach(l => { if (l && !l.deleted && !l.promoted) add(row, "note", noteDate(l.text, now), `${n.title ? markStrip(n.title) + ": " : ""}${markStrip(l.text)}`); });
+    });
+  });
+  (upcoming || []).forEach(u => {
+    if (!u || u.archived || (u.unlikely && u.unlikely.at)) return;
+    const row = { key: "u" + u.id, src: "board", u, j: null, no: rowNoOf(u.name), name: rowTitleOf(u.name), gc: String(u.customer || ""), foreman: isFm(u.foreman) ? String(u.foreman).trim() : "", isQuote: true, gcRequest: u.gcRequest || null };
+    const g = u.gcRequest;
+    if (g && g.wantsOn) add(row, "gc", ymdDate(g.wantsOn), g.what, { gcReady: g.ready === "not_ready" ? "not_ready" : "ready" });
+    logNotes(u, row);
+  });
+  return out;
+}
+
 // input: { rows, phaseHours, bookings, now, weeks, startWk, isHoliday }
 function buildStartCal(input) {
   const { rows = [], phaseHours = {}, bookings = {}, now = new Date(), weeks = 6, startWk = 0, isHoliday = null } = input || {};
   const mon0 = addDays(mondayOf(now), 7 * startWk), end = addDays(mon0, 7 * weeks);
   const todayIso = ymd(now);
-  const items = [], passed = [], noDate = [], tripsNoDate = [];
+  const items = [], passed = [], noDate = [], tripsNoDate = [], marks = [];
   (rows || []).forEach(r => {
-    if (!r || r.onHold) return;
+    if (!r) return;
+    if (r.kind === "mark") { marks.push(r); return; }
+    if (r.onHold) return;
     if (r.kind === "rt") {
       if (!r.start || r.byOnly) { tripsNoDate.push(r); return; }
       // A trip keeps its own day; one set on a Fri/Sat/Sun sits on the next Monday, marked so (the grid is Mon–Thu).
@@ -97,7 +159,7 @@ function buildStartCal(input) {
       const who = b && Array.isArray(b.who) && b.who.length ? b.who.slice() : r.foreman ? [r.foreman] : [];
       const it = { key: r.key, row: r, no: r.no || "", name: r.name || "", phase: "Return trip" + (r.tripNo ? " " + r.tripNo : ""), inProgress: false, gc: null,
         start: days[0], end: days[0], days, n: 1, hours: null, hoursSrc: "return trip", state: "trip", who, booked: !!b, assigned: !!r.foreman,
-        tripDate: d0, offDay: off, scope: r.scope || "", confirmed: true, isQuote: false, isTrip: true };
+        tripDate: d0, offDay: off, scope: r.scope || "", confirmed: true, isQuote: false, isTrip: true, nobody: !b && !r.foreman };
       if (ymd(d0) < todayIso) { passed.push(it); return; }
       items.push(it);
       return;
@@ -115,9 +177,27 @@ function buildStartCal(input) {
     const g = r.gcRequest && r.gcRequest.wantsOn ? r.gcRequest : null;
     const it = { key: r.key, row: r, no: r.no || "", name: r.name || "", phase: (r.kind === "quick" ? "Quick job" : r.phase === "finish" ? "Finish" : "Rough") + (r.inProgress ? " in progress" : ""), inProgress: !!r.inProgress,
       gc: g ? { what: String(g.what || ""), wantsOn: g.wantsOn, ready: g.ready === "not_ready" ? "not_ready" : "ready", pushback: String(g.pushback || "") } : null,
-      start: days[0], end: days[days.length - 1], days, n, hours: h.hours, hoursSrc: h.src, state, who: bk.who, confirmed: !!r.confirmed, isQuote: !!r.isQuote };
+      start: days[0], end: days[days.length - 1], days, n, hours: h.hours, hoursSrc: h.src, state, who: bk.who, confirmed: !!r.confirmed, isQuote: !!r.isQuote,
+      nobody: !bk.booked && !isFm(r.foreman) && !(r.j && isFm(r.j.foreman)) };
     if (ymd(it.end) < todayIso) { passed.push(it); return; }
     items.push(it);
+  });
+  // v806: markers (GC request dates, dated notes), one day each; a GC request date already on the same job's bar that day
+  // shows as the bar's GC badge, not twice. Before this week's Monday they are left off.
+  const weekStart = mondayOf(now), seen = new Set();
+  marks.forEach(r => {
+    const d0 = day0(r.markDay);
+    if (d0 < weekStart || d0 >= end) return;   // outside the weeks shown: not counted as "more after these weeks"
+    const off = !isMonThu(d0), days = off ? workdays(d0, 1, isHoliday) : [d0];
+    if (!days.length) return;
+    const id = r.j ? "j" + r.j.id : r.u ? "u" + r.u.id : r.key;
+    if (r.markKind === "gc" && items.some(it => it.row && ((it.row.j && r.j && it.row.j.id === r.j.id) || (it.row.u && r.u && it.row.u.id === r.u.id)) && it.days.some(x => ymd(x) === ymd(days[0])))) return;
+    const dk = `${id}:${r.markKind}:${ymd(days[0])}:${r.markText}`;
+    if (seen.has(dk)) return; seen.add(dk);
+    const state = r.markKind === "gc" ? (r.gcReady === "not_ready" ? "gcno" : "gcmark") : "note";
+    items.push({ key: r.key, row: r, no: r.no || "", name: r.name || "", phase: r.markKind === "gc" ? (r.gcReady === "not_ready" ? "GC request, not ready" : "GC request") : "Note",
+      inProgress: false, gc: null, start: days[0], end: days[0], days, n: 1, hours: null, hoursSrc: r.markKind === "gc" ? "GC request date" : "date at the start of a note",
+      state, who: [], booked: false, confirmed: false, isQuote: !!r.isQuote, isMark: true, markKind: r.markKind, markText: r.markText, markDate: d0, offDay: off, nobody: !isFm(r.foreman) });
   });
   items.sort((a, b) => a.start - b.start || b.n - a.n || String(a.name).localeCompare(String(b.name)));
   // Weeks: four Mon–Thu columns; each bar's piece in that week sits in the first lane it fits.
@@ -141,4 +221,4 @@ function buildStartCal(input) {
   return { weeks: W, items: shown, later: items.length - shown.length, passed, noDate, tripsNoDate, from: mon0, to: addDays(end, -1) };
 }
 
-module.exports = { HOURS_PER_DAY, daysFor, workdays, hoursOf, bookedOn, buildStartCal, inProgressRows, ymd, mondayOf, addDays };
+module.exports = { HOURS_PER_DAY, daysFor, workdays, hoursOf, bookedOn, buildStartCal, inProgressRows, markerRows, noteDate, ymd, mondayOf, addDays };

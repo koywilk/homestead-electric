@@ -59,5 +59,27 @@ ok(lanesOk, "no two bars overlap in one lane");
   const C3 = S.buildStartCal({ rows: [{ key: "q", src: "board", no: "3205", name: "Farnsworth", start: D(2026, 12, 8), confirmed: false, isQuote: true, hrsLeft: 80 }], now: D(2026, 12, 4), weeks: 2, startWk: 1 });
   ok(C3.items[0].state === "quote", "an estimated quote is its own color, not the signed-job gray");
 }
+{ // v806: GC request dates and dated notes as one-day markers; Nobody assigned
+  const now = D(2026, 12, 15);
+  ok(S.ymd(S.noteDate("12/28 flush outlets", now)) === "2026-12-28" && S.ymd(S.noteDate("1/5 start", now)) === "2027-01-05" && S.ymd(S.noteDate("2026-12-30 x", now)) === "2026-12-30" && S.noteDate("Called 12/28", now) === null && S.noteDate("13/40 x", now) === null, "v806: a note's date only when the text starts with one");
+  const jobs = [
+    { id: "jones", name: "Jones Residence - Alpine", type: "quote", simproQuoteNo: "3272", foreman: "Unassigned", gcRequest: { wantsOn: "2026-12-28", what: "flush floor outlets", ready: "ready" } },
+    { id: "mangum", name: "Mangum Residence", simproNo: "920", foreman: "Daegan Smith", gcRequest: { wantsOn: "2026-12-17", what: "radiant heat", ready: "not_ready", pushback: "x" },
+      jobNotes: [{ id: "n1", title: "Walk", lines: [{ id: "l1", text: "12/22 meet the homeowner" }, { id: "l2", text: "no date here" }] }], gcLog: [{ id: "g1", kind: "note", text: "12/16 call Adam" }, { id: "g2", kind: "note", text: "12/18 archived", archived: true }] },
+    { id: "old", name: "Old", foreman: "Keegan", gcRequest: { wantsOn: "2026-11-01", what: "x", ready: "ready" } },
+  ];
+  const up = [{ id: "b1", name: "#2701 - Smith Residence", customer: "Robison", gcRequest: { wantsOn: "2026-12-21", what: "rough", ready: "ready" } }, { id: "b2", name: "#2702 - Gone", unlikely: { at: "x" }, gcRequest: { wantsOn: "2026-12-21", what: "rough", ready: "ready" } }];
+  const C = S.buildStartCal({ rows: S.markerRows({ jobs, upcoming: up, now }), now, weeks: 6 });
+  const f = (name, kind) => C.items.filter(i => i.isMark && i.name === name && (!kind || i.markKind === kind));
+  ok(f("Jones Residence - Alpine", "gc").length === 1 && S.ymd(f("Jones Residence - Alpine", "gc")[0].start) === "2026-12-28" && f("Jones Residence - Alpine")[0].nobody && f("Jones Residence - Alpine")[0].state === "gcmark", "v806: Jones (a quote card, no foreman) shows on 12/28, Nobody assigned");
+  ok(f("Mangum Residence", "gc")[0].state === "gcno" && !f("Mangum Residence", "gc")[0].nobody, "v806: a Not ready request shows too, red, with its foreman");
+  ok(f("Mangum Residence", "note").map(i => S.ymd(i.start)).sort().join() === "2026-12-16,2026-12-22", "v806: dated Job Note line and log note; undated and archived left off");
+  ok(f("Smith Residence", "gc").length === 1 && f("Smith Residence", "gc")[0].row.u.id === "b1" && !f("Gone").length, "v806: Upcoming board rows too; Probably not getting it stays off");
+  ok(!f("Old").length && C.later === 0, "v806: a marker before this week is left off and not counted as later");
+  const C2 = S.buildStartCal({ rows: [{ key: "jmangum", src: "job", j: jobs[1], no: "920", name: "Mangum Residence", phase: "finish", start: D(2026, 12, 17), confirmed: true, foreman: "Daegan Smith", gcRequest: jobs[1].gcRequest }, ...S.markerRows({ jobs: [jobs[1]], now })], now, weeks: 2 });
+  ok(!C2.items.some(i => i.isMark && i.markKind === "gc"), "v806: a GC date already on the job's own bar is the bar's badge, not a second marker");
+  const C3 = S.buildStartCal({ rows: [{ key: "q", src: "board", no: "3205", name: "Farnsworth", start: D(2026, 12, 17), confirmed: false, isQuote: true, foreman: "" }], now, weeks: 2 });
+  ok(C3.items[0].nobody === true, "v806: a bar with no foreman and nobody booked says Nobody assigned");
+}
 if (bad) { console.error(`\n${bad} FAILED`); process.exit(1); }
 console.log("\nstart-cal-test: all passed");
