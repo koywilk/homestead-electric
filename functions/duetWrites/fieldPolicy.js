@@ -81,6 +81,8 @@ const POLICY = [
   ...["hiddenSections", "noPanelizedLighting", "noTapeLight"].map(k => O(k, k === "hiddenSections" ? "map" : "boolean", "Job Sections", "cc_set_job_section")),
   O("changeOrders", "array", "CO items", "cc_create_change_order / cc_edit_change_order / cc_set_co_status / cc_convert_co_to_trip"),
   O("returnTrips", "array", "trip items", "cc_create_return_trip / cc_update_return_trip"),
+  O("gcRequest", "map", "{askedAt, by, what, wantsOn, ready, pushback}", "cc_add_gc_request", "the GC request box; also sets the status update (no push)"),
+  O("gcLog", "array", "dated GC request / note entries", "cc_add_gc_request", "the GC request and notes log"),
   ...["roughQuestions", "finishQuestions"].map(k => O(k, "map", "{upper, main, basement: [question]}", "cc_add_question / cc_answer_question / cc_reopen_question")),
   O("jobNotes", "array", "note items", "cc_add_job_note / cc_add_note_line / cc_edit_note_line / cc_archive_note / cc_delete_note"),
   O("jobNotesMigratedAt", "text", "ISO, stamped by the first note write", "cc_add_job_note"),

@@ -24,6 +24,7 @@ const ACTION_LABEL = {
   "co.convert": "Turned a change order into a return trip",
   "rt.create": "Added a return trip", "rt.update": "Updated a return trip",
   "job.setStatusUpdate": "Wrote the job's status note",
+  "gcRequest.add": "Put a GC request on the job",
   "question.add": "Added a question", "question.answer": "Answered a question", "question.reopen": "Reopened a question", "question.reply": "Replied on a question",
   "note.add": "Added a job note", "note.addLine": "Added a note line", "note.editLine": "Edited a note line", "note.archive": "Archived a job note", "note.delete": "Deleted a job note",
   "dailyUpdate.add": "Added a daily update",

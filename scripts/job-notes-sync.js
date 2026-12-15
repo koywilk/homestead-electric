@@ -19,6 +19,8 @@ const PAIRS = [
   ["src/escapeHtml.js", "functions/escapeHtml.js"],
   // v788 (nightly Margin Watch email): the email draws a report with the same parser the Claude tab uses.
   ["src/reportMd.js", "functions/reportMd.js"],
+  // GC request writes (duetApi gcRequest.add): the server saves a job's GC request with the panel's own requestPatch.
+  ["src/upcomingModel.js", "functions/upcomingModel.js"],
 ];
 
 let bad = 0;

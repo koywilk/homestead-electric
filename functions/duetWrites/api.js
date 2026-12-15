@@ -274,6 +274,7 @@ const FP = require("./fieldPolicy.js");
 const UN = require("./undo.js");
 const TP = require("./tripPunch.js");
 const AD = require("./anyDoc.js");
+const GR = require("./gcRequest.js");   // 2026-12-15: a job's GC request (the GC request box's own requestPatch + withGcStatus)
 const { matchUserByName } = require("../nameMatch.js");
 
 const SECRET = "DUET_WRITE_TOKEN";
@@ -292,7 +293,9 @@ const STAGE_ACTIONS = ["phase.setStatus", "phase.setStage", "inspection.setResul
 const JOB_ACTIONS = ["co.create", "co.edit", "co.setStatus", "co.convert", "rt.create", "rt.update", "job.setStatusUpdate"];
 const MATERIAL_CARD_ACTIONS = ["material.addCard", "material.editCard", "material.tick"];
 const FIELD_ACTIONS = ["job.setField"];   // ship 11: ONE allowed scalar (fieldPolicy.js) through jobWrite()
-const JOB_WRITE_ACTIONS = [...JOB_ACTIONS, ...QUESTION_ACTIONS, ...NOTE_ACTIONS, ...PEOPLE_ACTIONS, ...PUNCH_ACTIONS, ...RT_PUNCH_ACTIONS, ...STAGE_ACTIONS, ...MATERIAL_CARD_ACTIONS, ...FIELD_ACTIONS];   // every action that is ONE jobWrite() transaction
+const GC_REQUEST_ACTIONS = ["gcRequest.add"];   // 2026-12-15: the job's GC request (gcRequest.js) through jobWrite(); args.preview reads and plans, writes nothing
+const PREVIEW_JOB_ACTIONS = ["gcRequest.add"];
+const JOB_WRITE_ACTIONS = [...JOB_ACTIONS, ...GC_REQUEST_ACTIONS, ...QUESTION_ACTIONS, ...NOTE_ACTIONS, ...PEOPLE_ACTIONS, ...PUNCH_ACTIONS, ...RT_PUNCH_ACTIONS, ...STAGE_ACTIONS, ...MATERIAL_CARD_ACTIONS, ...FIELD_ACTIONS];   // every action that is ONE jobWrite() transaction
 const PHOTO_ACTIONS = ["photo.add"];
 const THREAD_ACTIONS = ["question.reply"];
 const CREW_ACTIONS = ["crew.assign", "crew.unassign", "crew.setLead"];
@@ -557,6 +560,8 @@ function planJobAction(action, args, ctx) {
       // ONE allowed scalar (fieldPolicy.js) as a dotted data.<key>; owned /
       // denied / unknown keys refuse before anything is planned.
       case "job.setField": return FP.planSetField(args, c);
+      // A job's GC request (gcRequest.js): data.gcRequest replaced, one gcLog line, the status update — one write.
+      case "gcRequest.add": return GR.planAddGcRequest(args, c);
       default: return { refused: "unknown action" };
     }
   };
@@ -1602,6 +1607,16 @@ async function handle(body, io, opts) {
   if (JOB_WRITE_ACTIONS.includes(b.action)) {
     const jobId = String(args.jobId || "");
     if (!JOB_ID.test(jobId)) return refused(400, "jobId must be the job's Command Center id (10–15 digits).", { coll: "jobs" });
+    // args.preview: true (PREVIEW_JOB_ACTIONS) reads the live job, plans, and answers what WOULD be written. No write, no audit.
+    if (args.preview === true && PREVIEW_JOB_ACTIONS.includes(b.action)) {
+      const raw = await io.runTx(async (tx) => { const s = await tx.get(io.jobRef(jobId)); return s && s.exists ? s.data() : null; });
+      const job = raw && raw.data ? { id: jobId, data: raw.data } : null;
+      const p = planJobAction(b.action, args, ctx)(job);
+      if (p.refused) return { status: job ? 400 : 404, body: { ok: false, refused: p.refused, preview: true, wrote: false } };
+      const jobName = job.data.name || "";
+      if (p.noop) return { status: 200, body: { ok: true, requestId, action: b.action, jobId, jobName, preview: true, wrote: false, noop: true, ...(p.result || {}), message: "Already that way. Nothing would change." } };
+      return { status: 200, body: { ok: true, requestId, action: b.action, jobId, jobName, preview: true, wrote: false, fields: Object.keys(p.fields), ...p.result, message: "Preview only. Nothing was written. Show Koy and send again without preview on his yes." } };
+    }
     const r = await jobWrite(io, requestId, b.action, jobId, planJobAction(b.action, args, ctx), finish);
     return { status: r.status, body: r.body };
   }
@@ -1989,6 +2004,7 @@ module.exports.ACTIONS = ACTIONS;
 module.exports.JOB_ACTIONS = JOB_ACTIONS;
 module.exports.PHOTO_ACTIONS = PHOTO_ACTIONS;
 module.exports.JOB_WRITE_ACTIONS = JOB_WRITE_ACTIONS;
+module.exports.GC_REQUEST_ACTIONS = GC_REQUEST_ACTIONS;
 module.exports.QUESTION_ACTIONS = QUESTION_ACTIONS;
 module.exports.NOTE_ACTIONS = NOTE_ACTIONS;
 module.exports.THREAD_ACTIONS = THREAD_ACTIONS;
