@@ -30,8 +30,23 @@
    },
    {
     "h": "MEETINGS AND CALENDARS",
+    "t": "Weekly Scramble, Schedule this week",
+    "d": "each job now shows its latest update (who and when) and its coming dates."
+   },
+   {
+    "h": "MEETINGS AND CALENDARS",
     "t": "Probably not getting it",
     "d": "On a quote in Upcoming or on the dashboard calendar, tap \"Probably not getting it\" to take it off the list and the calendars. Nothing changes in Simpro. \"Back on\" at the bottom of Upcoming brings it b"
+   },
+   {
+    "h": "DASHBOARD JOBS (OFFICE AND ADMINS)",
+    "t": "Request update",
+    "d": "A job with no daily update today has a Request update button. Pick the foreman or lead and they get a push and a My Day task. It clears itself when anyone posts the update."
+   },
+   {
+    "h": "DASHBOARD JOBS (OFFICE AND ADMINS)",
+    "t": "Reports on quote cards",
+    "d": "Reports can be filed on a quote that isn't a job yet, and they stay with it when it becomes the job."
    }
   ]
  },
