@@ -5239,6 +5239,113 @@ exports.upcomingPullNow = functions
   });
 
 // ─────────────────────────────────────────────────────────────
+// SCHEDULED — every 15 minutes, 5 AM to 9:45 PM Denver (v804, Koy 2026-12-15)
+// Every open Simpro quote gets its own quote card, named and numbered from Simpro ("Quote 3272"), and a card whose
+// Simpro quote became a job turns into that job card. Change-order quotes and commercial quotes are left out
+// (settings/quoteCards.commercial: true adds commercial). READ-ONLY on Simpro; jobs are created with create() (never
+// overwrite) or patched in a transaction on the live copy; no stage or status is ever written. quoteCardsNow = run now.
+// ─────────────────────────────────────────────────────────────
+const _quoteCards = require("./quoteCards.js");
+const _jobShapeQC = require("./jobShape.js");
+const QUOTE_CARDS_BUILD = 804;
+async function runQuoteCardsJob() {
+  const nowIso = new Date().toISOString();
+  const stateRef = db.doc("settings/quoteCards");
+  const stateSnap = await stateRef.get();
+  const state = stateSnap.exists ? (stateSnap.data() || {}) : {};
+  if (state.mode === "off") return { ok: true, off: true };
+  const made = state.made && typeof state.made === "object" ? state.made : {};
+  // 1. Every open quote in Simpro (paged).
+  const cols = "ID,Name,Status,Customer,Site,JobNo,IsClosed,IsVariation,CreatedFromJob,CustomFields";
+  const open = [];
+  for (let page = 1; page <= 10; page++) {
+    const rows = await _simproGetJson(`/quotes/?IsClosed=false&pageSize=250&page=${page}&columns=${cols}`);
+    if (!Array.isArray(rows)) { if (page === 1) return { ok: false, error: "Simpro quotes unreadable" }; break; }
+    rows.forEach(q => { const s = _quoteCards.shapeQuote(q); if (s) open.push(s); });
+    if (rows.length < 250) break;
+  }
+  // 2. The app's jobs (field mask: archived and deleted too, so nothing is made twice).
+  const snap = await db.collection("jobs").select("data.id", "data.name", "data.type", "data.simproNo", "data.simproQuoteNo", "data.archived", "data.archivedAt", "data.deleted", "data.division").get();
+  const appJobs = snap.docs.map(d => ({ ...((d.data() || {}).data || {}), id: d.id }));
+  const plan = _quoteCards.planNewCards({ quotes: open, appJobs, made, commercial: state.commercial === true });
+  const stamp = (tab) => ({ updated_at: nowIso, saved_by: "Quote cards (Simpro)", device: "server", tab, app_build: QUOTE_CARDS_BUILD, w: `${QUOTE_CARDS_BUILD}.qc${Math.random().toString(36).slice(2, 10)}` });
+  const dry = state.mode === "dry";
+  const log = { created: [], linked: [], converted: [], archived: [], errors: [] };
+  // 3. Link old cards (the app's Q-001 numbering) to their quote by exact name: fills a blank Simpro quote # only.
+  for (const l of plan.link) {
+    if (dry) { log.linked.push(l); continue; }
+    try {
+      const ref = db.doc(`jobs/${l.jobId}`);
+      const done = await db.runTransaction(async (tx) => {
+        const cur = await tx.get(ref); const d = cur.exists ? ((cur.data() || {}).data || {}) : null;
+        if (!d || d.type !== "quote" || String(d.simproQuoteNo || "").trim()) return false;
+        tx.update(ref, { ...stamp("quote-cards-link"), "data.simproQuoteNo": l.quoteId });
+        return true;
+      });
+      if (done) { made[l.quoteId] = l.jobId; log.linked.push(l); }
+    } catch (e) { log.errors.push(`link ${l.quoteId}: ${String(e.message || e).slice(0, 100)}`); }
+  }
+  // 4. New cards (create-only: an id already taken fails instead of overwriting).
+  let n = Date.now();
+  const taken = new Set(appJobs.map(j => String(j.id)));
+  const uid = () => { do { n += 1; } while (taken.has(String(n))); taken.add(String(n)); return String(n); };
+  for (const q of plan.create.slice(0, _quoteCards.MAX_CREATES)) {
+    if (dry) { log.created.push({ quoteId: q.id, name: q.name }); continue; }
+    try {
+      if (q.siteId) { try { q.address = await _simproSiteAddress(q.siteId); } catch (e) { /* address fills in later from the card's own Simpro pull */ } }
+      const j = _quoteCards.newCard(_jobShapeQC, uid, q, nowIso);
+      await db.doc(`jobs/${j.id}`).create({ data: j, ...stamp("quote-cards") });
+      made[q.id] = j.id;
+      log.created.push({ quoteId: q.id, jobId: j.id, name: q.name });
+    } catch (e) { log.errors.push(`create ${q.id}: ${String(e.message || e).slice(0, 100)}`); }
+  }
+  // 5. Quote cards whose Simpro quote became a job: the card turns into that job card (type cleared, Simpro job # set,
+  // the same thing the card's Convert to Job button saves). If that job is already on the board, the card is archived
+  // (reversible: Archived jobs → Unarchive) so the job shows once.
+  const openById = {}; open.forEach(q => { openById[q.id] = q; });
+  const cards = appJobs.filter(j => j.type === "quote" && !j.archived && !j.deleted && !j.archivedAt && String(j.simproQuoteNo || "").trim());
+  const info = {};
+  const toRead = cards.map(c => String(c.simproQuoteNo).replace(/^#/, "").trim()).filter(qn => !openById[qn] || openById[qn].jobNo);
+  for (const qn of toRead.slice(0, 80)) {
+    if (openById[qn] && openById[qn].jobNo) { info[qn] = { jobNo: openById[qn].jobNo }; continue; }
+    const q = await _simproGetJson(`/quotes/${encodeURIComponent(qn)}?columns=ID,JobNo,IsClosed`);
+    if (q && q.JobNo) info[qn] = { jobNo: String(q.JobNo) };
+  }
+  for (const c of _quoteCards.planConversions({ cards, info, appJobs })) {
+    if (dry) { (c.action === "convert" ? log.converted : log.archived).push(c); continue; }
+    try {
+      const ref = db.doc(`jobs/${c.jobId}`);
+      const done = await db.runTransaction(async (tx) => {
+        const cur = await tx.get(ref); const d = cur.exists ? ((cur.data() || {}).data || {}) : null;
+        if (!d || d.type !== "quote" || d.archived || d.deleted || String(d.simproQuoteNo || "").replace(/^#/, "").trim() !== c.quoteId) return false;
+        if (c.action === "convert") tx.update(ref, { ...stamp("quote-cards-convert"), "data.type": "", "data.simproNo": c.jobNo, "data.convertedFromQuoteAt": nowIso });
+        else tx.update(ref, { ...stamp("quote-cards-archive"), "data.archived": true, "data.archivedAt": nowIso, "data.archivedBy": "Quote cards (Simpro)", "data.archivedWhy": c.why });
+        return true;
+      });
+      if (done) (c.action === "convert" ? log.converted : log.archived).push(c);
+    } catch (e) { log.errors.push(`${c.action} ${c.quoteId}: ${String(e.message || e).slice(0, 100)}`); }
+  }
+  const counts = { open: open.length, created: log.created.length, linked: log.linked.length, converted: log.converted.length, archived: log.archived.length,
+    waiting: Math.max(0, plan.create.length - _quoteCards.MAX_CREATES), skipped: plan.skipped, errors: log.errors.length };
+  await stateRef.set({ made, last: { at: nowIso, mode: dry ? "dry" : "live", counts, created: log.created.slice(0, 60), linked: log.linked.slice(0, 40),
+    converted: log.converted.slice(0, 40), archived: log.archived.slice(0, 40), errors: log.errors.slice(0, 20) } }, { mergeFields: ["made", "last"] });
+  functions.logger.info("quoteCards", counts);
+  return { ok: true, ...counts };
+}
+exports.quoteCardsSync = functions
+  .runWith({ timeoutSeconds: 540, memory: "512MB" })
+  .pubsub.schedule("*/15 5-21 * * *")
+  .timeZone(TZ)
+  .onRun(() => stampAutoRun("feedQuoteCards", runQuoteCardsJob).then(() => null));
+exports.quoteCardsNow = functions
+  .runWith({ timeoutSeconds: 540, memory: "512MB" })
+  .https.onCall(async (data) => {
+    requireAppKey(data);
+    try { return await stampAutoRun("feedQuoteCards", runQuoteCardsJob); }
+    catch (e) { functions.logger.error("[quoteCards] manual run failed", { error: e.message }); return { ok: false, error: e.message }; }
+  });
+
+// ─────────────────────────────────────────────────────────────
 // SCHEDULED — Friday 6:00am Mountain Time
 // Weekly Strategy/Scheduling Meeting pre-fill — writes this week's doc
 // "Friday Strategy Prep — <date>" to the Meeting Prep / Friday Strategy Drive folder, styled like a Docs

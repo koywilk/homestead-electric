@@ -24,6 +24,19 @@ function quoteKind(status) {
   return "out";
 }
 
+// v804: builders whose every open quote is upcoming work (Simpro customer ID → name).
+const ALWAYS_CUSTOMERS = { 78: "Robison Build Co" };
+// A Simpro quote's Business Group custom field ("Residential" / "Commercial" / "Multifamily"; blank on older quotes).
+function businessGroupOf(q) {
+  const f = (q && Array.isArray(q.CustomFields) ? q.CustomFields : []).find(x => x && x.CustomField && /^business\s*group$/i.test(String(x.CustomField.Name || "").trim()));
+  return f && f.Value != null ? String(f.Value).trim() : "";
+}
+const isCommercialGroup = (bg) => /commercial|multi\s*-?\s*family/i.test(String(bg || ""));
+// A change-order quote (IsVariation, or the Change Order - Waiting on GC status) belongs to a job, not the Upcoming list.
+const Q_CO_WAITING = 395;
+const isCoQuote = (q) => !!(q && (q.IsVariation === true || (q.Status && Number(q.Status.ID) === Q_CO_WAITING) || (q.CreatedFromJob && q.CreatedFromJob.ID)));
+const alwaysQuoteOk = (q) => !!q && q.ID && q.IsClosed !== true && !q.JobNo && !isCoQuote(q) && !isCommercialGroup(businessGroupOf(q));
+
 // The number at the front of an Upcoming row's name ("#1331 - Becker Residence" → "1331").
 function rowNo(name) {
   const m = String(name || "").trim().match(/^#?\s*(\d{3,6})\b/);
@@ -135,6 +148,16 @@ async function runUpcomingPull({ get, upcomingItems = [], appJobs = [], now = ne
   (Array.isArray(verbal) ? verbal : []).forEach(q => { const s = shapeQuote(q); if (s) quotes[s.id] = s; });
   if (!Array.isArray(verbal)) errors.push("verbal quotes unreadable");
 
+  // 1b. v804 (Koy, Dec 15: "Pretty much any Robinson job should be on the upcoming. We get all of their work."): every open
+  // quote for a builder in ALWAYS_CUSTOMERS (Robison Build Co, Simpro customer 78) is upcoming work like a verbal win, whatever
+  // its Simpro status (3272 Jones Residence - Alpine sat at Follow Up). Change-order quotes and commercial ones are left out.
+  // Simpro is only read; no status is changed there.
+  for (const cid of Object.keys(ALWAYS_CUSTOMERS)) {
+    const list = await get(`/quotes/?Customer.ID=${cid}&IsClosed=false&pageSize=250&columns=ID,Name,Status,Stage,Total,Totals,IsClosed,DateModified,DateIssued,Customer,JobNo,ArchiveReason,IsVariation,CustomFields`);
+    if (!Array.isArray(list)) { errors.push(`${ALWAYS_CUSTOMERS[cid]} quotes unreadable`); continue; }
+    list.filter(alwaysQuoteOk).forEach(q => { const s = shapeQuote(q); if (!s) return; const prev = quotes[s.id]; quotes[s.id] = { ...(prev || s), always: ALWAYS_CUSTOMERS[cid] }; });
+  }
+
   // 2. Every number on the Upcoming board: read it as a quote AND as a job, keep the one whose name fits.
   const rows = (Array.isArray(upcomingItems) ? upcomingItems : []).filter(u => u && !u.archived);
   const rowNos = [...new Set(rows.map(u => rowNo(u.name)).filter(Boolean))];
@@ -187,9 +210,9 @@ async function runUpcomingPull({ get, upcomingItems = [], appJobs = [], now = ne
   return {
     at: now.toISOString(), source: "upcomingPull", from, to,
     quotes, jobs, board, boardNos: rowNos, booked: shapeSchedules(sched),
-    counts: { quotes: Object.keys(quotes).length, verbal: Object.values(quotes).filter(q => q.kind === "verbal").length, jobs: Object.keys(jobs).length, boardRows: rows.length, matched: Object.keys(board).length },
+    counts: { quotes: Object.keys(quotes).length, verbal: Object.values(quotes).filter(q => q.kind === "verbal").length, always: Object.values(quotes).filter(q => q.always).length, jobs: Object.keys(jobs).length, boardRows: rows.length, matched: Object.keys(board).length },
     errors: errors.slice(0, 20),
   };
 }
 
-module.exports = { boardNosAdded, triedNos, quoteKind, rowNo, rowName, keyWords, nameScore, shapeQuote, shapeJob, hoursLeft, pickRecord, shapeSchedules, runUpcomingPull, Q_VERBAL, Q_CONVERT, Q_ARCHIVE };
+module.exports = { ALWAYS_CUSTOMERS, businessGroupOf, isCommercialGroup, isCoQuote, alwaysQuoteOk, boardNosAdded, triedNos, quoteKind, rowNo, rowName, keyWords, nameScore, shapeQuote, shapeJob, hoursLeft, pickRecord, shapeSchedules, runUpcomingPull, Q_VERBAL, Q_CONVERT, Q_ARCHIVE };

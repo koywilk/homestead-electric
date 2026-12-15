@@ -433,6 +433,7 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
       archNote = `Archived in Simpro: ${oc.reason}`;
     }
     if (kind === "archived") kind = "out";
+    if (kind === "out" && q && q.always && !archNote) kind = "sure";   // v804: Robison's open quotes read like a verbal win
     const rec = convertedJob && convertedJob.hrsEst != null ? convertedJob : sj;
     const hrs = rec ? (rec.hrsEst != null ? Math.round((rec.hrsEst - (rec.hrsUsed || 0)) * 10) / 10 : null) : q ? q.hrs : null;
     const total = rec ? rec.total : q ? q.total : null;
@@ -497,11 +498,13 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
   // v727 (Friday strategy meeting, Dec 4): every Simpro quote marked Won - Verbal is on the list, not only the board's.
   // One on neither the board nor the app gets its own row (Add to Upcoming on it); its last update is the quote's last
   // change in Simpro.
-  Object.values(Q).filter(q => q && q.kind === "verbal" && !boardNos.has(q.id) && !appNos.has(q.id)).forEach(q => {
+  // v804 (Koy, Dec 15: "Pretty much any Robinson job should be on the upcoming. We get all of their work."): every open
+  // quote of a builder the pull marks `always` (Robison Build Co) joins too, like a verbal win, as kind "sure".
+  Object.values(Q).filter(q => q && (q.kind === "verbal" || q.always) && !boardNos.has(q.id) && !appNos.has(q.id)).forEach(q => {
     const md = toDate(q.modified);
     rows.push({
       key: "sq" + q.id, src: "simpro", isQuote: true, u: null, j: null, q, no: String(q.id), fromQuote: "", name: String(q.name || "").trim(), gc: q.gc || "",
-      kind: "verbal", simproStatus: q.status || "", phase: "rough", statusVal: "", start: null, confirmed: false,
+      kind: q.kind === "verbal" ? "verbal" : "sure", always: q.always || "", simproStatus: q.status || "", phase: "rough", statusVal: "", start: null, confirmed: false,
       hrsLeft: q.hrs == null ? null : q.hrs, total: q.total == null ? null : q.total, foreman: "", notes: "",
       gcRequest: null, gcLog: [], last: md ? { date: md, what: "Simpro quote" } : { date: null, what: "" },
     });
@@ -537,7 +540,7 @@ const FILTERS = [
   ["finish", "Finish coming", r => r.phase === "finish"],
   ["rough", "Rough coming", r => r.phase === "rough"],
   ["quotes", "Quotes", r => !!r.isQuote],
-  ["verbal", "Verbal win", r => r.kind === "verbal"],
+  ["verbal", "Verbal win", r => r.kind === "verbal" || r.kind === "sure"],
   ["gcreq", "Contractor request", r => !!r.gcRequest],   // v727 round 2
   ["notready", "GC not ready", r => !!(r.gcRequest && r.gcRequest.ready === "not_ready")],
   ["walk", "Redline walk", r => !!r.walk],   // v779
