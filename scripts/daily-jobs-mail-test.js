@@ -78,3 +78,18 @@ const r2 = M.recipientsFor(M.configOf(null, {}), [{ name: "Koy Wilkinson", email
 assert.strictEqual(r2.to[0], "koy@homesteadelectric.net", "Koy: work inbox, not the Simpro address");
 assert.strictEqual(M.configOf(null, {}).testTo, "koy@homesteadelectric.net");
 console.log("daily-jobs-mail-test: work inbox ok");
+// 8 PM switch (Koy, 2026-12-15): the first evening run picks up from that morning's 6 AM email, so nothing is skipped
+// or sent twice; the evening schedule is weekdays 8 PM Denver.
+{
+  const morning = Date.parse("2026-12-15T13:00:00Z");      // Tue 6:00 AM Denver, the last morning email
+  const evening = new Date("2026-12-16T03:00:00Z");        // Tue 8:00 PM Denver
+  const pe = M.planDigest({ jobs: [["a", job({ roughUpdates: [upd("Before the morning email", "2026-12-15T12:00:00Z"), upd("Pulled wire after lunch", "2026-12-15T19:00:00Z")] })]], since: morning, now: evening });
+  assert.strictEqual(pe.news.length, 1, "the day's work is news at 8 PM");
+  assert.deepStrictEqual(pe.news[0].newUpdates.map(u => u.text), ["Pulled wire after lunch"], "what the 6 AM email already sent is not sent again");
+  const ee = M.renderDigest(pe, { now: evening, rcpt: r });
+  assert.match(ee.subject, /^Daily job updates: Tuesday, Dec 15 /, "an 8 PM email is dated that day in Denver");
+  assert.ok(ee.html.includes("Sent weekday evenings at 8:00."), "footer says evenings");
+  const src = require("fs").readFileSync(require("path").join(__dirname, "../functions/index.js"), "utf8");
+  assert.ok(/exports\.dailyJobsMailMorning[\s\S]{0,200}schedule\("0 20 \* \* 1-5"\)\.timeZone\(TZ\)/.test(src), "weekdays 8 PM, Denver time zone");
+  console.log("daily-jobs-mail-test: 8 PM ok");
+}

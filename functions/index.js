@@ -10072,7 +10072,12 @@ exports.marginWatchMailPreview = functions.https.onCall(async (data) => {
 // Koy, 2026-12-11 (voice): "a daily email to me, Josh, Brady, and Justin with all daily updates in it and all
 // recent and not recent and all job status notes all in one spot so we can see them all" (not the foremen or
 // leads). Pure half: functions/dailyJobsMail.js (scripts/daily-jobs-mail-test.js).
-// Weekdays 6:00 AM Denver: one email with every live job's daily updates and status notes, grouped by job
+// Weekdays 8:00 PM Denver (Koy, 2026-12-15, voice: "we have a daily updates email every day at 8 8 or yeah, sometime in
+// the morning. Can we change that to like 8 p.m.?"; was 6:00 AM). Each run covers everything written since the last
+// email went out (lastSentLive), so the switch skips nothing and repeats nothing: the first 8 PM run picks up from that
+// morning's 6 AM email, and Monday's covers Friday 8 PM through Monday. The function keeps its old name so the deploy
+// moves the existing schedule instead of leaving a second 6 AM job behind.
+// One email with every live job's daily updates and status notes, grouped by job
 // number and name, what is new since the last email first. No money fields are read.
 // Settings: gc_config/daily_jobs_mail (server-only), { mode: off | test | live, testTo, always, alwaysTo }.
 // A missing doc is LIVE (Koy, 2026-12-11: "Yes, I want them added to the daily email"). mode "test" sends only to
@@ -10114,7 +10119,7 @@ async function runDailyJobsMail({ send, now = new Date() }) {
 }
 exports.dailyJobsMailMorning = functions
   .runWith({ timeoutSeconds: 120, memory: "512MB" })
-  .pubsub.schedule("0 6 * * 1-5").timeZone(TZ)
+  .pubsub.schedule("0 20 * * 1-5").timeZone(TZ)   // 8:00 PM Mon-Fri, America/Denver (daylight saving handled by the time zone)
   .onRun(() => stampAutoRun("dailyJobsMail", () => runDailyJobsMail({ send: true })));
 // Koy, 2026-12-11: "send a first one now and then everyday after". Runs every 5 minutes but sends only until the
 // first LIVE email has gone out (lastSentLive in the log), at most 3 tries; after that it only reads two docs and stops.
@@ -10142,7 +10147,7 @@ exports.dailyJobsMailFirst = functions
     if (!go) return null;
     return stampAutoRun("dailyJobsMail", () => runDailyJobsMail({ send: true }));
   });
-// Admins: what the next morning's email would look like, rendered, without sending anything.
+// Admins: what the next evening's email would look like, rendered, without sending anything.
 exports.dailyJobsMailPreview = functions.https.onCall(async (data) => {
   await requireAdmin(data);
   return runDailyJobsMail({ send: false });

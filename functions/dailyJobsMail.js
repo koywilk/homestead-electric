@@ -1,11 +1,12 @@
-// dailyJobsMail.js — the morning Daily Job Updates email, its pure half.
+// dailyJobsMail.js — the evening Daily Job Updates email, its pure half.
 //
 // Koy, 2026-12-11 (voice, app-building): "I would like to set up a daily email to me, Josh, Brady and
 // Justin ... with all daily updates in it and all recent and not recent and all job status notes all in
 // one spot so we can see them all." Not the foremen or leads ("not the foreman and lead. Sorry, just me,
 // Josh, Brady and Justin").
 //
-// One email a weekday morning (6:00 AM Denver, Mon-Fri; Monday's covers Friday through Sunday) with every
+// One email a weekday evening (8:00 PM Denver, Mon-Fri, since 2026-12-15; was 6:00 AM). Each covers what was written
+// since the last email went out, so Monday's covers Friday 8 PM through Monday. With every
 // live job, grouped by job number and name:
 //   • "New since the last email": jobs with a daily update (roughUpdates / finishUpdates) or a status note
 //     (statusUpdate / statusUpdateHistory) written since the last email went out. Every new line in full,
@@ -238,7 +239,7 @@ function renderDigest(plan, { now, rcpt, logoUrl }) {
       "</td></tr>" + body.join("") +
       `<tr><td style="padding:16px 24px 22px;border-top:1px solid ${LINE}"><div style="${FONT};font-size:12px;line-height:1.6;color:${MUTED}">` +
       `Daily updates and status notes from Command Center. No margin or cost figures; a dollar amount someone typed shows as [$ left out].` +
-      `<br>Sent weekday mornings at 6:00. To: ${esc(who)}.${missingLine}<br>Reply goes to Koy.` +
+      `<br>Sent weekday evenings at 8:00. To: ${esc(who)}.${missingLine}<br>Reply goes to Koy.` +
       "</div></td></tr></table></td></tr></table></body></html>";
   };
   let olderN = OLDER_STEPS[0], html = build(olderN);
