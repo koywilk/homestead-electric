@@ -9,7 +9,17 @@
 // assigned to the job's foreman or lead, plus a `dailyAsk` stamp. Creating it
 // fires onNeedWrite's existing "Task assigned to you" push, so no server change.
 // It closes itself once anyone posts a daily update on that job after the ask
-// (closeList, run by the app). Pure, CommonJS, no requires (like needShape.js);
+// (closeList, run by the app).
+//
+// v808 (Koy 2026-12-15: "the nudge for update doesnt need to alwasy be for daily
+// updagte, i wanted one for get status update from gc and stuff"): the button
+// shows on every live job, and after the person comes "what for":
+//   daily  Post a daily update on #N Name; closes on a daily update after the ask.
+//   gc     Get a status update from the GC on #N Name; closes when someone other
+//          than the asker sets the job's status update or adds a GC note, GC
+//          request, Talked to GC or Checked with GC after the ask.
+//   other  their own words; closes only when they mark it done on My Day.
+// Docs from before v808 have no `kind` and read as daily. Pure, CommonJS, no requires (like needShape.js);
 // scripts/daily-ask-test.js drives this exact file.
 "use strict";
 
@@ -72,20 +82,59 @@ function jobLabel(job) {
   const no = String((job && job.simproNo) || "").replace(/^#/, "").trim();
   return `${no ? "#" + no + " " : ""}${String((job && job.name) || "").trim()}`.trim();
 }
-function taskText(job) { return `Post a daily update on ${jobLabel(job)}`; }
-// One doc per job, day and role: a second tap the same day re-saves the same
-// task (no second push) instead of making a duplicate.
-function askId(jobId, role, ymd) { return `need_dailyask_${String(jobId).replace(/[^A-Za-z0-9_-]/g, "")}_${ymd}_${role === "lead" ? "lead" : "foreman"}`; }
+const KINDS = ["daily", "gc", "other"];
+function kindOf(n) { const k = n && n.dailyAsk && n.dailyAsk.kind; return KINDS.includes(k) ? k : "daily"; }
+function cleanOther(t) { return String(t || "").replace(/\s+/g, " ").trim().slice(0, 200); }
+function taskText(job, kind, other) {
+  if (kind === "gc") return `Get a status update from the GC on ${jobLabel(job)}`;
+  if (kind === "other") return `${cleanOther(other)} (${jobLabel(job)})`;
+  return `Post a daily update on ${jobLabel(job)}`;
+}
+// "for a daily update" / "for a GC status update" / "for: <their words>".
+function forText(n) {
+  const k = kindOf(n);
+  return k === "gc" ? "for a GC status update" : k === "other" ? `for: ${cleanOther(n.dailyAsk.other)}` : "for a daily update";
+}
+// Small stable hash so the same typed ask to the same person the same day is one doc.
+function hash(t) { let h = 5381; const s = cleanOther(t).toLowerCase(); for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36); }
+// One doc per job, day, role and ask: a second tap re-saves the same task (no
+// second push) instead of making a duplicate. Daily keeps its pre-v808 id.
+function askId(jobId, role, ymd, kind, other) {
+  const base = `need_dailyask_${String(jobId).replace(/[^A-Za-z0-9_-]/g, "")}_${ymd}_${role === "lead" ? "lead" : "foreman"}`;
+  return kind === "gc" ? base + "_gc" : kind === "other" ? `${base}_other_${hash(other)}` : base;
+}
 
 // The needs doc. `buildNeed` is NeedShape.buildNeed (passed in so this file has
 // no requires). Due today; the job rides on it so My Day shows and opens it.
-function buildAsk(buildNeed, job, person, me, nowIso, now) {
+// `kind` "daily" (default) | "gc" | "other" (with `other`, their words; blank is refused: null).
+function buildAsk(buildNeed, job, person, me, nowIso, now, kind, other) {
+  const k = KINDS.includes(kind) ? kind : "daily";
+  if (k === "other" && !cleanOther(other)) return null;
   const today = ymdOf(now || nowIso);
-  const id = askId(job.id, person.role, today);
-  const need = buildNeed({ kind: "task", text: taskText(job), dueDate: today, assignedTo: person.name,
+  const id = askId(job.id, person.role, today, k, other);
+  const need = buildNeed({ kind: "task", text: taskText(job, k, other), dueDate: today, assignedTo: person.name,
     job: { id: job.id, name: job.name, foreman: job.foreman || "" } }, me, nowIso, id, now);
-  need.dailyAsk = { jobId: job.id, role: person.role, askedAt: nowIso, askedBy: me };
+  need.dailyAsk = { jobId: job.id, role: person.role, askedAt: nowIso, askedBy: me, kind: k, ...(k === "other" ? { other: cleanOther(other) } : {}) };
   return need;
+}
+// A status update or GC entry on the job saved after `iso` by someone other than
+// `asker`: { by, at } or null. GC entries that count: request, note, contact
+// (Talked to GC), check (Checked with GC); not change lines, Not needed right
+// now, or archived entries.
+function gcSince(job, iso, asker) {
+  const at = new Date(iso); if (!job || isNaN(at)) return null;
+  const notAsker = (by) => { const a = String(asker || "").trim().toLowerCase(), b = String(by || "").trim().toLowerCase(); return !a || !b || (a !== b && !a.startsWith(b + " ") && !b.startsWith(a + " ")); };
+  const hits = [];
+  if (String(job.statusUpdate || "").trim() && job.statusUpdateAt) {
+    const t = new Date(job.statusUpdateAt);
+    if (!isNaN(t) && t >= at && notAsker(job.statusUpdateBy)) hits.push({ by: String(job.statusUpdateBy || ""), at: t.toISOString() });
+  }
+  (Array.isArray(job.gcLog) ? job.gcLog : []).forEach(e => {
+    if (!e || e.archived || !["request", "note", "contact", "check"].includes(e.kind)) return;
+    const t = new Date(e.at);
+    if (!isNaN(t) && t >= at && notAsker(e.by)) hits.push({ by: String(e.by || ""), at: t.toISOString() });
+  });
+  return hits.sort((a, b) => a.at.localeCompare(b.at))[0] || null;
 }
 
 // Asks on this job, newest first (any status).
@@ -98,23 +147,26 @@ function asksToday(needs, jobId, now) {
   const today = ymdOf(now || new Date());
   return asksFor(needs, jobId).filter(n => ymdOf(n.dailyAsk.askedAt) === today);
 }
-// Show "Request update"? A live job with someone to ask and no update today.
-function showAsk(job, now) {
+// Show "Request update"? A live job with someone to ask (v808: every one).
+function showAsk(job) {
   if (!job || job.archived || job.deleted || job.isQuote || job.type === "quote") return false;
-  if (!peopleFor(job).some(p => p.name)) return false;
-  return !postedOn(job, ymdOf(now || new Date()));
+  return peopleFor(job).some(p => p.name);
 }
-// Open asks whose job now has an update posted after the ask: [{ need, update }].
+// Has today's daily update already been posted? (greys out the Daily update pick)
+function postedToday(job, now) { return postedOn(job, ymdOf(now || new Date())); }
+// Open asks that are now answered: [{ need, update: { addedBy } }]. Daily: a
+// daily update after the ask. GC: gcSince. Other: never (they mark it done).
 function closeList(needs, jobs) {
   const byId = new Map((jobs || []).filter(Boolean).map(j => [j.id, j]));
   const out = [];
   (needs || []).forEach(n => {
     if (!n || !n.dailyAsk || n.status !== "open") return;
     const job = byId.get(n.dailyAsk.jobId); if (!job) return;
-    const u = postedSince(job, n.dailyAsk.askedAt);
-    if (u) out.push({ need: n, update: u });
+    const k = kindOf(n);
+    if (k === "daily") { const u = postedSince(job, n.dailyAsk.askedAt); if (u) out.push({ need: n, update: u }); }
+    else if (k === "gc") { const g = gcSince(job, n.dailyAsk.askedAt, n.dailyAsk.askedBy); if (g) out.push({ need: n, update: { addedBy: g.by } }); }
   });
   return out;
 }
 
-module.exports = { ymdOf, normYmd, postedOn, postedSince, peopleFor, jobLabel, taskText, askId, buildAsk, asksFor, asksToday, showAsk, closeList };
+module.exports = { KINDS, ymdOf, normYmd, postedOn, postedSince, postedToday, gcSince, peopleFor, jobLabel, kindOf, taskText, forText, askId, buildAsk, asksFor, asksToday, showAsk, closeList };

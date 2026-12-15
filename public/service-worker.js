@@ -1,4 +1,4 @@
-const CACHE = "homestead-v807";
+const CACHE = "homestead-v808";
 
 // Install — skip waiting immediately
 self.addEventListener("install", e => {

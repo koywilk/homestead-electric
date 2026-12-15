@@ -58920,6 +58920,8 @@ function odDashCss() {
         .odash .od-dask button:disabled{opacity:.45;cursor:default}
         .odash .od-dask button.x{border-color:transparent;color:#5B6472}
         .odash .od-dask-row{margin:0 0 8px}
+        .odash .od-dask .dask-pick b{font-size:10.5px;color:#1C2029;align-self:center}
+        .odash .od-dask .dask-other input{font:inherit;font-size:11px;border:1px solid rgba(37,99,201,.45);border-radius:6px;padding:2px 6px;min-width:150px;max-width:100%}
         .odash .up-key{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--cdim);padding:2px 2px 6px}
         .odash .up-key > b,.stc .stc-lg > b{font-weight:800;color:#1C2029;margin-right:2px}
         .odash .up-key span{display:inline-flex;align-items:center;gap:5px}.odash .up-key i{width:16px;height:8px;border-radius:3px;display:inline-block}
@@ -59020,44 +59022,69 @@ function odDashCss() {
       `;
 }
 // Request update (Koy 2026-12-15, voice: "a button I can press that'll send them a push that they need to do this and
-// then maybe add it to their My Day", "push it to either the foreman or the lead", "when there hasn't been a daily update
-// added yet"). Shown on a dashboard job with no daily update today. Pick foreman or lead: one My Day task for that person
-// (src/dailyAsk.js); onNeedWrite's "Task assigned to you" is the push. It closes itself when a daily update is posted.
+// then maybe add it to their My Day", "push it to either the foreman or the lead"). One My Day task for that person
+// (src/dailyAsk.js); onNeedWrite's "Task assigned to you" is the push. v808 (Koy: "the nudge for update doesnt need to
+// alwasy be for daily updagte, i wanted one for get status update from gc and stuff"): on every live job; pick who, then
+// what for: Daily update (closes when one is posted), GC status update (closes on a status update or GC note), or
+// Something else (typed; closes when they mark it done).
 function OdDailyAsk({ job, needs = [], me = "" }) {
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState("");
+  const [step, setStep] = useState("");          // "" closed · "who" · "what" · "other"
+  const [who, setWho] = useState(null);
+  const [other, setOther] = useState("");
+  const [busy, setBusy] = useState(false);
   if (!job) return null;
   const today = DailyAsk.asksToday(needs, job.id);
   const show = DailyAsk.showAsk(job);
   if (!show && !today.length) return null;
   const tm = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
-  const asked = today.map(n => `${odFirst(needAssignee(n))} ${tm(n.dailyAsk.askedAt)}${n.status === "done" ? ", posted" : ""}`);
-  const openFor = (role) => today.some(n => n.dailyAsk.role === role && n.status === "open");
+  const asked = today.map(n => `${odFirst(needAssignee(n))} ${tm(n.dailyAsk.askedAt)} ${DailyAsk.forText(n)}${n.status === "done" ? " (done)" : ""}`);
   const people = DailyAsk.peopleFor(job);
-  const ask = async (p) => {
-    if (!p.name || busy) return;
+  const openAsk = (role, kind) => today.some(n => n.dailyAsk.role === role && n.status === "open" && DailyAsk.kindOf(n) === kind);
+  const postedToday = DailyAsk.postedToday(job);
+  const close = () => { setStep(""); setWho(null); setOther(""); };
+  const ask = async (kind) => {
+    if (!who || !who.name || busy) return;
     const nowIso = new Date().toISOString();
-    const need = DailyAsk.buildAsk(buildNeed, job, p, me, nowIso);
-    setBusy(p.role);
+    const need = DailyAsk.buildAsk(buildNeed, job, who, me, nowIso, undefined, kind, other);
+    if (!need) { toast.error("Say what you need first."); return; }
+    setBusy(true);
     try {
       await setDoc(doc(db, "needs", need.id), stampWrite({ data: need, updated_at: nowIso, saved_by: me }));
-      toast.success(`Asked ${odFirst(p.name)} for a daily update on ${DailyAsk.jobLabel(job)}. It's on their My Day.`);
-      setOpen(false);
-      trackDash("dash_daily_ask", { role: p.role });
+      toast.success(`Asked ${odFirst(who.name)} ${DailyAsk.forText(need)} on ${DailyAsk.jobLabel(job)}. It's on their My Day.`);
+      close();
+      trackDash("dash_daily_ask", { role: who.role, kind });
     } catch (e) { toast.error("Didn't send: " + ((e && e.message) || "check the connection")); }
-    setBusy("");
+    setBusy(false);
   };
   const stop = (e) => e.stopPropagation();
   return (<span className="od-dask" onClick={stop} onKeyDown={stop}>
-    {asked.length ? <small className="dask-asked">Asked {asked.join(" · ")}</small> : null}
-    {show ? (open
-      ? <span className="dask-pick">
-          {people.map(p => <button key={p.role} type="button" disabled={!p.name || !!busy || openFor(p.role)}
-            title={!p.name ? `No ${p.label.toLowerCase()} on this job` : openFor(p.role) ? `Already asked today` : `Push ${p.name} and put it on their My Day`}
-            onClick={() => ask(p)}>{!p.name ? `No ${p.label.toLowerCase()}` : `${p.label}: ${odFirst(p.name)}${openFor(p.role) ? " (asked)" : ""}`}</button>)}
-          <button type="button" className="x" onClick={() => setOpen(false)}>Cancel</button>
+    {asked.map((t, i) => <small key={i} className="dask-asked">Asked {t}</small>)}
+    {!show ? null : step === "who"
+      ? <span className="dask-pick"><b>Who?</b>
+          {people.map(p => <button key={p.role} type="button" disabled={!p.name}
+            title={p.name ? `Ask ${p.name}` : `No ${p.label.toLowerCase()} on this job`}
+            onClick={() => { setWho(p); setStep("what"); }}>{p.name ? `${p.label}: ${odFirst(p.name)}` : `No ${p.label.toLowerCase()}`}</button>)}
+          <button type="button" className="x" onClick={close}>Cancel</button>
         </span>
-      : <button type="button" className="dask-go" onClick={() => setOpen(true)} title="No daily update today. Push the foreman or lead and put it on their My Day.">Request update</button>) : null}
+      : step === "what"
+      ? <span className="dask-pick"><b>{odFirst(who && who.name)}, for what?</b>
+          <button type="button" disabled={busy || postedToday || openAsk(who.role, "daily")} onClick={() => ask("daily")}
+            title={postedToday ? "A daily update is already posted today" : openAsk(who.role, "daily") ? "Already asked today" : "Closes when a daily update is posted"}>
+            Daily update{postedToday ? " (posted today)" : openAsk(who.role, "daily") ? " (asked)" : ""}</button>
+          <button type="button" disabled={busy || openAsk(who.role, "gc")} onClick={() => ask("gc")}
+            title={openAsk(who.role, "gc") ? "Already asked today" : "Closes when a status update or GC note is added"}>
+            GC status update{openAsk(who.role, "gc") ? " (asked)" : ""}</button>
+          <button type="button" disabled={busy} onClick={() => setStep("other")}>Something else</button>
+          <button type="button" className="x" onClick={() => setStep("who")}>Back</button>
+        </span>
+      : step === "other"
+      ? <span className="dask-pick dask-other"><b>{odFirst(who && who.name)}, what do you need?</b>
+          <input type="text" autoFocus value={other} maxLength={200} placeholder="Send photos of the panel" aria-label="What you need"
+            onChange={e => setOther(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); ask("other"); } if (e.key === "Escape") close(); }}/>
+          <button type="button" className="dask-go" disabled={busy || !other.trim()} onClick={() => ask("other")}>Send</button>
+          <button type="button" className="x" onClick={() => setStep("what")}>Back</button>
+        </span>
+      : <button type="button" className="dask-go" onClick={() => setStep("who")} title="Push the foreman or lead and put it on their My Day.">Request update</button>}
   </span>);
 }
 function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [], identity, mode = "resi", onSelectJob, onOpenApp, onUpdateJob, onUpdateUpcoming = null, onAddUpcoming = null, canManageUpcoming = false, foremenList = [], upcomingClosed = [], onLinkQuote = null }) {
@@ -71213,13 +71240,14 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-15 · App SW version: v807
+**Last manifest update:** 2026-12-15 · App SW version: v808
 ---
 
 - **Redline walks and scheduled QC walks on the calendars** · 'built 2026-12-15' · 'SW v807' · 'StartCal.markerRows walks' · 'anyDateIn' · 'WALK_RE' · 'STC_STATE walk / qc' · Koy, 2026-12-15: *"Why does red line walks not show on the calendar?"*, then *"Yeah, I want that built and also QCs that are scheduled to to on there too"*. Both start calendars (Jobs › Calendar and the Weekly Scramble, plus the Friday meeting and the app's Meetings and Forecast) get two more one-day markers. **Walk** (steel-blue outline): a job's or Upcoming row's walk box ('redlineWalk.date'), every Walk Scheduled walk on Job Prep / Change Orders (the 'redlineWalks' list, read live by the calendar; its statusDate else walkDate; linked by jobId, else under its own name, and a tap shows its details), and any note or log line that says "redline walk" with a date anywhere ("Redline walk 12/10", "Redline walk scheduled 12/10"); one walk a day per job. **QC** (navy outline): a rough or finish QC walk set to Scheduled with a date ('qcStatusDate', 'finishQcStatusDate'). A tap opens the job. Display only. Test 'start-cal-test.js' (+4). **Why it won't lose data:** read only; one more read of the walks list the app already reads; nothing is written.
 
 - **Meeting calendars open the job too: Weekly Scramble, Friday meeting and the app's Forecast** · 'built 2026-12-15' · 'SW v806' · 'OdMeetings onOpenCalItem' · 'calOpenItem' · 'OdStartCal onOpenItem (false = strip)' · Koy, 2026-12-15, on the Weekly Scramble's *Calendar · every job*: *"not working"* (v805 had changed only Jobs › Calendar). Every start calendar now opens on a tap: in the dashboard's Meetings (Weekly Scramble fold, Friday meeting calendar) the same job sheet as Jobs › Calendar (GC request, notes, inspections, + Return trip, + Change order, everything) or the Upcoming row's panel; in the app's Meetings tab and Forecast › Calendar the job card. An Upcoming board row or Simpro-only quote there (no job, no board writer in that screen) still shows the details strip. **Probably not getting it** (Koy, same day: *"make it so i can change a quote to something saying probably not getting the job or something to remove it off of the calendar"*): an Upcoming quote (a board row that is a quote, or a Simpro-only verbal win) has a **Probably not getting it** button in its panel on Jobs › Upcoming and in the Calendar's sheet. A board quote gets 'unlikely {at, by}' on its row plus a log line ('UpModel.unlikelyPatch', Undo for 10 s); a Simpro-only quote is added to the board already marked. 'buildUpcoming' leaves marked rows out of 'rows' (so out of the Upcoming list, every start calendar and the meetings) and returns them as 'unlikely', shown under a **Probably not getting it** fold on Jobs › Upcoming with **Back on**. App only: nothing goes to Simpro, no stage or status. Test 'upcoming-model-test.js' (+5). **Why it won't lose data:** one new optional field on an Upcoming row, saved through the board's own save; the row is never removed; no rule or job write. 'functions/upcomingModel.js' is the synced copy (duetApi uses it), so the deploy names duetApi. **GC request dates and dated notes on the calendars; Nobody assigned** (Koy on a call, same day: *"Jones is not on the calendar ... December twenty eighth"*, *"Any GC request with a date or note with a date, I guess, should show on the calendar"*, *"even though there's no foreman or whatever assigned, it should show on the calendar, and maybe it flags that there's nobody assigned to it yet"*): 'StartCal.markerRows' makes a one-day marker for every GC request with a wants-us date (Ready, white with a purple outline and a GC tag; Not ready, red outline, GC not ready) on any job or quote card (Jones Residence - Alpine, quote 3272, on 12/28) and on Upcoming board rows, and for every note whose text starts with a date (a Job Note's title or line, or a Notes-and-log note / Talked to GC entry; notes have no date field, so 12/28, 12/28/26 or 2026-12-28 at the start; no year = the next one on or after 60 days ago). Markers before this week and after the weeks shown are left off; a GC date already on that job's own bar that day stays the bar's badge. Tap opens the job as v805. Every bar or marker with no foreman (and nobody booked in Simpro) carries a **Nobody assigned** tag. Display only. Test 'start-cal-test.js' (+7). **Weekly Scramble, Schedule this week** (Koy on a call: *"the latest update or status update so we can see it easily"*, *"just the latest update and any like dates"*): under each job, **Latest:** the newest of its status update and Rough / Finish daily updates, with who and the day, and **Dates:** its GC request date (Ready / Not ready), rough or finish start not begun, inspection targets with no result, open return trips and notes starting with a date, from today, soonest first, four then +N more ('meetingModel.jobGlance'). Read only. Test 'meeting-model-test.js' (+3).
-- **Request update: a button on dashboard jobs with no daily update today pushes the foreman or lead and puts it on their My Day; it clears itself when the update is posted** · 'built 2026-12-15, not deployed' · SW number set at the combined release · 'src/dailyAsk.js' · 'OdDailyAsk' · 'needs.dailyAsk' · 'scripts/daily-ask-test.js' · Koy, 2026-12-15 (voice): *"we've been having a issue with daily job updates not being completed ... a button I can press that'll send them a, a push that they need to do this and then maybe add it to their My Day"*, *"I want the option to be able to push it to either the foreman or the lead"*, *"a request update when there hasn't been a daily update added yet"*. **Where:** the dashboard Jobs list (status column, job rows only, admins outside Foreman view) and the job sheet (also opened from the Calendar). **When:** the job is live (not archived, not a quote), has a foreman or lead, and has no daily update saved or dated today (rough or finish). **Pick:** Foreman: <first name> / Lead: <first name>; a missing role is greyed, someone already asked today shows "(asked)". **Write:** one 'needs' doc built by 'NeedShape.buildNeed' (task, due today, the job on it, text "Post a daily update on #<no> <name>") plus 'dailyAsk {jobId, role, askedAt, askedBy}', id 'need_dailyask_<jobId>_<YYYY-MM-DD>_<role>' so a second tap re-saves instead of doubling. **Push:** the existing 'onNeedWrite' "Task assigned to you" (no function change). **Shown:** "Asked Daegan 3:20 PM" (", posted" once done). **Clears:** the app ('DailyAsk.closeList', run on the poster's, the assignee's or an admin's device) marks the task done with doneBy = whoever posted the first update saved after the ask, so the asker gets onNeedWrite's "Task done" push. Guides 'dashboard.html', 'myday.html'. Test 'scripts/daily-ask-test.js' (10 checks, prebuild). **Why it won't lose data:** a new task doc in 'needs' written the way meeting items' Send to My Day writes one; closing is the app's own patchNeed done patch on that one doc; no job field, stage, status, rule or function changes.
+- **Request update asks for more than daily updates: pick who, then what for (daily update, GC status update or something typed), on every live job** · 'built 2026-12-15' · 'SW v808' · 'src/dailyAsk.js' · 'OdDailyAsk' · 'dailyAsk.kind' · 'gcSince' · Koy, 2026-12-15: *"but the nudge for update doesnt need to alwasy be for daily updagte, i wanted one for get status update from gc and stuff"*. The button shows on every live job with a foreman or lead (no longer only when no daily update is posted today). After Foreman / Lead comes **for what**: **Daily update** (as v806; greyed once one is posted today), **GC status update** (task "Get a status update from the GC on #N Name"; closes when someone other than the asker sets 'statusUpdate' with 'statusUpdateAt' after the ask, or adds a live 'gcLog' entry of kind request / note / contact / check after it; change lines, Not needed right now and archived entries don't count; done stamped with that person), **Something else** (typed, up to 200 characters; task "<words> (#N Name)"; closes only when they mark it done). 'dailyAsk.kind' "daily" / "gc" / "other" (+ 'other'); docs from v806 have no kind and read as daily. Ids: daily keeps 'need_dailyask_<jobId>_<ymd>_<role>', GC adds '_gc', other adds '_other_<hash of the words>', so the same ask to the same person the same day is one doc (no second push); the pick for an ask still open today reads "(asked)". The row note reads "Asked Daegan 3:20 PM for a GC status update" (" (done)" once closed). Push unchanged (onNeedWrite "Task assigned to you"; "Task done" to the asker on close). Test 'scripts/daily-ask-test.js' (12 checks). Guides 'dashboard.html', 'myday.html'. **Why it won't lose data:** still one new 'needs' doc per ask written like Send to My Day, closed with the app's own patchNeed done patch; reads the job's status update and GC log, writes no job field.
+- **Request update: a button on dashboard jobs with no daily update today pushes the foreman or lead and puts it on their My Day; it clears itself when the update is posted** · 'shipped 2026-12-15' · 'SW v806' · 'src/dailyAsk.js' · 'OdDailyAsk' · 'needs.dailyAsk' · 'scripts/daily-ask-test.js' · Koy, 2026-12-15 (voice): *"we've been having a issue with daily job updates not being completed ... a button I can press that'll send them a, a push that they need to do this and then maybe add it to their My Day"*, *"I want the option to be able to push it to either the foreman or the lead"*, *"a request update when there hasn't been a daily update added yet"*. **Where:** the dashboard Jobs list (status column, job rows only, admins outside Foreman view) and the job sheet (also opened from the Calendar). **When:** the job is live (not archived, not a quote), has a foreman or lead, and has no daily update saved or dated today (rough or finish). **Pick:** Foreman: <first name> / Lead: <first name>; a missing role is greyed, someone already asked today shows "(asked)". **Write:** one 'needs' doc built by 'NeedShape.buildNeed' (task, due today, the job on it, text "Post a daily update on #<no> <name>") plus 'dailyAsk {jobId, role, askedAt, askedBy}', id 'need_dailyask_<jobId>_<YYYY-MM-DD>_<role>' so a second tap re-saves instead of doubling. **Push:** the existing 'onNeedWrite' "Task assigned to you" (no function change). **Shown:** "Asked Daegan 3:20 PM" (", posted" once done). **Clears:** the app ('DailyAsk.closeList', run on the poster's, the assignee's or an admin's device) marks the task done with doneBy = whoever posted the first update saved after the ask, so the asker gets onNeedWrite's "Task done" push. Guides 'dashboard.html', 'myday.html'. Test 'scripts/daily-ask-test.js' (10 checks, prebuild). **Why it won't lose data:** a new task doc in 'needs' written the way meeting items' Send to My Day writes one; closing is the app's own patchNeed done patch on that one doc; no job field, stage, status, rule or function changes.
 
 - **Dashboard Calendar: tap a job and it opens, with everything the Jobs list has** · 'built 2026-12-15' · 'SW v805' · 'OdStartCal onOpenItem' · 'openCalItem' · 'sheet kind "upcal"' · Koy, 2026-12-15: *"if I click on a job from the calendar view, I want to open up that job and be able to put in a GC request and notes, etc. Everything you can do from the non-calendar screen of jobs. Let me click it"*. On /dashboard › Jobs › Calendar a tap on a start-calendar bar (or a passed start under it) opens the job sheet straight away, the one a row on the Jobs list opens: GC request and the notes log (UpPanel), inspection dates and Pass / Fail, + Return trip, + Change order, Open job, reports and the rest; the bar's hours, days and Simpro booking show at the top as **On the calendar**. A return trip or quick job bar opens its job. An Upcoming board row with no job opens a sheet with the same row panel, foreman pick and GC-check buttons as its Jobs-list fold (the board's own save); a Simpro-only quote opens with Add to Upcoming. The Upcoming row helpers moved from the Jobs tab to OfficeDash scope so both views share them. The Weekly Scramble's calendar keeps its tap-for-details strip. Guide 'dashboard.html'. **Why it won't lose data:** no new field, write path, rule or function; every save goes through the same writers the Jobs list uses (writeJob → App.updateJob with Undo, onUpdateUpcoming the board's save).
 - **Claude can put a GC request on a job (the job card's GC request box), ASAP or by date** · 'built 2026-12-15' · functions only, no SW bump · 'duetApi gcRequest.add' · 'functions/duetWrites/gcRequest.js' · 'functions/upcomingModel.js' (byte copy of 'src/upcomingModel.js', kept by 'scripts/job-notes-sync.js') · connector 'cc_add_gc_request' · Koy, 2026-12-15 (asks-of-me): *"the Mangum radiant floor heat should be a GC request with a date ASAP ... put a GC request with an ASAP date for Ashcraft with the punch list"*, then *"I already have asked you to make sure that you can do everything through the connectors."* **The write:** the GC request box's own 'UpModel.requestPatch' (what, the date they want us, Ready / Not ready + what we push back on) replaces 'gcRequest' and adds one dated 'request' line to 'gcLog', then 'statusFromEntry' makes it the job's status update with 'statusUpdateAuto' (no Status Update push), the day in Mountain time. **ASAP:** the box has no ASAP; 'wantsOn: "asap"' saves today's date and adds " (ASAP)" to what they want. 'args.preview: true' reads and answers what would be written, writing nothing. Same requestId replays; 'cc_undo_write' puts back all seven fields while they still read what the call left. Never a stage, rough / finish status, start date, Simpro field or GC email. 'fieldPolicy': 'gcRequest' / 'gcLog' owned by 'cc_add_gc_request'. Gate 'scripts/duet-gcrequest-test.js' (prebuild). **Deploy:** functions:duetApi. **Why it won't lose data:** one transaction on the live job through 'jobWrite()' (version-lock stamp, audit with every field's before / after in the same transaction); 'gcLog' is appended to, never rewritten from an old copy; the old request stays in the log, as when the box saves a new one.
@@ -86569,8 +86597,9 @@ function App() {
     try { await updateDoc(doc(db,"needs",id), stampWrite(upd)); }
     catch(e){ if (current && !(await reportWriteDenied(e, "needs", id))) { await saveNeed({ ...current, ...p, ...(entry ? { updates: [...needUpdates(current), entry] } : {}) }); } else { console.error("patchNeed error:",e); } }
   };
-  // Request update (src/dailyAsk.js, Koy 2026-12-15): an open ask closes itself once a daily update is posted on its job
-  // after the ask. Done is stamped with whoever posted, so the asker gets onNeedWrite's "Task done" push. Run by the
+  // Request update (src/dailyAsk.js, Koy 2026-12-15): an open ask closes itself once it's answered on its job after the
+  // ask: a daily update for a daily ask, a status update or GC note (by someone other than the asker) for a GC ask (v808);
+  // a "something else" ask only closes when they mark it done. Done is stamped with whoever posted, so the asker gets onNeedWrite's "Task done" push. Run by the
   // poster's phone, the assignee's or an admin's (whoever sees it first); each id once per session.
   const dailyAskClosed = useRef(new Set());
   useEffect(() => {

@@ -1,5 +1,31 @@
 [
  {
+  "v": 808,
+  "heads": [],
+  "items": [
+   {
+    "h": "UPDATE REQUESTS FROM THE OFFICE",
+    "t": "The office can ask you for more than a daily update",
+    "d": "You may get a My Day task to get a status update from the GC on a job, or something else the office typed."
+   },
+   {
+    "h": "UPDATE REQUESTS FROM THE OFFICE",
+    "t": "GC status update tasks check themselves off",
+    "d": "Talk to the GC, then set the job's status update or add a GC note (or Talked to GC / Checked with GC)."
+   },
+   {
+    "h": "UPDATE REQUESTS FROM THE OFFICE",
+    "t": "Daily update tasks still check themselves off",
+    "d": "when you post the day's update."
+   },
+   {
+    "h": "UPDATE REQUESTS FROM THE OFFICE",
+    "t": "Anything else",
+    "d": "do it, then mark the task done on My Day."
+   }
+  ]
+ },
+ {
   "v": 807,
   "heads": [],
   "items": [
@@ -610,22 +636,6 @@
     "t": "Panelized Lighting is now Lighting Control",
     "d": "Same tab on every job, new name. Everything on it stays the same."
    },
-   {
-    "h": "NEW (office only)",
-    "t": "Design team on the job",
-    "d": "On a job's Info tab, under the GC contact, admins now see Design team. Pick a designer from \"+ Link a design team\" and the job shows on their portal right away. Tap the × on a team to take the job off"
-   }
-  ]
- },
- {
-  "v": 773,
-  "heads": [
-   {
-    "h": "NEW (office only)",
-    "first": "**Design team on the job.** On a job's Info tab, under the GC contact, admins now see Design team. Pick a designer from \"+ Link a design team\" and the job shows on their portal right away. Tap the × o"
-   }
-  ],
-  "items": [
    {
     "h": "NEW (office only)",
     "t": "Design team on the job",
