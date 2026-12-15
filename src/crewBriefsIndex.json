@@ -1,5 +1,26 @@
 [
  {
+  "v": 807,
+  "heads": [],
+  "items": [
+   {
+    "h": "CALENDARS (DASHBOARD AND MEETINGS)",
+    "t": "Redline walks are on the calendar",
+    "d": "A \"Walk\" marker on the day: from the walk box, walks scheduled on Job Prep and Change Orders, and any note that says \"redline walk\" with a date."
+   },
+   {
+    "h": "CALENDARS (DASHBOARD AND MEETINGS)",
+    "t": "Scheduled QC walks are on the calendar",
+    "d": "A \"QC\" marker on the day the rough or finish QC is scheduled."
+   },
+   {
+    "h": "CALENDARS (DASHBOARD AND MEETINGS)",
+    "t": "Tap one and the job opens",
+    "d": ""
+   }
+  ]
+ },
+ {
   "v": 806,
   "heads": [],
   "items": [
@@ -609,27 +630,6 @@
     "h": "NEW (office only)",
     "t": "Design team on the job",
     "d": "On a job's Info tab, under the GC contact, admins now see Design team. Pick a designer from \"+ Link a design team\" and the job shows on their portal right away. Tap the × on a team to take the job off"
-   }
-  ]
- },
- {
-  "v": 772,
-  "heads": [
-   {
-    "h": "CHANGED",
-    "first": "**Every training shows its date.** On the dashboard's Trainings tab, each training now says \"Updated Dec 9, 2026\" (or \"Added\" for one someone added), so you can tell which is the newest."
-   }
-  ],
-  "items": [
-   {
-    "h": "CHANGED",
-    "t": "Every training shows its date",
-    "d": "On the dashboard's Trainings tab, each training now says \"Updated Dec 9, 2026\" (or \"Added\" for one someone added), so you can tell which is the newest."
-   },
-   {
-    "h": "CHANGED",
-    "t": "New tips in the builder and designer emails",
-    "d": "The tip of the day in the weekday portal emails now also covers Plans and files, sending a file once so the builder or designer sees it too, and Your team."
    }
   ]
  }

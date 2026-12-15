@@ -81,5 +81,22 @@ ok(lanesOk, "no two bars overlap in one lane");
   const C3 = S.buildStartCal({ rows: [{ key: "q", src: "board", no: "3205", name: "Farnsworth", start: D(2026, 12, 17), confirmed: false, isQuote: true, foreman: "" }], now, weeks: 2 });
   ok(C3.items[0].nobody === true, "v806: a bar with no foreman and nobody booked says Nobody assigned");
 }
+{ // v807: redline walks and scheduled QC walks
+  const now = D(2026, 12, 15);
+  ok(S.ymd(S.anyDateIn("Redline walk 12/18 with Brady", now)) === "2026-12-18" && S.anyDateIn("Redline walk soon", now) === null, "v807: a date anywhere in a walk note");
+  const jobs = [
+    { id: "a", name: "Koplin", foreman: "Daegan", redlineWalk: { date: "2026-12-17", by: "Koy" }, gcLog: [{ id: "x", kind: "change", text: "Redline walk scheduled 12/17" }],
+      qcStatus: "scheduled", qcStatusDate: "2026-12-16", finishQcStatus: "scheduled", finishQcStatusDate: "" },
+    { id: "b", name: "Shaikh", foreman: "", jobNotes: [{ id: "n", title: "Plan", lines: [{ id: "l", text: "Redline walk 12/22 at 9" }] }], finishQcStatus: "passed", finishQcStatusDate: "2026-12-16" },
+  ];
+  const walks = [{ id: "w1", jobId: "b", status: "scheduled", statusDate: "2026-12-22", walkDate: "2026-12-01" }, { id: "w2", jobId: "", address: "Lot 14 Skyridge", status: "scheduled", statusDate: "12/21/2026" }, { id: "w3", jobId: "a", status: "co_owed", statusDate: "2026-12-18" }];
+  const up = [{ id: "u1", name: "#2701 - Smith", redlineWalk: { date: "2026-12-23" } }];
+  const C = S.buildStartCal({ rows: S.markerRows({ jobs, upcoming: up, walks, now }), now, weeks: 3 });
+  const m = (kind) => C.items.filter(i => i.isMark && i.markKind === kind).map(i => `${i.name}@${S.ymd(i.start)}`).sort().join(", ");
+  ok(m("walk") === "Koplin@2026-12-17, Lot 14 Skyridge@2026-12-21, Shaikh@2026-12-22, Smith@2026-12-23", "v807: walk box, log line, note and walk list, one a day per job; a CO-owed walk left off");
+  ok(m("qc") === "Koplin@2026-12-16", "v807: only a QC set to Scheduled with a date");
+  const sk = C.items.find(i => i.name === "Lot 14 Skyridge");
+  ok(sk && sk.state === "walk" && !sk.row.j && !sk.nobody && C.items.find(i => i.name === "Shaikh" && i.markKind === "walk").row.j.id === "b", "v807: a walk with no job keeps its own name; a linked one opens its job");
+}
 if (bad) { console.error(`\n${bad} FAILED`); process.exit(1); }
 console.log("\nstart-cal-test: all passed");

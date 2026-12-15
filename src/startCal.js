@@ -110,24 +110,49 @@ const ymdDate = (v) => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2
 const rowTitleOf = (name) => String(name || "").trim().replace(/^#?\s*\d{3,6}\s*[-–:]?\s*/, "") || String(name || "").trim();
 const rowNoOf = (name) => { const m = String(name || "").trim().match(/^#?\s*(\d{3,6})\b/); return m ? m[1] : ""; };
 // jobs: the calendar's jobs (quote cards included) · upcoming: settings/upcoming_jobs.items · notesOf(j): the job's Job Notes.
-function markerRows({ jobs = [], upcoming = [], notesOf = null, now = new Date() } = {}) {
+// v807 (Koy 2026-12-15: "Why does red line walks not show on the calendar?", then "Yeah, I want that built and also QCs
+// that are scheduled to to on there too"): two more marker kinds.
+//   walk: a redline walk with a date: the walk box on a job or Upcoming row (redlineWalk.date), an open walk on Job Prep /
+//         Change Orders (the redlineWalks list, status Walk Scheduled, its statusDate else walkDate; linked to its job by
+//         jobId, else shown under its own name), and any note or log line that says "redline walk" with a date anywhere
+//         in it ("Redline walk 12/10", "Redline walk scheduled 12/10").
+//   qc:   a QC walk set to Scheduled with a date (qcStatusDate for rough, finishQcStatusDate for finish).
+const WALK_RE = /red\s*-?\s*line\s+walk/i;
+function anyDateIn(text, now = new Date()) {
+  const t = markStrip(text);
+  const m = t.match(/(?:^|[^\d\/])(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}(?:\/(?:\d{4}|\d{2}))?)(?![\d\/])/);
+  return m ? noteDate(m[1], now) : null;
+}
+const anyDay = (v, now) => ymdDate(v) || noteDate(v, now);
+function markerRows({ jobs = [], upcoming = [], walks = [], notesOf = null, now = new Date() } = {}) {
   const out = [];
   const add = (row, kind, day, text, extra = {}) => { if (day) out.push({ ...row, key: `m${kind}:${row.key}:${ymd(day)}:${out.length}`, kind: "mark", markKind: kind, markDay: day, markText: String(text || "").slice(0, 200), ...extra }); };
-  const logNotes = (rec, row) => (Array.isArray(rec && rec.gcLog) ? rec.gcLog : []).filter(e => e && !e.archived && (e.kind === "note" || e.kind === "contact"))
-    .forEach(e => add(row, "note", noteDate(e.text, now), e.text));
+  // A note: a redline walk when it says so with a date anywhere; otherwise a dated note when it starts with a date.
+  const noteOrWalk = (row, text, shown) => { if (WALK_RE.test(markStrip(text))) { const d = anyDateIn(text, now); if (d) { add(row, "walk", d, shown || text); return; } } add(row, "note", noteDate(text, now), shown || text); };
+  const logNotes = (rec, row) => (Array.isArray(rec && rec.gcLog) ? rec.gcLog : []).filter(e => e && !e.archived).forEach(e => {
+    if (e.kind === "note" || e.kind === "contact") noteOrWalk(row, e.text);
+    else if (WALK_RE.test(markStrip(e.text))) { const d = anyDateIn(e.text, now); if (d) add(row, "walk", d, e.text); }   // "Redline walk scheduled 12/10"
+  });
+  const walkBox = (rec, row) => { const w = rec && rec.redlineWalk; if (w && typeof w === "object" && w.date) add(row, "walk", anyDay(w.date, now), "Redline walk"); };
+  const byId = {};
   (jobs || []).forEach(j => {
     if (!j || j.archived || j.deleted) return;
     const no = String(j.simproNo || "").replace(/^#/, "").trim() || String(j.simproQuoteNo || "").replace(/^#/, "").trim();
     const row = { key: "j" + j.id, src: "job", j, no, name: String(j.name || "").trim(), foreman: isFm(j.foreman) ? String(j.foreman).trim() : "", isQuote: j.type === "quote", gcRequest: j.gcRequest || null };
     const g = j.gcRequest;
     if (g && g.wantsOn) add(row, "gc", ymdDate(g.wantsOn), g.what, { gcReady: g.ready === "not_ready" ? "not_ready" : "ready" });
+    byId[j.id] = row;
     logNotes(j, row);
+    walkBox(j, row);
+    if (j.qcStatus === "scheduled" && j.qcStatusDate) add(row, "qc", anyDay(j.qcStatusDate, now), "Rough QC walk");
+    if (j.finishQcStatus === "scheduled" && j.finishQcStatusDate) add(row, "qc", anyDay(j.finishQcStatusDate, now), "Finish QC walk");
     const notes = notesOf ? notesOf(j) : (Array.isArray(j.jobNotes) ? j.jobNotes : []);
     (notes || []).forEach(n => {
       if (!n || n.deleted || n.archived) return;
+      if (WALK_RE.test(markStrip(n.title)) && anyDateIn(n.title, now)) { noteOrWalk(row, n.title); return; }
       const td = noteDate(n.title, now);
       if (td) { add(row, "note", td, n.title); return; }
-      (Array.isArray(n.lines) ? n.lines : []).forEach(l => { if (l && !l.deleted && !l.promoted) add(row, "note", noteDate(l.text, now), `${n.title ? markStrip(n.title) + ": " : ""}${markStrip(l.text)}`); });
+      (Array.isArray(n.lines) ? n.lines : []).forEach(l => { if (l && !l.deleted && !l.promoted) noteOrWalk(row, l.text, `${n.title ? markStrip(n.title) + ": " : ""}${markStrip(l.text)}`); });
     });
   });
   (upcoming || []).forEach(u => {
@@ -136,6 +161,16 @@ function markerRows({ jobs = [], upcoming = [], notesOf = null, now = new Date()
     const g = u.gcRequest;
     if (g && g.wantsOn) add(row, "gc", ymdDate(g.wantsOn), g.what, { gcReady: g.ready === "not_ready" ? "not_ready" : "ready" });
     logNotes(u, row);
+    walkBox(u, row);
+  });
+  // The Job Prep / Change Orders walks (their own list). Only Walk Scheduled ones: the rest already happened.
+  (walks || []).forEach(w => {
+    if (!w || w.deleted || w.status !== "scheduled") return;
+    const day = anyDay(w.statusDate, now) || anyDay(w.walkDate, now);
+    if (!day) return;
+    const own = String(w.address || w.clientName || "").trim() || "Redline walk";
+    const row = (w.jobId && byId[w.jobId]) || { key: "w" + w.id, src: "walk", j: null, u: null, no: "", name: own, foreman: "", isQuote: false, gcRequest: null };
+    add(row, "walk", day, ["Redline walk", w.walkedBy ? `with ${String(w.walkedBy).trim()}` : "", row.src === "walk" ? "" : own !== "Redline walk" ? own : ""].filter(Boolean).join(" · "), { nobodyOk: true });
   });
   return out;
 }
@@ -192,12 +227,12 @@ function buildStartCal(input) {
     if (!days.length) return;
     const id = r.j ? "j" + r.j.id : r.u ? "u" + r.u.id : r.key;
     if (r.markKind === "gc" && items.some(it => it.row && ((it.row.j && r.j && it.row.j.id === r.j.id) || (it.row.u && r.u && it.row.u.id === r.u.id)) && it.days.some(x => ymd(x) === ymd(days[0])))) return;
-    const dk = `${id}:${r.markKind}:${ymd(days[0])}:${r.markText}`;
+    const dk = `${id}:${r.markKind}:${ymd(days[0])}:${r.markKind === "walk" || r.markKind === "qc" ? "" : r.markText}`;   // v807: one walk / QC a day per job
     if (seen.has(dk)) return; seen.add(dk);
-    const state = r.markKind === "gc" ? (r.gcReady === "not_ready" ? "gcno" : "gcmark") : "note";
-    items.push({ key: r.key, row: r, no: r.no || "", name: r.name || "", phase: r.markKind === "gc" ? (r.gcReady === "not_ready" ? "GC request, not ready" : "GC request") : "Note",
-      inProgress: false, gc: null, start: days[0], end: days[0], days, n: 1, hours: null, hoursSrc: r.markKind === "gc" ? "GC request date" : "date at the start of a note",
-      state, who: [], booked: false, confirmed: false, isQuote: !!r.isQuote, isMark: true, markKind: r.markKind, markText: r.markText, markDate: d0, offDay: off, nobody: !isFm(r.foreman) });
+    const state = r.markKind === "gc" ? (r.gcReady === "not_ready" ? "gcno" : "gcmark") : r.markKind === "walk" ? "walk" : r.markKind === "qc" ? "qc" : "note";
+    items.push({ key: r.key, row: r, no: r.no || "", name: r.name || "", phase: r.markKind === "gc" ? (r.gcReady === "not_ready" ? "GC request, not ready" : "GC request") : r.markKind === "walk" ? "Redline walk" : r.markKind === "qc" ? r.markText : "Note",
+      inProgress: false, gc: null, start: days[0], end: days[0], days, n: 1, hours: null, hoursSrc: r.markKind === "gc" ? "GC request date" : r.markKind === "walk" ? "redline walk date" : r.markKind === "qc" ? "QC walk date" : "date at the start of a note",
+      state, who: [], booked: false, confirmed: false, isQuote: !!r.isQuote, isMark: true, markKind: r.markKind, markText: r.markText, markDate: d0, offDay: off, nobody: !r.nobodyOk && !isFm(r.foreman) });
   });
   items.sort((a, b) => a.start - b.start || b.n - a.n || String(a.name).localeCompare(String(b.name)));
   // Weeks: four Mon–Thu columns; each bar's piece in that week sits in the first lane it fits.
@@ -221,4 +256,4 @@ function buildStartCal(input) {
   return { weeks: W, items: shown, later: items.length - shown.length, passed, noDate, tripsNoDate, from: mon0, to: addDays(end, -1) };
 }
 
-module.exports = { HOURS_PER_DAY, daysFor, workdays, hoursOf, bookedOn, buildStartCal, inProgressRows, markerRows, noteDate, ymd, mondayOf, addDays };
+module.exports = { HOURS_PER_DAY, daysFor, workdays, hoursOf, bookedOn, buildStartCal, inProgressRows, markerRows, noteDate, anyDateIn, ymd, mondayOf, addDays };
