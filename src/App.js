@@ -15,6 +15,7 @@ import { getFunctions, httpsCallable as _rawHttpsCallable } from "firebase/funct
 import SafeHtml from "./sanitizeHtml";
 import PunchTicks from "./punchTicks";
 import NeedShape from "./needShape";
+import DailyAsk from "./dailyAsk";   // Request update on the dashboard (Koy 2026-12-15)
 import JobsBackup from "./jobsBackup"; // v720: keeps hejobs_backup small (localStorage quota crash)
 import PoLines from "./poLines"; // v715: per-line PO ticks (twin lines tick on their own)
 import PoTrack from "./poTrack"; // v762: ordered / shipped / ETA / tracking # on supplier PO cards
@@ -58876,6 +58877,16 @@ function odDashCss() {
         .odash .upx-acts{width:100%;border:1px solid var(--cline);background:var(--card);border-radius:12px;padding:8px 12px}
         .odash .upx-acts .od-edit{margin:2px 0}
         .odash .up-gcchk button:hover{background:rgba(244,167,200,.25)}
+        .odash .od-dask{display:flex;flex-direction:column;align-items:flex-start;gap:3px;margin-top:4px;max-width:100%}
+        .odash .od-dask .dask-asked{font-size:10.5px;color:#2563C9;font-weight:700}
+        .odash .od-dask .dask-pick{display:flex;flex-wrap:wrap;gap:4px}
+        .odash .od-dask button{border:1px solid rgba(37,99,201,.45);background:#fff;color:#1C2029;border-radius:999px;padding:1px 8px;font:inherit;font-size:10.5px;font-weight:700;cursor:pointer;white-space:nowrap}
+        .odash .od-dask button.dask-go{background:#2563C9;border-color:#2563C9;color:#fff}
+        .odash .od-dask button:hover:not(:disabled){background:rgba(37,99,201,.12)}
+        .odash .od-dask button.dask-go:hover{background:#1D4FA3}
+        .odash .od-dask button:disabled{opacity:.45;cursor:default}
+        .odash .od-dask button.x{border-color:transparent;color:#5B6472}
+        .odash .od-dask-row{margin:0 0 8px}
         .odash .up-key{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--cdim);padding:2px 2px 6px}
         .odash .up-key > b,.stc .stc-lg > b{font-weight:800;color:#1C2029;margin-right:2px}
         .odash .up-key span{display:inline-flex;align-items:center;gap:5px}.odash .up-key i{width:16px;height:8px;border-radius:3px;display:inline-block}
@@ -58974,6 +58985,47 @@ function odDashCss() {
           .odash .od-fpanel .od-find{min-width:0;max-width:none;margin-left:0;flex:none}}
         @media (prefers-reduced-motion:reduce){.odash *,.od-sheet{transition:none!important;animation:none!important}.odash .od-tap:hover{transform:none}}
       `;
+}
+// Request update (Koy 2026-12-15, voice: "a button I can press that'll send them a push that they need to do this and
+// then maybe add it to their My Day", "push it to either the foreman or the lead", "when there hasn't been a daily update
+// added yet"). Shown on a dashboard job with no daily update today. Pick foreman or lead: one My Day task for that person
+// (src/dailyAsk.js); onNeedWrite's "Task assigned to you" is the push. It closes itself when a daily update is posted.
+function OdDailyAsk({ job, needs = [], me = "" }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState("");
+  if (!job) return null;
+  const today = DailyAsk.asksToday(needs, job.id);
+  const show = DailyAsk.showAsk(job);
+  if (!show && !today.length) return null;
+  const tm = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
+  const asked = today.map(n => `${odFirst(needAssignee(n))} ${tm(n.dailyAsk.askedAt)}${n.status === "done" ? ", posted" : ""}`);
+  const openFor = (role) => today.some(n => n.dailyAsk.role === role && n.status === "open");
+  const people = DailyAsk.peopleFor(job);
+  const ask = async (p) => {
+    if (!p.name || busy) return;
+    const nowIso = new Date().toISOString();
+    const need = DailyAsk.buildAsk(buildNeed, job, p, me, nowIso);
+    setBusy(p.role);
+    try {
+      await setDoc(doc(db, "needs", need.id), stampWrite({ data: need, updated_at: nowIso, saved_by: me }));
+      toast.success(`Asked ${odFirst(p.name)} for a daily update on ${DailyAsk.jobLabel(job)}. It's on their My Day.`);
+      setOpen(false);
+      trackDash("dash_daily_ask", { role: p.role });
+    } catch (e) { toast.error("Didn't send: " + ((e && e.message) || "check the connection")); }
+    setBusy("");
+  };
+  const stop = (e) => e.stopPropagation();
+  return (<span className="od-dask" onClick={stop} onKeyDown={stop}>
+    {asked.length ? <small className="dask-asked">Asked {asked.join(" · ")}</small> : null}
+    {show ? (open
+      ? <span className="dask-pick">
+          {people.map(p => <button key={p.role} type="button" disabled={!p.name || !!busy || openFor(p.role)}
+            title={!p.name ? `No ${p.label.toLowerCase()} on this job` : openFor(p.role) ? `Already asked today` : `Push ${p.name} and put it on their My Day`}
+            onClick={() => ask(p)}>{!p.name ? `No ${p.label.toLowerCase()}` : `${p.label}: ${odFirst(p.name)}${openFor(p.role) ? " (asked)" : ""}`}</button>)}
+          <button type="button" className="x" onClick={() => setOpen(false)}>Cancel</button>
+        </span>
+      : <button type="button" className="dask-go" onClick={() => setOpen(true)} title="No daily update today. Push the foreman or lead and put it on their My Day.">Request update</button>) : null}
+  </span>);
 }
 function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [], identity, mode = "resi", onSelectJob, onOpenApp, onUpdateJob, onUpdateUpcoming = null, onAddUpcoming = null, canManageUpcoming = false, foremenList = [], upcomingClosed = [], onLinkQuote = null }) {
   const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
@@ -59433,7 +59485,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   // card as if we did it there" · "i dont see any inspection anywhere"): inspection target dates and Pass / Fail through
   // the job card's own fields and patch (inspResultPatch), and buttons that open the real job card on the dashboard on
   // the tab that holds the rest. Shown at the top of an Upcoming row's fold and on the job sheet.
-  const jobActions = (j) => !j ? null : (<>
+  const jobActions = (j, ask = true) => !j ? null : (<>
+          {ask && canWrite && !fview && j.division !== "commercial" ? <div className="od-dask-row"><OdDailyAsk job={j} needs={needs} me={(identity && identity.name) || ""}/></div> : null}
           {canWrite && !fview && j.division !== "commercial" && (
             <div className="od-edit od-insp">
               {[["rough", "Rough (4-way) inspection", "fourWayTargetDate", "roughInspectionResult", "roughInspectionItems", "Rough"],
@@ -60140,9 +60193,10 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                   {r.stale ? <small className="pill2 stale" title="No GC update or check in 4+ weeks. Worth a look.">{r.quiet == null ? "No GC check yet" : `No GC check ${Math.floor(r.quiet / 7)} wks`}</small> : null}
                   {r.stale && gcCheckOk(r) ? <span className="up-gcchk" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                     <button type="button" onClick={() => gcCheck(r, "check")}>Checked with GC</button>
-                    <button type="button" title="Not needed right now" onClick={() => gcCheck(r, "snooze")}>Not needed now</button></span> : null}</span>
+                    <button type="button" title="Not needed right now" onClick={() => gcCheck(r, "snooze")}>Not needed now</button></span> : null}
+                  {r.src === "job" && upEdit && !r.isQuote ? <OdDailyAsk job={r.j} needs={needs} me={upBy}/> : null}</span>
               </div>
-              {open && <div className="upx">{r.src === "job" ? <div className="upx-acts">{jobActions(r.j)}</div> : null}{r.src === "simpro" ? simproPanel(r) : upPanelFor(r)}{r.src === "job" && onSelectJob ? <button type="button" className="up-add" onClick={() => goApp(r.j)}>Open the job card</button> : null}</div>}
+              {open && <div className="upx">{r.src === "job" ? <div className="upx-acts">{jobActions(r.j, false)}</div> : null}{r.src === "simpro" ? simproPanel(r) : upPanelFor(r)}{r.src === "job" && onSelectJob ? <button type="button" className="up-add" onClick={() => goApp(r.j)}>Open the job card</button> : null}</div>}
             </Fragment>); })}
           {!upList.length && <div className="od-empty">{upAll.length ? "Nothing in this filter." : "Nothing coming up."}</div>}
         </div>
@@ -86433,6 +86487,22 @@ function App() {
     try { await updateDoc(doc(db,"needs",id), stampWrite(upd)); }
     catch(e){ if (current && !(await reportWriteDenied(e, "needs", id))) { await saveNeed({ ...current, ...p, ...(entry ? { updates: [...needUpdates(current), entry] } : {}) }); } else { console.error("patchNeed error:",e); } }
   };
+  // Request update (src/dailyAsk.js, Koy 2026-12-15): an open ask closes itself once a daily update is posted on its job
+  // after the ask. Done is stamped with whoever posted, so the asker gets onNeedWrite's "Task done" push. Run by the
+  // poster's phone, the assignee's or an admin's (whoever sees it first); each id once per session.
+  const dailyAskClosed = useRef(new Set());
+  useEffect(() => {
+    if (!identity || !identity.name) return;
+    const admin = getAccess(identity) === "admin";
+    let list = [];
+    try { list = DailyAsk.closeList(needs, allJobs); } catch (e) { console.warn("[daily ask] close check skipped:", e && e.message); return; }
+    list.forEach(({ need, update }) => {
+      if (dailyAskClosed.current.has(need.id)) return;
+      if (!admin && !sameName(needAssignee(need), identity.name) && !sameName(update.addedBy, identity.name)) return;
+      dailyAskClosed.current.add(need.id);
+      patchNeed(need.id, { status: "done", doneAt: new Date().toISOString(), doneBy: String(update.addedBy || identity.name) }, need);
+    });
+  }, [needs, allJobs, identity]);
   // v421: append one update entry. arrayUnion (never a whole-array write) so
   // two phones posting at once can't clobber each other. Assignee's "waiting"
   // with a date also snoozes; a reply from the other side un-snoozes.
