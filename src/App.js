@@ -7197,14 +7197,10 @@ function UserManagement({ users, onSave, embedded = false, getPersonColor = null
 
 const blankJob = () => JobShape.blankJob(uid);   // v608: the defaults live in src/jobShape.js (shared with duetApi)
 
-// Generate the next quote number (Q-001, Q-002, …) based on existing quotes
-const nextQuoteNumber = (allJobs) => {
-  const nums = (allJobs||[])
-    .filter(j => j.type==="quote" && j.quoteNumber)
-    .map(j => parseInt((j.quoteNumber||"").replace(/\D/g,""))||0);
-  const n = nums.length ? Math.max(...nums)+1 : 1;
-  return `Q-${String(n).padStart(3,"0")}`;
-};
+// v804 (Koy, 2026-12-15: "it should be quote whatever number it is in Simpro. not zero zero one"): a quote card is
+// named by its Simpro quote number ("Quote 3272"). The app's own Q-001 counter is retired: a new quote has no number
+// until its Simpro quote # is filled in (quoteCardsSync makes the card from Simpro with it already set).
+const quoteLabel = (j) => { const n = String((j && j.simproQuoteNo) || "").replace(/^#/, "").trim(); return n ? `Quote ${n}` : "Quote"; };
 
 
 const blankQuickJob = (type = "service") => JobShape.blankQuickJob(uid, type);   // v608: src/jobShape.js
@@ -35642,7 +35638,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
             <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
               <div className="he-jd-title" style={{fontFamily:BRAND_SLAB,fontWeight:800,color:B.ink,lineHeight:1.05}}>
 
-                {job.type==="quote"&&<span style={{fontSize:13,color:"#fff",fontFamily:"'DM Sans',sans-serif",fontWeight:700,letterSpacing:"0.05em",marginRight:8,background:C.accent,borderRadius:5,padding:"2px 7px"}}>{job.quoteNumber||"QUOTE"}</span>}
+                {job.type==="quote"&&<span style={{fontSize:13,color:"#fff",fontFamily:"'DM Sans',sans-serif",fontWeight:700,letterSpacing:"0.05em",marginRight:8,background:C.accent,borderRadius:5,padding:"2px 7px"}}>{quoteLabel(job)}</span>}
 
                 {job.simproNo&&<span style={{fontSize:16,color:C.slateInk,background:C.slateBg,borderRadius:5,padding:"0 6px",fontWeight:700,marginRight:8}}>#{job.simproNo}</span>}
 
@@ -59952,8 +59948,8 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
       {canManageUpcoming && onAddUpcoming && !fview ? <button type="button" className="up-add on" onClick={() => addUp({ name: `#${r.no} - ${r.name}`, customer: r.gc || "", notes: "Verbal win in Simpro" }, `#${r.no} · ${r.name} added to Upcoming`)}>Add to Upcoming</button> : null}</div>;
     // v723 (Koy, Dec 4: "upcoming jobs that are quotes should be easier visibly"): quote rows get a Quote tag and a
     // light blue band; the quote's Simpro status (Verbal win / Quote out) comes only from the Simpro read.
-    const UP_KIND = { signed: ["Signed", "sig"], verbal: ["Verbal win", "vwin"], out: ["Quote out", "qout"], unread: ["Simpro not read yet", "grey"], nomatch: ["Not found in Simpro", "grey"], rt: ["Return trip", "vw"], quick: ["Quick job", "vw"] };
-    const upPend = (r) => r.kind === "verbal" ? "Verbal win in Simpro" : r.kind === "out" ? "Quote out in Simpro" : r.kind === "unread" ? "Quote · Simpro not read yet" : "Quote · not found in Simpro";
+    const UP_KIND = { signed: ["Signed", "sig"], verbal: ["Verbal win", "vwin"], sure: ["All their work", "vwin"], out: ["Quote out", "qout"], unread: ["Simpro not read yet", "grey"], nomatch: ["Not found in Simpro", "grey"], rt: ["Return trip", "vw"], quick: ["Quick job", "vw"] };
+    const upPend = (r) => r.kind === "verbal" ? "Verbal win in Simpro" : r.kind === "sure" ? "All their work (open quote)" : r.kind === "out" ? "Quote out in Simpro" : r.kind === "unread" ? "Quote · Simpro not read yet" : "Quote · not found in Simpro";
     const upSize = (r) => r.total == null ? "" : fview ? `Size ${UpModel.sizeBand(r.total)}` : odMoney(r.total);
     const upHrs = (r) => r.kind === "rt" ? <span className="dim">—</span> : r.hrsLeft == null ? <>—<small>{r.total != null ? upSize(r) : "No Simpro hours"}</small></>
       : r.over ? <><b>0</b><small className="red">{Math.round(-r.hrsLeft)} hrs over</small>{upSize(r) ? <small>{upSize(r)}</small> : null}</>
@@ -71044,9 +71040,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-15 · App SW version: v803
+**Last manifest update:** 2026-12-15 · App SW version: v804
 ---
 
+- **Every Simpro quote gets its own quote card named by its Simpro number, the card becomes the job card when Simpro makes the job, and every open Robison quote is on Upcoming** · 'built 2026-12-15' · 'SW v804' · 'functions/quoteCards.js' · 'quoteCardsSync' · 'quoteCardsNow' · 'settings/quoteCards' · 'quoteLabel' · 'modeJobs' · 'quoteJobs' · 'upcomingPull ALWAYS_CUSTOMERS' · 'kind "sure"' · 'scripts/quote-cards-test.js' · Koy, 2026-12-15 (voice, relayed): *"quotes need to have their own job cards, so they should automatically create a quote card And instead of like the quote zero zero one ... it should be quote whatever number it is in Simpro"*, *"Then it will just convert to a job card from there, right?"* and *"Pretty much any Robinson job should be on the upcoming. We get all of their work."* (this replaces his Nov 19 "leave that alone" on quote-stage cards). **Quote cards:** 'quoteCardsSync' (every 15 minutes, 5 AM to 9:45 PM Denver; 'quoteCardsNow' runs it now) reads every open Simpro quote and makes a quote card for each residential one (blankJob + 'type:"quote"', 'simproQuoteNo', Simpro name, customer as GC, site address, foreman Unassigned), at most 60 per run so the first ~150 land over a few runs. Left out: change-order quotes (IsVariation or status 395), commercial and multifamily ('settings/quoteCards.commercial: true' adds them), a quote whose card was made before (kept in 'settings/quoteCards.made', so a card someone deletes never comes back), a quote # already on any card or job, a quote Simpro already made a job that's on the board, and a quote whose name matches a job already on the board. An old card with no Simpro quote # (the app's own Q-001 numbering) whose name matches exactly one quote gets that quote # filled in instead of a second card. **Name:** every quote card reads **Quote 3272** (its Simpro quote #, 'quoteLabel') on the card, the Quotes list and the CO tracker's walk picker; the app's Q-001 counter is gone (+ New Quote and Upcoming's make-a-quote leave it blank; a board row the pull matched to a quote carries that quote # onto the card). **Becomes the job card:** when Simpro shows the quote's JobNo, the same card turns into the job (type cleared, Simpro job # set, the same save as the card's Convert to Job button, same push); if that job is already on the board the quote card is archived instead (reversible) so the job shows once. **Where quote cards show:** 'jobs' is now the mode's jobs without quote cards ('modeJobs' has both, 'quoteJobs' the quotes): the Job Board, foreman pages, Tasks, My Day and every other view show jobs only; quote cards live on the Quotes tab, and the Job Board's top search and the CO tracker still find them. **Robison on Upcoming:** the Upcoming pull also reads every open quote for Simpro customer 78 (Robison Build Co, 'ALWAYS_CUSTOMERS') and lists it like a verbal win, whatever its Simpro status (3272 Jones Residence - Alpine at Follow Up), with an **All their work** pill; change-order and commercial quotes left out; the Verbal win chip includes them. Test 'scripts/quote-cards-test.js' (prebuild). Guide 'dashboard.html'. Deploy-functions: quoteCardsSync,quoteCardsNow,upcomingPullDaily,upcomingPullOnBoard,upcomingPullNow. **Why it won't lose data:** Simpro is only read; a new card is 'create()' (an id that exists fails, never overwrites); every other job write is one transaction on the live copy that re-checks the card is still that quote and writes dotted keys with the version-lock stamp; archive is the reversible shape; no stage, rough / finish status or Simpro status is written; 'settings/quoteCards' is a new doc; the 'jobs' split only changes which lists show quote cards, and writes still go through 'allJobs'.
 - **The app stops making its own quote folders: it finds HQ's "Quote #N" folder in _Quotes and uses it** · 'built 2026-12-15' · 'SW v803' · 'hqQuoteFolder' · 'adoptHqFolders' · 'quoteFolderFor' · 'ensureQuoteFolder' · 'linkQuoteFolder' · 'createJobDriveFolder' · 'gcQuoteDriveFolder' · Josh, 2026-12-14 (email to Koy): HQ's side is live, every new quote gets a "Quote #N - name - city" folder in _Quotes with SIMPRO, MOST UPDATED and ARCHIVE (Simpro-made quotes within about an hour), tracked by Drive id; *"Go ahead and change your app so it stops making its own quote folders."* Koy, 2026-12-15: *"Sure."* **Before:** plan intake made _Quotes and a Quote #N folder for a walk, an emailed plan, a Routine walk match or a Simpro-watch quote; Create Drive folder on an app quote record made a new folder in Job Plans. **Now:** nothing in the app makes _Quotes or a quote folder. 'hqQuoteFolder' finds HQ's folder by its "Quote #N" / "Quote #N - " prefix in <jobs parent>/_Quotes (one listing per run); 'ensureQuoteFolder' uses it (or adopts an app quote record's folder as before) and adds only the SIMPRO / MOST UPDATED / ARCHIVE it's missing; with none yet the quote is saved with no folder, a "Waiting on HQ folder" finding is logged, and every watcher run looks again ('adoptHqFolders', before conversions; a quote signed while waiting is renamed + moved up and linked to the app job once the folder shows). An email/Simpro plan filed to a quote with no HQ folder yet gets a 409 (the item stays open; the Routine tries again). 'linkQuoteFolder' looks in _Quotes when plan intake has no folder for the quote, remembers it by Drive id ('planIntakeState/quote_<N>', 'hqOnly', not tracked by a link alone; a later walk / email turns tracking on), links a quote record in place and renames + moves it for the job it became. 'createJobDriveFolder' refuses to make a folder for a quote record ("HQ makes quote folders now… try again in an hour"). Builder uploads to a quote ('gcQuoteDriveFolder') go to HQ's folder through 'quoteFolderFor'. HQ's folder name is left as HQ wrote it. The quote-to-job rename into "#job - name" and the move into Job Plans (same id) are unchanged. Plan-intake copying stays off ('simproWatch' untouched). Walk push says "HQ's folder not in _Quotes yet" when it isn't. Labels: Folder found / Waiting on HQ folder. Gate: 'scripts/planintake-sim.js' (HQ folders seeded; new scenario: no folder made, wait, found next run with only missing subfolders added, signed-while-waiting rename + link, quote record link, builder uploads). Guides 'planslinks.html', 'dashboard.html'. **Deploy:** hosting and 'Deploy-functions: planIntakeWatcher,linkQuoteFolder,planRoutineApi,planIntakeDigest,planIntakeWalkPush,planFileByHand,planDismissByHand,duetApi,createJobDriveFolder,gcUploadToDrive,gcDriveCopyContinue'. **Why it won't lose data:** the change only removes Drive creates (folders) and adds Drive lookups; subfolders are added only where missing; renames and moves keep the same folder id; the only job write is still 'data.driveFolderId' through the transaction that never replaces a folder; no delete, no Simpro write, no rules or loader change.
 - **What builders and design teams send from their portal goes straight onto the job; Undo takes it back** · 'built 2026-12-14' · 'SW v802' · 'gcAutoLand' · 'gcAutoApply.planLand' · 'gcAutoApply.planUndo' · 'gcInboxUndo' · 'gcInboxRespond replyOnly' · 'gcNotify.quietAuto' · 'gc_auto' · 'useGcInboxLanded' · '_gcLandedFresh' · 'GC_ON_JOB_WORDS' · Koy, 2026-12-14: *"can we make it so I don't have to apply every single answer that the GC submits ... any info or anything submitted by the GC or designers should just go straight to the job, and we can move it from there if we want to. But I don't want to be having to go through and do this all and approve it all manually."* **Server:** 'gcPortalSubmit' (and a superseded date, a FieldInk contractor markup in 'fieldinkContractorNotice', and a quote upload once 'gcCarryQuoteRequests' moves it onto its job) calls 'gcAutoLand': ONE transaction reads the request and the job, plans with the pure 'functions/gcAutoApply.js' (the same writes the Apply / Accept button made: answer on its question with 'answeredVia:"gc"', item on the rough / finish punch or a new unscheduled return trip past finish, finish projected start / Matterport date / return trip 'gcRequestedDate', inspection target date or Pass / Fail with one attempt, failed items and their report, files on 'planFiles' and the ask marked answered; a message, file link, reply or markup writes nothing), writes the job with the version-lock stamp ('app_build' 802, fresh 'w', 'saved_by' "GC portal (name)", 'tab' gcauto-id) and marks the request 'status:"applied"', 'handledBy:""', 'auto:{landedAt, summary, undo, fields}'. Never a stage, rough / finish status, phase or trip-scheduled flag; never Simpro. The job write carries 'gc_auto' = its tab, and 'gcNotify.quietAuto' stops every GC instant email for that one write (the builder sent it); a failed inspection's attempt carries 'noGcEmail', and the foreman / coordinator alert still fires. A request that can't land (unreadable date, deleted question or trip, archived job) stays 'new' with 'autoWhy' and keeps Apply / Accept / Dismiss. A date the job already has is replaced (Koy: *"GC's word should always trump our date, I think."*, 'REPLACE_EXISTING_DATES' true); Undo puts the old date back. **Undo:** 'gcInboxUndo' (live PIN, same people as Accept) takes back exactly what landed, item by item, refuses when that item changed since, and puts the request back to 'new' (it never lands by itself again). 'gcInboxRespond { replyOnly }' replies on a landed request. **App:** the job's GC Requests tab shows **New on the job** (landed in the last 2 days, New chip, "On the job: summary", Reply, Undo) above **Needs a look** (waiting, with the reason); the tab badge counts both; My Day's From GCs reads 'gc_inbox' where 'landedAt' is in the last 2 days (one range filter) beside the waiting ones. **Portal:** 'link.requestStatuses[id].auto' reads "✓ It's on the job." Crew copy ('gcInboxDocFrom') adds 'landedAt', 'autoSummary', 'canUndo', 'autoUndoneAt', 'autoUndoneBy', 'autoWhy' (undo material stays server-only) and drops 'quoteNo' once a quote request is carried. Guides gcrequests, myday, gcportal. Gates: new 'gc-auto-apply-test' (prebuild), 'gcportal-test' (inbox key contract). **Deploy:** hosting and 'Deploy-functions: gcPortalSubmit,gcInboxRespond,gcInboxUndo,fieldinkContractorNotice,onJobUpdate,gcPortalQuotesSync,gcPortalQuotesRefresh,gcPortalUpdateLink,gcPortalCreateLink,gcPortalSetRevoked,gcPortalListRequests,gcPortalHealMirrors,gcPortalHandleRequest,gcUploadToDrive,gcDriveCopyContinue,duetApi'. **Why it won't lose data:** every job write is the same per-field patch Apply already made, in a transaction against the live job with the version-lock stamp; lists are appended to, never rewritten from an old copy; Undo removes only the items that landed and leaves anything changed since; no stage, status, rule, loader or Simpro write.
 - **Every builder and design team logo reads on the navy header** · 'built 2026-12-14' · 'SW v801' · 'BUNDLED_LOGOS' · 'CARD_BUNDLED_LOGOS' · 'GC_LOGOS' · 'gcLogoCandidatesFor' · Koy, 2026-12-14: *"Are you fixing the other logos still?"* (after *"you said all logos were good"*). Nine links had logos that were too dark for the navy header, wouldn't load (Aspen Lane's site blocks outside image requests) or were an SVG Gmail can't show. New see-through white copies, matching his Dec 11 ask for see-through white logos like ours: 'public/gc-logo-aspen-lane.png', '-iconic', '-styled-life', '-bri-duncan', '-jorgenson', '-ebuilders', '-wentworth', and '-copperhaus-white' (CopperHAUS's thin copper outline was faint). Keyed by gcKey in all three maps (email, link card, portal), which now agree; the portal page's own header ('gcLogoCandidatesFor') now puts our copy first too, so Robison's favicon no longer shows there either. Links keep their stored 'logoUrl'; nothing on a link changes. Gate 'gcnotify-test' (+4). Guide 'gcportal.html' (logo line). **Deploy:** hosting + 'Deploy-functions: gcPortalDailyDigest,gcPortalSendTestMail,gcPortalSendWelcome,gcPortalUpdateLink,gcPortalSubmit,onJobUpdate,gcPortalCardImage,gcPortalHtml,gcPortalManifest'. **Why it won't lose data:** pictures and lookup tables only; no link, job or rule changes.
@@ -75903,12 +75900,12 @@ function ChangeOrderTracker({ jobs = [], identity, onSelectJob, onUpdateCO, getP
   // selectable (a walk can hang off a quote that hasn't become a job yet), and
   // both may be left blank for a walk on an address that isn't in the app.
   const walkJobOpts = useMemo(() => {
-    const rows = (jobs || []).filter(j => j && (j.name || j.simproNo || j.quoteNumber)).map(j => ({
+    const rows = (jobs || []).filter(j => j && (j.name || j.simproNo || j.simproQuoteNo)).map(j => ({
       id: j.id,
       label: j.type === "quote"
-        ? `${j.quoteNumber ? `${j.quoteNumber} · ` : ""}${j.name || "(quote)"} · quote`
+        ? `${quoteLabel(j)} · ${j.name || "(quote)"}`
         : (jobLabel(j) || j.name || j.id),
-      sortNum: (parseInt(String(j.simproNo || j.quoteNumber || "").replace(/\D/g, ""), 10) || 999999),
+      sortNum: (parseInt(String((j.type === "quote" ? j.simproQuoteNo : j.simproNo) || "").replace(/\D/g, ""), 10) || 999999),
     }));
     rows.sort((a, b) => (a.sortNum - b.sortNum) || a.label.localeCompare(b.label));
     return rows;
@@ -85005,7 +85002,14 @@ function App() {
   const setMode = useCallback((m) => { const v = m === "commercial" ? "commercial" : "resi"; _setMode(v); try { localStorage.setItem(MODE_KEY, v); } catch {} }, []);
   // A job made while in Commercial mode is commercial. Residential mode writes NO key (absent = resi).
   const stampDivision = (j) => mode === "commercial" ? { ...j, division: "commercial" } : j;
-  const jobs = useMemo(() => allJobs.filter(j => jobDivision(j) === mode), [allJobs, mode]);
+  // v804: every open Simpro quote now has its own quote card (quoteCardsSync, about 150 at once), so `jobs` is the
+  // mode's jobs WITHOUT quote cards: they'd otherwise land on the Job Board, the foreman pages, Tasks, My Day and the
+  // rest. Quote cards live on the Quotes tab (quoteJobs); the board's top search and the CO tracker's walk picker
+  // still see them (modeJobs). Writes still go through allJobs.
+  const modeJobs = useMemo(() => allJobs.filter(j => jobDivision(j) === mode), [allJobs, mode]);
+  const jobs = useMemo(() => modeJobs.filter(j => j.type !== "quote"), [modeJobs]);
+  const quoteJobs = useMemo(() => modeJobs.filter(j => j.type === "quote"), [modeJobs]);
+  const boardJobs = jobs;
   const [upcoming, setUpcoming] = useState([]);
   // v727 (Build list item 3): quotes that left Upcoming as a job or a loss (settings/upcoming_jobs.closed), and the
   // Simpro read that says which board quotes became jobs (settings/upcomingSimpro), for the inbox's no-duplicate rule.
@@ -87421,7 +87425,7 @@ function App() {
   }, [isContractor]);
 
 
-  const viewJobs = view==="foreman" ? jobs.filter(j=>activeForeman==="Unassigned"?(!j.foreman||j.foreman==="Unassigned"):matchesForeman(j,activeForeman)) : jobs;
+  const viewJobs = view==="foreman" ? boardJobs.filter(j=>activeForeman==="Unassigned"?(!j.foreman||j.foreman==="Unassigned"):matchesForeman(j,activeForeman)) : boardJobs;
 
   // Toggle a punch item's done-state from outside JobDetail (e.g. the
   // "Assigned" foreman tab). Mirrors JobDetail's handlePhasePunchChange
@@ -87644,7 +87648,7 @@ function App() {
                 rows keep the single line they always had. */}
             <div style={{display:"flex",alignItems:"center",gap:7,...(isCommercial(job)?{flexWrap:"wrap",rowGap:3}:null)}}>
 
-              {job.type==="quote"&&<span style={{fontSize:12,fontWeight:700,color:"#fff",background:C.accent,borderRadius:4,padding:"1px 6px",flexShrink:0}}>{job.quoteNumber||"Q"}</span>}
+              {job.type==="quote"&&<span style={{fontSize:12,fontWeight:700,color:"#fff",background:C.accent,borderRadius:4,padding:"1px 6px",flexShrink:0}}>{quoteLabel(job)}</span>}
               {isCommercial(job)&&(()=>{
                 const p=commPhase(job); const st=commOf(job).stage||"";
                 const lbl = p!==null ? `PHASE ${p} · ${COMM_PHASE_BY_N[p].short} · ${commPhaseDone(job,p)}/${COMM_PHASE_BY_N[p].items.length}` : st==="inprogress"?"IN PROGRESS":st==="hold"?"ON HOLD":st==="closeout"?"CLOSEOUT":st==="complete"?"COMPLETE":"READY TO START";
@@ -89169,7 +89173,7 @@ function App() {
             <div className="he-home-head">
               {/* Job count + sync */}
               <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",minWidth:0}}>
-                <span style={{fontSize:12.5,color:C.dim}}>{jobs.length} job sites</span>
+                <span style={{fontSize:12.5,color:C.dim}}>{boardJobs.length} job sites</span>
                 <span style={{width:3,height:3,borderRadius:"50%",background:B.line,display:"inline-block"}}/>
                 <HeSyncChip status={hudStatus} label={syncLabel} color={syncColor} onRetry={retrySaves} style={{fontSize:12.5,fontWeight:500}}/>
               </div>
@@ -89307,12 +89311,13 @@ function App() {
               // Same predicate as the ALL JOBS section below (incl. the quote-#
               // hook) so top results always agree with the bottom list.
               const s = search.toLowerCase();
-              const hits = jobs.filter(j=>
+              const hits = modeJobs.filter(j=>   // v804: quote cards too, by name or Simpro quote #
                 (j.name||"").toLowerCase().includes(s)||
                 (j.address||"").toLowerCase().includes(s)||
                 (j.gc||"").toLowerCase().includes(s)||
                 (j.foreman||"").toLowerCase().includes(s)||
                 (j.simproNo||"").toLowerCase().includes(s)||
+                String(j.simproQuoteNo||"").toLowerCase().includes(s)||
                 (j.changeOrders||[]).some(co=>(co?.quoteNumber||"").toString().toLowerCase().includes(s))
               );
               return (
@@ -89346,26 +89351,26 @@ function App() {
             onSelectJob={(j)=>setSelected(j)}
           />
 
-          <NeedsAttention jobs={jobs} onSelectJob={(j)=>setSelected(j)}/>
+          <NeedsAttention jobs={boardJobs} onSelectJob={(j)=>setSelected(j)}/>
 
           <div style={{padding:"28px 26px"}}>
 
             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,marginBottom:14}}>
               <BrandTitle>Pipeline</BrandTitle>
               {/* v544 — Josh: one-button job list export. Every job on this board (this division). Koy: "put it next to pipeline overview". */}
-              <button onClick={()=>downloadJobListCsv({ jobs, division: mode })}
-                disabled={jobs.length===0}
+              <button onClick={()=>downloadJobListCsv({ jobs: boardJobs, division: mode })}
+                disabled={boardJobs.length===0}
                 title="Download every job on this board as a CSV — Job ID, name, foreman, lead (opens in Excel / Sheets)"
                 aria-label="Download the job list as a CSV"
                 style={{background:"none",border:`1px solid ${C.border}`,borderRadius:8,color:C.dim,
-                  padding:"6px 10px",fontSize:12.5,cursor:jobs.length?"pointer":"default",fontFamily:"inherit",
+                  padding:"6px 10px",fontSize:12.5,cursor:boardJobs.length?"pointer":"default",fontFamily:"inherit",
                   display:"inline-flex",alignItems:"center",gap:5}}>
                 <Icon name="download" size={12} stroke={2.25}/>CSV
               </button>
             </div>
 
             <div style={{marginBottom:28}}>
-              <PipelineStrip jobs={jobs} sections={mode==="commercial"?COMM_BOARD_SECTIONS:STAGE_SECTIONS} onPick={setStageModal}/>
+              <PipelineStrip jobs={boardJobs} sections={mode==="commercial"?COMM_BOARD_SECTIONS:STAGE_SECTIONS} onPick={setStageModal}/>
             </div>
 
             {stageModal&&(
@@ -89420,9 +89425,9 @@ function App() {
               // One company, no books (2026-09): a single "Crews" band, then every
               // foreman card flat. Sort = most jobs first (the head's "where's the
               // load" read) or A–Z. The coordinator field is not read here anymore.
-              const _count = {}; _foremen.forEach(f=>{ _count[f] = jobs.filter(j=>matchesForeman(j,f)).length; });
+              const _count = {}; _foremen.forEach(f=>{ _count[f] = boardJobs.filter(j=>matchesForeman(j,f)).length; });
               const sortedForemen = [..._foremen].sort(crewSort==="az" ? (a,b)=>a.localeCompare(b) : (a,b)=>((_count[b]||0)-(_count[a]||0))||a.localeCompare(b));
-              const _totalSites = jobs.filter(j=>!j.tempPed&&!j.quickJob).length;
+              const _totalSites = boardJobs.filter(j=>!j.tempPed&&!j.quickJob).length;
               const cardBox = {background:C.card,border:`1px solid ${C.border}`,borderRadius:12,overflow:"hidden",display:"flex",flexDirection:"column",boxShadow:CARD_SHADOW};
               const cardHead = (name, n, fc, tint) => (
                 <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,padding:"12px 14px",background:tint}}>
@@ -89453,7 +89458,7 @@ function App() {
                   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(226px,1fr))",gap:12,marginBottom:40}}>
                     {sortedForemen.map(f=>{
                       const fc    = getPersonColor(f);
-                      const fJobs = jobs.filter(j=>matchesForeman(j,f));
+                      const fJobs = boardJobs.filter(j=>matchesForeman(j,f));
                       const rAvg  = fJobs.length ? Math.round(fJobs.reduce((a,j)=>a+parseStage(j.roughStage),0)/fJobs.length) : 0;
                       const fnAvg = fJobs.length ? Math.round(fJobs.reduce((a,j)=>a+parseStage(j.finishStage),0)/fJobs.length) : 0;
                       return (
@@ -89485,7 +89490,7 @@ function App() {
                     {/* Unassigned (no foreman) */}
                     {(()=>{
                       const fc    = C.faint;
-                      const uJobs = jobs.filter(j=>!j.foreman||j.foreman==="Unassigned");
+                      const uJobs = boardJobs.filter(j=>!j.foreman||j.foreman==="Unassigned");
                       const uCOs  = uJobs.reduce((a,j)=>a+(j.changeOrders||[]).filter(c=>c.coStatus!=="completed"&&c.coStatus!=="denied"&&c.coStatus!=="converted").length,0);
                       return (
                         <div className="foreman-card" onClick={()=>openForeman("Unassigned")} style={cardBox}>
@@ -89525,7 +89530,7 @@ function App() {
                       border:`1px solid ${_foremanColors[crewView]||"#6E7682"}33`,
                       borderRadius:99,padding:"2px 10px",fontSize:12.5,
                       color:_foremanColors[crewView]||C.faint,fontWeight:700}}>
-                      {jobs.filter(j=>matchesForeman(j,crewView)).length} jobs
+                      {boardJobs.filter(j=>matchesForeman(j,crewView)).length} jobs
                     </div>
                   </div>
                   <button onClick={()=>setCrewView(null)}
@@ -89544,7 +89549,7 @@ function App() {
                 {/* Lead-grouped job cards */}
                 {(()=>{
                   const s = search.toLowerCase();
-                  const crewJobs = jobs.filter(j=>matchesForeman(j,crewView)).filter(j=>
+                  const crewJobs = boardJobs.filter(j=>matchesForeman(j,crewView)).filter(j=>
                     !s||(j.name||"").toLowerCase().includes(s)||(j.address||"").toLowerCase().includes(s)||(j.gc||"").toLowerCase().includes(s)
                     // Quote # match — same hook as the main job filter.
                     ||(j.changeOrders||[]).some(co=>(co?.quoteNumber||"").toString().toLowerCase().includes(s))
@@ -89619,9 +89624,9 @@ function App() {
                   style={{background:"none",border:`1px solid ${C.border}`,borderRadius:8,color:C.dim,
                     padding:"6px 10px",fontSize:12.5,cursor:"pointer",fontFamily:"inherit"}}>Clear</button>}
               </div>
-              {!syncHealth.synced && jobs.length === 0 && <HeSkeleton n={5}/>}
+              {!syncHealth.synced && boardJobs.length === 0 && <HeSkeleton n={5}/>}
               {(()=>{
-                const homeFiltered = homeBoardFilter(jobs, search);
+                const homeFiltered = homeBoardFilter(boardJobs, search);
                 return <StageSectionList sections={mode==="commercial"?COMM_BOARD_SECTIONS:STAGE_SECTIONS} jobs={homeFiltered} searchActive={!!search} JobRow={JobRow} TempPedCard={TempPedCard} onSelectJob={(j)=>setSelected(j)} onSaveJob={(updated,patch)=>{ setAllJobs(js=>js.map(j=>j.id===updated.id?updated:j)); saveJob(updated,patch); }} onDeleteJob={(id)=>deleteJob(id)} startCollapsed={true}/>;
               })()}
             </div>
@@ -89657,7 +89662,7 @@ function App() {
 
               <div style={{fontSize:12.5,color:C.dim}}>
 
-                {jobs.filter(j=>activeForeman==="Unassigned"?(!j.foreman||j.foreman==="Unassigned"):matchesForeman(j,activeForeman)).length} job sites
+                {boardJobs.filter(j=>activeForeman==="Unassigned"?(!j.foreman||j.foreman==="Unassigned"):matchesForeman(j,activeForeman)).length} job sites
 
               </div>
 
@@ -89681,7 +89686,7 @@ function App() {
 
 
             <div style={{marginBottom:16}}>
-              <PipelineStrip jobs={jobs.filter(j=>activeForeman==="Unassigned"?(!j.foreman||j.foreman==="Unassigned"):matchesForeman(j,activeForeman))} sections={mode==="commercial"?COMM_BOARD_SECTIONS:STAGE_SECTIONS}/>
+              <PipelineStrip jobs={boardJobs.filter(j=>activeForeman==="Unassigned"?(!j.foreman||j.foreman==="Unassigned"):matchesForeman(j,activeForeman))} sections={mode==="commercial"?COMM_BOARD_SECTIONS:STAGE_SECTIONS}/>
             </div>
 
             {/* ── Jobs | Tasks tab bar ── */}
@@ -90033,12 +90038,12 @@ function App() {
         <div style={{padding:"18px 16px"}}>
           <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:16,flexWrap:"wrap"}}>
             <div style={PAGE_TITLE}>Quotes</div>
-            <div style={{fontSize:12.5,color:C.dim}}>{jobs.filter(j=>j.type==="quote").length} quote{jobs.filter(j=>j.type==="quote").length!==1?"s":""}</div>
+            <div style={{fontSize:12.5,color:C.dim}}>{quoteJobs.length} quote{quoteJobs.length!==1?"s":""}</div>
             {can(identity,"quotes.view")&&(
               <button onClick={()=>{
                 const j=stampDivision(blankJob());
                 j.type="quote";
-                j.quoteNumber=nextQuoteNumber(allJobs);
+                j.quoteNumber="";
                 j.foreman="Unassigned";
                 setAllJobs(js=>[j,...js]);
                 setSelected(j);
@@ -90049,7 +90054,7 @@ function App() {
             )}
           </div>
           <StageSectionList
-            jobs={jobs.filter(j=>j.type==="quote")}
+            jobs={quoteJobs}
             JobRow={JobRow}
             TempPedCard={TempPedCard}
             onSelectJob={(j)=>setSelected(j)}
@@ -90106,7 +90111,10 @@ function App() {
             if(Array.isArray(u.photos)&&u.photos.length) j.photos=u.photos;
             if(u.gcRequest) j.gcRequest=u.gcRequest;   // v722: the GC request and its dated log ride along
             if(Array.isArray(u.gcLog)&&u.gcLog.length) j.gcLog=u.gcLog;
-            j.type="quote"; j.quoteNumber=nextQuoteNumber(allJobs);
+            j.type="quote"; j.quoteNumber="";
+            // v804: a board row the Simpro pull matched to a quote carries that quote # onto the card, so the quote
+            // card sync sees the card and never makes a second one.
+            { const b = upPullDoc && upPullDoc.board ? upPullDoc.board[u.id] : null; if (b && b.kind === "quote" && b.no) j.simproQuoteNo = String(b.no); }
             const prevUpcoming=upcoming;
             const next=upcoming.filter(x=>x.id!==u.id);
             setAllJobs(js=>[j,...js]); setSelected(j); setUpcoming(next);
@@ -90185,7 +90193,7 @@ function App() {
 
       {view==="cos"&&can(identity,"cos.view")&&(
         <ChangeOrderTracker
-          jobs={jobs}
+          jobs={modeJobs}
           identity={identity}
           getPersonColor={getPersonColor}
           redlineWalks={redlineWalks}
@@ -90193,7 +90201,7 @@ function App() {
           onUpdateRedline={updateRedlineWalk}
           onDeleteRedline={deleteRedlineWalk}
           onSelectJob={(j)=>{
-            const full = jobs.find(x => x.id === j.id);
+            const full = modeJobs.find(x => x.id === j.id);
             if (full) setSelected(full);
           }}
           onUpdateCO={(jobId, coId, patch) => {

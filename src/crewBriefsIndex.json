@@ -1,5 +1,36 @@
 [
  {
+  "v": 804,
+  "heads": [],
+  "items": [
+   {
+    "h": "QUOTES (OFFICE AND ADMINS)",
+    "t": "Every Simpro quote gets its own quote card",
+    "d": "The app makes the card by itself from Simpro, with the quote's name, builder and address. Change-order quotes and commercial quotes are left out."
+   },
+   {
+    "h": "QUOTES (OFFICE AND ADMINS)",
+    "t": "Named by the Simpro number",
+    "d": "Cards read \"Quote 3272\", the number in Simpro. The old Q-001 numbers are gone."
+   },
+   {
+    "h": "QUOTES (OFFICE AND ADMINS)",
+    "t": "Won quotes turn into the job card",
+    "d": "When Simpro makes the job, the same quote card becomes that job card. No second card."
+   },
+   {
+    "h": "QUOTES (OFFICE AND ADMINS)",
+    "t": "Quote cards live on the Quotes tab",
+    "d": "They stay off the Job Board and the foreman pages. The search at the top of the Job Board still finds them."
+   },
+   {
+    "h": "UPCOMING (DASHBOARD)",
+    "t": "Every open Robison Build Co quote is on Upcoming",
+    "d": ", with an \"All their work\" tag, even before Simpro marks it won."
+   }
+  ]
+ },
+ {
   "v": 802,
   "heads": [],
   "items": [
@@ -578,31 +609,6 @@
     "h": "NEW",
     "t": "Every upload shows how it's going",
     "d": "Adding a photo, a file, a plan, an inspection report, a receipt or a meeting file now shows a card at the top of the screen with a moving bar, the percent and how much has gone. It says to keep the pa"
-   }
-  ]
- },
- {
-  "v": 768,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**Builders and design teams can send much bigger files from their portal.** Each file can now be up to 20 GB (it was 2 GB), 10 at a time. If their connection drops mid-send, it waits and carries on by"
-   },
-   {
-    "h": "FIXED",
-    "first": "**Big sends reach Drive every time.** A large send could run out of time on its way to Drive and lose its last files. It now keeps going until every file is in the job's GC uploads folder. A very big "
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "Builders and design teams can send much bigger files from their portal",
-    "d": "Each file can now be up to 20 GB (it was 2 GB), 10 at a time. If their connection drops mid-send, it waits and carries on by itself instead of starting over. If they close the page, tapping Send again"
-   },
-   {
-    "h": "FIXED",
-    "t": "Big sends reach Drive every time",
-    "d": "A large send could run out of time on its way to Drive and lose its last files. It now keeps going until every file is in the job's GC uploads folder. A very big send can take a while to show up; the "
    }
   ]
  }
