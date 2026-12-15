@@ -256,4 +256,16 @@ function buildStartCal(input) {
   return { weeks: W, items: shown, later: items.length - shown.length, passed, noDate, tripsNoDate, from: mon0, to: addDays(end, -1) };
 }
 
-module.exports = { HOURS_PER_DAY, daysFor, workdays, hoursOf, bookedOn, buildStartCal, inProgressRows, markerRows, noteDate, anyDateIn, ymd, mondayOf, addDays };
+// v809 (Koy 2026-12-15: "dont like how koplin for example doesnt show that it has two return trips needing to be
+// scheudled on the jobs tab pages"): open return trips that still need scheduling: not signed off, not Complete, and
+// missing a date or a person (the Weekly Scramble's own rule: a trip is scheduled only with Scheduled + a date + who).
+function tripsToSchedule(j) {
+  return (Array.isArray(j && j.returnTrips) ? j.returnTrips : []).filter(t => {
+    if (!t || t.signedOff || t.rtStatus === "complete") return false;
+    const date = t.rtStatusDate || t.scheduledDate || t.date || "";
+    const scheduled = t.rtStatus === "scheduled" && !!date;
+    return !(scheduled && String(t.assignedTo || "").trim());
+  }).length;
+}
+
+module.exports = { tripsToSchedule, HOURS_PER_DAY, daysFor, workdays, hoursOf, bookedOn, buildStartCal, inProgressRows, markerRows, noteDate, anyDateIn, ymd, mondayOf, addDays };

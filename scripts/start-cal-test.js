@@ -98,5 +98,11 @@ ok(lanesOk, "no two bars overlap in one lane");
   const sk = C.items.find(i => i.name === "Lot 14 Skyridge");
   ok(sk && sk.state === "walk" && !sk.row.j && !sk.nobody && C.items.find(i => i.name === "Shaikh" && i.markKind === "walk").row.j.id === "b", "v807: a walk with no job keeps its own name; a linked one opens its job");
 }
+{ // v809: trips to schedule (1443 Koplin's shape: two open trips, no date, nobody)
+  const kop = { returnTrips: [{ scope: "QC Fail — return trip needed", rtStatus: "needs_schedule" }, { scope: "Failed 4-way inspection items", rtStatus: "" }] };
+  ok(S.tripsToSchedule(kop) === 2, "v809: Koplin's two open trips need scheduling");
+  ok(S.tripsToSchedule({ returnTrips: [{ rtStatus: "scheduled", rtStatusDate: "2026-12-18", assignedTo: "Louis" }, { rtStatus: "scheduled", rtStatusDate: "2026-12-18" }, { signedOff: true }, { rtStatus: "complete" }, null] }) === 1 && S.tripsToSchedule(null) === 0,
+    "v809: scheduled with a date and a person is done; no person still counts; signed off and complete don't");
+}
 if (bad) { console.error(`\n${bad} FAILED`); process.exit(1); }
 console.log("\nstart-cal-test: all passed");

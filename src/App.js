@@ -55669,7 +55669,8 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, onOpenItem = null, st
     : x.isTrip
     ? [`${x.scope || "Return trip"} · ${dow(x.tripDate)} ${md(x.tripDate)}`, x.booked ? `booked in Simpro that day: ${x.who.slice(0, 5).join(", ")}` : x.assigned ? `assigned to ${x.who[0]}, not booked in Simpro that day` : "nobody assigned, not booked in Simpro that day"].join(" · ")
     : [`${x.phase}`, x.hours != null ? `${Math.round(x.hours)} h ÷ 40 = ${x.n} workday${x.n === 1 ? "" : "s"}` : "no hours yet, shown as 1 day", `${dow(x.start)} ${md(x.start)} → ${dow(x.end)} ${md(x.end)}`,
-        `${STC_STATE[x.state][0]}${x.state === "booked" && x.who.length ? `: ${x.who.slice(0, 5).join(", ")}${x.who.length > 5 ? ` +${x.who.length - 5}` : ""}` : ""}`].join(" · ");
+        `${STC_STATE[x.state][0]}${x.state === "booked" && x.who.length ? `: ${x.who.slice(0, 5).join(", ")}${x.who.length > 5 ? ` +${x.who.length - 5}` : ""}` : ""}`,
+        ...(x.row && x.row.j && StartCal.tripsToSchedule(x.row.j) ? [`${StartCal.tripsToSchedule(x.row.j)} return ${StartCal.tripsToSchedule(x.row.j) === 1 ? "trip" : "trips"} to schedule`] : [])].join(" · ");
   const pick = (x) => {
     // v806: onOpenItem may return false (nothing it can open, e.g. a board row in the app's Meetings tab): show the strip.
     if (onOpenItem && onOpenItem(x, calText(x)) !== false) { trackDash("dash_tap", { list: "start-cal-open" }); return; }
@@ -55709,6 +55710,7 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, onOpenItem = null, st
         .stc .stc-mk,.stc .stc-nb{display:inline-block;margin-right:6px;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:800;line-height:15px;vertical-align:1px;color:#fff}
         .stc .stc-nb{background:#fff;color:#1A3F8C;box-shadow:inset 0 0 0 1.5px #1A3F8C}
         .stc .stc-lg .stc-nb{margin-right:4px}
+        .stc .stc-nb.stc-rtq{background:#1E4FAF;color:#fff;box-shadow:0 0 0 1.5px #fff}
         .stc .stc-rt{display:inline-block;margin-right:6px;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:800;line-height:15px;vertical-align:1px;background:#1E4FAF;color:#fff}
         .stc .stc-bar:focus-visible{outline:2px solid #1C2029;outline-offset:1px}
         .stc .stc-bar.on{box-shadow:0 0 0 2px #fff,0 0 0 4px #1C2029}
@@ -55728,7 +55730,8 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, onOpenItem = null, st
           <span><b className="stc-gc">GC 12/15</b>contractor asked for that date</span>
           <span><b className="stc-gc no">Not ready</b>contractor marked not ready</span>
           <span><b className="stc-ip" style={{ background: "#127A90", color: "#fff" }}>In progress</b>phase under way, runs from today</span>
-          <span><b className="stc-nb">Nobody assigned</b>no foreman or crew on it yet</span></div>
+          <span><b className="stc-nb">Nobody assigned</b>no foreman or crew on it yet</span>
+          <span><b className="stc-nb stc-rtq">2 trips to schedule</b>open return trips with no date or no crew</span></div>
         <span className="stc-nav">
           <button type="button" onClick={() => setWk(w => w - 1)} aria-label="Week before">‹</button>
           {wk !== startWk ? <button type="button" onClick={() => setWk(startWk)}>{startWk ? "Next week" : "This week"}</button> : null}
@@ -55763,7 +55766,7 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, onOpenItem = null, st
                   style={{ gridColumn: `${sg.a + 1}/${sg.b + 2}`, gridRow: sg.lane + 1, background: STC_STATE[sg.it.state][1], color: STC_STATE[sg.it.state][2], boxShadow: STC_OUTLINE[sg.it.state] && sel !== sg.it.key ? `inset 0 0 0 1.5px ${STC_OUTLINE[sg.it.state]}` : undefined }}
                   title={`${label(sg.it)} · ${sg.it.phase} · ${STC_STATE[sg.it.state][0]}${sg.it.nobody ? " · nobody assigned yet" : ""}${sg.it.gc ? ` · GC wants us ${odShort(new Date(sg.it.gc.wantsOn + "T12:00:00"))}${sg.it.gc.ready === "not_ready" ? ", NOT READY" : ""}` : ""}`} onClick={() => pick(sg.it)}>
                   {sg.it.gc && !sg.cont ? <span className={"stc-gc" + (sg.it.gc.ready === "not_ready" ? " no" : "")}>{sg.it.gc.ready === "not_ready" ? "Not ready" : `GC ${odShort(new Date(sg.it.gc.wantsOn + "T12:00:00"))}`}</span> : null}
-                  {sg.it.inProgress && !sg.cont ? <span className="stc-ip">In progress</span> : null}{sg.it.isTrip ? <span className="stc-rt">RT</span> : null}{sg.it.isMark ? <span className="stc-mk" style={{ background: STC_OUTLINE[sg.it.state] }}>{STC_TAG[sg.it.state] || "Note"}</span> : null}{sg.it.nobody && !sg.cont ? <span className="stc-nb">Nobody assigned</span> : null}{label(sg.it)}</button>
+                  {sg.it.inProgress && !sg.cont ? <span className="stc-ip">In progress</span> : null}{sg.it.isTrip ? <span className="stc-rt">RT</span> : null}{sg.it.isMark ? <span className="stc-mk" style={{ background: STC_OUTLINE[sg.it.state] }}>{STC_TAG[sg.it.state] || "Note"}</span> : null}{sg.it.nobody && !sg.cont ? <span className="stc-nb">Nobody assigned</span> : null}{!sg.cont && !sg.it.isTrip && !sg.it.isMark && sg.it.row && sg.it.row.j && StartCal.tripsToSchedule(sg.it.row.j) ? <span className="stc-nb stc-rtq">{StartCal.tripsToSchedule(sg.it.row.j)} {StartCal.tripsToSchedule(sg.it.row.j) === 1 ? "trip" : "trips"} to schedule</span> : null}{label(sg.it)}</button>
               )) : <div className="stc-none">Nothing starting or running from a start this week</div>}
             </div>
           </div>
@@ -58620,6 +58623,11 @@ function odDashCss() {
         .odash .od-mini-btn:hover{background:var(--hov)}
         .odash .od-table .c small{color:var(--cdim);font-size:11.5px}
         .odash .od-table .c small.flag{display:block;color:${OD_R};font-weight:700}
+        .odash .od-table .c small.rtq{display:inline-block;width:max-content;margin-top:3px;border-radius:999px;padding:1px 8px;background:#1E4FAF;color:#fff;font-weight:800;font-size:11px;cursor:pointer}
+        .odash .od-table .c small.lu{display:block;margin-top:3px;color:var(--cink);font-size:11.5px;line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+        .odash .od-table .c small.lu b{font-weight:800}
+        .odash .od-table .c small.lu i{font-style:normal;color:var(--cdim);margin-left:6px}
+        .odash .od-table .c small.lu.none{color:var(--cdim)}
         .odash .od-table .c small.bh{display:inline-block;width:max-content;margin:3px 0 0;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:rgba(178,58,110,.1);color:${OD_WARN}}
         .odash .od-table .c small.sp{display:block;font-weight:600;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
         .odash .od-table .c.num{display:flex;flex-direction:column}
@@ -59491,6 +59499,13 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
 
   const openJob = (job) => { if (job) setSheet({ kind: "job", id: job.id }); };
   const openPerson = (name) => setSheet({ kind: "person", name });
+  // v809: "N trips to schedule" opens the job's sheet at its Return trips.
+  const openJobTrips = (job) => { if (!job) return; setSheet({ kind: "job", id: job.id }); trackDash("dash_tap", { list: "trips-to-schedule", tab });
+    setTimeout(() => { try { const el = document.getElementById("od-sh-trips"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {} }, 120); };
+  // v809 (Koy 2026-12-15): the tag and the latest update on a job row, the same on every filter.
+  const tripsTag = (j) => { const n = StartCal.tripsToSchedule(j); return n ? <small className="rtq" role="button" tabIndex={0} onClick={e => { e.stopPropagation(); openJobTrips(j); }}
+    onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openJobTrips(j); } }}>{n} {n === 1 ? "trip" : "trips"} to schedule</small> : null; };
+  const latestLine = (j) => { const g = MeetingModel.jobGlance(j, new Date()).latest; return g ? <small className="lu"><b>Latest:</b> {g.text}<i>{[g.by, `${g.at.getMonth() + 1}/${g.at.getDate()}`].filter(Boolean).join(" · ")}</i></small> : <small className="lu none">No update yet</small>; };
   // v805 (Koy 2026-12-15, "Let me click it"): a tap on a Calendar bar opens the job the way the Jobs list does. A job (or
   // its return trip or quick job) opens the job sheet; an Upcoming board row or a Simpro-only quote opens its row panel
   // (kind "upcal"). cal is the bar's calendar line, shown at the top of the sheet.
@@ -60190,7 +60205,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                 <span className="c nm"><b>{x.hdr}</b><small>{x.sub}</small></span><span className="c">{x.n} {x.n === 1 ? "job" : "jobs"}{x.upN || x.pendN ? <small className="upn">{[x.upN && `+ ${x.upN} upcoming`, x.pendN && `${x.pendN} pending sign`].filter(Boolean).join(" · ")}</small> : null}</span><span className="c st"></span><span className="c num"></span><span className="c">{x.waiting ? `${x.waiting} waiting` : "—"}</span><span className="c num"></span><span className="c"></span><span className="c">{x.open ? "Hide" : "Show"}</span>
               </button>) : x.up ? upCrewRow(x) : ((j) => { const s = d.secOf(j), nx = d.nextOf[j.id], la = d.lastAct[j.id], co = coCell(j), pw = planWaitingOn(j), nr = d.notReadyIds.has(j.id), wt = waitText(j, s), inote = inspNote(j, s), ds = daysOf(j), w = waitOf(j); return (
               <button type="button" className="tr" key={j.id} onClick={() => openJob(j)}>
-                <span className="c nm"><b>{j.name}</b><small>{[j.simproNo && "#" + j.simproNo, j.address].filter(Boolean).join(" · ")}</small>{(jobsSort.key === "margin" || jobsSort.key === "hrs") && jobsCost ? <small className="cst">{(() => { const c = costOf(j); if (!c) return "Not in Job Costs"; return jobsSort.key === "margin" ? (c.m != null ? `Margin ${Math.round(c.m * 100)}%` : "No margin yet") : (c.h != null ? `Hours ${Math.round(c.h * 100)}% of bid` : "No hours bid"); })()}</small> : null}{pw.length ? <small className="flag">{pw.length > 1 ? `${pw.length} plans waiting` : "Plan waiting"}</small> : null}</span>
+                <span className="c nm"><b>{j.name}</b><small>{[j.simproNo && "#" + j.simproNo, j.address].filter(Boolean).join(" · ")}</small>{(jobsSort.key === "margin" || jobsSort.key === "hrs") && jobsCost ? <small className="cst">{(() => { const c = costOf(j); if (!c) return "Not in Job Costs"; return jobsSort.key === "margin" ? (c.m != null ? `Margin ${Math.round(c.m * 100)}%` : "No margin yet") : (c.h != null ? `Hours ${Math.round(c.h * 100)}% of bid` : "No hours bid"); })()}</small> : null}{pw.length ? <small className="flag">{pw.length > 1 ? `${pw.length} plans waiting` : "Plan waiting"}</small> : null}{tripsTag(j)}{latestLine(j)}</span>
                 <span className="c">{j.foreman || "—"}{j.lead && !sameName(j.lead, j.foreman) ? <small className="ld">lead {odFirst(j.lead)}</small> : null}</span>
                 <span className="c st"><em className="pill" style={{ "--c": s ? s.color : OD_GREY }}>{s ? s.label : "—"}</em>{s && s.behind ? <small className="bh" title={s.behind.note}>Work logged {odShort(s.behind.at)}</small> : null}{s && s.note ? <small>{s.note}</small> : null}{inote ? <small>{inote}</small> : null}{wt ? <small>{wt}</small> : null}{d.prepOpen(j) && s && s.key !== "prep" ? <small>Prep not finished</small> : null}</span>
                 <span className="c num">{ds ? <>{ds.days} d<small>{ds.src} {odShort(ds.at)}</small></> : "—"}</span>
@@ -60243,7 +60258,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
               <div className={"tr" + (r.isQuote ? " qrow" : "") + (r.kind === "rt" ? " rtrow" : "") + (r.gcRequest ? (r.gcRequest.ready === "not_ready" ? " gcno" : " gcreq") : "") + (open ? " open" : "")} role="button" tabIndex={0} aria-expanded={open} onClick={() => tapUp(r)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapUp(r); } }}>
                 <span className="c nm">{r.gcRequest ? <small className={"gctag" + (r.gcRequest.ready === "not_ready" ? " no" : "")}>{r.gcRequest.ready === "not_ready" ? "Contractor: NOT READY" : `Contractor wants us ${r.wantsOn ? odShort(r.wantsOn) : ""}`}</small> : null}{r.isQuote ? <small className="qtag">Quote</small> : null}{r.kind === "rt" ? <small className="qtag rt">Return trip{r.tripNo ? " " + r.tripNo : ""}</small> : null}<b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.name || "Untitled"}</b>
                   <small>{[r.gc, r.fromQuote && `from quote #${r.fromQuote}`, r.src === "simpro" && "in Simpro, not on the board yet"].filter(Boolean).join(" · ")}</small>
-                  <small className={"pill2 " + kd[1]}>{kd[0]}</small></span>
+                  <small className={"pill2 " + kd[1]}>{kd[0]}</small>{r.j && r.kind !== "rt" ? tripsTag(r.j) : null}</span>
                 <span className="c">{upComing(r)}</span>
                 <span className="c num">{upHrs(r)}</span>
                 <span className="c" onClick={e => e.stopPropagation()}>{r.src === "board" && canManageUpcoming && onUpdateUpcoming && !fview
@@ -60254,7 +60269,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                   : (r.foreman ? <b>{r.foreman}</b> : <span className="nofm">{r.kind === "rt" ? "Nobody assigned" : "No foreman"}</span>)}
                   {r.booked ? <small>{r.booked}</small> : null}</span>
                 <span className="c">{upGc(r)}</span>
-                <span className="c">{r.status ? <span className="up-su"><b>{r.status.text}</b><small>{[r.status.at ? odShort(r.status.at) : "", r.status.by ? odFirst(r.status.by) : "", r.status.src === "notes" ? "board note" : ""].filter(Boolean).join(" · ")}</small></span>
+                <span className="c">{r.j && r.kind !== "rt" ? (() => { const g = MeetingModel.jobGlance(r.j, new Date()).latest; return g ? <span className="up-su"><b>{g.text}</b><small>{[odShort(g.at), g.by, g.what].filter(Boolean).join(" · ")}</small></span> : <span className="dim up-su0">No update yet</span>; })() : r.status ? <span className="up-su"><b>{r.status.text}</b><small>{[r.status.at ? odShort(r.status.at) : "", r.status.by ? odFirst(r.status.by) : "", r.status.src === "notes" ? "board note" : ""].filter(Boolean).join(" · ")}</small></span>
                     : r.kind === "rt" ? <span className="up-su dim"><small>{r.material ? "Material: " + r.material : "No material on the trip yet"}</small></span> : <span className="dim up-su0">No status update</span>}
                   {r.last && r.last.date ? <small className="up-lt">Last touched {odShort(r.last.date)}{r.last.what ? " · " + r.last.what.toLowerCase() : ""}</small> : null}
                   {r.stale ? <small className="pill2 stale" title="No GC update or check in 4+ weeks. Worth a look.">{r.quiet == null ? "No GC check yet" : `No GC check ${Math.floor(r.quiet / 7)} wks`}</small> : null}
@@ -61516,7 +61531,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
           <Rows rows={inf.punch.slice().sort((a, b) => (b.age || 0) - (a.age || 0)).slice(0, 25).map(p => ({ title: p.text, sub: `${p.phase}${p.room ? " · " + p.room : ""}${p.who ? " · on " + odFirst(p.who) : ""}`, tag: [p.serious && "Serious", p.waiting && "Waiting"].filter(Boolean).join(" · "), right: p.age != null ? `${p.age} d` : "", color: p.serious ? OD_R : OD_O, icon: "openitems" }))} empty="No open punch."/>
           <div className="od-sh">Change orders <span>{inf.cos.length}</span></div>
           <Rows rows={inf.cos.map(co => ({ title: odText(co.desc) || "Change order", sub: [d.coBilledOf({ co, job: j }) ? OD_CO_BILLED : OD_CO_LABEL[co.coStatus] || "no status", co.quoteNumber && "Quote " + co.quoteNumber, co.createdBy].filter(Boolean).join(" · "), right: co.coStatusDate || co.createdAt || "", color: ["completed","converted"].includes(co.coStatus) ? OD_G : co.coStatus === "denied" ? "#8C847D" : co.coStatus === "needs_sending" ? OD_R : OD_B, icon: "changeorders", job: j, section: "Change Orders" }))} empty="No change orders."/>
-          <div className="od-sh">Return trips <span>{inf.rts.length}</span></div>
+          <div className="od-sh" id="od-sh-trips">Return trips <span>{inf.rts.length}</span></div>
           <Rows rows={inf.rts.map(rt => ({ title: odText(rt.scope) || "Return trip", sub: [rt.signedOff ? "Signed off" + (rt.signedOffBy ? " by " + rt.signedOffBy : "") : (rt.rtStatus || "open"), rt.assignedTo && "on " + odFirst(rt.assignedTo)].filter(Boolean).join(" · "), right: rt.signedOff ? (rt.signedOffDate || "") : odRtLabel(rt), color: rt.signedOff || rt.rtStatus === "complete" ? OD_G : OD_R, icon: "returntrips", job: j, section: "Return Trips" }))} empty="No return trips."/>
           <div className="od-sh">Inspections <span>{inf.atts.length}</span></div>
           <Rows rows={inf.atts.map(a => ({ title: `${a.ph} inspection ${a.result === "fail" ? "failed" : "passed"}`, sub: [(a.items || []).length && odPlural(a.items.length, "item"), a.by].filter(Boolean).join(" · "), right: a.date || "", color: a.result === "fail" ? OD_R : OD_G, icon: a.result === "fail" ? "x" : "checkCircle" }))} empty="No inspection results logged."/>
@@ -71213,8 +71228,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-15 · App SW version: v807
+**Last manifest update:** 2026-12-15 · App SW version: v809
 ---
+
+- **Dashboard jobs: "N trips to schedule" and the latest update on every row, whatever the filter** · 'built 2026-12-15' · 'SW v809' · 'StartCal.tripsToSchedule' · 'tripsTag' · 'latestLine' · 'openJobTrips' · Koy, 2026-12-15: *"dont like how koplin for example doesnt show that it has two return trips needing to be scheudled on the jobs tab pages"*, and *"alwasy wanted the updates shown as well when you toggle the filters they dont all show"*. **Trips:** a job with open return trips that still need scheduling (not signed off, not Complete, and missing Scheduled + a date + a person: the Weekly Scramble's rule) gets a blue **N trips to schedule** tag on its Jobs table row, its Upcoming row and its start-calendar bars (Jobs › Calendar, Weekly Scramble, Friday, Forecast); on the Jobs tab a tap opens the job's sheet at Return trips (1443 Koplin Residence - Mapleton: 2). **Latest update:** every Jobs table row now shows **Latest:** the newest of the job's status update and Rough / Finish daily updates with who and the day ('MeetingModel.jobGlance'), on every chip and sort; the Upcoming list's Status update column shows the same newest update for job rows (board rows keep theirs). Display only. Test 'start-cal-test.js' (+2). **Why it won't lose data:** read only; nothing is written.
 
 - **Redline walks and scheduled QC walks on the calendars** · 'built 2026-12-15' · 'SW v807' · 'StartCal.markerRows walks' · 'anyDateIn' · 'WALK_RE' · 'STC_STATE walk / qc' · Koy, 2026-12-15: *"Why does red line walks not show on the calendar?"*, then *"Yeah, I want that built and also QCs that are scheduled to to on there too"*. Both start calendars (Jobs › Calendar and the Weekly Scramble, plus the Friday meeting and the app's Meetings and Forecast) get two more one-day markers. **Walk** (steel-blue outline): a job's or Upcoming row's walk box ('redlineWalk.date'), every Walk Scheduled walk on Job Prep / Change Orders (the 'redlineWalks' list, read live by the calendar; its statusDate else walkDate; linked by jobId, else under its own name, and a tap shows its details), and any note or log line that says "redline walk" with a date anywhere ("Redline walk 12/10", "Redline walk scheduled 12/10"); one walk a day per job. **QC** (navy outline): a rough or finish QC walk set to Scheduled with a date ('qcStatusDate', 'finishQcStatusDate'). A tap opens the job. Display only. Test 'start-cal-test.js' (+4). **Why it won't lose data:** read only; one more read of the walks list the app already reads; nothing is written.
 
