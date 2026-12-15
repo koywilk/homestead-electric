@@ -31,6 +31,27 @@
   ]
  },
  {
+  "v": 803,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE ONLY",
+    "t": "Quote folders come from HQ now",
+    "d": "HQ makes a Quote # folder for every new quote in Job Plans > _Quotes. The app no longer makes its own. It finds HQ's folder, adds SIMPRO, MOST UPDATED or ARCHIVE if one is missing, and when the quote "
+   },
+   {
+    "h": "OFFICE ONLY",
+    "t": "Create Drive folder on a quote",
+    "d": "links HQ's folder. If HQ's folder isn't there yet, it says so. Try again in an hour."
+   },
+   {
+    "h": "OFFICE ONLY",
+    "t": "Builder uploads to a quote",
+    "d": "go into HQ's quote folder."
+   }
+  ]
+ },
+ {
   "v": 802,
   "heads": [],
   "items": [
@@ -593,22 +614,6 @@
     "h": "CHANGED",
     "t": "Files from design teams get their own Drive folder",
     "d": "Plans and files a design team sends from their portal now go into a \"Design uploads\" folder in the job's Drive folder, next to \"GC uploads\", so you can tell who sent what. Builders' files still go int"
-   }
-  ]
- },
- {
-  "v": 769,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**Every upload shows how it's going.** Adding a photo, a file, a plan, an inspection report, a receipt or a meeting file now shows a card at the top of the screen with a moving bar, the percent and ho"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "Every upload shows how it's going",
-    "d": "Adding a photo, a file, a plan, an inspection report, a receipt or a meeting file now shows a card at the top of the screen with a moving bar, the percent and how much has gone. It says to keep the pa"
    }
   ]
  }
