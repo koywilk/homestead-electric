@@ -1,5 +1,26 @@
 [
  {
+  "v": 805,
+  "heads": [],
+  "items": [
+   {
+    "h": "DASHBOARD (OFFICE AND ADMINS)",
+    "t": "Tap a job on the Calendar and it opens",
+    "d": "On the dashboard, Jobs, then Calendar, tap any bar and the job opens right away, the same as tapping it on the Jobs list."
+   },
+   {
+    "h": "DASHBOARD (OFFICE AND ADMINS)",
+    "t": "Everything is there",
+    "d": "GC request, notes, inspections, return trips, change orders. The bar's hours, days and who's booked show at the top."
+   },
+   {
+    "h": "DASHBOARD (OFFICE AND ADMINS)",
+    "t": "Upcoming jobs open too",
+    "d": "A job that's only on the Upcoming board opens its panel: foreman, start date, GC request and notes."
+   }
+  ]
+ },
+ {
   "v": 804,
   "heads": [],
   "items": [
@@ -598,22 +619,6 @@
     "h": "CHANGED",
     "t": "Hide a plan from the portals",
     "d": "On a job's Plans list, each file has an \"On portals\" button. Tap it to hide that file from the builder and design portals; tap again to show it."
-   }
-  ]
- },
- {
-  "v": 770,
-  "heads": [
-   {
-    "h": "CHANGED",
-    "first": "**Files from design teams get their own Drive folder.** Plans and files a design team sends from their portal now go into a \"Design uploads\" folder in the job's Drive folder, next to \"GC uploads\", so "
-   }
-  ],
-  "items": [
-   {
-    "h": "CHANGED",
-    "t": "Files from design teams get their own Drive folder",
-    "d": "Plans and files a design team sends from their portal now go into a \"Design uploads\" folder in the job's Drive folder, next to \"GC uploads\", so you can tell who sent what. Builders' files still go int"
    }
   ]
  }
