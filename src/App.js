@@ -50023,7 +50023,7 @@ function SchedulingForecast({ jobs: _allJobs, strictDivision = false, onSelectJo
       {/* v656: the Scramble calendar (all crews, auto-schedule) replaces the month calendar; Commercial mode keeps the old one so no residential booking shows there (v454). */}
       {/* v727: the start calendar, view only (Koy: "It's just a view. And then we'll schedule off of it ourselves."); the old Scramble calendar
           with Lineup and Book in Simpro is off. Commercial gets its own jobs on it. */}
-      {viewMode==="calendar"&&<div style={{padding:"14px 26px 6px"}}><OdStartCal jobs={_allJobs} upcoming={strictDivision?[]:upcoming} onOpenJob={onSelectJob} division={strictDivision?"commercial":"resi"}/></div>}
+      {viewMode==="calendar"&&<div style={{padding:"14px 26px 6px"}}><OdStartCal jobs={_allJobs} upcoming={strictDivision?[]:upcoming} onOpenJob={onSelectJob} onOpenItem={it=>{const j=it&&it.row&&it.row.j;if(j&&onSelectJob){onSelectJob(j);return true;}return false;}} division={strictDivision?"commercial":"resi"}/></div>}
       {viewMode==="starts"&&<StartsReport jobs={jobs} upcoming={upcoming} onSelectJob={onSelectJob} onSelectUpcoming={onSelectUpcoming}/>}
 
       {/* ── Color Key ── */}
@@ -55614,7 +55614,12 @@ const STC_STATE = {
   est: ["Estimated date", "#A9B2BE", "#1C2029"],
   quote: ["Quote, estimated date", "#7DB8EA", "#1C2029"],
   trip: ["Return trip", "#FFFFFF", "#1E4FAF"],   // v738: a dated return trip, one day, outlined
+  // v806 (Koy 2026-12-15): one-day markers. A GC request's wants-us date (Ready / Not ready) and a note that starts with a date.
+  gcmark: ["GC request date", "#FFFFFF", "#6D4AE0"],
+  gcno: ["GC request, not ready", "#FFFFFF", "#E02424"],
+  note: ["Note with a date", "#FFFFFF", "#334155"],
 };
+const STC_OUTLINE = { trip: "#1E4FAF", gcmark: "#6D4AE0", gcno: "#E02424", note: "#334155" };
 // v805 (Koy 2026-12-15: "if I click on a job from the calendar view, I want to open up that job and be able to put in a
 // GC request and notes, etc. Everything you can do from the non-calendar screen of jobs. Let me click it"): with
 // onOpenItem, a tap on a bar opens the job straight away (the dashboard's job sheet, or the Upcoming row's panel for a
@@ -55642,6 +55647,8 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, onOpenItem = null, st
     try { rows = UpModel.buildUpcoming({ upcoming, jobs: resi, allJobs: resi, pull, now: new Date() }).rows; } catch (e) { rows = []; }
     // v727 round 2 (Koy: "The calendar needs to show all jobs, even the in-progress jobs"): phases under way, from today.
     try { rows = rows.concat(StartCal.inProgressRows(resi, { effRS, effFS, division })); } catch (e) { /* the starts still show */ }
+    // v806: GC request dates and dated notes, on jobs, quote cards and Upcoming board rows, whoever is on them.
+    try { rows = rows.concat(StartCal.markerRows({ jobs: resi, upcoming: division === "commercial" ? [] : upcoming, now: new Date() })); } catch (e) { /* the bars still show */ }
     const bookings = Array.isArray(sched) ? ScrambleCal.bookingsByNo(sched) : {};
     return StartCal.buildStartCal({ rows, phaseHours: ph, bookings, now: new Date(), weeks, startWk: wk, isHoliday: ScrambleCal.isHoliday });
   }, [upcoming, resi, pull, ph, sched, wk, weeks, division]);
@@ -55649,12 +55656,15 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, onOpenItem = null, st
   const md = (d) => `${d.getMonth() + 1}/${d.getDate()}`, dow = (d) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()];
   const label = (x) => `${x.no ? "#" + x.no + " " : ""}${x.name}`;
   // The bar's details as one line, for the sheet it opens (v805).
-  const calText = (x) => x.isTrip
+  const calText = (x) => x.isMark
+    ? [`${x.phase} · ${dow(x.markDate)} ${md(x.markDate)}${x.offDay ? ` (shown on ${dow(x.start)} ${md(x.start)})` : ""}`, x.markText, x.nobody ? "nobody assigned yet" : ""].filter(Boolean).join(" · ")
+    : x.isTrip
     ? [`${x.scope || "Return trip"} · ${dow(x.tripDate)} ${md(x.tripDate)}`, x.booked ? `booked in Simpro that day: ${x.who.slice(0, 5).join(", ")}` : x.assigned ? `assigned to ${x.who[0]}, not booked in Simpro that day` : "nobody assigned, not booked in Simpro that day"].join(" · ")
     : [`${x.phase}`, x.hours != null ? `${Math.round(x.hours)} h ÷ 40 = ${x.n} workday${x.n === 1 ? "" : "s"}` : "no hours yet, shown as 1 day", `${dow(x.start)} ${md(x.start)} → ${dow(x.end)} ${md(x.end)}`,
         `${STC_STATE[x.state][0]}${x.state === "booked" && x.who.length ? `: ${x.who.slice(0, 5).join(", ")}${x.who.length > 5 ? ` +${x.who.length - 5}` : ""}` : ""}`].join(" · ");
   const pick = (x) => {
-    if (onOpenItem) { onOpenItem(x, calText(x)); trackDash("dash_tap", { list: "start-cal-open" }); return; }
+    // v806: onOpenItem may return false (nothing it can open, e.g. a board row in the app's Meetings tab): show the strip.
+    if (onOpenItem && onOpenItem(x, calText(x)) !== false) { trackDash("dash_tap", { list: "start-cal-open" }); return; }
     setSel(s => s === x.key ? "" : x.key); trackDash("dash_tap", { list: "start-cal" }); };
   const job = it && it.row && it.row.j ? it.row.j : null;
   return (
@@ -55688,6 +55698,9 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, onOpenItem = null, st
         .stc .stc-bar.more{border-top-right-radius:0;border-bottom-right-radius:0;margin-right:0}
         .stc .stc-bar.q{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.7)}
         .stc .stc-bar.trip{box-shadow:inset 0 0 0 1.5px #1E4FAF}
+        .stc .stc-mk,.stc .stc-nb{display:inline-block;margin-right:6px;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:800;line-height:15px;vertical-align:1px;color:#fff}
+        .stc .stc-nb{background:#fff;color:#1A3F8C;box-shadow:inset 0 0 0 1.5px #1A3F8C}
+        .stc .stc-lg .stc-nb{margin-right:4px}
         .stc .stc-rt{display:inline-block;margin-right:6px;border-radius:999px;padding:0 6px;font-size:10.5px;font-weight:800;line-height:15px;vertical-align:1px;background:#1E4FAF;color:#fff}
         .stc .stc-bar:focus-visible{outline:2px solid #1C2029;outline-offset:1px}
         .stc .stc-bar.on{box-shadow:0 0 0 2px #fff,0 0 0 4px #1C2029}
@@ -55703,10 +55716,11 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, onOpenItem = null, st
         @media (max-width:640px){.stc .stc-wh,.stc .stc-wb{grid-template-columns:repeat(4,minmax(0,1fr)) 18px}.stc .stc-wh .fri{font-size:0}.stc .stc-wb{background-size:calc((100% - 18px)/4) 100%}.stc .stc-bar{font-size:11px;padding:0 4px}}
       `}</style>
       <div className="stc-top">
-        <div className="stc-lg"><b>Key</b>{Object.entries(STC_STATE).map(([k, [l, c]]) => <span key={k}><i style={{ background: c, boxShadow: k === "trip" ? "inset 0 0 0 1.5px #1E4FAF" : undefined }}/>{l}</span>)}
+        <div className="stc-lg"><b>Key</b>{Object.entries(STC_STATE).map(([k, [l, c]]) => <span key={k}><i style={{ background: c, boxShadow: STC_OUTLINE[k] ? `inset 0 0 0 1.5px ${STC_OUTLINE[k]}` : undefined }}/>{l}</span>)}
           <span><b className="stc-gc">GC 12/15</b>contractor asked for that date</span>
           <span><b className="stc-gc no">Not ready</b>contractor marked not ready</span>
-          <span><b className="stc-ip" style={{ background: "#127A90", color: "#fff" }}>In progress</b>phase under way, runs from today</span></div>
+          <span><b className="stc-ip" style={{ background: "#127A90", color: "#fff" }}>In progress</b>phase under way, runs from today</span>
+          <span><b className="stc-nb">Nobody assigned</b>no foreman or crew on it yet</span></div>
         <span className="stc-nav">
           <button type="button" onClick={() => setWk(w => w - 1)} aria-label="Week before">‹</button>
           {wk !== startWk ? <button type="button" onClick={() => setWk(startWk)}>{startWk ? "Next week" : "This week"}</button> : null}
@@ -55717,7 +55731,10 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, onOpenItem = null, st
         {sched === undefined ? " Reading Simpro bookings…" : sched === null ? " Couldn't read Simpro bookings, so confirmed starts show red until it reads." : ""}</div>
       {it ? <div className="stc-det" role="status">
         <b>{label(it)} · {it.phase}</b>
-        {it.isTrip ? <>
+        {it.isMark ? <>
+          <span>{dow(it.markDate)} {md(it.markDate)}{it.offDay ? ` (shown on ${dow(it.start)} ${md(it.start)})` : ""}{it.markText ? ` · ${it.markText}` : ""}</span>
+          <small>{it.nobody ? "Nobody assigned yet" : it.row && it.row.foreman ? `Foreman ${it.row.foreman}` : ""}</small>
+        </> : it.isTrip ? <>
           <span>{it.scope || "Return trip"} · {dow(it.tripDate)} {md(it.tripDate)}{it.offDay ? ` (shown on ${dow(it.start)} ${md(it.start)})` : ""}</span>
           <small>{it.booked ? `Booked in Simpro that day: ${it.who.slice(0, 5).join(", ")}` : it.assigned ? `Assigned to ${it.who[0]} · not booked in Simpro that day` : "Nobody assigned · not booked in Simpro that day"}</small>
         </> : <>
@@ -55735,10 +55752,10 @@ function OdStartCal({ jobs = [], upcoming = [], onOpenJob, onOpenItem = null, st
               <div className="stc-fri"/>
               {w.segs.length ? w.segs.map(sg => (
                 <button type="button" key={sg.it.key + ":" + wi} className={"stc-bar " + sg.it.state + (sg.cont ? " cont" : "") + (sg.more ? " more" : "") + (sg.it.isQuote ? " q" : "") + (sel === sg.it.key ? " on" : "")}
-                  style={{ gridColumn: `${sg.a + 1}/${sg.b + 2}`, gridRow: sg.lane + 1, background: STC_STATE[sg.it.state][1], color: STC_STATE[sg.it.state][2] }}
-                  title={`${label(sg.it)} · ${sg.it.phase} · ${STC_STATE[sg.it.state][0]}${sg.it.gc ? ` · GC wants us ${odShort(new Date(sg.it.gc.wantsOn + "T12:00:00"))}${sg.it.gc.ready === "not_ready" ? ", NOT READY" : ""}` : ""}`} onClick={() => pick(sg.it)}>
+                  style={{ gridColumn: `${sg.a + 1}/${sg.b + 2}`, gridRow: sg.lane + 1, background: STC_STATE[sg.it.state][1], color: STC_STATE[sg.it.state][2], boxShadow: STC_OUTLINE[sg.it.state] && sel !== sg.it.key ? `inset 0 0 0 1.5px ${STC_OUTLINE[sg.it.state]}` : undefined }}
+                  title={`${label(sg.it)} · ${sg.it.phase} · ${STC_STATE[sg.it.state][0]}${sg.it.nobody ? " · nobody assigned yet" : ""}${sg.it.gc ? ` · GC wants us ${odShort(new Date(sg.it.gc.wantsOn + "T12:00:00"))}${sg.it.gc.ready === "not_ready" ? ", NOT READY" : ""}` : ""}`} onClick={() => pick(sg.it)}>
                   {sg.it.gc && !sg.cont ? <span className={"stc-gc" + (sg.it.gc.ready === "not_ready" ? " no" : "")}>{sg.it.gc.ready === "not_ready" ? "Not ready" : `GC ${odShort(new Date(sg.it.gc.wantsOn + "T12:00:00"))}`}</span> : null}
-                  {sg.it.inProgress && !sg.cont ? <span className="stc-ip">In progress</span> : null}{sg.it.isTrip ? <span className="stc-rt">RT</span> : null}{label(sg.it)}</button>
+                  {sg.it.inProgress && !sg.cont ? <span className="stc-ip">In progress</span> : null}{sg.it.isTrip ? <span className="stc-rt">RT</span> : null}{sg.it.isMark ? <span className="stc-mk" style={{ background: STC_OUTLINE[sg.it.state] }}>{sg.it.markKind === "gc" ? (sg.it.state === "gcno" ? "GC not ready" : "GC") : "Note"}</span> : null}{sg.it.nobody && !sg.cont ? <span className="stc-nb">Nobody assigned</span> : null}{label(sg.it)}</button>
               )) : <div className="stc-none">Nothing starting or running from a start this week</div>}
             </div>
           </div>
@@ -56937,7 +56954,11 @@ function CcMeetingsView({ identity, jobs, needs, upcoming, users, onOpenJob, kin
       <OdBoundary><OdMeetings jobs={jobs} needs={needs} upcoming={upcoming} users={users} identity={identity} onOpenJob={onOpenJob} money={admin} place="cc" kindStart={kindStart}/></OdBoundary>
     </div>);
 }
-function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, flags, onOpenJob, onGoTab, money = true, place = "dash", kindStart = "" }) {
+function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, flags, onOpenJob, onOpenCalItem = null, onGoTab, money = true, place = "dash", kindStart = "" }) {
+  // v806 (Koy 2026-12-15, "not working", on the Weekly Scramble's calendar): a tap on a bar opens the job. On the dashboard
+  // that is the dashboard's own sheet (onOpenCalItem: job sheet, or the Upcoming row's panel); in the app's Meetings tab it
+  // is the job card. A board row or Simpro-only quote with no job, in the app, still shows the details strip.
+  const calOpenItem = onOpenCalItem || ((it) => { const j = it && it.row && it.row.j; if (j && onOpenJob) { onOpenJob(j); return true; } return false; });
   const M = MeetingModel;
   const me = (identity && identity.name) || "";
   // v699: the running list and who sees which meeting (admins all four; foremen Lead + Foreman; everyone else the
@@ -57687,7 +57708,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
             {kind === "lead" && sec === "crewout" ? <div className="mt-src">Field crew time off in the next six weeks, approved and asked for.</div> : null}
             {strat && STRAT_SRC[sec] ? <div className="mt-src">{STRAT_SRC[sec]}</div> : null}
             {/* v727 (Friday strategy meeting, Dec 4): the start calendar, opened on next week; the auto-scheduling crew calendar is gone from here. */}
-            {strat && sec === "schedule" ? <div className="mt-cal"><OdStartCal jobs={jobs} upcoming={upcoming} onOpenJob={onOpenJob} startWk={1} weeks={4}/></div> : null}
+            {strat && sec === "schedule" ? <div className="mt-cal"><OdStartCal jobs={jobs} upcoming={upcoming} onOpenJob={onOpenJob} onOpenItem={calOpenItem} startWk={1} weeks={4}/></div> : null}
             {sec === "schedule" && sched === null ? <div className="mt-empty warn">Couldn't read Simpro bookings right now; jobs show without days.</div> : null}
             {sec === "watches" ? <div className="mt-src">{kind === "lead" ? "Open Needs-you flags from the Asks watch and the Crew schedule watch, oldest first, then My Day asks to Koy from someone else." : "Open Needs-you flags from the Job issues watch and the CC and Simpro sync check."} <button type="button" className="mt-lnk" onClick={() => onGoTab && onGoTab("claude")}>Answer them in the Claude tab ›</button></div> : null}
             {sec === "watches" && flags === undefined ? <div className="mt-empty">Reading the flags…</div> : null}
@@ -57911,7 +57932,7 @@ function OdMeetings({ jobs, needs = [], upcoming = [], users = [], identity, fla
           <span className="mt-num">0</span>Calendar · every job<small>Starts and jobs in progress, colored by Simpro booking (view only)</small>
           <small className="tog">{calOpen ? "Hide" : "Show"}</small>
         </button>
-        {calOpen ? <div className="od-foldb"><OdStartCal jobs={jobs} upcoming={upcoming} onOpenJob={onOpenJob}/></div> : null}
+        {calOpen ? <div className="od-foldb"><OdStartCal jobs={jobs} upcoming={upcoming} onOpenJob={onOpenJob} onOpenItem={calOpenItem}/></div> : null}
       </section> : null}
       <datalist id="mt-joblist">{(jobs || []).filter(j => j && !j.archived && j.name).slice(0, 400).map(j => <option key={j.id} value={j.simproNo ? `#${j.simproNo} ${j.name}` : j.name}/>)}</datalist>
       {!ro && st.loaded && st.err && !lay ? <div className="mt-ro"><b>Couldn't open the meeting list.</b> {st.err} <button type="button" className="mt-lnk" onClick={() => mtgStore.refresh(identity, true)}>Try again</button></div> : null}
@@ -59686,6 +59707,38 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     toast.success(label);
     trackDash("dash_up_add", {});
   };
+  // v806 (Koy 2026-12-15: "make it so i can change a quote to something saying probably not getting the job or something to
+  // remove it off of the calendar"): Probably not getting it, on an Upcoming quote. App only, never Simpro, never a stage.
+  // A board quote gets the mark on its row (the board's own save, Undo for 10 s); a Simpro-only verbal quote is added to the
+  // board already marked. Marked quotes leave the Upcoming list and every start calendar and wait under "Probably not
+  // getting it" (Jobs › Upcoming) with Back on.
+  const canUnlikely = (r) => !!r && upEdit && canManageUpcoming && (r.src === "board" ? !!onUpdateUpcoming && !!r.isQuote && !!r.u : r.src === "simpro" ? !!onAddUpcoming : false);
+  const markUnlikely = (r) => {
+    if (!canUnlikely(r)) return;
+    const label = `${upLabel(r)}: ${UpModel.UNLIKELY_TEXT.toLowerCase()}, off the calendar`;
+    if (r.src === "board") {
+      const p = UpModel.unlikelyPatch(r.u, { by: upBy, src: "dashboard" });
+      if (p.error) { toast.error(p.error); return; }
+      const prevLog = Array.isArray(r.u.gcLog) ? r.u.gcLog : [];
+      onUpdateUpcoming(r.u.id, p);
+      heUndo(label, () => onUpdateUpcoming(r.u.id, { unlikely: null, gcLog: prevLog }));
+    } else {
+      const now = new Date();
+      onAddUpcoming({ name: `#${r.no} - ${r.name}`, customer: r.gc || "", notes: "Verbal win in Simpro", unlikely: { at: now.toISOString(), by: upBy },
+        gcLog: [UpModel.logEntry({ kind: "change", text: `Added from Simpro and marked ${UpModel.UNLIKELY_TEXT.toLowerCase()}`, by: upBy, src: "dashboard", now })] });
+      toast.success(label);
+    }
+    if (sheet && sheet.kind === "upcal") setSheet(null);
+    trackDash("dash_up_unlikely", { src: r.src });
+  };
+  const backOn = (x) => {
+    if (!x || !x.u || !onUpdateUpcoming || !canManageUpcoming || !upEdit) return;
+    const p = UpModel.unlikelyPatch(x.u, { on: false, by: upBy, src: "dashboard" });
+    if (p.error) { toast.error(p.error); return; }
+    onUpdateUpcoming(x.u.id, p); toast.success(`${x.no ? "#" + x.no + " · " : ""}${x.name} is back on Upcoming and the calendar`);
+    trackDash("dash_up_unlikely_back", {});
+  };
+  const unlikelyBtn = (r) => canUnlikely(r) ? <button type="button" className="up-add up-unl" onClick={() => markUnlikely(r)} title="Takes it off the Upcoming list and the calendars. Nothing changes in Simpro.">Probably not getting it</button> : null;
   let main = null, right = null;
   if (tab === "overview") {
     // Before noon the greeting reports yesterday: today's count is still ~0 at 7 AM.
@@ -60142,7 +60195,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
                     <button type="button" onClick={() => gcCheck(r, "check")}>Checked with GC</button>
                     <button type="button" title="Not needed right now" onClick={() => gcCheck(r, "snooze")}>Not needed now</button></span> : null}</span>
               </div>
-              {open && <div className="upx">{r.src === "job" ? <div className="upx-acts">{jobActions(r.j)}</div> : null}{r.src === "simpro" ? simproPanel(r) : upPanelFor(r)}{r.src === "job" && onSelectJob ? <button type="button" className="up-add" onClick={() => goApp(r.j)}>Open the job card</button> : null}</div>}
+              {open && <div className="upx">{r.src === "job" ? <div className="upx-acts">{jobActions(r.j)}</div> : null}{r.src === "simpro" ? simproPanel(r) : upPanelFor(r)}{unlikelyBtn(r)}{r.src === "job" && onSelectJob ? <button type="button" className="up-add" onClick={() => goApp(r.j)}>Open the job card</button> : null}</div>}
             </Fragment>); })}
           {!upList.length && <div className="od-empty">{upAll.length ? "Nothing in this filter." : "Nothing coming up."}</div>}
         </div>
@@ -60153,6 +60206,16 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             <span><b>Quote #{x.quoteNo} · {x.name}</b><small>{x.gc}{x.by ? ` · closed by ${x.by}` : ""}</small></span>
             <span className={x.out === "lost" ? "red" : ""}>{x.out === "converted" && x.job ? <>Became job<small>#{x.job.id}{x.job.name ? " · " + x.job.name : ""}</small></> : <>Lost<small>{x.reason || ""}</small></>}</span>
             <span>{x.at ? (() => { const at = UpModel.toDate(x.at); return at ? odShort(at) : ""; })() : ""}</span><span/>
+          </div>)}
+        </details>}
+        {/* v806: quotes marked Probably not getting it. Off the list and the calendars; Back on returns them. */}
+        {upM.unlikely && upM.unlikely.length > 0 && <details className="up-fold">
+          <summary>{UpModel.UNLIKELY_TEXT} <span>{upM.unlikely.length}</span></summary>
+          {upM.unlikely.map(x => <div className="vwrow" key={x.key}>
+            <span><b>{x.no ? `#${x.no} · ` : ""}{x.name}</b><small>{[x.gc, "off the calendar, nothing changed in Simpro"].filter(Boolean).join(" · ")}</small></span>
+            <span>{x.by ? <>Marked by {odFirst(x.by)}</> : "Marked"}</span>
+            <span>{x.at ? (() => { const at = UpModel.toDate(x.at); return at ? odShort(at) : ""; })() : ""}</span>
+            {upEdit && canManageUpcoming && onUpdateUpcoming ? <button type="button" className="up-add" onClick={() => backOn(x)}>Back on</button> : <span/>}
           </div>)}
         </details>}
         {/* v727: archived jobs come back from here (Archive job is on the job's sheet). */}
@@ -60581,7 +60644,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     main = <OdTrainings identity={identity}/>;
   } else if (tab === "meetings") {
     // v648: the Weekly Scramble (OdMeetings above). Full width, like Job Costs.
-    main = <OdMeetings jobs={jobs} needs={needs} upcoming={upcoming} users={users} identity={identity} flags={claudeWork} onOpenJob={openJob} onGoTab={pickTab} money={!fview}/>;
+    main = <OdMeetings jobs={jobs} needs={needs} upcoming={upcoming} users={users} identity={identity} flags={claudeWork} onOpenJob={openJob} onOpenCalItem={openCalItem} onGoTab={pickTab} money={!fview}/>;
   } else if (tab === "stats") {
     // v719: every stat for everyone, from yearReview/<year> (yearReviewAll, admin PIN). Full width.
     main = <CrewStats identity={identity} call={gcAdminCallable}/>;
@@ -61414,7 +61477,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             <button type="button" onClick={() => gcCheck(r, "check")}>Checked with GC</button>
             <button type="button" title="Not needed right now" onClick={() => gcCheck(r, "snooze")}>Not needed now</button></span> : null}
         </div> : null}
-        <div className="upx">{r.src === "simpro" ? simproPanel(r) : r.u ? upPanelFor(r) : null}</div>
+        <div className="upx">{r.src === "simpro" ? simproPanel(r) : r.u ? upPanelFor(r) : null}{unlikelyBtn(r)}</div>
       </OdSheet>
     );
   } else if (sheet && sheet.kind === "person") {
@@ -71082,8 +71145,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-15 · App SW version: v805
+**Last manifest update:** 2026-12-15 · App SW version: v806
 ---
+
+- **Meeting calendars open the job too: Weekly Scramble, Friday meeting and the app's Forecast** · 'built 2026-12-15' · 'SW v806' · 'OdMeetings onOpenCalItem' · 'calOpenItem' · 'OdStartCal onOpenItem (false = strip)' · Koy, 2026-12-15, on the Weekly Scramble's *Calendar · every job*: *"not working"* (v805 had changed only Jobs › Calendar). Every start calendar now opens on a tap: in the dashboard's Meetings (Weekly Scramble fold, Friday meeting calendar) the same job sheet as Jobs › Calendar (GC request, notes, inspections, + Return trip, + Change order, everything) or the Upcoming row's panel; in the app's Meetings tab and Forecast › Calendar the job card. An Upcoming board row or Simpro-only quote there (no job, no board writer in that screen) still shows the details strip. **Probably not getting it** (Koy, same day: *"make it so i can change a quote to something saying probably not getting the job or something to remove it off of the calendar"*): an Upcoming quote (a board row that is a quote, or a Simpro-only verbal win) has a **Probably not getting it** button in its panel on Jobs › Upcoming and in the Calendar's sheet. A board quote gets 'unlikely {at, by}' on its row plus a log line ('UpModel.unlikelyPatch', Undo for 10 s); a Simpro-only quote is added to the board already marked. 'buildUpcoming' leaves marked rows out of 'rows' (so out of the Upcoming list, every start calendar and the meetings) and returns them as 'unlikely', shown under a **Probably not getting it** fold on Jobs › Upcoming with **Back on**. App only: nothing goes to Simpro, no stage or status. Test 'upcoming-model-test.js' (+5). **Why it won't lose data:** one new optional field on an Upcoming row, saved through the board's own save; the row is never removed; no rule or job write. 'functions/upcomingModel.js' is the synced copy (duetApi uses it), so the deploy names duetApi. **GC request dates and dated notes on the calendars; Nobody assigned** (Koy on a call, same day: *"Jones is not on the calendar ... December twenty eighth"*, *"Any GC request with a date or note with a date, I guess, should show on the calendar"*, *"even though there's no foreman or whatever assigned, it should show on the calendar, and maybe it flags that there's nobody assigned to it yet"*): 'StartCal.markerRows' makes a one-day marker for every GC request with a wants-us date (Ready, white with a purple outline and a GC tag; Not ready, red outline, GC not ready) on any job or quote card (Jones Residence - Alpine, quote 3272, on 12/28) and on Upcoming board rows, and for every note whose text starts with a date (a Job Note's title or line, or a Notes-and-log note / Talked to GC entry; notes have no date field, so 12/28, 12/28/26 or 2026-12-28 at the start; no year = the next one on or after 60 days ago). Markers before this week and after the weeks shown are left off; a GC date already on that job's own bar that day stays the bar's badge. Tap opens the job as v805. Every bar or marker with no foreman (and nobody booked in Simpro) carries a **Nobody assigned** tag. Display only. Test 'start-cal-test.js' (+7).
 
 - **Dashboard Calendar: tap a job and it opens, with everything the Jobs list has** · 'built 2026-12-15' · 'SW v805' · 'OdStartCal onOpenItem' · 'openCalItem' · 'sheet kind "upcal"' · Koy, 2026-12-15: *"if I click on a job from the calendar view, I want to open up that job and be able to put in a GC request and notes, etc. Everything you can do from the non-calendar screen of jobs. Let me click it"*. On /dashboard › Jobs › Calendar a tap on a start-calendar bar (or a passed start under it) opens the job sheet straight away, the one a row on the Jobs list opens: GC request and the notes log (UpPanel), inspection dates and Pass / Fail, + Return trip, + Change order, Open job, reports and the rest; the bar's hours, days and Simpro booking show at the top as **On the calendar**. A return trip or quick job bar opens its job. An Upcoming board row with no job opens a sheet with the same row panel, foreman pick and GC-check buttons as its Jobs-list fold (the board's own save); a Simpro-only quote opens with Add to Upcoming. The Upcoming row helpers moved from the Jobs tab to OfficeDash scope so both views share them. The Weekly Scramble's calendar keeps its tap-for-details strip. Guide 'dashboard.html'. **Why it won't lose data:** no new field, write path, rule or function; every save goes through the same writers the Jobs list uses (writeJob → App.updateJob with Undo, onUpdateUpcoming the board's save).
 - **Claude can put a GC request on a job (the job card's GC request box), ASAP or by date** · 'built 2026-12-15' · functions only, no SW bump · 'duetApi gcRequest.add' · 'functions/duetWrites/gcRequest.js' · 'functions/upcomingModel.js' (byte copy of 'src/upcomingModel.js', kept by 'scripts/job-notes-sync.js') · connector 'cc_add_gc_request' · Koy, 2026-12-15 (asks-of-me): *"the Mangum radiant floor heat should be a GC request with a date ASAP ... put a GC request with an ASAP date for Ashcraft with the punch list"*, then *"I already have asked you to make sure that you can do everything through the connectors."* **The write:** the GC request box's own 'UpModel.requestPatch' (what, the date they want us, Ready / Not ready + what we push back on) replaces 'gcRequest' and adds one dated 'request' line to 'gcLog', then 'statusFromEntry' makes it the job's status update with 'statusUpdateAuto' (no Status Update push), the day in Mountain time. **ASAP:** the box has no ASAP; 'wantsOn: "asap"' saves today's date and adds " (ASAP)" to what they want. 'args.preview: true' reads and answers what would be written, writing nothing. Same requestId replays; 'cc_undo_write' puts back all seven fields while they still read what the call left. Never a stage, rough / finish status, start date, Simpro field or GC email. 'fieldPolicy': 'gcRequest' / 'gcLog' owned by 'cc_add_gc_request'. Gate 'scripts/duet-gcrequest-test.js' (prebuild). **Deploy:** functions:duetApi. **Why it won't lose data:** one transaction on the live job through 'jobWrite()' (version-lock stamp, audit with every field's before / after in the same transaction); 'gcLog' is appended to, never rewritten from an old copy; the old request stays in the log, as when the box saves a new one.

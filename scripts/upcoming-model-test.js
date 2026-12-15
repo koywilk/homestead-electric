@@ -304,6 +304,18 @@ ok(b["Keegan Wilkinson"][0].job === "1483" && b["Colby Fogh"][0].act === "activi
     const row = m.rows.find(x => x.key === "jjc");
     ok(row && row.gcRequest === null && !M.FILTERS.find(x => x[0] === "notready")[2](row), "v779: a cleared row leaves the GC not ready chip");
   }
+  { // v806: Probably not getting it
+    const at = new Date(2026, 11, 15, 14, 0);
+    const u = { id: "q1", name: "#2609 - Cox Residence - Holladay", customer: "Robison", projectedStart: "12/20/2026", gcLog: [] };
+    const p = M.unlikelyPatch(u, { by: "Koy", src: "dashboard", now: at });
+    ok(p.unlikely && p.unlikely.by === "Koy" && p.gcLog.length === 1 && /probably not getting it/i.test(p.gcLog[0].text) && !Object.keys(p).some(k => /Status|Stage/.test(k)), "v806: mark sets unlikely, logs it, no status");
+    ok(M.unlikelyPatch({ ...u, ...p }, { by: "Koy", now: at }).error, "v806: marking twice says so");
+    const m = M.buildUpcoming({ upcoming: [{ ...u, ...p }], jobs: [], pull: { quotes: { "2609": { id: "2609", kind: "verbal", name: "Cox Residence - Holladay" } }, board: { q1: { kind: "quote", no: "2609" } } }, now: at });
+    ok(!m.rows.some(r => r.no === "2609") && m.unlikely.length === 1 && m.unlikely[0].key === "uq1" && m.unlikely[0].no === "2609", "v806: off the list (and its Simpro verbal row stays off), kept under unlikely");
+    const back = M.unlikelyPatch({ ...u, ...p }, { on: false, by: "Koy", now: at });
+    ok(back.unlikely === null && back.gcLog.length === 2, "v806: Back on clears it, logged");
+    ok(M.buildUpcoming({ upcoming: [{ ...u, ...p, ...back }], jobs: [], now: at }).rows.some(r => r.key === "uq1"), "v806: back on the list");
+  }
   if (fails) { console.error(`\n${fails} FAILED`); process.exit(1); }
   console.log("\nupcoming-model-test: all passed");
 })().catch(e => { console.error(e); process.exit(1); });

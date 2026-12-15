@@ -1,5 +1,41 @@
 [
  {
+  "v": 806,
+  "heads": [],
+  "items": [
+   {
+    "h": "MEETINGS AND CALENDARS",
+    "t": "Tap a job on any calendar and it opens",
+    "d": "That includes the Weekly Scramble's \"Calendar · every job\", the Friday meeting calendar and Forecast, Calendar in the app."
+   },
+   {
+    "h": "MEETINGS AND CALENDARS",
+    "t": "On the dashboard you get everything",
+    "d": "GC request, notes, inspections, return trips, change orders, the same as the Jobs list."
+   },
+   {
+    "h": "MEETINGS AND CALENDARS",
+    "t": "In the app it opens the job card",
+    "d": ""
+   },
+   {
+    "h": "MEETINGS AND CALENDARS",
+    "t": "GC dates and dated notes on the calendar",
+    "d": "Every GC request with a date shows on that day, ready or not. So does a note that starts with a date, like \"12/28 meet the homeowner\"."
+   },
+   {
+    "h": "MEETINGS AND CALENDARS",
+    "t": "Nobody assigned",
+    "d": "A job on the calendar with no foreman and nobody booked says so."
+   },
+   {
+    "h": "MEETINGS AND CALENDARS",
+    "t": "Probably not getting it",
+    "d": "On a quote in Upcoming or on the dashboard calendar, tap \"Probably not getting it\" to take it off the list and the calendars. Nothing changes in Simpro. \"Back on\" at the bottom of Upcoming brings it b"
+   }
+  ]
+ },
+ {
   "v": 805,
   "heads": [],
   "items": [
@@ -579,46 +615,6 @@
     "h": "CHANGED",
     "t": "New tips in the builder and designer emails",
     "d": "The tip of the day in the weekday portal emails now also covers Plans and files, sending a file once so the builder or designer sees it too, and Your team."
-   }
-  ]
- },
- {
-  "v": 771,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**Builders and designers on the same job see each other's files.** When a job is on a builder's portal and a design team's portal, each side sees the other's uploads, marked Builder, Designer or Homes"
-   },
-   {
-    "h": "CHANGED",
-    "first": "**Hide a plan from the portals.** On a job's Plans list, each file has an \"On portals\" button. Tap it to hide that file from the builder and design portals; tap again to show it."
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "Builders and designers on the same job see each other's files",
-    "d": "When a job is on a builder's portal and a design team's portal, each side sees the other's uploads, marked Builder, Designer or Homestead. Send it once and everyone has it."
-   },
-   {
-    "h": "NEW",
-    "t": "Files open right inside the portals",
-    "d": "Tapping a plan or photo on a builder or design portal opens it full screen with zoom, Download and an X, instead of a new browser tab. The live plan opens the same way."
-   },
-   {
-    "h": "NEW",
-    "t": "Every plan shows the date it was added",
-    "d": "On the portals, each plan from our job's Plans list says \"Added Dec 9, 2026\" so builders and designers can tell if they have a newer set."
-   },
-   {
-    "h": "NEW",
-    "t": "Builders and designers add their own people",
-    "d": "Under Your team on their portal they can add someone with a name and email, and that person gets the portal emails right away. The Contractors tab shows who added them."
-   },
-   {
-    "h": "CHANGED",
-    "t": "Hide a plan from the portals",
-    "d": "On a job's Plans list, each file has an \"On portals\" button. Tap it to hide that file from the builder and design portals; tap again to show it."
    }
   ]
  }

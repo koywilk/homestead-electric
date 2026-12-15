@@ -293,6 +293,19 @@ function withGcStatus(rec, patch, { by = "", now = new Date() } = {}) {
 }
 const isStatusOf = (rec, e) => !!(rec && e && rec.statusUpdate && String(rec.statusUpdate).trim() === statusText(e));
 // A change made from the panel (status, date, foreman) also lands in the log, dated, so both places show it.
+// v806 (Koy 2026-12-15: "make it so i can change a quote to something saying probably not getting the job or something to
+// remove it off of the calendar"): an Upcoming board quote marked Probably not getting it. App only: nothing goes to
+// Simpro. The row stays on the board, leaves the Upcoming list and the start calendars, and sits under "Probably not
+// getting it" until Back on clears the mark. Both are logged.
+const UNLIKELY_TEXT = "Probably not getting it";
+function unlikelyPatch(rec, { on = true, by = "", src, now = new Date() } = {}) {
+  const cur = !!(rec && rec.unlikely && rec.unlikely.at);
+  if (on && cur) return { error: "It's already marked." };
+  if (!on && !cur) return { error: "It isn't marked." };
+  return { unlikely: on ? { at: now.toISOString(), by: String(by || "").trim() } : null,
+    ...changeEntry(rec, { text: on ? `Marked ${UNLIKELY_TEXT.toLowerCase()}` : "Back on the Upcoming list", by, src, now }) };
+}
+const isUnlikely = (rec) => !!(rec && rec.unlikely && rec.unlikely.at);
 function changeEntry(rec, { text, by, src, now = new Date() }) {
   return { gcLog: capLog([...(Array.isArray(rec && rec.gcLog) ? rec.gcLog : []), logEntry({ kind: "change", text, by, src, now })]) };
 }
@@ -400,7 +413,7 @@ function bookedText(booked, person, ownNo, pulled = true) {
 // upcoming: settings/upcoming_jobs.items · jobs: the app's live residential jobs · pull: settings/upcomingSimpro.
 function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, closed = [], now = new Date() }) {
   const P = pull || {}, Q = P.quotes || {}, SJ = P.jobs || {}, BOARD = P.board || {};
-  const rows = [], done = [], toLink = [];
+  const rows = [], done = [], toLink = [], unlikely = [];
   const appByNo = {};
   [...(jobs || []), ...(allJobs || [])].forEach(j => { const n = jobNo(j); if (n && !appByNo[n] && j && !j.archived && !j.deleted && j.type !== "quote") appByNo[n] = j; });
   const appNos = new Set((jobs || []).map(jobNo).filter(Boolean));
@@ -408,6 +421,8 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
   (upcoming || []).filter(u => u && !u.archived).forEach(u => {
     const no = rowNo(u.name), b = BOARD[u.id] || null;
     if (no) boardNos.add(no);
+    // v806: marked Probably not getting it: off the list and the calendars, kept for Back on (newest first below).
+    if (isUnlikely(u)) { unlikely.push({ key: "u" + u.id, u, no, name: rowTitle(u.name), gc: String(u.customer || ""), at: u.unlikely.at, by: String(u.unlikely.by || "") }); return; }
     if (no && appNos.has(no) && (!b || b.kind === "job")) return;   // the job is already in the app; its own row shows below
     const q = b && b.kind === "quote" ? Q[b.no] : null, sj = b && b.kind === "job" ? SJ[b.no] : null;
     // v723 (Koy, Dec 4: quotes "dont seem to have the correct status such as won verbally"): before the first
@@ -532,7 +547,8 @@ function buildUpcoming({ upcoming = [], jobs = [], allJobs = null, pull = null, 
   (Array.isArray(closed) ? closed : []).filter(c => c && c.out).forEach(c => done.push({ key: "c" + (c.id || c.quoteNo) + (c.at || ""), quoteNo: c.quoteNo, name: c.name, gc: c.gc, out: c.out,
     job: c.jobNo ? { id: c.jobNo, name: c.jobName || "" } : null, reason: c.reason || "", at: c.at || "", by: c.by || "" }));
   done.sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
-  return { rows, done, toLink, verbalOff, pulledAt: P.at || "", errors: Array.isArray(P.errors) ? P.errors : [] };
+  unlikely.sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
+  return { rows, done, toLink, unlikely, verbalOff, pulledAt: P.at || "", errors: Array.isArray(P.errors) ? P.errors : [] };
 }
 
 const FILTERS = [
@@ -568,5 +584,5 @@ function crewUpcoming(rows, people) {
 module.exports = {
   UP_STATUSES, statusLabel, sameName, rowNo, rowTitle, toDate, ymd, mdy, short, sizeBand, phaseOf, startOf,
   statusPatch, startPatch, rowStartPatch, logEntry, requestPatch, readyPatch, notePatch, changeEntry, STATUS_KINDS, statusText, statusFromEntry, withGcStatus, isStatusOf, lastTouched, statusOf, gcCheckPatch, gcTouched, GC_CHECK_TEXT, archivePatch, liveLog, clearRequestPatch, walkOf, walkPatch, walkClearPatch,
-  bookedText, buildUpcoming, FILTERS, LOST_REASON_IDS, isLossReason, quoteOutcome, linkedJobNos, linkPlan, closedEntry, hoursByForeman, crewUpcoming, LOG_CAP, STALE_DAYS, staleDays,
+  bookedText, buildUpcoming, UNLIKELY_TEXT, unlikelyPatch, isUnlikely, FILTERS, LOST_REASON_IDS, isLossReason, quoteOutcome, linkedJobNos, linkPlan, closedEntry, hoursByForeman, crewUpcoming, LOG_CAP, STALE_DAYS, staleDays,
 };
