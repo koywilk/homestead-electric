@@ -1,5 +1,26 @@
 [
  {
+  "v": 810,
+  "heads": [],
+  "items": [
+   {
+    "h": "BUILDER PORTAL LOGOS",
+    "t": "Rakk Construction's logo now shows on their portal link",
+    "d": "When their link is texted, the preview card shows the Homestead longhorn next to the Rakk logo in white, instead of a blank white square."
+   },
+   {
+    "h": "BUILDER PORTAL LOGOS",
+    "t": "Same logo on their portal and emails",
+    "d": "The portal's header and the home screen icon use it too."
+   },
+   {
+    "h": "BUILDER PORTAL LOGOS",
+    "t": "Other builders' logos that sit on a plain box",
+    "d": "now drop the box and show just the logo in white."
+   }
+  ]
+ },
+ {
   "v": 809,
   "heads": [],
   "items": [
@@ -620,17 +641,6 @@
     "h": "CHANGED (builder and designer portals)",
     "t": "Builders see every questions link",
     "d": "On the builder's portal, each job lists all of its questions links, the designer's too, with who each one is for and a Copy link button."
-   }
-  ]
- },
- {
-  "v": 776,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE ONLY",
-    "t": "New: an alert when a crew member marks a plan in FieldInk",
-    "d": "Koy gets one phone alert and one My Day item per sitting, like \"Trever Worley added 6 marks\", with the job number and name. It comes with FieldInk v844."
    }
   ]
  }
