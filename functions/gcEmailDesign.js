@@ -347,7 +347,9 @@ const BUNDLED_LOGOS = { robison: "/gc-logo-robison.png", "robison build co": "/g
   "design:iconic home studio": "/gc-logo-iconic.png", "design:styled life design co": "/gc-logo-styled-life.png",
   "design:bri duncan designs": "/gc-logo-bri-duncan.png", "jorgenson builders": "/gc-logo-jorgenson.png",
   "design:jorgenson builders design": "/gc-logo-jorgenson.png", "ebuilders": "/gc-logo-ebuilders.png",
-  "design:wentworth interiors": "/gc-logo-wentworth.png" };   // v757
+  "design:wentworth interiors": "/gc-logo-wentworth.png",
+  // v810 (Koy 2026-12-15: "fix Rakks logo on the live link text preview"): their stored logo ran off a white box, so it drew as a white square
+  "rakk construction": "/gc-logo-rakk.png", "rakk": "/gc-logo-rakk.png" };   // v757
 function logoFor(link, origin) {
   const o = String(origin || "").replace(/\/+$/, "");
   const u = BUNDLED_LOGOS[String((link && link.gcKey) || "").trim().toLowerCase()] || String((link && link.logoUrl) || "").trim() || "";

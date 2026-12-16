@@ -1,5 +1,26 @@
 [
  {
+  "v": 810,
+  "heads": [],
+  "items": [
+   {
+    "h": "BUILDER PORTAL LOGOS",
+    "t": "Rakk Construction's logo now shows on their portal link",
+    "d": "When their link is texted, the preview card shows the Homestead longhorn next to the Rakk logo in white, instead of a blank white square."
+   },
+   {
+    "h": "BUILDER PORTAL LOGOS",
+    "t": "Same logo on their portal and emails",
+    "d": "The portal's header and the home screen icon use it too."
+   },
+   {
+    "h": "BUILDER PORTAL LOGOS",
+    "t": "Other builders' logos that sit on a plain box",
+    "d": "now drop the box and show just the logo in white."
+   }
+  ]
+ },
+ {
   "v": 808,
   "heads": [],
   "items": [
@@ -615,31 +636,6 @@
     "h": "OFFICE ONLY",
     "t": "New: an alert when a crew member marks a plan in FieldInk",
     "d": "Koy gets one phone alert and one My Day item per sitting, like \"Trever Worley added 6 marks\", with the job number and name. It comes with FieldInk v844."
-   }
-  ]
- },
- {
-  "v": 774,
-  "heads": [
-   {
-    "h": "CHANGED",
-    "first": "**Panelized Lighting is now Lighting Control.** Same tab on every job, new name. Everything on it stays the same."
-   },
-   {
-    "h": "NEW (office only)",
-    "first": "**Design team on the job.** On a job's Info tab, under the GC contact, admins now see Design team. Pick a designer from \"+ Link a design team\" and the job shows on their portal right away. Tap the × o"
-   }
-  ],
-  "items": [
-   {
-    "h": "CHANGED",
-    "t": "Panelized Lighting is now Lighting Control",
-    "d": "Same tab on every job, new name. Everything on it stays the same."
-   },
-   {
-    "h": "NEW (office only)",
-    "t": "Design team on the job",
-    "d": "On a job's Info tab, under the GC contact, admins now see Design team. Pick a designer from \"+ Link a design team\" and the job shows on their portal right away. Tap the × on a team to take the job off"
    }
   ]
  }

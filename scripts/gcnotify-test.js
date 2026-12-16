@@ -317,7 +317,7 @@ console.log("designed builder emails (v756):");
   t("v799: name still shows with the initials badge", D.designWelcomeEmail(D.brandFor({ label: "Zire Design Co", gcKey: "design:zire design co", audience: "designer" }, "https://site.example"), 1, "https://x/p/tok").html.includes(">Zire Design Co</td>"));
   {
     const fs = require("fs"), path = require("path");
-    const keys = ["aspen lane homes", "design:aspen lane homes design", "design:iconic home studio", "design:styled life design co", "design:bri duncan designs", "jorgenson builders", "design:jorgenson builders design", "ebuilders", "design:wentworth interiors", "design:copperhaus"];
+    const keys = ["aspen lane homes", "design:aspen lane homes design", "design:iconic home studio", "design:styled life design co", "design:bri duncan designs", "jorgenson builders", "design:jorgenson builders design", "ebuilders", "design:wentworth interiors", "design:copperhaus", "rakk construction"];   // v810: Rakk Construction
     const urls = keys.map(k => D.logoFor({ gcKey: k, logoUrl: "https://x.example/old.svg" }, "https://site.example"));
     t("v801: the 10 fixed logos use our white copies over their stored ones", urls.every(u => /^https:\/\/site\.example\/gc-logo-[a-z-]+\.png$/.test(u)));
     t("v801: every bundled logo file exists", urls.every(u => fs.existsSync(path.join(__dirname, "../public", u.replace("https://site.example/", "")))));

@@ -258,6 +258,17 @@ t("card: image address changes when the logo does", portalCardFor({ token: "gcp_
     }
     const m = wm(a, W, H);
     t("logo: a white box inside a see-through picture is taken out too (Aspen Lane)", m[(3 * W + 3) * 4 + 3] === 0 && m[(9 * W + 9) * 4 + 3] === 255 && m[0 * 4 + 3] === 0); }
+  // v810 (Rakk Construction): a logo that runs off the sides of a white box, so only part of the edge is white
+  { const W = 20, H = 20, a = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const ink = y >= 5 && y <= 14 && (x <= 7 || x >= 12);   // two bars touching the left and right edges
+      a.push(...(ink ? [40, 40, 50, 255] : [255, 255, 255, 255]));
+    }
+    const m = wm(a, W, H);
+    t("v810: a logo running off the sides of a white box: the white goes see-through, the logo turns white (not a white square)", m[(0 * W + 10) * 4 + 3] === 0 && m[(10 * W + 0) * 4 + 3] === 255 && m[(10 * W + 10) * 4 + 3] === 0); }
+  { const W = 10, H = 10, a = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) a.push(x * 25, y * 25, 255 - x * 12 - y * 12, 255);
+    const m = wm(a, W, H);
+    t("v810: a photo-like picture with no one edge colour is left as it was", m.filter((v, i) => i % 4 === 3).every((v) => v === 255)); }
   t("logo: fetch address only https or a bundled path", pc.logoFetchUrl("/gc-logo-robison.png") === "https://homestead-electric.vercel.app/gc-logo-robison.png" && pc.logoFetchUrl("http://x/y.png") === "" && pc.logoFetchUrl("//x/y.png") === "");
 }
 

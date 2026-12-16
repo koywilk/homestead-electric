@@ -98,6 +98,32 @@ function whiteMask(rgba, width, height) {
       if (near2 / bc >= 0.85 && differ2 / area2 >= 0.06) { solidBg = true; r = br; g = bg2; b = bb; }
     }
   }
+  // v810 (Koy 2026-12-15: "fix Rakks logo on the live link text preview"):
+  // Rakk Construction's logo runs off the sides of its white box, so only part
+  // of the edge is white, no background was found and the whole picture drew
+  // as a solid white square. A picture with no see-through part and no
+  // background found: the edge's most common colour is the background when it
+  // holds at least a third of the edge and enough inside differs from it.
+  // Before this, such a picture always came out as a white block.
+  if (!solidBg && n && clear / n < 0.02 && edge) {
+    const buckets = new Map();
+    edgePx.forEach((i) => {
+      if (rgba[i + 3] < 200) return;
+      const k = (rgba[i] >> 5) * 64 + (rgba[i + 1] >> 5) * 8 + (rgba[i + 2] >> 5);
+      const e = buckets.get(k) || { r: 0, g: 0, b: 0, c: 0 };
+      e.r += rgba[i]; e.g += rgba[i + 1]; e.b += rgba[i + 2]; e.c++; buckets.set(k, e);
+    });
+    let top = null;
+    buckets.forEach((e) => { if (!top || e.c > top.c) top = e; });
+    if (top) {
+      const mr = top.r / top.c, mg = top.g / top.c, mb = top.b / top.c;
+      let near3 = 0;
+      edgePx.forEach((i) => { if (rgba[i + 3] >= 200 && Math.abs(rgba[i] - mr) + Math.abs(rgba[i + 1] - mg) + Math.abs(rgba[i + 2] - mb) < 60) near3++; });
+      let differ3 = 0;
+      for (let i = 0; i < n; i++) if (rgba[i * 4 + 3] >= 128 && Math.abs(rgba[i * 4] - mr) + Math.abs(rgba[i * 4 + 1] - mg) + Math.abs(rgba[i * 4 + 2] - mb) >= 90) differ3++;
+      if (near3 / edge >= 0.35 && differ3 / n >= 0.02 && differ3 / n <= 0.9) { solidBg = true; r = mr; g = mg; b = mb; }
+    }
+  }
   for (let i = 0; i < n; i++) {
     let a = rgba[i * 4 + 3] / 255;
     if (solidBg) {
