@@ -1987,13 +1987,69 @@ module.exports = function makeDuetApi({ functions, db, FieldValue, FieldPath, ge
         res.status(500).json({ ok: false, error: mode === "book" ? "The booking didn't finish and may be partly written. Check Simpro's schedule for that job before asking again." : "Couldn't build the preview. Nothing was written." });
       }
     });
+  // 2026-12-17, functions only (Koy, 1331 Becker's 261 MB design package: "How about you just make it so you can use the split
+  // tool? I've told you so many times I want you to be able to do everything in FieldInk."): duetSplit cuts one big
+  // PDF in a job's "Design uploads" / "GC uploads" Drive folder into parts under a size (pdfSplit.js) and saves them
+  // in the same folder. Same bearer token. split.preview reads and plans only; split.run also needs the preview's
+  // hash and only ever CREATES new files: the original is never edited, moved or deleted, and a part whose name is
+  // already in the folder is left as it is. Its own function for the memory (a 261 MB set + one part in memory).
+  const PS = require("../pdfSplit.js");
+  const SPLIT_FOLDERS = /^(Design uploads|GC uploads|_Design uploads\b.*|_GC uploads\b.*)$/;
+  const SPLIT_MAX_BYTES = 600 * 1024 * 1024;
+  const duetSplit = functions
+    .runWith({ timeoutSeconds: 540, memory: "4GB", secrets: [SECRET], invoker: "public" })
+    .https.onRequest(async (req, res) => {
+      if (!tokenOk(req)) { res.status(401).json({ ok: false, error: "unauthorized" }); return; }
+      if (req.method !== "POST") { res.status(405).json({ ok: false, error: "POST only" }); return; }
+      const b = req.body || {}, a = b.args || {};
+      const mode = b.action === "split.preview" ? "preview" : b.action === "split.run" ? "run" : "";
+      if (!mode) { res.status(400).json({ ok: false, refused: "Unknown action. The actions are split.preview and split.run." }); return; }
+      const fileId = String(a.fileId || "");
+      if (!/^[A-Za-z0-9_-]{10,120}$/.test(fileId)) { res.status(400).json({ ok: false, refused: "Give the PDF's Drive file id." }); return; }
+      try {
+        const { google } = require("googleapis");
+        const auth = new google.auth.GoogleAuth({ scopes: ["https://www.googleapis.com/auth/drive"] });
+        const drive = google.drive({ version: "v3", auth });
+        const meta = (await drive.files.get({ fileId, fields: "id,name,mimeType,size,parents,trashed,modifiedTime", supportsAllDrives: true })).data;
+        if (!meta || meta.trashed) { res.status(404).json({ ok: false, refused: "No Drive file with that id (or it's in the trash)." }); return; }
+        if (meta.mimeType !== "application/pdf") { res.status(400).json({ ok: false, refused: "That file isn't a PDF." }); return; }
+        if (Number(meta.size) > SPLIT_MAX_BYTES) { res.status(400).json({ ok: false, refused: "That PDF is over 600 MB." }); return; }
+        const parent = (meta.parents || [])[0];
+        const folder = parent ? (await drive.files.get({ fileId: parent, fields: "id,name", supportsAllDrives: true })).data : null;
+        if (!folder || !SPLIT_FOLDERS.test(String(folder.name || ""))) { res.status(400).json({ ok: false, refused: "Only a PDF in a job's Design uploads or GC uploads folder can be split here." }); return; }
+        const dl = await drive.files.get({ fileId, alt: "media", supportsAllDrives: true }, { responseType: "arraybuffer" });
+        const src = await PS.loadPdf(new Uint8Array(dl.data));
+        const limitMB = PS.partLimitMB(a.maxMB);
+        const parts = await PS.planParts(src, limitMB);
+        const names = parts.map((p, i) => PS.nameFor(meta.name, i, parts.length, p));
+        const hash = crypto.createHash("sha256").update(JSON.stringify([meta.id, meta.modifiedTime, meta.size, limitMB, parts.map((p) => [p.first, p.last])])).digest("hex").slice(0, 16);
+        const plan = { file: { name: meta.name, sizeMB: Math.round((Number(meta.size) / 1048576) * 10) / 10, pages: src.getPageCount() }, folder: folder.name, maxMB: limitMB, parts: parts.map((p, i) => ({ name: names[i], pages: `${p.first}-${p.last}`, estMB: p.estMB, overLimit: p.overLimit || undefined })), hash };
+        if (mode === "preview") { res.status(200).json({ ok: true, mode, ...plan }); return; }
+        if (String(a.hash || "") !== hash) { res.status(409).json({ ok: false, refused: "The file or the plan changed since the preview. Preview again." }); return; }
+        const existing = (await drive.files.list({ q: `'${parent}' in parents and trashed=false and mimeType='application/pdf'`, fields: "files(id,name)", pageSize: 1000, supportsAllDrives: true, includeItemsFromAllDrives: true })).data.files || [];
+        const have = new Map(existing.map((f) => [f.name, f.id]));
+        const { Readable } = require("stream");
+        const made = [];
+        for (let i = 0; i < parts.length; i++) {
+          if (have.has(names[i])) { made.push({ name: names[i], fileId: have.get(names[i]), status: "already there" }); continue; }
+          const bytes = await PS.buildPart(src, parts[i]);   // eslint-disable-line no-await-in-loop
+          const r = await drive.files.create({ requestBody: { name: names[i], parents: [parent], mimeType: "application/pdf" }, media: { mimeType: "application/pdf", body: Readable.from(Buffer.from(bytes)) }, fields: "id,size", supportsAllDrives: true });   // eslint-disable-line no-await-in-loop
+          made.push({ name: names[i], fileId: r.data.id, sizeMB: Math.round((Number(r.data.size || bytes.byteLength) / 1048576) * 10) / 10, status: "saved" });
+        }
+        functions.logger.info("duetSplit", { by: String(b.by || ""), fileId, parts: made.length, saved: made.filter((m) => m.status === "saved").length });
+        res.status(200).json({ ok: true, mode, file: plan.file, folder: folder.name, parts: made });
+      } catch (e) {
+        functions.logger.error("[duetSplit] failed", { action: b.action, fileId, error: e && e.message });
+        res.status(502).json({ ok: false, error: `Couldn't split the PDF: ${(e && e.message) || "unknown"}. The original is untouched; any part listed as saved stays in the folder.` });
+      }
+    });
   // v633: Koy's own Yes on a dashboard flag runs each proposed change through this
   // same handle() in-process (claudeFlagAnswer in index.js): same checks, audit, undo.
   const runAsKoy = async (body) => {
     try { return await handle(body, io, { okBy: "Koy (dashboard)" }); }
     catch (e) { if (e instanceof Refusal) return { status: e.status, body: { ok: false, refused: e.message } }; throw e; }
   };
-  return { duetApi, duetRead, duetBook, runAsKoy, io };
+  return { duetApi, duetRead, duetBook, duetSplit, runAsKoy, io };
 };
 module.exports.handle = handle;
 module.exports.tokenOk = tokenOk;

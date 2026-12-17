@@ -9764,6 +9764,7 @@ const _duet = require("./duetWrites/api.js")({ functions, db, FieldValue: admin.
 exports.duetApi = _duet.duetApi;
 exports.duetRead = _duet.duetRead;   // v668: the crew calendar as data for Duet (read only)
 exports.duetBook = _duet.duetBook;   // after v668: Duet books through the calendar's Book rules (preview, then confirm)
+exports.duetSplit = _duet.duetSplit;   // 2026-12-17: split a big Design uploads PDF into parts beside it (Duet, preview then run)
 
 // ─── Claude tab on /dashboard (2026-11-04) ───────────────────────────────────
 // Koy: one page for him, one Josh and Brady can view, and no more separate
