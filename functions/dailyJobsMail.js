@@ -250,4 +250,4 @@ function renderDigest(plan, { now, rcpt, logoUrl }) {
 // Last check on what is about to leave: no dollar figure anywhere in the words.
 const looksSafe = (email) => !DOLLARS.test(email.subject) && !DOLLARS.test(email.text) && !DOLLARS.test(String(email.html).replace(/<[^>]*>/g, " "));
 
-module.exports = { MODES, DEFAULT_ALWAYS, MAX_HTML, configOf, cleanText, entriesOf, planDigest, personOf, recipientsFor, renderDigest, looksSafe };
+module.exports = { MODES, DEFAULT_ALWAYS, MAX_HTML, configOf, cleanText, entriesOf, planDigest, personOf, emailOf, recipientsFor, renderDigest, looksSafe };

@@ -1323,6 +1323,14 @@ exports.onJobUpdate = functions.firestore
       });
     }
 
+    // "Change order signed" email to the job's foreman and lead (Koy, 2026-12-17). Residential only; one per CO,
+    // ever. Pure half: functions/coSignedMail.js. Off / test / live in gc_config/co_signed_mail (missing = test).
+    if (!isCommercialJob(after)) {
+      const _signed = _coMail.newlySigned(beforeCOs, afterCOs);
+      if (_signed.length) tasks.push(runCoSignedMail({ jobId, job: after, signed: _signed }).catch((e) =>
+        functions.logger.warn("[coSignedMail] failed", { jobId, err: String(e && e.message || e) })));
+    }
+
     const beforeCOMap = {};
     beforeCOs.forEach(co => { if (co.id) beforeCOMap[co.id] = co; });
     for (let i = 0; i < afterCOs.length; i++) {
@@ -10278,6 +10286,74 @@ exports.dailyJobsMailFirst = functions
 exports.dailyJobsMailPreview = functions.https.onCall(async (data) => {
   await requireAdmin(data);
   return runDailyJobsMail({ send: false });
+});
+
+// ─── "Change order signed" email to the job's foreman and lead ─────────────────
+// Koy, 2026-12-17: when a change order gets signed, the job's foreman (and, "Probably the lead too", the lead) gets an
+// email with the CO's task lines, material lines ("3x material, 2x this material, not provide and install") and
+// estimated time, so the crew knows the new work before they show up. No dollars or cost numbers.
+// Fired from onJobUpdate on the CO's move from not signed to approved / scheduled / converted (the "Change Order
+// Approved" push's edge: by hand in the app or the hourly Simpro check). Residential jobs only.
+// One email per CO, ever: gc_config/co_signed_mail_log.sent["<jobId>__<coKey>"] is claimed in a transaction first.
+// Settings: gc_config/co_signed_mail (server-only) { mode: off | test | live, testTo }. A MISSING doc is TEST: only
+// testTo (Koy's work inbox) gets it, with "[TEST → who it would reach]" in the subject.
+// Emails come from Simpro's employee list at send time (mwContacts), never saved.
+// Pure half: functions/coSignedMail.js (scripts/co-signed-mail-test.js).
+// Deploy-functions: onJobUpdate,coSignedMailPreview
+const _coMail = require("./coSignedMail.js");
+async function runCoSignedMail({ jobId, job, signed, now = new Date() }) {
+  const mail = await gcLoadMailConfig();
+  const cfgSnap = await db.doc("gc_config/co_signed_mail").get();
+  const cfg = _coMail.configOf(cfgSnap.exists ? cfgSnap.data() : null, mail);
+  if (cfg.mode === "off") return { ok: true, mode: "off" };
+  const logRef = db.doc("gc_config/co_signed_mail_log");
+  // Claim each CO first, so two runs of the trigger can never both send it.
+  const mine = [];
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(logRef);
+    const sent = (s.exists && (s.data() || {}).sent) || {};
+    const patch = {};
+    signed.forEach((x) => { const k = `${jobId}__${x.key}`; if (!sent[k]) { patch[k] = { at: now.toISOString(), mode: cfg.mode, co: x.index + 1 }; mine.push(x); } });
+    if (mine.length) tx.set(logRef, { sent: patch }, { merge: true });
+  });
+  if (!mine.length) return { ok: true, mode: cfg.mode, sent: 0 };
+  const contacts = await mwContacts();
+  const rcpt = contacts ? _coMail.recipientsFor(job, contacts) : { to: [], people: [], missing: ["Simpro's employee list couldn't be read"] };
+  const logoUrl = /^https:\/\//.test(mail.origin || "") ? mail.origin + "/hs-logo-white.png" : "";
+  const results = [];
+  for (const x of mine) {
+    const email = _coMail.renderEmail({ job, co: x.co, index: x.index, jobId, origin: mail.origin, logoUrl, now, rcpt });
+    const base = { co: x.index + 1, subject: email.subject, to: rcpt.people.map((p) => p.name), missing: rcpt.missing };
+    let ok = false, why = "";
+    if (!_coMail.looksSafe(email)) why = "money check refused it";
+    else if (!mail.key) why = "gc_config/mail has no key";
+    else if (cfg.mode === "live" && !rcpt.to.length) why = "no foreman or lead email";
+    else ok = await mwSend(mail, cfg.mode === "live" ? { to: rcpt.to, subject: email.subject, html: email.html, text: email.text }
+      : { to: [cfg.testTo], subject: "[TEST → " + (base.to.join(", ") || "nobody found").slice(0, 120) + "] " + email.subject, html: email.html, text: email.text });
+    results.push({ ...base, sent: ok, ...(why ? { why } : {}) });
+  }
+  await logRef.set({ lastRun: { at: now.toISOString(), jobId, mode: cfg.mode, results } }, { merge: true }).catch(() => {});
+  functions.logger.info("[coSignedMail]", { jobId, mode: cfg.mode, results });
+  return { ok: true, mode: cfg.mode, results };
+}
+// Admins: what the email for one CO would look like, rendered, without sending or claiming anything.
+// data: { jobId, co: number (1-based) }
+exports.coSignedMailPreview = functions.https.onCall(async (data) => {
+  await requireAdmin(data);
+  const jobId = String((data && data.jobId) || "").trim();
+  const n = parseInt(data && data.co, 10);
+  if (!jobId || !(n >= 1)) throw new functions.https.HttpsError("invalid-argument", "jobId and co (1-based) are needed");
+  const snap = await db.doc("jobs/" + jobId).get();
+  const job = (snap.exists && (snap.data() || {}).data) || null;
+  const co = job && Array.isArray(job.changeOrders) ? job.changeOrders[n - 1] : null;
+  if (!co) throw new functions.https.HttpsError("not-found", "no such change order");
+  const mail = await gcLoadMailConfig();
+  const cfgSnap = await db.doc("gc_config/co_signed_mail").get();
+  const cfg = _coMail.configOf(cfgSnap.exists ? cfgSnap.data() : null, mail);
+  const contacts = await mwContacts();
+  const rcpt = contacts ? _coMail.recipientsFor(job, contacts) : { to: [], people: [], missing: ["Simpro's employee list couldn't be read"] };
+  const email = _coMail.renderEmail({ job, co, index: n - 1, jobId, origin: mail.origin, logoUrl: /^https:\/\//.test(mail.origin || "") ? mail.origin + "/hs-logo-white.png" : "", now: new Date(), rcpt });
+  return { mode: cfg.mode, to: rcpt.people.map((p) => p.name), missing: rcpt.missing, safe: _coMail.looksSafe(email), subject: email.subject, html: email.html, text: email.text };
 });
 
 // ─── Pull from Simpro: bring a whole report up to date (SW v729) ───────────────
