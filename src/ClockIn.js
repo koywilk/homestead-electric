@@ -583,6 +583,83 @@ function Timesheet({ p, jobs }) {
 }
 
 // ── The office's view (Koy, Justin) ──────────────────────────────────────────
+// ── v813: send hours to Josh's HQ (Koy 2026-12-16, "Yes, use Keegan") ─────────
+// Josh: "Can we start with one person for one day? I'll check it against SimPro before we turn on the rest."
+// Off (nothing goes) / Test (the office sends one person-day by hand) / On (each stopped job goes on its own,
+// with a 9 PM catch-up). The key is a server secret (hqAdmin); the app never sees it.
+const HQ_MARK = { Sent: { bg: K.soft, fg: K.blue }, Held: { bg: K.slateBg, fg: K.slate }, Failed: { bg: "#FCE8E8", fg: K.red }, Locked: { bg: K.slateBg, fg: K.navy } };
+const hqChip = (m) => ({ ...chip, background: (HQ_MARK[m] || HQ_MARK.Held).bg, color: (HQ_MARK[m] || HQ_MARK.Held).fg });
+const hhmm12 = clock12;
+function HqDayNote({ hq }) {
+  if (!hq) return null;
+  const bad = (hq.rows || []).filter(r => !r.ok);
+  return <div style={{ paddingLeft: 10, fontSize: 12.5, color: K.dim }}>
+    <span style={hqChip(hq.mark)}>HQ: {hq.mark}</span> {hq.at ? `${tm(hq.at)}${hq.by ? ` by ${hq.by}` : ""}` : ""}
+    {bad.map(r => <div key={r.id}>{r.label}{r.starts_at ? ` ${hhmm12(r.starts_at)}–${hhmm12(r.ends_at)}` : ""}: {r.locked ? "already sent to Simpro, fix it in Simpro" : r.error}</div>)}
+    {(hq.held || []).map(h => <div key={h.blockId}>Held, {h.label}: {h.why}</div>)}
+  </div>;
+}
+// Days worth testing: clocked off, every block a stopped job (no Shop/Training/Meeting).
+const jobOnly = (x) => !!x.clockOff && (x.blocks || []).length > 0 && x.blocks.every(b => b.kind === "job" && b.end);
+function HqPanel({ identity, call, people = [], onSent }) {
+  const [s, setS] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [pick, setPick] = useState("");   // "<uid>|<day>"
+  const [prev, setPrev] = useState(null);
+  const [sent, setSent] = useState(null);
+  const run = async (payload, after) => {
+    setBusy(true); setErr("");
+    try { const r = await call("hqAdmin", identity)(payload); const x = r && r.data; if (x && x.ok) after(x); else setErr((x && x.err) || "Couldn't reach HQ."); }
+    catch (e) { setErr((e && e.message) || "Couldn't reach HQ."); }
+    finally { setBusy(false); }
+  };
+  const load = () => run({ action: "status" }, setS);
+  useEffect(() => { load(); }, []);
+  const days = [];
+  people.forEach(p => p.days.filter(x => x.clockOn && (x.blocks || []).length).forEach(x => days.push({ key: `${p.uid}|${x.day}`, p, x, jobOnly: jobOnly(x) })));
+  const [uid, day] = pick.split("|");
+  const modeBtn = (m, t) => <button key={m} type="button" aria-pressed={s && s.mode === m} disabled={busy}
+    onClick={() => run({ action: "setMode", mode: m }, setS)}
+    style={{ minHeight: 40, minWidth: 64, borderRadius: 10, fontFamily: "inherit", fontSize: 14, fontWeight: 700, cursor: "pointer", border: s && s.mode === m ? "none" : "1.5px solid #CDD3DB", background: s && s.mode === m ? K.blue : "#fff", color: s && s.mode === m ? "#fff" : K.ink }}>{t}</button>;
+  return <div style={{ display: "grid", gap: 8, border: `1px solid ${K.line}`, borderRadius: 12, padding: 12 }} aria-label="Send hours to HQ">
+    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      <b style={{ fontSize: 14 }}>Send hours to HQ</b>
+      <div style={{ display: "flex", gap: 6 }}>{modeBtn("off", "Off")}{modeBtn("test", "Test")}{modeBtn("on", "On")}</div>
+    </div>
+    <span style={{ fontSize: 12.5, color: K.dim }}>Off: nothing goes. Test: you send one person's day by hand below. On: each job goes to HQ when it's stopped, and again when it's fixed. Everything goes at normal time; HQ does the overtime.</span>
+    {err ? <div role="alert" style={{ color: K.red, fontSize: 13.5 }}>{err}</div> : null}
+    {!s ? <span style={{ fontSize: 13.5, color: K.dim }}>{busy ? "Checking HQ…" : ""}</span> : <>
+      <div style={{ fontSize: 13.5 }}>Key: <b style={{ color: s.me && s.me.ok ? K.blue : K.red }}>{(s.me && s.me.text) || "Not checked"}</b></div>
+      {s.people.map(p => <div key={p.uid} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13.5 }}>
+        <b>{p.name}</b> in HQ: {p.staffId ? <span>{p.staffName || p.staffId}</span> : <span style={{ color: K.red }}>not matched</span>}
+        {!p.staffId && p.suggest ? <button type="button" style={{ ...btn("blue"), minHeight: 36, fontSize: 13 }} disabled={busy} onClick={() => run({ action: "setStaff", person: p.uid, staffId: p.suggest.id }, () => load())}>Use {p.suggest.name}</button> : null}
+        {(s.staff || []).length ? <select aria-label={`HQ person for ${p.name}`} value={p.staffId} disabled={busy} onChange={e => run({ action: "setStaff", person: p.uid, staffId: e.target.value }, () => load())} style={{ ...inp, width: "auto", minHeight: 36, fontSize: 14 }}>
+          <option value="">Pick…</option>{s.staff.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select> : null}
+      </div>)}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <select aria-label="Day to send" value={pick} onChange={e => { setPick(e.target.value); setPrev(null); setSent(null); }} style={{ ...inp, flex: 1, minWidth: 200 }}>
+          <option value="">Pick a day to send…</option>
+          {days.map(o => <option key={o.key} value={o.key}>{o.p.name} · {wd(o.x.day)} {md(o.x.day)} · {hm(o.x.workedMinutes)}{o.jobOnly ? " · job work only" : ""}{o.x.hq ? ` · HQ: ${o.x.hq.mark}` : ""}</option>)}
+        </select>
+        <button type="button" style={{ ...btn(), minHeight: 44, fontSize: 14 }} disabled={!pick || busy} onClick={() => run({ action: "preview", person: uid, day }, (x) => { setPrev(x); setSent(null); })}>Preview</button>
+        <button type="button" style={{ ...btn("blue"), minHeight: 44, fontSize: 14 }} disabled={!prev || busy || s.mode === "off" || !prev.lines.length && !prev.deletes}
+          onClick={() => run({ action: "send", person: uid, day }, (x) => { setSent(x.hq); if (onSent) onSent(); })}>Send to HQ</button>
+      </div>
+      {s.mode === "off" ? <span style={{ fontSize: 12.5, color: K.dim }}>Switch to Test to send.</span> : null}
+      {prev ? <div style={{ fontSize: 13.5, display: "grid", gap: 2 }}>
+        <b>{prev.lines.length} {prev.lines.length === 1 ? "entry" : "entries"} would go{prev.deletes ? `, ${prev.deletes} removed` : ""}</b>
+        {prev.lines.map(l => <div key={l.id}>{l.label} · {hhmm12(l.starts_at)}–{hhmm12(l.ends_at)} · {hm(l.minutes)}</div>)}
+        {prev.held.map(h => <div key={h.blockId} style={{ color: K.dim }}>Held, {h.label}: {h.why}</div>)}
+      </div> : null}
+      {sent ? <div style={{ fontSize: 13.5, display: "grid", gap: 2 }}>
+        <b><span style={hqChip(sent.failed ? "Failed" : sent.locked ? "Locked" : sent.heldCount ? "Held" : "Sent")}>{sent.failed ? `${sent.failed} didn't go` : "Sent"}</span></b>
+        {sent.rows.map(r => <div key={r.id} style={{ color: r.ok ? K.ink : K.red }}>{r.label}{r.starts_at ? ` · ${hhmm12(r.starts_at)}–${hhmm12(r.ends_at)}` : ""} · {r.ok ? "in HQ" : r.locked ? "already sent to Simpro" : r.error}</div>)}
+      </div> : null}
+    </>}
+  </div>;
+}
+
 export function ClockInAdmin({ identity, call, jobs = [] }) {
   const [open, setOpen] = useState(false);
   const [d, setD] = useState(null);
@@ -636,6 +713,7 @@ export function ClockInAdmin({ identity, call, jobs = [] }) {
               <div style={{ fontSize: 13.5, fontWeight: 700, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>{wd(x.day)} {md(x.day)} · {x.clockOn || x.blocks.length ? `${hm(x.workedMinutes)} on jobs${x.lunchMinutes ? `, ${x.lunchMinutes}m lunch` : ""}` : `deleted by ${x.officeEdited.by}`}
                 {x.clockOn || x.blocks.length ? <button type="button" style={{ ...lnk, color: K.red }} onClick={() => setEd(ed === k("clear") ? "" : k("clear"))}>Delete day</button> : null}</div>
               {(x.flags || []).length ? <div style={{ display: "flex", flexWrap: "wrap", gap: 4, paddingLeft: 10, margin: "2px 0" }}>{x.flags.map(f => <span key={f.k} style={flagChip(f.k)}>{f.t}</span>)}</div> : null}
+              <HqDayNote hq={x.hq} />
               {ed === k("clear") ? <ClearDay busy={busy} onCancel={() => setEd("")} onClear={(why) => edit({ action: "clearDay", person: p.uid, day: x.day, why })} /> : null}
               <div style={{ fontSize: 13.5, paddingLeft: 10, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
                 On {tm(x.clockOn)}<button type="button" style={lnk} onClick={() => setEd(k("clockOn"))}>Edit</button>
@@ -661,6 +739,7 @@ export function ClockInAdmin({ identity, call, jobs = [] }) {
                   <button type="button" style={{ ...btn("blue"), minHeight: 40, fontSize: 14 }} disabled={busy} onClick={() => go({ action: "approve", person: p.uid })}>Approve week</button></>}
             </div>
           </div>)}
+          <HqPanel identity={identity} call={call} people={d.people} onSent={() => go({ action: "list" })} />
           <LockSettings lock={d.lock} form={lockForm} setForm={setLockForm} busy={busy} onSave={(l) => { go({ action: "setLock", lock: l }); setLockForm(null); }} />
           <div style={{ display: "grid", gap: 8 }}>
             <b style={{ fontSize: 14 }}>Testers</b>

@@ -11448,3 +11448,9 @@ exports.yearReviewAll = functions.runWith({ timeoutSeconds: 300, memory: "1GB" }
 const _clockTestApi = require("./clockTestApi.js")({ functions, db, requireMember, requireAdmin, getUsers, simproReqWithRetry, gcAdminAccessOf });
 exports.clockMine = _clockTestApi.clockMine;
 exports.clockAdmin = _clockTestApi.clockAdmin;
+// v813: clock hours into Josh's HQ (Koy 2026-12-16, "Yes, use Keegan"). Off until the office switches it on;
+// the key is the HQ_SYNC_KEY secret. Logic functions/hqSync.js (scripts/hq-sync-test.js), calls functions/hqSyncApi.js.
+const _hqSyncApi = require("./hqSyncApi.js")({ functions, db, requireAdmin, getUsers, gcAdminAccessOf });
+exports.hqAdmin = _hqSyncApi.hqAdmin;
+exports.hqOnClockDay = _hqSyncApi.hqOnClockDay;
+exports.hqSyncNightly = _hqSyncApi.hqSyncNightly;

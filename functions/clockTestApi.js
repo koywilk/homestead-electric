@@ -7,6 +7,7 @@
 // index.js wires it: require("./clockTestApi.js")({ functions, db, requireMember, requireAdmin, getUsers, simproReqWithRetry, gcAdminAccessOf }).
 "use strict";
 const CT = require("./clockTest.js");
+const HQ = require("./hqSync.js");   // v813: each day's HQ mark for the office grid
 
 module.exports = function clockTestApi(deps) {
   const { functions, db, requireMember, requireAdmin, getUsers, simproReqWithRetry, gcAdminAccessOf } = deps;
@@ -147,7 +148,7 @@ module.exports = function clockTestApi(deps) {
       const name = (u && u.name) || uid;
       const booked = rows ? CT.bookedHours(rows, name) : {};
       return { uid, name, title: (u && u.title) || "", week: w.week, bookedHours: rows ? booked : null,
-        days: CT.weekDays(monday).map(d => { const sum = { ...CT.summary(w.byDay[d] || null, nowIso), day: d }; return { ...sum, booked: booked[d] || 0, flags: CT.dayFlags(sum, { booked: booked[d] || 0, today, nowIso }) }; }) };
+        days: CT.weekDays(monday).map(d => { const sum = { ...CT.summary(w.byDay[d] || null, nowIso), day: d }; const hq = (w.byDay[d] || {}).hq || null; return { ...sum, booked: booked[d] || 0, flags: CT.dayFlags(sum, { booked: booked[d] || 0, today, nowIso }), hq: hq ? { mark: HQ.markOf(hq), at: hq.at || "", by: hq.by || "", rows: (hq.rows || []).slice(0, 60), held: (hq.held || []).slice(0, 30) } : null }; }) };
     }));
     return { ok: true, monday, today, testers, people, lock: CT.lockOf(conf), bookedRead: !!rows,
       team: users.filter(u => u && u.active !== false && u.id && u.name).map(u => ({ id: u.id, name: u.name, title: u.title || "" })) };

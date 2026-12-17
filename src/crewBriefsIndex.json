@@ -1,5 +1,31 @@
 [
  {
+  "v": 813,
+  "heads": [],
+  "items": [
+   {
+    "h": "CLOCK IN (TESTERS)",
+    "t": "Nothing changes for you",
+    "d": "Clock in and out the same way. Keep clocking in Simpro too until the office says otherwise."
+   },
+   {
+    "h": "OFFICE",
+    "t": "Send hours to HQ, on the Clock-in test card",
+    "d": "Off, Test or On. It starts Off. Test lets you send one person's day by hand: pick the day, tap Preview to see each entry, then Send to HQ."
+   },
+   {
+    "h": "OFFICE",
+    "t": "An HQ tag on each day",
+    "d": "Sent, Held (Shop, Training, Meeting, no cost center, or a job not open in HQ, with the reason), Failed (with HQ's reason; send the day again once it's fixed) or Locked (already sent on to Simpro, so f"
+   },
+   {
+    "h": "OFFICE",
+    "t": "Everything goes at normal time",
+    "d": "HQ works out the overtime over 40."
+   }
+  ]
+ },
+ {
   "v": 812,
   "heads": [],
   "items": [
@@ -650,27 +676,6 @@
     "h": "NEW",
     "t": "Fri / Sat hours in Crew stats (office only)",
     "d": "The Crew stats table on the dashboard has a Fri / Sat hours column next to Fri / Sat days: the hours each person worked on Fridays and Saturdays this year. It fills in after the next nightly rebuild, "
-   }
-  ]
- },
- {
-  "v": 779,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**Redline walk on the job card.** In Job Info there's a new Redline walk card. Tick Redline walk scheduled, pick the walk date and tap Save walk. Foremen, jr. foremen and the office can set it; everyo"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "Redline walk on the job card",
-    "d": "In Job Info there's a new Redline walk card. Tick Redline walk scheduled, pick the walk date and tap Save walk. Foremen, jr. foremen and the office can set it; everyone sees it once it's set. The offi"
-   },
-   {
-    "h": "NEW",
-    "t": "Clear a GC request in one tap",
-    "d": "Under a job's GC request (Job Info), there's now Mark ready, Mark not ready and Clear request. No more re-entering the whole request to take off a Not ready."
    }
   ]
  }
