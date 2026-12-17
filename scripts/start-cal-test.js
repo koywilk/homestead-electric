@@ -104,7 +104,7 @@ ok(lanesOk, "no two bars overlap in one lane");
   ok(S.tripsToSchedule({ returnTrips: [{ rtStatus: "scheduled", rtStatusDate: "2026-12-18", assignedTo: "Louis" }, { rtStatus: "scheduled", rtStatusDate: "2026-12-18" }, { signedOff: true }, { rtStatus: "complete" }, null] }) === 1 && S.tripsToSchedule(null) === 0,
     "v809: scheduled with a date and a person is done; no person still counts; signed off and complete don't");
 }
-{ // v814: the Jobs tab's "Trips & quick jobs to schedule" list
+{ // v811: the Jobs tab's "Trips & quick jobs to schedule" list
   const now = D(2026, 12, 16);
   const jobs = [
     { id: "a", name: "Koplin Residence - Mapleton", simproNo: "1443", foreman: "Daegan", returnTrips: [
@@ -125,14 +125,14 @@ ok(lanesOk, "no two bars overlap in one lane");
     { id: "i", name: "Gone", simproNo: "2008", archived: true, returnTrips: [{ rtStatus: "needs" }] },
   ];
   const R = S.toScheduleRows(jobs, now), k = (x) => R.find(r => r.key === x);
-  ok(R.map(r => r.key).join() === "rt:a:t3,q:c,rt:a:t7,rt:a:t1,rt:a:t6,q:b,ped:f", "v814: passed dates first (longest late on top), then by job #; scheduled, started, done, completed and archived left off");
-  ok(k("rt:a:t1").why === "No date, nobody on it" && k("rt:a:t1").scope === "QC Fail" && k("rt:a:t1").no === "1443" && k("rt:a:t1").tripNo === 1, "v814: an unscheduled trip says what's missing, scope without markup");
-  ok(k("rt:a:t3").late && k("rt:a:t3").why === "Was set for 12/10, not done" && k("rt:a:t3").lateDays === 6, "v814: a trip past its date, not done, stays on the list");
-  ok(k("rt:a:t6").why === "Set for 12/20, nobody on it" && !k("rt:a:t6").late, "v814: Unassigned is nobody");
-  ok(k("rt:a:t7").late && k("rt:a:t7").why === "Schedule by 12/12 passed, nobody on it", "v814: a schedule-by date that passed");
-  ok(k("q:b").why === "Needs to be scheduled" && k("q:b").no === "2001" && k("q:b").name === "Smith Quick" && k("q:c").why === "Was set for 12/11, not started", "v814: quick jobs: needs a date, or past its date");
-  ok(k("ped:f").why === "Ready to schedule" && !k("ped:g"), "v814: temp peds: ready to schedule shows, a dated one doesn't");
-  ok(S.tripsToSchedule({ returnTrips: [{ rtStatus: "scheduled", rtStatusDate: "2026-12-18", assignedTo: "Unassigned" }] }) === 1, "v814: tripsToSchedule counts Unassigned as nobody");
+  ok(R.map(r => r.key).join() === "rt:a:t3,q:c,rt:a:t7,rt:a:t1,rt:a:t6,q:b,ped:f", "v811: passed dates first (longest late on top), then by job #; scheduled, started, done, completed and archived left off");
+  ok(k("rt:a:t1").why === "No date, nobody on it" && k("rt:a:t1").scope === "QC Fail" && k("rt:a:t1").no === "1443" && k("rt:a:t1").tripNo === 1, "v811: an unscheduled trip says what's missing, scope without markup");
+  ok(k("rt:a:t3").late && k("rt:a:t3").why === "Was set for 12/10, not done" && k("rt:a:t3").lateDays === 6, "v811: a trip past its date, not done, stays on the list");
+  ok(k("rt:a:t6").why === "Set for 12/20, nobody on it" && !k("rt:a:t6").late, "v811: Unassigned is nobody");
+  ok(k("rt:a:t7").late && k("rt:a:t7").why === "Schedule by 12/12 passed, nobody on it", "v811: a schedule-by date that passed");
+  ok(k("q:b").why === "Needs to be scheduled" && k("q:b").no === "2001" && k("q:b").name === "Smith Quick" && k("q:c").why === "Was set for 12/11, not started", "v811: quick jobs: needs a date, or past its date");
+  ok(k("ped:f").why === "Ready to schedule" && !k("ped:g"), "v811: temp peds: ready to schedule shows, a dated one doesn't");
+  ok(S.tripsToSchedule({ returnTrips: [{ rtStatus: "scheduled", rtStatusDate: "2026-12-18", assignedTo: "Unassigned" }] }) === 1, "v811: tripsToSchedule counts Unassigned as nobody");
 }
 if (bad) { console.error(`\n${bad} FAILED`); process.exit(1); }
 console.log("\nstart-cal-test: all passed");
