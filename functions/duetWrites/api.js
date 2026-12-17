@@ -1993,7 +1993,6 @@ module.exports = function makeDuetApi({ functions, db, FieldValue, FieldPath, ge
   // in the same folder. Same bearer token. split.preview reads and plans only; split.run also needs the preview's
   // hash and only ever CREATES new files: the original is never edited, moved or deleted, and a part whose name is
   // already in the folder is left as it is. Its own function for the memory (a 261 MB set + one part in memory).
-  const PS = require("../pdfSplit.js");
   const SPLIT_FOLDERS = /^(Design uploads|GC uploads|_Design uploads\b.*|_GC uploads\b.*)$/;
   const SPLIT_MAX_BYTES = 600 * 1024 * 1024;
   const duetSplit = functions
@@ -2007,6 +2006,7 @@ module.exports = function makeDuetApi({ functions, db, FieldValue, FieldPath, ge
       const fileId = String(a.fileId || "");
       if (!/^[A-Za-z0-9_-]{10,120}$/.test(fileId)) { res.status(400).json({ ok: false, refused: "Give the PDF's Drive file id." }); return; }
       try {
+        const PS = require("../pdfSplit.js");
         const { google } = require("googleapis");
         const auth = new google.auth.GoogleAuth({ scopes: ["https://www.googleapis.com/auth/drive"] });
         const drive = google.drive({ version: "v3", auth });

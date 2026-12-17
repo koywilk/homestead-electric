@@ -3,7 +3,8 @@
 // cut one big PDF into parts under a size, in page order, the way FieldInk's Split makes new plans
 // from a set's pages. Pure engine (pdf-lib only): the duetSplit function reads the file from Drive,
 // calls planParts / buildParts, and saves each part beside the original. Never edits or deletes it.
-const { PDFDocument } = require("pdf-lib");
+// pdf-lib is required on first use: the app's gate tests load functions/index.js before functions/ has its packages.
+const pdfLib = () => require("pdf-lib");
 
 const MB = 1024 * 1024;
 const MIN_PART_MB = 10, MAX_PART_MB = 140, DEFAULT_PART_MB = 100;   // pins and page pictures take 400 MB since connector v0.56.0; 100 MB parts keep every tool fast
@@ -14,11 +15,11 @@ function partLimitMB(v) {
 }
 
 async function loadPdf(bytes) {
-  return PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+  return pdfLib().PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
 }
 
 async function savePages(src, idx) {
-  const out = await PDFDocument.create();
+  const out = await pdfLib().PDFDocument.create();
   const pages = await out.copyPages(src, idx);
   pages.forEach((p) => out.addPage(p));
   return out.save({ useObjectStreams: true });
