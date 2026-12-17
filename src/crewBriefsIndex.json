@@ -1,5 +1,16 @@
 [
  {
+  "v": 814,
+  "heads": [],
+  "items": [
+   {
+    "h": "DASHBOARD JOBS (OFFICE AND ADMINS)",
+    "t": "Return trips & quick jobs to schedule",
+    "d": "One list on the Jobs tab, under the jobs table, of every open return trip with no date or nobody on it, every return trip past its date and not done, every quick job that needs a date, and every temp "
+   }
+  ]
+ },
+ {
   "v": 810,
   "heads": [],
   "items": [
@@ -620,27 +631,6 @@
     "h": "CHANGED",
     "t": "ETA only on shipped orders",
     "d": "On a supplier PO card the date box says ETA only after Order sent and Shipped are ticked. Before that it says Pick Up Date again, and the card just reads \"Ordered Dec 8\"."
-   }
-  ]
- },
- {
-  "v": 777,
-  "heads": [
-   {
-    "h": "CHANGED (builder and designer portals)",
-    "first": "**Designers see the whole job.** On a design team's portal, opening a project now shows everything a builder sees: where it stands, plans and files, punch, return trips, our QC walk and change order c"
-   }
-  ],
-  "items": [
-   {
-    "h": "CHANGED (builder and designer portals)",
-    "t": "Designers see the whole job",
-    "d": "On a design team's portal, opening a project now shows everything a builder sees: where it stands, plans and files, punch, return trips, our QC walk and change order counts. They can message the crew "
-   },
-   {
-    "h": "CHANGED (builder and designer portals)",
-    "t": "Builders see every questions link",
-    "d": "On the builder's portal, each job lists all of its questions links, the designer's too, with who each one is for and a Copy link button."
    }
   ]
  }

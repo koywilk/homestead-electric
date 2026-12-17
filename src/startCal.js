@@ -264,8 +264,60 @@ function tripsToSchedule(j) {
     if (!t || t.signedOff || t.rtStatus === "complete") return false;
     const date = t.rtStatusDate || t.scheduledDate || t.date || "";
     const scheduled = t.rtStatus === "scheduled" && !!date;
-    return !(scheduled && String(t.assignedTo || "").trim());
+    return !(scheduled && isFm(t.assignedTo));
   }).length;
 }
 
-module.exports = { tripsToSchedule, HOURS_PER_DAY, daysFor, workdays, hoursOf, bookedOn, buildStartCal, inProgressRows, markerRows, noteDate, anyDateIn, ymd, mondayOf, addDays };
+// v814 (Koy 2026-12-16: "the jobs tab in the dashboard section needs a return trips/quick jobs spot where it shows any
+// open return trip that's not scheduled yet and quick job, etc."): the small work still waiting on a spot on the
+// calendar, from every live job (done jobs carry most return trips):
+//   rt:    an open return trip (not signed off, not Complete) that is not scheduled (Scheduled + a date + a person,
+//          tripsToSchedule's rule), or whose scheduled date passed while it is still open ("leave it open" trips stay here);
+//   quick: a quick job (not a temp ped) not started: Needs to be scheduled, Scheduled with no date or nobody, or past its date;
+//   ped:   a temp ped not completed: no status / Ready to schedule, Scheduled with no date, or past its date.
+// Each row says what is missing (why) and whether its date passed (late). Display only; nothing is written.
+function toScheduleRows(jobs, now = new Date()) {
+  const t0 = day0(now), out = [];
+  const nm = (j) => String((j && j.name) || "").trim();
+  const noOf = (j) => String((j && j.simproNo) || "").replace(/^#/, "").trim() || rowNoOf(nm(j));
+  const md = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
+  const lateBy = (d) => Math.round((t0 - day0(d)) / 86400000);
+  (Array.isArray(jobs) ? jobs : []).forEach(j => {
+    if (!j || j.archived || j.deleted || j.type === "quote") return;
+    const base = { j, no: noOf(j), name: rowTitleOf(nm(j)) || nm(j), jobForeman: isFm(j.foreman) ? String(j.foreman).trim() : "" };
+    (Array.isArray(j.returnTrips) ? j.returnTrips : []).forEach((t, i) => {
+      if (!t || t.signedOff || t.rtStatus === "complete") return;
+      const raw = t.rtStatusDate || t.scheduledDate || t.date || "";
+      const day = anyDay(raw, now), who = isFm(t.assignedTo) ? String(t.assignedTo).trim() : "";
+      const set = t.rtStatus === "scheduled" && !!day, late = !!day && day0(day) < t0 && (set || t.rtStatus === "needs");
+      if (set && who && !late) return;
+      const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1), nobody = who ? "" : "nobody on it";
+      const why = cap([set ? `${late ? "was set for" : "set for"} ${md(day)}${late ? ", not done" : ""}` : t.rtStatus === "needs" && day ? `schedule by ${md(day)}${late ? " passed" : ""}` : "no date", nobody].filter(Boolean).join(", "));
+      out.push({ ...base, key: `rt:${j.id}:${t.id || i}`, kind: "rt", rt: t, tripNo: Number(t.number) || i + 1, who,
+        scope: markStrip(t.scope).slice(0, 140), material: markStrip(t.material).slice(0, 120), day: day || null, late, lateDays: late ? lateBy(day) : 0, why });
+    });
+    if (j.tempPed) {
+      const st = String(j.tempPedStatus || "");
+      if (st === "completed" || j.tempPedSignedOff) return;
+      const day = st === "scheduled" ? anyDay(j.tempPedScheduledDate, now) : null, late = !!day && day0(day) < t0;
+      if (st === "scheduled" && day && !late) return;
+      out.push({ ...base, key: `ped:${j.id}`, kind: "ped", who: base.jobForeman, pedNo: String(j.tempPedNumber || ""), day, late, lateDays: late ? lateBy(day) : 0,
+        why: late ? `Was set for ${md(day)}, not done` : st === "scheduled" ? "Scheduled, no date" : "Ready to schedule" });
+      return;
+    }
+    if (j.quickJob) {
+      const st = String(j.quickJobStatus || "new");
+      if (["inprogress", "complete", "invoice"].includes(st) || j.signedOff) return;
+      const day = st === "scheduled" ? anyDay(j.quickJobDate, now) : null, late = !!day && day0(day) < t0, who = base.jobForeman;
+      if (st === "scheduled" && day && !late && who) return;
+      out.push({ ...base, key: `q:${j.id}`, kind: "quick", who, qType: String(j.quickJobType || ""), day, late, lateDays: late ? lateBy(day) : 0,
+        why: late ? `Was set for ${md(day)}, not started` : st === "scheduled" ? [!day && "No date", !who && "nobody on it"].filter(Boolean).join(", ").replace(/^n/, "N") : "Needs to be scheduled" });
+    }
+  });
+  // Date passed first (longest late on top), then the rest by job number.
+  const n = (r) => { const x = parseInt(r.no, 10); return isFinite(x) ? x : 9e9; };
+  out.sort((a, b) => (b.late - a.late) || (b.lateDays - a.lateDays) || (n(a) - n(b)) || ((a.tripNo || 0) - (b.tripNo || 0)));
+  return out;
+}
+
+module.exports = { tripsToSchedule, toScheduleRows, HOURS_PER_DAY, daysFor, workdays, hoursOf, bookedOn, buildStartCal, inProgressRows, markerRows, noteDate, anyDateIn, ymd, mondayOf, addDays };

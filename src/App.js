@@ -58958,6 +58958,20 @@ function odDashCss() {
         .odash .od-table small.qtag.rt{background:#fff;color:#1E4FAF;box-shadow:inset 0 0 0 1.5px #1E4FAF}
         .odash .od-table.upc .tr.rtrow{background:rgba(30,79,175,.05);box-shadow:inset 3px 0 0 #1E4FAF}
         .odash .od-table.upc .up-grp{padding:14px 6px 4px;font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#1E4FAF;border-bottom:1px solid var(--cline)}
+        .odash .od-table.tsq{min-width:0}
+        .odash .od-table.tsq .tr{grid-template-columns:minmax(0,2fr) minmax(0,1.3fr) minmax(0,1fr);gap:10px;align-items:start;padding:10px 4px}
+        .odash .od-table.tsq .tr:not(.hd){cursor:pointer}.odash .od-table.tsq .tr:not(.hd):hover{background:var(--hov)}
+        .odash .od-table.tsq .th{cursor:default}
+        .odash .od-table.tsq .c{white-space:normal;line-height:1.35;overflow:visible}
+        .odash .od-table.tsq .c small{display:block;color:var(--cdim);font-size:11.5px}
+        .odash .od-table.tsq .no{color:#1E4FAF;font-weight:800;font-variant-numeric:tabular-nums}
+        .odash .od-table.tsq .dim{color:var(--cdim);font-weight:500}
+        .odash .od-table.tsq .tr.late{box-shadow:inset 4px 0 0 #1A3F8C}
+        .odash .od-table.tsq small.ts-tag{display:inline-block;width:max-content;margin-bottom:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:rgba(30,79,175,.12);color:#1E4FAF}
+        .odash .od-table.tsq small.ts-late{display:inline-block;width:max-content;margin-bottom:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:#1A3F8C;color:#fff}
+        .odash .od-table.tsq .ts-nb{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:800;background:#fff;color:#1A3F8C;box-shadow:inset 0 0 0 1.5px #1A3F8C}
+        .odash .od-table.tsq .ts-grp{padding:14px 6px 4px;font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#1E4FAF;border-bottom:1px solid var(--cline)}
+        .odash .od-table.tsq .ts-grp span{color:var(--cdim);margin-left:4px}
         .odash .od-table.upc .up-grp.g0{color:#B4580A}.odash .od-table.upc .up-grp.g1{color:#5B6B84}.odash .od-table.upc .up-grp.g3{color:#2B2F3A}
         .odash .od-table.upc .up-su{display:block;border-left:3px solid #1E4FAF;padding-left:7px}
         .odash .od-table.upc .up-su b{display:block;font-size:12.5px;font-weight:700;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -60048,7 +60062,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const jobFilt = { __soon: j => soonIds.has(j.id), __past: j => pastIds.has(j.id), __nodate: j => noDateIds.has(j.id),
       ...Object.fromEntries(Object.entries(WAIT_CHIP).map(([c, k]) => [c, j => odJobWaiting(j, { users, needs, now: d.now }).some(x => x.k === k)])) };
     const base = jobsStage === "__doneco" ? doneCoJobs : jobsStage === "__quiet" ? quietJobs : jobFilt[jobsStage] ? d.active.filter(jobFilt[jobsStage])
-      : jobsStage === "__up" ? [] : d.active.filter(j => !jobsStage || (d.secOf(j) && d.secOf(j).key === jobsStage));
+      : jobsStage === "__up" || jobsStage === "__tsq" ? [] : d.active.filter(j => !jobsStage || (d.secOf(j) && d.secOf(j).key === jobsStage));
     let list = base.filter(j => !jq || `${j.name || ""} ${j.simproNo || ""} ${j.address || ""} ${j.gc || ""} ${j.foreman || ""} ${j.lead || ""}`.toLowerCase().includes(jq));
     // v580 audit: Punch column out; Days in stage (from the date the job records for entering it,
     // blank when it records none) and Waiting on (GC · Inspection · Us) in, both sortable. Memoised per render.
@@ -60128,6 +60142,15 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const UP_GROUPS = ["Date passed", "Started, on hold", "Coming up", "Needs a date"];
     const upList = upAll.filter(upF[2]).map((r, i) => ({ r, i, g: upGroup(r) })).sort((a, b) => a.g - b.g || a.i - b.i).map(x => x.r);
     const upNoFm = upAll.filter(r => !r.foreman && r.kind !== "rt");
+    // v814 (Koy 2026-12-16: "the jobs tab in the dashboard section needs a return trips/quick jobs spot where it shows any
+    // open return trip that's not scheduled yet and quick job, etc."): one list of the small work still needing a spot on
+    // the calendar (StartCal.toScheduleRows). A trip goes with the person on it, else the job's foreman (v738's rule).
+    const tsAll = mode === "commercial" ? [] : (() => { let rows = []; try { rows = StartCal.toScheduleRows(d.allLive, d.now); } catch (e) { rows = []; }
+      return rows.filter(r => upMine({ kind: "rt", foreman: r.who, jobForeman: r.jobForeman })); })();
+    const TS_GROUPS = [["rt", "Return trips"], ["quick", "Quick jobs"], ["ped", "Temp peds"]];
+    const tsTag = (r) => r.kind === "rt" ? `Return trip ${r.tripNo}` : r.kind === "ped" ? `Temp ped${r.pedNo ? " #" + r.pedNo : ""}`
+      : r.qType && r.qType !== "other" ? ((QUICK_JOB_TYPES.find(t => t.value === r.qType) || {}).label || "Quick job") : "Quick job";
+    const tapTs = (r) => { trackDash("dash_tap", { list: "to-schedule-" + r.kind, tab }); if (r.kind === "rt") openJobTrips(r.j); else openJob(r.j); };
     const upFor = (name) => mode === "commercial" ? 0 : upM.rows.filter(r => r.foreman && sameName(r.foreman, name)).length;
     const flipUp = (k) => { setUpOpen(cur => cur === k ? "" : k); trackDash("dash_tap", { list: "upcoming-row", tab }); };
     // Return trips and quick jobs open the job's own sheet (its status, return trips and GC panel live there).
@@ -60203,7 +60226,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         {doneCoJobs.length > 0 && <button type="button" aria-pressed={jobsStage === "__doneco"} onClick={() => setJobsStage(jobsStage === "__doneco" ? "" : "__doneco")} style={{ "--c": OD_B }}><i/>Finished, COs open <span>{doneCoJobs.length}</span></button>}
       </div>
       <div className="od-chips od-chips2" aria-label="Schedule and waiting-on filters">
-        {[mode !== "commercial" && ["__up", "Upcoming", upAll.length, OD_B], ["__soon", "Starts in 2 weeks", d.active.filter(jobFilt.__soon).length, OD_B], ["__nodate", "Needs a date", d.active.filter(jobFilt.__nodate).length, OD_O],
+        {[mode !== "commercial" && ["__up", "Upcoming", upAll.length, OD_B], mode !== "commercial" && ["__tsq", "Trips & quick jobs to schedule", tsAll.length, OD_A], ["__soon", "Starts in 2 weeks", d.active.filter(jobFilt.__soon).length, OD_B], ["__nodate", "Needs a date", d.active.filter(jobFilt.__nodate).length, OD_O],
           ["__past", "Past their date", d.active.filter(jobFilt.__past).length, OD_R], ["__wgc", "Waiting on GC", d.active.filter(jobFilt.__wgc).length, OD_R], ["__winsp", "Waiting on inspection", d.active.filter(jobFilt.__winsp).length, OD_O], ["__wus", "Waiting on us", d.active.filter(jobFilt.__wus).length, OD_SLATE]]
           .filter(Boolean).map(([k, l, n, c]) => <button type="button" key={k} aria-pressed={jobsStage === k} onClick={() => setJobsStage(jobsStage === k ? "" : k)} style={{ "--c": c }}><i/>{l} <span>{n}</span></button>)}
       </div>
@@ -60215,7 +60238,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             <span className="n">{mine.length}<small>{mine.length === 1 ? "job" : "jobs"}</small></span>
             <small className="s">{mine.length ? `${asF} as foreman · ${asL} as lead` : "not named on a job"}{upFor(n) ? ` · ${upFor(n)} upcoming` : ""}</small></button>); })}</div>
       </div> : null}
-      {jobsStage !== "__up" && <div className="od-white od-pad">
+      {jobsStage !== "__up" && jobsStage !== "__tsq" && <div className="od-white od-pad">
         <input className="od-q" type="search" value={jobsQ} onChange={e => setJobsQ(e.target.value)} placeholder="Filter by job, number, address, GC, foreman or lead" aria-label="Filter jobs"/>
         <label className="od-sortby"><span>Sort by</span>
           <select value={SORTS.some(x => x[0] === jobsSort.key) ? jobsSort.key : ""} onChange={e => { const x = SORTS.find(y => y[0] === e.target.value); if (x) setJobsSort({ key: x[0], dir: x[2] }); }} aria-label="Sort jobs by">
@@ -60245,6 +60268,21 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             {!list.length && <div className="od-empty">No jobs match.</div>}
           </div>
         </div>
+      </div>}
+      {mode !== "commercial" && (jobsStage === "__tsq" || (!jobsStage && tsAll.length > 0)) && <div className="od-white od-pad od-tsq">
+        <div className="od-ct">Return trips &amp; quick jobs to schedule<small>{tsAll.length ? `${odPlural(tsAll.length, "item")} with no date, nobody on it, or past its date${fmLabel ? ` · ${fmLabel.replace(/ \(foreman or lead\)$/, "")}` : ""} · tap a row to open the job` : "Nothing waiting to be scheduled"}</small></div>
+        {tsAll.length ? <div className="od-table tsq">
+          <div className="tr hd"><span className="c th">Job</span><span className="c th">What it needs</span><span className="c th">Who</span></div>
+          {TS_GROUPS.map(([k, l]) => { const rows = tsAll.filter(r => r.kind === k); return rows.length ? <Fragment key={k}>
+            <div className="ts-grp">{l} <span>{rows.length}</span></div>
+            {rows.map(r => <div key={r.key} className={"tr" + (r.late ? " late" : "")} role="button" tabIndex={0} onClick={() => tapTs(r)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapTs(r); } }}>
+              <span className="c nm"><small className="ts-tag">{tsTag(r)}</small><b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.name || "Untitled"}</b>
+                {r.scope ? <small>{r.scope}</small> : null}{r.kind === "rt" ? <small className="dim">{r.material ? "Material: " + r.material : "No material on the trip yet"}</small> : null}</span>
+              <span className="c">{r.late ? <small className="ts-late">Date passed {r.lateDays} d ago</small> : null}<b>{r.why}</b></span>
+              <span className="c">{r.who ? <b>{r.who}</b> : <span className="ts-nb">Nobody on it</span>}{r.kind === "rt" && r.jobForeman && !sameName(r.jobForeman, r.who) ? <small className="dim">Job foreman {r.jobForeman}</small> : null}</span>
+            </div>)}
+          </Fragment> : null; })}
+        </div> : null}
       </div>}
       {mode !== "commercial" && (!jobsStage || jobsStage === "__up") && <div className="od-white od-pad od-upc">
         <div className="od-ct">Upcoming<small>{odPlural(upAll.length, "job")} coming up{fmLabel ? ` · ${fmLabel.replace(/ \(foreman or lead\)$/, "")}` : ""} · closest start first · {upNoFm.length} with no foreman{upEdit ? " · tap a row to change its status, start date or GC request" : " · tap a row for its details"}{pulledAt && !isNaN(pulledAt) ? ` · Simpro read ${odShort(pulledAt)} ${pulledAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : " · Simpro not read yet"}</small></div>
@@ -71255,8 +71293,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-15 · App SW version: v810
+**Last manifest update:** 2026-12-16 · App SW version: v814
 ---
+
+- **Dashboard Jobs: Return trips & quick jobs to schedule** · 'built 2026-12-16' · 'SW v814' · 'StartCal.toScheduleRows' · 'tsAll' · 'od-tsq' · Koy, 2026-12-16: *"the jobs tab in the dashboard section needs a return trips/quick jobs spot where it shows any open return trip that's not scheduled yet and quick job, etc. Feel like that's missing on that view"*. /dashboard › Jobs gets one list, under the jobs table on All and alone on its own chip **Trips & quick jobs to schedule** (residential): every open return trip (not signed off, not Complete) with no date, nobody on it (Unassigned counts as nobody), or a date or schedule-by date that passed while it's still open ("leave it open" trips stay); every quick job that's Needs to be scheduled, Scheduled with no date or nobody, or past its date; every temp ped with no status / Ready to schedule, Scheduled with no date, or past its date. From every live job (done jobs carry most trips). Grouped Return trips, Quick jobs, Temp peds; date passed first (longest late on top), then by job number. Each row: tag (Return trip N, the quick job's type, Temp ped #), job number and name, the trip's scope and material, what it needs, who's on it (the trip's person, the job foreman under it). The foreman / crew pick filters it like Upcoming. Tap: a trip opens the job sheet at Return trips, a quick job or ped opens its sheet. 'tripsToSchedule' now counts Unassigned as nobody. Display only. Test 'start-cal-test.js' (+8). **Why it won't lose data:** read only; nothing is written.
 
 - **Rakk Construction's logo on its link card, portal header and emails; a logo that runs off its box no longer draws as a white square** · 'built 2026-12-15' · 'SW v810' · 'public/gc-logo-rakk.png' · 'GC_LOGOS' · 'BUNDLED_LOGOS' · 'CARD_BUNDLED_LOGOS' · 'portalCard.whiteMask' · Koy, 2026-12-15: *"fix Rakks logo on the live link text preview and stuff"*. The Rakk Construction builder link (made 12-15) has a stored logo whose "RC" runs off the left and right edges of a white box, so 'whiteMask' found no background (the edge was only partly white) and the texted card and home screen icon drew a solid white square. Two fixes. (1) Our own see-through white copy of the full logo (RC over RAKK CONSTRUCTION, from their site's share picture), keyed 'rakk construction' and 'rakk' in all three maps, so the card, the home screen icon, the portal header and the emails use it first. (2) 'whiteMask': a picture with no see-through part and no background found now takes the edge's most common colour as the background when it holds at least a third of the edge and 2 to 90 percent of the inside differs from it; before, such a picture always drew as a white block. See-through logos and every bundled copy are untouched (they never reach this step). Tests 'gcportal-test' (+2), 'gcnotify-test' (Rakk added to the bundled-copy checks). Guide 'gcportal.html' (one line). **Deploy:** hosting + 'Deploy-functions: gcPortalCardImage,gcPortalHtml,gcPortalManifest,gcPortalDailyDigest,gcPortalSendTestMail,gcPortalSendWelcome,gcPortalUpdateLink,gcPortalSubmit,onJobUpdate'. **Why it won't lose data:** a picture and lookup tables only; no link, job or rule changes; the link keeps its stored logo.
 
