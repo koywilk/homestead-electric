@@ -79,8 +79,8 @@ function summary(doc, nowIso) {
     gaps: d.clockOn ? gapsOf(d, d.clockOff ? ms(d.clockOff) : now) : [], looks: Array.isArray(d.looks) ? d.looks.slice(-50) : [] };
 }
 
-// ── v797 (Koy 2026-12-13): 1.5x on the job it lands on ─────────────────────
-// Koy: "Does it auto start counting 1.5x on hours on the jobs they are on" → "Build v797". Hours count up in time
+// ── v812 (Koy 2026-12-13): 1.5x on the job it lands on ─────────────────────
+// Koy: "Does it auto start counting 1.5x on hours on the jobs they are on" → "Build v812". Hours count up in time
 // order from Monday; every worked minute after hour 40 is 1.5x, on whatever job or activity it falls on. The block
 // running at hour 40 is split at that moment (crossAt). Same 40-hour rule as Simpro booking ("any hours over 40 in a
 // person's week must be marked at the 1.5x overtime rate").
@@ -127,7 +127,7 @@ function overtimeOf(monday, docsByDay, nowIso) {
   return { split, byJob: [...groups.values()], crossAt, crossDay, regularMinutes: run - ot, overtimeMinutes: ot };
 }
 
-// ── v797: the office week grid's flags for one person's day ───────────────
+// ── v812: the office week grid's flags for one person's day ───────────────
 const LATE_AFTER = "07:15";
 const denverHHMM = (iso) => { const t = ms(iso); return Number.isFinite(t) ? new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(t)) : ""; };
 function dayFlags(sum, { booked, today, nowIso }) {
@@ -145,8 +145,8 @@ function dayFlags(sum, { booked, today, nowIso }) {
   return out;
 }
 
-// ── v797: the clock-in lock (6:30 AM – 6:00 PM on work days, "Off the clock, just looking") ─────
-// Koy: "does it make you or have the clock in from 6:30am -6 on the app? With the small bypass" → "Build v797".
+// ── v812: the clock-in lock (6:30 AM – 6:00 PM on work days, "Off the clock, just looking") ─────
+// Koy: "does it make you or have the clock in from 6:30am -6 on the app? With the small bypass" → "Build v812".
 // Settings live on clockTestConfig/main.lock; off until the office turns it on; testers only.
 // days: 0 Sun … 6 Sat. Default Mon–Thu, plus any day they're booked in Simpro (the coordinator's default; an office setting).
 const LOCK_DEFAULT = { on: false, days: [1, 2, 3, 4], bookedDays: true, from: "06:30", to: "18:00" };
@@ -173,7 +173,7 @@ function weekSummary(monday, docsByDay, nowIso, week) {
   const ot = overtimeOf(monday, docsByDay, nowIso);
   return { monday, days, totalMinutes: total, overtimeMinutes: Math.max(0, total - 40 * 60),
     regularMinutes: ot.regularMinutes, split: ot.split, byJob: ot.byJob, crossAt: ot.crossAt, crossDay: ot.crossDay,
-    // v797 (Koy: "Don't want the crew to have to tap send week"): the week goes to the office on its
+    // v812 (Koy: "Don't want the crew to have to tap send week"): the week goes to the office on its
     // own once it ends, Sunday 11:59 PM Denver. closed = it's Monday or later in Denver.
     closed: !!nowIso && denverDay(new Date(nowIso)) >= addDays(monday, 7),
     sentAt: (week && week.sentAt) || "", approvedAt: (week && week.approvedAt) || "", approvedBy: (week && week.approvedBy) || "" };
@@ -241,7 +241,7 @@ function apply(doc0, action, args, nowIso, newId) {
       }
       doc.clockOff = nowIso; log(gaps.length ? (a.fill ? "clock off, gaps filled" : "clock off anyway") : "clock off"); return { doc };
     }
-    case "look":   // v797: "Off the clock, just looking" on the lock screen. Never clocks on; the office sees each one.
+    case "look":   // v812: "Off the clock, just looking" on the lock screen. Never clocks on; the office sees each one.
       doc.looks = (doc.looks || []).concat([nowIso]).slice(-50); log("just looking"); return { doc };
     case "undoClockOff":
       if (!doc.clockOff) return { refused: "You're not clocked off." };

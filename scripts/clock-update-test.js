@@ -1,4 +1,4 @@
-// scripts/clock-update-test.js — src/clockUpdate.js, the "No daily update today" pop-up at Stop (v796).
+// scripts/clock-update-test.js — src/clockUpdate.js, the "No daily update today" pop-up at Stop (v811).
 // Run: node scripts/clock-update-test.js (in prebuild).
 "use strict";
 const assert = require("assert");

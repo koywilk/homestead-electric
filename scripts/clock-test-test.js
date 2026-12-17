@@ -94,7 +94,7 @@ t("week total and time past 40", () => {
   assert.strictEqual(w.totalMinutes, 2430);
   assert.strictEqual(w.overtimeMinutes, 30);
   assert.strictEqual(w.sentAt, "x");
-  // v797: the week goes in on its own after Sunday 11:59 PM Denver.
+  // v812: the week goes in on its own after Sunday 11:59 PM Denver.
   assert.strictEqual(CT.weekSummary("2026-12-07", {}, "2026-12-14T06:58:00Z").closed, false); // Sun 11:58 PM Denver
   assert.strictEqual(CT.weekSummary("2026-12-07", {}, "2026-12-14T07:00:00Z").closed, true);  // Mon 12:00 AM Denver
 });
@@ -172,7 +172,7 @@ t("office deletes a whole day; a block can move to another job", () => {
   assert.strictEqual(mv.doc.blocks[0].jobNo, "1481"); assert.strictEqual(mv.doc.blocks[0].jobName, "Tuhaye Lot 10");
 });
 
-// v797: 1.5x on the job it lands on, split at hour 40.
+// v812: 1.5x on the job it lands on, split at hour 40.
 t("hours past 40 are 1.5x on the block they fall on, split at the moment of hour 40", () => {
   const blk = (id, s0, e0, extra) => ({ id, kind: "job", jobNo: "1291", jobName: "Ashcraft", ccName: "Base Rough In", start: s0, end: e0, pauses: [], ...(extra || {}) });
   const Z = (d, hm) => `2026-12-${d}T${hm}:00.000Z`;
@@ -276,7 +276,7 @@ async function apiChecks() {
   assert.strictEqual(a.people.length, 1);
   assert.strictEqual(a.people[0].name, "Keegan Wilkinson");
   assert.ok(a.people[0].days.some(d => d.clockOn));
-  assert.strictEqual(g.lock.on, false); assert.strictEqual(g.lockNow, false);               // v797: lock off until the office turns it on
+  assert.strictEqual(g.lock.on, false); assert.strictEqual(g.lockNow, false);               // v812: lock off until the office turns it on
   assert.ok(a.people[0].days.every(d => d.day && Array.isArray(d.flags)) && a.bookedRead);
   assert.ok(!(await api.clockAdmin({ uid: "koy", action: "setLock", lock: { on: true, from: "18:00", to: "06:30" } })).ok);
   const lk = await api.clockAdmin({ uid: "koy", action: "setLock", lock: { on: true, days: [1, 2, 3, 4], bookedDays: true, from: "06:30", to: "18:00" } });
