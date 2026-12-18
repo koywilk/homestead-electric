@@ -12,6 +12,7 @@ const gcDriveCopy = require("./gcDriveCopy.js");   // v768
 const { applyPunchTicks } = require("./punchTicks.js");   // v559: punch check-off slots overlaid before reading `done` // GC portal projection wall (08-Specs/GC Portal Link Spec.md)
 const gcNotify  = require("./gcNotify.js"); // GC portal email composition (Piece 5, same spec)
 const gcEmail   = require("./gcEmailDesign.js"); // v756: the designed builder emails
+const portalHub = require("./portalHub.js");   // v816: the dashboard's Portals hub + the contractor mail log
 const messaging = admin.messaging();
 
 // ─── App-caller gate (H8 hardening) ──────────────────────────
@@ -8124,7 +8125,7 @@ async function gcSendWelcomes(link, contacts) {
   const marks = {};
   for (const c of contacts.slice(0, 20)) {
     const addr = String(c.emailAddr || "").trim();
-    if (await sendGcMail({ to: addr, subject: w.subject, html })) {   // eslint-disable-line no-await-in-loop
+    if (await sendGcMail({ to: addr, subject: w.subject, html, meta: { kind: "invite", label: link.label || link.gc, token: link.token, portalId: link.portalId } })) {   // eslint-disable-line no-await-in-loop
       out.sent++; out.to.push(addr);
       if (!cfg.soakTo) marks["welcomed." + String(c.id)] = new Date().toISOString();
     } else out.failed++;
@@ -8475,6 +8476,23 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
         { deviceId: data.device, label: data.label, nowIso: new Date().toISOString() });
       if (!next) return false;
       t.set(ref, { ...next, token, portalId: String(link.portalId || ""), updatedAt: next.lastAt });
+      return true;
+    });
+    return { ok: true, counted };
+  }
+  // v816 (Koy: "what logo is broken"): the portal page says whether the link's own
+  // logo loaded or failed on this phone. Writes ONLY logoOkAt / logoBrokenAt / logoUrl
+  // on gc_link_opens/{token} (function-only), at most once per state per 6 hours, and
+  // only for the link's own logo address. Before the rate limit, like "open".
+  if (String(data.type || "") === "logo") {
+    const url = String(data.url || "").slice(0, 700);
+    if (!url || url !== String(link.logoUrl || "")) return { ok: true, counted: false };
+    const ref = db.collection("gc_link_opens").doc(token);
+    const counted = await db.runTransaction(async (t) => {
+      const cur = await t.get(ref);
+      const next = portalHub.nextLogoReport(cur.exists ? cur.data() : null, data.ok === true, url, new Date().toISOString());
+      if (!next) return false;
+      t.set(ref, { ...next, token, portalId: String(link.portalId || "") }, { merge: true });
       return true;
     });
     return { ok: true, counted };
@@ -9300,6 +9318,165 @@ exports.gcPortalListLinks = functions.runWith({ timeoutSeconds: 120 }).https.onC
   }) };
 });
 
+// ─── v816: the dashboard's Portals hub ───────────────────────────────────────
+// Koy 2026-12-18: "this is like a main hub for the portal ... Email, what emails went
+// out, what didn't, what didn't work, what worked, what's coming in, who broke an
+// email, everything about portal, everything about the link, what link is broken,
+// what logo is broken. Everything in its own tab on the dashboard", then "Build it".
+// Admin PIN. Read-only except the logo check's cache (gc_config/logo_checks,
+// function-only). Returns every active link (opens, jobs on its page, contact count,
+// issues, logo state), the contractor mail log, Resend's recent emails with their
+// last delivery event (when the key may list them), and gc_bounces.
+// Never returns the mail config, API keys or link tokens beyond what the Contractors
+// tab already shows an admin.
+async function gcHubLogoChecks(links) {
+  const ref = db.collection("gc_config").doc("logo_checks");
+  let cache = {};
+  try { const c = await ref.get(); cache = (c.exists && c.data() && c.data().byUrl) || {}; } catch (e) {}
+  const urls = [...new Set(links.map((l) => String(l.logoUrl || "")).filter((u) => /^https:\/\//.test(u)))].slice(0, 60);
+  const now = Date.now();
+  const stale = urls.filter((u) => !(cache[u] && now - Date.parse(cache[u].at || "") < 6 * 3600000));
+  if (stale.length) {
+    await Promise.all(stale.slice(0, 25).map(async (u) => {
+      let check = "broken";
+      try {
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), 5000);
+        const r = await fetch(u, { method: "GET", redirect: "follow", signal: ac.signal });
+        clearTimeout(timer);
+        check = portalHub.logoCheckOf(r.status, r.headers.get("content-type"));
+        try { if (r.body && r.body.cancel) await r.body.cancel(); } catch (e) {}
+      } catch (e) { check = "broken"; }
+      cache[u] = { check, at: new Date().toISOString() };
+    }));
+    try {
+      const keep = {}; urls.forEach((u) => { if (cache[u]) keep[u] = cache[u]; });
+      await ref.set({ byUrl: keep, at: new Date().toISOString() });
+    } catch (e) {}
+  }
+  return cache;
+}
+async function gcHubResendEmails(cfg) {
+  // GET /emails lists the account's sent emails with last_event (Resend API). A key made
+  // for sending only can't list: the hub then says so and leans on gc_mail_log alone.
+  const out = [];
+  let after = "", err = "";
+  for (let page = 0; page < 3; page++) {
+    try {
+      const q = "https://api.resend.com/emails?limit=100" + (after ? "&after=" + encodeURIComponent(after) : "");
+      const r = await fetch(q, { headers: { Authorization: "Bearer " + cfg.key } });
+      if (!r.ok) { err = r.status === 401 || r.status === 403 ? "key" : "status " + r.status; break; }
+      const j = await r.json();
+      const data = Array.isArray(j && j.data) ? j.data : [];
+      data.forEach((e) => out.push(e));
+      if (!j.has_more || !data.length) break;
+      after = String(data[data.length - 1].id || "");
+      if (!after) break;
+      if (portalHub.timeMs(data[data.length - 1].created_at) < Date.now() - 30 * 86400000) break;
+    } catch (e) { err = "unreachable"; break; }
+  }
+  return { emails: out, err };
+}
+async function gcHubDomainTracking(cfg) {
+  try {
+    const r = await fetch("https://api.resend.com/domains", { headers: { Authorization: "Bearer " + cfg.key } });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const fromDomain = String(cfg.from || "").split("@")[1] || "";
+    const d = (Array.isArray(j && j.data) ? j.data : []).find((x) => String(x.name || "").toLowerCase() === fromDomain.toLowerCase());
+    if (!d) return null;
+    const pick = (a, b) => (typeof a === "boolean" ? a : typeof b === "boolean" ? b : null);
+    return { domain: fromDomain, opens: pick(d.open_tracking, d.tracking && d.tracking.open), clicks: pick(d.click_tracking, d.tracking && d.tracking.click) };
+  } catch (e) { return null; }
+}
+exports.gcPortalHub = functions.runWith({ timeoutSeconds: 120 }).https.onCall(async (data) => {
+  await requireAdmin(data);
+  const snap = await db.collection("gc_links").where("revoked", "==", false).get();
+  const links = snap.docs.map((d) => d.data()).filter((l) => l && l.token);
+  const portalIds = [...new Set(links.map((l) => l.portalId).filter(Boolean))].slice(0, 100);
+  // Each portal page's jobs (the mirror is what the GC really sees).
+  const mirror = {};
+  await Promise.all(portalIds.map(async (pid) => {
+    try {
+      const [meta, js] = await Promise.all([db.collection("gc_portal").doc(pid).get(), db.collection("gc_portal").doc(pid).collection("jobs").get()]);
+      mirror[pid] = {
+        exists: meta.exists, lastDigestAt: (meta.exists && (meta.data() || {}).lastDigestAt) || "",
+        jobs: js.docs.map((d) => d.data()).filter((j) => j && j.id && !/^q\d+$/.test(String(j.id)))
+          .map((j) => ({ id: String(j.id), simproNo: String(j.simproNo || "").replace(/^#/, ""), name: String(j.name || "").slice(0, 80) })),
+      };
+    } catch (e) { mirror[pid] = { exists: null, jobs: [] }; }
+  }));
+  const opensByToken = {}, reportByToken = {};
+  try {
+    const os = links.length ? await db.getAll(...links.map((l) => db.collection("gc_link_opens").doc(String(l.token)))) : [];
+    os.forEach((o) => { if (!o.exists) return; const x = o.data() || {}; opensByToken[o.id] = gcPortal.portalOpensView(x); reportByToken[o.id] = { reportedOkAt: x.logoOkAt || "", reportedBrokenAt: x.logoBrokenAt || "", url: x.logoUrl || "" }; });
+  } catch (e) { functions.logger.warn("[gcPortalHub] opens read failed (non-fatal)", e.message); }
+  const openersByToken = {};
+  await Promise.all(links.filter((l) => l.audience === "designer").slice(0, 40).map(async (l) => {
+    try {
+      const os = await db.collection("gc_opens").where("token", "==", l.token).limit(200).get();
+      const seen = new Map();
+      os.docs.map((x) => x.data()).sort((a, b) => String(b.at).localeCompare(String(a.at))).forEach((o) => {
+        const k = String(o.name || "").trim().toLowerCase();
+        if (!k || /^(test|preview tester|sample designer)$/.test(k) || seen.has(k)) return;
+        seen.set(k, { name: String(o.name || "").slice(0, 60), lastAt: String(o.at || "") });
+      });
+      openersByToken[l.token] = [...seen.values()].slice(0, 12);
+    } catch (e) { openersByToken[l.token] = []; }
+  }));
+  const logoCache = await gcHubLogoChecks(links);
+  const outLinks = links.map((l) => {
+    const m = mirror[l.portalId] || { exists: false, jobs: [] };
+    const view = l.kind === "super" ? new Set((Array.isArray(l.jobIdsView) ? l.jobIdsView : []).map(String)) : null;
+    const jobs = view ? m.jobs.filter((j) => view.has(j.id)) : m.jobs;
+    const rep = reportByToken[l.token] || {};
+    const lu = String(l.logoUrl || "");
+    const logo = { url: lu, check: lu && logoCache[lu] ? logoCache[lu].check : "",
+      reportedOkAt: rep.url === lu ? rep.reportedOkAt : "", reportedBrokenAt: rep.url === lu ? rep.reportedBrokenAt : "" };
+    const contacts = portalHub.emailableContacts(l);
+    return {
+      token: l.token, label: String(l.label || l.gc || "").slice(0, 80), kind: l.kind === "super" ? "super" : "company",
+      audience: l.audience === "designer" ? "designer" : "builder", viewName: String(l.viewName || "").slice(0, 60),
+      createdAt: String(l.createdAt || ""), portalId: String(l.portalId || ""),
+      contactNames: contacts.map((c) => String(c.name || "").split(" ")[0]).filter(Boolean).slice(0, 8),
+      contactCount: contacts.length,
+      opens: opensByToken[l.token] || null, openers: openersByToken[l.token] || [],
+      jobs, lastDigestAt: m.lastDigestAt || "",
+      logo: { url: lu, state: portalHub.logoState(logo) },
+      issues: portalHub.linkIssues(l, { exists: m.exists !== false, jobCount: m.jobs.length }, logo),
+    };
+  });
+  // The mail log (last 30 days, newest first) and gc_bounces.
+  const since = new Date(Date.now() - 30 * 86400000).toISOString();
+  let log = [];
+  try {
+    const ls = await db.collection("gc_mail_log").where("at", ">=", since).orderBy("at", "desc").limit(500).get();
+    log = ls.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+  } catch (e) { functions.logger.warn("[gcPortalHub] mail log read failed (non-fatal)", e.message); }
+  let bounces = [];
+  try {
+    const bs = await db.collection("gc_bounces").where("createdAt", ">=", since).limit(100).get();
+    bounces = bs.docs.map((d) => d.data() || {}).map((b) => ({ email: String(b.email || "").slice(0, 120), event: String(b.event || ""), reason: String(b.reason || "").slice(0, 200), at: String(b.createdAt || "") }));
+  } catch (e) {}
+  const cfg = await gcLoadMailConfig();
+  let resend = { emails: [], err: cfg.key ? "" : "nokey" }, tracking = null;
+  if (cfg.key) [resend, tracking] = await Promise.all([gcHubResendEmails(cfg), gcHubDomainTracking(cfg)]);
+  const idx = portalHub.contactIndex(links);
+  let emails = resend.emails.map((e) => portalHub.emailRow(e, idx));
+  if (!emails.length) {
+    // No list from Resend: what our own log says went out.
+    emails = log.filter((x) => x.status === "sent").map((x) => portalHub.emailRow({ id: x.resendId || x.id, to: x.to, subject: x.subject, at: x.at, last_event: "sent" }, idx));
+  }
+  const dups = portalHub.duplicateIds(emails);
+  emails = emails.map((e) => ({ ...e, dup: dups.has(e.id) }));
+  const notSent = log.filter((x) => x.status !== "sent").slice(0, 100).map((x) => ({
+    at: portalHub.timeMs(x.at), status: x.status, kind: x.kind, label: x.label, subject: x.subject, reason: x.reason,
+    names: (x.to || []).map((a) => (idx.get(String(a).toLowerCase()) || {}).name || "").filter(Boolean),
+  }));
+  return { at: new Date().toISOString(), links: outLinks, emails: emails.slice(0, 300), notSent, bounces,
+    resendErr: resend.err, tracking, soak: !!cfg.soakTo, logSince: log.length ? log[log.length - 1].at : "" };
+});
+
 // ─── GC PORTAL NOTIFICATION ENGINE (Piece 5, email v1) ───────────────────────
 // Contractor-facing email: the 8 PM daily digest + INSTANT trigger alerts.
 // DESIGN NOTES:
@@ -9364,9 +9541,17 @@ let _gcLastSendAt = 0;
 // The one address a test may reach past the soak reroute (Koy 2026-12-09: "My work email is fine"): his own work
 // inbox, fixed here and in duetWrites/gcLinks.js KOY_WORK_INBOX. Only with direct:true AND exactly this address.
 const GC_KOY_WORK_INBOX = "koy@homesteadelectric.net";
-async function sendGcMail({ to, subject, html, direct }) {
+// v816: every contractor send, failure and skip lands in gc_mail_log (function-only; the
+// dashboard's Portals hub reads it through gcPortalHub). meta = { kind, label, token, portalId }.
+// Never throws and never holds up a send.
+async function gcMailLog(entry) {
+  try { await db.collection("gc_mail_log").add(portalHub.mailLogEntry({ at: new Date().toISOString(), ...entry })); }
+  catch (e) { functions.logger.warn("[gcMailLog] write failed (non-fatal)", e.message); }
+}
+async function sendGcMail({ to, subject, html, direct, meta }) {
   const cfg = await gcLoadMailConfig();
-  if (!cfg.key) { functions.logger.info("[gcMail] gc_config/mail not set — email skipped", { to }); return false; }
+  const m = meta && typeof meta === "object" ? meta : {};
+  if (!cfg.key) { functions.logger.info("[gcMail] gc_config/mail not set — email skipped", { to }); await gcMailLog({ ...m, status: "not_sent", to, subject, reason: "Email isn't set up" }); return false; }
   // SOAK: reroute every send to soakTo; prefix the subject with the intended
   // recipient so you can see who it WOULD have gone to. Belt-and-suspenders —
   // even a send path we didn't touch can't reach a real contractor while set.
@@ -9375,7 +9560,7 @@ async function sendGcMail({ to, subject, html, direct }) {
     subject = "[SOAK → " + String(to || "?").slice(0, 60) + "] " + String(subject || "");
     to = cfg.soakTo;
   }
-  if (!to || !GC_EMAIL_RE.test(String(to))) return false;
+  if (!to || !GC_EMAIL_RE.test(String(to))) { await gcMailLog({ ...m, status: "not_sent", to, subject, reason: "Not a real email address" }); return false; }
   try {
     const wait = _gcLastSendAt + 600 - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -9392,9 +9577,12 @@ async function sendGcMail({ to, subject, html, direct }) {
       headers: { Authorization: "Bearer " + cfg.key, "content-type": "application/json" },
       body: JSON.stringify(payload),
     });
-    if (!resp.ok) { let body = ""; try { body = (await resp.text()).slice(0, 400); } catch (e) {} functions.logger.warn("[gcMail] send failed", { status: resp.status, body }); return false; }
+    if (!resp.ok) { let body = ""; try { body = (await resp.text()).slice(0, 400); } catch (e) {} functions.logger.warn("[gcMail] send failed", { status: resp.status, body }); await gcMailLog({ ...m, status: "failed", to, subject: payload.subject, reason: "Email service said " + resp.status }); return false; }
+    let resendId = "";
+    try { resendId = String(((await resp.json()) || {}).id || ""); } catch (e) {}
+    await gcMailLog({ ...m, status: "sent", to, subject: payload.subject, resendId });
     return true;
-  } catch (e) { functions.logger.warn("[gcMail] send error", e.message); return false; }
+  } catch (e) { functions.logger.warn("[gcMail] send error", e.message); await gcMailLog({ ...m, status: "failed", to, subject, reason: String(e.message || "send error") }); return false; }
 }
 // Phase 0 fix: send a REAL digest render to a one-off address (Koy's own
 // inbox, or anyone else he wants to check with) so he can verify provider
@@ -9571,7 +9759,8 @@ async function gcEnqueueInstants(gcKey, jobId, triggers) {
       // Deep link straight to the job this alert is about (v357) — digests stay
       // on the board root (they span jobs), instants point at their one job.
       const html = gcEmail.alertEmail(gcEmail.brandFor(link, cfg.origin), subject, words.headline, words.detail, gcPortalUrl(cfg.origin, link.token) + (jobId ? "?job=" + encodeURIComponent(jobId) : "")).html; // v410: /p/<token>?job=
-      ops.push(db.collection("gc_notify_queue").add({ to: addr, subject, html, sendAt, tries: 0, createdAt: new Date().toISOString() }));
+      ops.push(db.collection("gc_notify_queue").add({ to: addr, subject, html, sendAt, tries: 0, createdAt: new Date().toISOString(),
+        label: String(link.label || link.gc || "").slice(0, 80), token: String(link.token || ""), portalId: String(link.portalId || "") }));   // v816: for the mail log
     });
   });
   await Promise.all(ops);
@@ -9621,6 +9810,21 @@ exports.gcPortalDailyDigest = functions.runWith({ timeoutSeconds: 300 }).pubsub 
       // every contact name and every request status, for "Needs you" and our replies.
       const asLink = { ...rep, contacts: group.flatMap((l) => (Array.isArray(l.contacts) ? l.contacts : [])),
         requestStatuses: Object.assign({}, ...group.map((l) => (l.requestStatuses && typeof l.requestStatuses === "object" ? l.requestStatuses : {}))) };
+      // v816: a portal with news but nobody on its links to email. Logged as "didn't go
+      // out" for the dashboard's Portals hub (Koy: "what emails went out, what didn't").
+      if (!cfg.soakTo && !recipients.size) {
+        try {
+          const isDesign0 = rep.audience === "designer";
+          const dg0 = isDesign0 ? gcNotify.designDigestSections(allJobs, { link: asLink, since: meta.lastDigestAt || "" })
+            : gcNotify.digestSections(allJobs, { link: asLink, since: meta.lastDigestAt || "" });
+          if (dg0.hasContent) {
+            const em0 = isDesign0
+              ? gcEmail.designDailyEmail(gcEmail.brandFor(rep, cfg.origin), allJobs, dg0, gcPortalUrl(cfg.origin, rep.token), gcDayIndex())
+              : gcEmail.dailyEmail(gcEmail.brandFor(rep, cfg.origin), allJobs, dg0, gcPortalUrl(cfg.origin, rep.token), gcDayIndex());
+            await gcMailLog({ status: "not_sent", kind: "daily", subject: em0.subject, label: rep.label || rep.gc, token: rep.token, portalId, reason: "Nobody on the link to email" });
+          }
+        } catch (e) { functions.logger.warn("[gcPortalDailyDigest] not-sent log failed (non-fatal)", e.message); }
+      }
       for (const [addr, r] of recipients) {
         const jobs = r.jobIds === null ? allJobs : allJobs.filter((j) => r.jobIds.has(j.id));
         const isDesign = rep.audience === "designer";   // v757: a design team gets its own email
@@ -9634,7 +9838,7 @@ exports.gcPortalDailyDigest = functions.runWith({ timeoutSeconds: 300 }).pubsub 
           : gcEmail.dailyEmail(gcEmail.brandFor(rep, cfg.origin), jobs, dg, gcPortalUrl(cfg.origin, rep.token), gcDayIndex());
         const html = em.html;
         const subject = em.subject;
-        if (await sendGcMail({ to: addr, subject, html })) { sent++; any = true; }
+        if (await sendGcMail({ to: addr, subject, html, meta: { kind: "daily", label: rep.label || rep.gc, token: rep.token, portalId } })) { sent++; any = true; }
         else {
           // Review finding: a failed recipient was silently skipped — and once
           // lastDigestAt advanced, the change-gate meant they never got that
@@ -9643,7 +9847,8 @@ exports.gcPortalDailyDigest = functions.runWith({ timeoutSeconds: 300 }).pubsub 
           // the queue now owns delivery for this recipient.
           failed++;
           try {
-            await db.collection("gc_notify_queue").add({ to: addr, subject, html, sendAt: new Date().toISOString(), tries: 0, createdAt: new Date().toISOString() });
+            await db.collection("gc_notify_queue").add({ to: addr, subject, html, sendAt: new Date().toISOString(), tries: 0, createdAt: new Date().toISOString(),
+              label: String(rep.label || rep.gc || "").slice(0, 80), token: String(rep.token || ""), portalId, kind: "daily" });
             any = true;
           } catch (e) { functions.logger.warn("[gcPortalDailyDigest] failed send could not be queued", { message: e.message }); }
         }
@@ -9688,15 +9893,46 @@ exports.gcPortalDrainQueue = functions.pubsub
       // Idempotency (review finding): if a prior drain sent this but its delete
       // failed, the doc is marked sent — retry ONLY the delete, never the send.
       if (q.sent) { await d.ref.delete().catch(() => {}); continue; }
-      const ok = await sendGcMail({ to: q.to, subject: q.subject, html: q.html });
+      // v816: the same alert went to Rakk twice, 0.3 s apart (Dec 16 and Dec 18): two
+      // drains ran at once and both sent the same queue item, or the item was queued
+      // twice. Claim the item first (a drain that loses the claim skips it), then send
+      // the same address + subject only once in 10 minutes (gc_notify_sent, function-only).
+      let claimed = false;
+      try {
+        claimed = await db.runTransaction(async (t) => {
+          const cur = await t.get(d.ref);
+          if (!cur.exists) return false;
+          const c = cur.data() || {};
+          if (c.sent || (c.claimedAt && Date.now() - Date.parse(c.claimedAt) < 10 * 60000)) return false;
+          t.update(d.ref, { claimedAt: new Date().toISOString() });
+          return true;
+        });
+      } catch (e) { claimed = false; }
+      if (!claimed) continue;
+      const dupKey = require("crypto").createHash("sha1").update(String(q.to || "").toLowerCase() + "|" + String(q.subject || "")).digest("hex");
+      const dupRef = db.collection("gc_notify_sent").doc(dupKey);
+      let dup = false;
+      try {
+        dup = await db.runTransaction(async (t) => {
+          const cur = await t.get(dupRef);
+          const at = cur.exists ? Date.parse((cur.data() || {}).at || "") : 0;
+          if (at && Date.now() - at < 10 * 60000) return true;
+          t.set(dupRef, { at: new Date().toISOString() });
+          return false;
+        });
+      } catch (e) { dup = false; }
+      if (dup) { await d.ref.delete().catch(() => {}); functions.logger.info("[gcPortalDrainQueue] same email sent in the last 10 min — skipped"); continue; }
+      const ok = await sendGcMail({ to: q.to, subject: q.subject, html: q.html,
+        meta: { kind: q.kind || "alert", label: q.label || "", token: q.token || "", portalId: q.portalId || "" } });
       if (ok) {
         sent++;
         try { await d.ref.delete(); }
         catch (e) { await d.ref.update({ sent: true }).catch(() => {}); }
       } else {
         const tries = (q.tries || 0) + 1;
+        await dupRef.delete().catch(() => {});   // v816: a failed send may go again
         if (tries >= 5) await d.ref.delete().catch(() => {});
-        else await d.ref.update({ tries }).catch(() => {});
+        else await d.ref.update({ tries, claimedAt: admin.firestore.FieldValue.delete() }).catch(() => {});
       }
     }
     if (due.docs.length) functions.logger.info("[gcPortalDrainQueue] ran", { due: due.docs.length, sent });

@@ -51434,7 +51434,7 @@ function PlansCard({ identity, users = [] }) {
 // (planFileByHand / planDismissByHand callables, name + PIN), Ask <foreman> to
 // import (one My Day task through the stamped needs write) and Run now on the
 // Wednesday / Friday meeting-prep docs (their existing test-trigger callables).
-const OD_TABS = [["overview","Overview"],["jobs","Jobs"],["activity","Activity"],["links","Shared links"],["schedule","Schedule"],["quality","Quality"],["people","People"],["meetings","Meetings"],["cc","Automations"],["claude","Claude"],["goals","Goals"],["costs","Job Costs"],["stats","Crew stats"],["sheets","Sheets"],["trainings","Trainings"]];
+const OD_TABS = [["overview","Overview"],["jobs","Jobs"],["activity","Activity"],["links","Shared links"],["schedule","Schedule"],["quality","Quality"],["people","People"],["meetings","Meetings"],["cc","Automations"],["claude","Claude"],["goals","Goals"],["costs","Job Costs"],["stats","Crew stats"],["sheets","Sheets"],["trainings","Trainings"],["portals","Portals"],["pemails","Emails"],["pincoming","Coming in"],["plinks","Who opened"],["phealth","Broken links and logos"]];
 // v711 (Koy 2026-12-02, "Build it", from the dashboard mock-up): six sections in a sidebar, plus a My Day link.
 // Every old tab lives on inside a section as a view, so nothing is lost; the stored tab key still works.
 const OD_SECTIONS = [
@@ -51449,11 +51449,13 @@ const OD_SECTIONS = [
   { key: "sheets",   label: "Sheets",   icon: "fileText",  views: [["sheets", "Sheets"]] },
   // v752 (Koy 2026-12-08): "make a new trainings tab i think".
   { key: "trainings", label: "Trainings", icon: "clipboard", views: [["trainings", "Trainings"]] },
+  // v816 (Koy 2026-12-18): "this is like a main hub for the portal ... Everything in its own tab on the dashboard".
+  { key: "portals",  label: "Portals",  icon: "link",      views: [["portals", "Overview"], ["pemails", "Emails"], ["pincoming", "Coming in"], ["plinks", "Who opened"], ["phealth", "Broken links and logos"]] },
   { key: "claude",   label: "Claude",   icon: "sliders",   views: [["claude", "Claude"], ["cc", "Automations"], ["links", "Shared links"]] },
 ];
 const odSectionOf = (tab) => OD_SECTIONS.find(s => s.views.some(v => v[0] === tab)) || OD_SECTIONS[0];
 const OD_TABS_MONEY = new Set(["goals", "sheets"]);
-const OD_TABS_ADMIN = new Set(["goals", "sheets", "stats", "claude", "cc", "trainings"]);   // v727: not shown to a foreman who opens the dashboard   // v569: hidden in Foreman view (the Goals tab is mostly revenue). v727: Sheets too (bonus and profit sheets).
+const OD_TABS_ADMIN = new Set(["goals", "sheets", "stats", "claude", "cc", "trainings", "portals", "pemails", "pincoming", "plinks", "phealth"]);   // v816: Portals is admin only (the hub callable checks the admin PIN)   // v727: not shown to a foreman who opens the dashboard   // v569: hidden in Foreman view (the Goals tab is mostly revenue). v727: Sheets too (bonus and profit sheets).
 // Automations tab (v533; tab key stays "cc" so a remembered tab still opens):
 // what Koy's two Claude Routines produced, read from where they already put it.
 // Plan intake → agentFindings (the Today Plans card's source, live listener
@@ -60408,6 +60410,9 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   } else if (tab === "links") {
     // Shared links (Koy's spec, 2026-11-30): every share link on the active jobs in view, read-only.
     main = <OdSharedLinks jobs={d.active} onOpenJob={goApp}/>;
+  } else if (tab === "portals" || tab === "pemails" || tab === "pincoming" || tab === "plinks" || tab === "phealth") {
+    // v816 Portals hub: one component for all five views, so its one read is shared.
+    main = <OdPortals tab={tab} jobs={d.active} identity={identity} onOpenJob={goApp} onOpenApp={openApp} onTab={pickTab}/>;
   } else if (tab === "activity") {
     const aq = actQ.trim().toLowerCase();
     const base = actDay ? d.events.filter(e => localYmd(e.at) === actDay) : d.inRange;
@@ -78798,6 +78803,342 @@ const slBuildRows = (jobs, opensById, hrById, nowMs) => {
 };
 // ── end Shared links helpers ───────────────────────────────────────────────
 
+// ── Portals hub helpers (v816; tested verbatim by scripts/portal-hub-test.js) ──
+// Koy 2026-12-18: "a main hub for the portal ... Everything in its own tab on the dashboard".
+const phJobNo = (j) => String((j && (j.simproNo || j.number || j.jobNumber)) || "").replace(/^#/, "").trim();
+// One job's links from the hub's link list: its builder company link, personal links, design teams.
+function phCompanyFor(jobId, links) {
+  const id = String(jobId || "");
+  const on = (Array.isArray(links) ? links : []).filter(l => l && Array.isArray(l.jobs) && l.jobs.some(x => x && String(x.id) === id));
+  return {
+    builder: on.find(l => l.audience !== "designer" && l.kind !== "super") || null,
+    personal: on.filter(l => l.audience !== "designer" && l.kind === "super"),
+    design: on.filter(l => l.audience === "designer" && l.kind !== "super"),
+  };
+}
+// Change orders sent to the GC and waiting on their signature (CO board: Sent — Pending Approval).
+function phCoWaiting(j) {
+  return (Array.isArray(j && j.changeOrders) ? j.changeOrders : []).filter(co => co && co.coStatus === "pending")
+    .map(co => ({ quote: String(co.quoteNumber || co.quoteNo || "").replace(/^#/, ""), text: String(co.desc || co.task || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 90) }));
+}
+// By job: every active job with a portal link or a CO waiting on the GC, newest number first.
+function phJobRows(jobs, links) {
+  const out = [];
+  (Array.isArray(jobs) ? jobs : []).forEach(j => {
+    if (!j || !j.id) return;
+    const c = phCompanyFor(j.id, links), cos = phCoWaiting(j);
+    if (!c.builder && !c.personal.length && !c.design.length && !cos.length) return;
+    out.push({ id: String(j.id), no: phJobNo(j), name: String(j.name || ""), job: j, builder: c.builder, personal: c.personal, design: c.design, cos });
+  });
+  return out.sort((a, b) => (parseInt(b.no, 10) || -1) - (parseInt(a.no, 10) || -1));
+}
+const phWhen = (ms, now) => (ms ? formatOpenWhen(new Date(ms).toISOString(), now || Date.now()) : "");
+// ── end Portals hub helpers ──
+
+const PH_EVENT = { delivered: "Delivered", opened: "Opened", clicked: "Clicked a link", bounced: "Bounced", complained: "Marked spam", failed: "Failed", suppressed: "Blocked", delivery_delayed: "Delayed", sent: "Sent", queued: "Queued", scheduled: "Scheduled" };
+const PH_KIND = { daily: "Daily email", invite: "Portal invite", alert: "Job alert", co: "CO signed", margin: "Margin Watch", office: "Office email", test: "Test copy" };
+const phBad = (ev) => ["bounced", "complained", "failed", "suppressed"].includes(ev);
+function phOpensText(l, now) {
+  const o = l && l.opens;
+  if (!o || !(o.opens > 0)) return "";
+  const dev = Object.keys(o.devices || {}).length;
+  return `Opened ${o.opens}×${dev > 1 ? ` · ${dev} phones` : ""} · ${formatOpenWhen(o.lastAt, now)}`;
+}
+// Dashboard → Portals (v816): Overview, Emails, Coming in, Who opened, Broken links and logos.
+// One gcPortalHub read when the section opens and on Refresh (admin PIN); the GC requests
+// come live from gc_inbox and the change orders from the jobs already on the page.
+function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
+  const [data, setData] = useState(null);   // null = reading; { err } on a failure
+  const [busy, setBusy] = useState(false);
+  const [openJob, setOpenJob] = useState(null);
+  const [emailChip, setEmailChip] = useState("outside");
+  const [linkChip, setLinkChip] = useState("jobs");
+  const [healthChip, setHealthChip] = useState("broken");
+  const reqs = useGcInbox("status", "new");
+  const load = useCallback(async () => {
+    setBusy(true);
+    try { const r = await gcAdminCallable("gcPortalHub", identity)({}); setData({ ...(r.data || {}), readAt: Date.now() }); }
+    catch (e) { console.warn("[HE portals] hub read failed:", e && e.message); setData(d => (d && !d.err ? { ...d, stale: true } : { err: (e && e.message) || "error" })); }
+    setBusy(false);
+  }, [identity]);
+  useEffect(() => { load(); }, [load]);
+  const now = Date.now();
+  const links = (data && Array.isArray(data.links)) ? data.links : [];
+  const emails = (data && Array.isArray(data.emails)) ? data.emails : [];
+  const notSent = (data && Array.isArray(data.notSent)) ? data.notSent : [];
+  const bounces = (data && Array.isArray(data.bounces)) ? data.bounces : [];
+  const jobRows = useMemo(() => phJobRows(jobs, links), [jobs, links]);
+  const outside = emails.filter(e => e.group === "outside");
+  const since14 = now - 14 * 86400000, since30 = now - 30 * 86400000;
+  const out14 = outside.filter(e => e.at >= since14);
+  const dupCount = Math.ceil(outside.filter(e => e.dup && e.at >= since30).length / 2);
+  const badEmails = emails.filter(e => phBad(e.event) && e.at >= since30);
+  const opened = out14.filter(e => e.event === "opened" || e.event === "clicked");
+  const noContact = links.filter(l => l.kind !== "super" && !(l.contactCount > 0));
+  const neverOpened = links.filter(l => !(l.opens && l.opens.opens > 0));
+  const opened14 = links.filter(l => l.opens && Date.parse(l.opens.lastAt || "") >= since14);
+  const broken = links.filter(l => (l.issues || []).some(i => i.key !== "nocontact"));
+  const cosJobs = jobRows.filter(r => r.cos.length);
+  const reqList = (reqs || []).slice().sort((a, b) => String(b.createdAt || b.at || "").localeCompare(String(a.createdAt || a.at || "")));
+  const trk = data && data.tracking;
+  const opensTracked = !!(trk && trk.opens);
+  const readAt = data && data.readAt ? formatOpenWhen(new Date(data.readAt).toISOString(), now) : "";
+  const jobLine = (no, name) => <span className="ph-job"><b>{no ? no : "No job #"}</b> {name}</span>;
+  const goContractors = () => onOpenApp && onOpenApp("/?view=contractors");
+  const css = `
+    .ph-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 14px}
+    .ph-tile{background:${C.card};border:1px solid ${C.border};border-radius:12px;padding:12px 14px;text-align:left;font:inherit;color:inherit}
+    button.ph-tile{cursor:pointer}
+    .ph-tile .n{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+    .ph-tile .l{font-size:12.5px;color:${C.dim};margin-top:2px}
+    .ph-tile.bad .n{color:${OD_R}} .ph-tile.good .n{color:${OD_B}} .ph-tile.slate .n{color:${C.slate}}
+    .ph-sec{font-size:15px;font-weight:800;margin:16px 0 8px}
+    .ph-list{background:${C.card};border:1px solid ${C.border};border-radius:12px;overflow:hidden}
+    .ph-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:11px 14px;border-top:1px solid ${C.border}}
+    .ph-row:first-child{border-top:none}
+    .ph-row.bad{box-shadow:inset 3px 0 0 ${OD_R}}
+    .ph-row .t{font-weight:700;font-size:14px}
+    .ph-row .s{font-size:12.5px;color:${C.dim};margin-top:2px;line-height:1.4}
+    .ph-row .r{flex:none;text-align:right;font-size:12.5px}
+    .ph-job b{color:${OD_A}}
+    .ph-blue{color:${OD_B};font-weight:600} .ph-red{color:${OD_R};font-weight:600} .ph-slate{color:${C.slate};font-weight:600} .ph-faint{color:${C.faint}}
+    .ph-tag{display:inline-block;background:${C.slateBg};color:${C.slateInk};border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700;margin-left:6px;vertical-align:1px}
+    .ph-btn{border:1px solid ${C.border};background:${C.card};color:${C.text};border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;min-height:32px;white-space:nowrap}
+    .ph-detail{background:${C.steelBg};border-top:1px solid ${C.steelLine};padding:10px 14px 12px 14px;display:grid;gap:8px;font-size:13px}
+    .ph-detail .h{font-size:11.5px;font-weight:800;color:${C.dim};letter-spacing:.03em}
+    .ph-kv{display:flex;justify-content:space-between;gap:10px}
+    .sl-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+    .sl-chips button{border:1px solid ${C.border};background:${C.card};color:${C.text};border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;min-height:32px}
+    .sl-chips button[aria-pressed="true"]{background:${OD_B};border-color:${OD_B};color:${OD_ON_A}}
+    .sl-chips button.late[aria-pressed="false"]{color:${OD_R};border-color:${OD_R}55}
+    .sl-chips button.late[aria-pressed="true"]{background:${OD_R};border-color:${OD_R}}
+    .sl-chips .n{margin-left:6px;font-variant-numeric:tabular-nums;opacity:.8}
+    @media (max-width:640px){.ph-row{flex-wrap:wrap}.ph-row .r{text-align:left}}
+  `;
+  const chips = (list, val, set) => (
+    <div className="sl-chips" role="group">
+      {list.map(([k, l, n, cls]) => <button type="button" key={k} className={cls || ""} aria-pressed={val === k} onClick={() => set(k)}>{l}{n != null ? <span className="n">{n}</span> : null}</button>)}
+    </div>
+  );
+  const head = (title, sub) => (
+    <div className="od-head"><div><h1>{title}</h1><p>{sub}{readAt ? ` · read ${readAt}` : ""}</p></div>
+      <button type="button" className="od-clear" disabled={busy} onClick={load}>{busy ? "Reading…" : "Refresh"}</button></div>
+  );
+  if (data === null) return (<><style>{css}</style>{head("Portals", "Every portal, link and email in one place")}<div className="od-white od-pad"><div className="od-empty">Reading the portals…</div></div></>);
+  if (data.err) return (<><style>{css}</style>{head("Portals", "Every portal, link and email in one place")}<div className="od-white od-pad"><div className="od-empty">Could not read the portals. Check the connection and tap Refresh.</div></div></>);
+  const emailRowEl = (e) => (
+    <div key={e.id} className={"ph-row" + (phBad(e.event) || e.dup ? " bad" : "")}>
+      <div style={{ minWidth: 0 }}>
+        <div className="t">{e.label || "—"}{e.names && e.names.length ? <span className="ph-faint" style={{ fontWeight: 400 }}> · {e.names.join(", ")}</span> : null}</div>
+        <div className="s">{PH_KIND[e.kind] || "Email"} · {e.subject}</div>
+      </div>
+      <div className="r">
+        <div className={phBad(e.event) ? "ph-red" : e.dup ? "ph-red" : "ph-blue"}>{PH_EVENT[e.event] || e.event}{e.dup ? " · sent twice" : ""}</div>
+        <div className="ph-faint">{phWhen(e.at, now)}</div>
+      </div>
+    </div>
+  );
+  const linkLine = (l) => {
+    const t = phOpensText(l, now);
+    return t ? <span className="ph-blue">{t}</span> : <span className="ph-red">Never opened</span>;
+  };
+
+  // ── Overview ──
+  if (tab === "portals") {
+    const needs = [];
+    if (dupCount) needs.push({ k: "dup", t: `${dupCount === 1 ? "1 email" : dupCount + " emails"} went out twice`, s: "The same email reached the same people twice within 2 minutes", go: "pemails", b: "See emails" });
+    if (badEmails.length) needs.push({ k: "bad", t: `${badEmails.length} ${badEmails.length === 1 ? "email" : "emails"} bounced or failed`, s: badEmails.slice(0, 3).map(e => e.label).join(", "), go: "pemails", b: "See who" });
+    if (noContact.length) needs.push({ k: "noc", t: `${noContact.length} ${noContact.length === 1 ? "link has" : "links have"} nobody to email`, s: noContact.slice(0, 4).map(l => l.label).join(", ") + (noContact.length > 4 ? ` and ${noContact.length - 4} more` : ""), go: "pemails", b: "See who" });
+    if (reqList.length) needs.push({ k: "req", t: `${reqList.length} ${reqList.length === 1 ? "request" : "requests"} from GCs and designers`, s: reqList.slice(0, 3).map(r => r.gcLabel || r.by).filter(Boolean).join(", "), go: "pincoming", b: "See requests" });
+    if (broken.length) needs.push({ k: "brk", t: `${broken.length} ${broken.length === 1 ? "link needs" : "links need"} a fix`, s: broken.slice(0, 3).map(l => l.label + ": " + l.issues.filter(i => i.key !== "nocontact").map(i => i.text).join(", ")).join(" · "), go: "phealth", b: "See links" });
+    if (cosJobs.length) needs.push({ k: "co", t: `${cosJobs.length} ${cosJobs.length === 1 ? "job has" : "jobs have"} COs waiting on the GC to sign`, s: cosJobs.slice(0, 3).map(r => r.no + " " + r.name).join(", "), go: "pincoming", b: "See COs" });
+    const recent = [
+      ...outside.slice(0, 12).map(e => ({ at: e.at, kind: "Email", what: `${e.label}${e.names.length ? " · " + e.names.join(", ") : ""} · ${e.subject}`, st: (PH_EVENT[e.event] || e.event) + (e.dup ? " · sent twice" : ""), bad: phBad(e.event) || e.dup })),
+      ...links.filter(l => l.opens && l.opens.lastAt).map(l => ({ at: Date.parse(l.opens.lastAt), kind: "Opened", what: `${l.label} opened their link (${l.opens.opens}×)`, st: "", bad: false })),
+      ...reqList.slice(0, 6).map(r => ({ at: Date.parse(r.createdAt || r.at || "") || 0, kind: "Request", what: `${r.gcLabel || r.by || "A GC"} · ${GC_REQ_TYPE[r.type] || "Sent something"}${r.simproNo ? " · " + r.simproNo : ""}`, st: "New", bad: false })),
+    ].filter(x => x.at).sort((a, b) => b.at - a.at).slice(0, 12);
+    return (<>
+      <style>{css}</style>
+      {head("Portals", "Every portal, link and email in one place")}
+      <div className="ph-tiles">
+        <button type="button" className="ph-tile" onClick={() => onTab && onTab("pemails")}><div className="n">{out14.length}</div><div className="l">Emails out in 14 days</div></button>
+        <div className={"ph-tile" + (badEmails.length ? " bad" : "")}><div className="n">{badEmails.length}</div><div className="l">Bounced or failed</div></div>
+        <div className={"ph-tile" + (dupCount ? " bad" : "")}><div className="n">{dupCount}</div><div className="l">Sent twice</div></div>
+        <div className="ph-tile good"><div className="n">{opened14.length} of {links.length}</div><div className="l">Links opened in 14 days</div></div>
+        <div className="ph-tile"><div className="n">{reqList.length}</div><div className="l">GC requests waiting</div></div>
+        <div className="ph-tile"><div className="n">{cosJobs.length}</div><div className="l">Jobs with COs to sign</div></div>
+      </div>
+      <div className="ph-sec">Needs you</div>
+      <div className="ph-list">
+        {needs.length ? needs.map(n => (
+          <div key={n.k} className="ph-row"><div style={{ minWidth: 0 }}><div className="t">{n.t}</div><div className="s">{n.s}</div></div>
+            <button type="button" className="ph-btn" onClick={() => onTab && onTab(n.go)}>{n.b}</button></div>
+        )) : <div className="ph-row"><div className="s">Nothing needs you on the portals right now.</div></div>}
+      </div>
+      <div className="ph-sec">Latest activity</div>
+      <div className="ph-list">
+        {recent.length ? recent.map((x, i) => (
+          <div key={i} className={"ph-row" + (x.bad ? " bad" : "")}><div style={{ minWidth: 0 }}><div className="s"><span className="ph-tag" style={{ marginLeft: 0, marginRight: 6 }}>{x.kind}</span>{x.what}</div></div>
+            <div className="r">{x.st ? <div className={x.bad ? "ph-red" : "ph-blue"}>{x.st}</div> : null}<div className="ph-faint">{phWhen(x.at, now)}</div></div></div>
+        )) : <div className="ph-row"><div className="s">No portal activity yet.</div></div>}
+      </div>
+    </>);
+  }
+
+  // ── Emails ──
+  if (tab === "pemails") {
+    const team = emails.filter(e => e.group === "team"), tests = emails.filter(e => e.group === "test");
+    const shown = emailChip === "outside" ? outside : emailChip === "team" ? team : tests;
+    return (<>
+      <style>{css}</style>
+      {head("Emails", "What went out, what didn't and what bounced")}
+      <div className="ph-tiles">
+        <div className="ph-tile"><div className="n">{out14.length}</div><div className="l">To GCs and designers, 14 days</div></div>
+        <div className="ph-tile good"><div className="n">{out14.filter(e => e.event === "delivered" || e.event === "opened" || e.event === "clicked").length}</div><div className="l">Delivered</div></div>
+        <div className={"ph-tile" + (opensTracked ? " good" : " slate")}><div className="n">{opensTracked ? opened.length : "—"}</div><div className="l">{opensTracked ? "Opened" : "Opens not tracked yet"}</div></div>
+        <div className={"ph-tile" + (badEmails.length ? " bad" : "")}><div className="n">{badEmails.length}</div><div className="l">Bounced or failed, 30 days</div></div>
+        <div className={"ph-tile" + (dupCount ? " bad" : "")}><div className="n">{dupCount}</div><div className="l">Sent twice</div></div>
+        <div className={"ph-tile" + (notSent.length ? " bad" : "")}><div className="n">{notSent.length + noContact.length}</div><div className="l">Didn't go out</div></div>
+      </div>
+      {data.resendErr === "key" ? <div className="od-hint">The email service key can send but can't list emails, so this shows what the app logged since this update. A full-access key in gc_config/mail shows delivery for each one.</div> : null}
+      {data.soak ? <div className="od-hint">Test mode is on: contractor emails go to your work inbox instead.</div> : null}
+      <div className="ph-sec">Who broke an email</div>
+      <div className="ph-list">
+        {badEmails.length || bounces.length ? <>
+          {badEmails.map(emailRowEl)}
+          {bounces.map((b, i) => (
+            <div key={"b" + i} className="ph-row bad"><div><div className="t">{b.email}</div><div className="s">{b.reason}</div></div><div className="r"><div className="ph-red">{b.event === "spamreport" ? "Marked spam" : "Bounced"}</div><div className="ph-faint">{formatOpenWhen(b.at, now)}</div></div></div>
+          ))}
+        </> : <div className="ph-row"><div className="s">No bounces, failures or spam reports in the last 30 days.</div></div>}
+      </div>
+      <div className="ph-sec">What didn't go out</div>
+      <div className="ph-list">
+        {noContact.map(l => (
+          <div key={l.token} className="ph-row bad"><div style={{ minWidth: 0 }}><div className="t">{l.label}{l.audience === "designer" ? <span className="ph-tag">Design team</span> : null}</div>
+            <div className="s ph-red">Nobody on the link to email{l.jobs.length ? ` · ${l.jobs.length} ${l.jobs.length === 1 ? "job" : "jobs"} on it` : ""}</div></div>
+            <button type="button" className="ph-btn" onClick={goContractors}>Add a contact</button></div>
+        ))}
+        {notSent.filter(x => !(x.reason === "Nobody on the link to email" && noContact.some(l => l.label === x.label))).map((x, i) => (
+          <div key={"n" + i} className="ph-row bad"><div style={{ minWidth: 0 }}><div className="t">{x.label || "—"}</div><div className="s">{PH_KIND[x.kind] || "Email"} · {x.subject || ""}</div><div className="s ph-red">{x.status === "failed" ? "Failed: " : ""}{x.reason}</div></div>
+            <div className="r ph-faint">{phWhen(x.at, now)}</div></div>
+        ))}
+        {!noContact.length && !notSent.length ? <div className="ph-row"><div className="s">Everything that should have gone out did.</div></div> : null}
+      </div>
+      <div className="ph-sec">What went out</div>
+      {chips([["outside", "To GCs and designers", outside.length], ["team", "To our team", team.length], ["test", "Test copies", tests.length]], emailChip, setEmailChip)}
+      <div className="ph-list">
+        {shown.length ? shown.slice(0, 120).map(emailRowEl) : <div className="ph-row"><div className="s">No emails here yet.</div></div>}
+      </div>
+      <div className="od-hint">Replies to portal emails go to your work inbox and aren't shown here.</div>
+    </>);
+  }
+
+  // ── Coming in ──
+  if (tab === "pincoming") {
+    return (<>
+      <style>{css}</style>
+      {head("Coming in", "GC and designer requests, and COs waiting on them to sign")}
+      <div className="ph-tiles">
+        <div className="ph-tile"><div className="n">{reqList.length}</div><div className="l">GC requests waiting</div></div>
+        <div className="ph-tile"><div className="n">{cosJobs.length}</div><div className="l">Jobs with COs to sign</div></div>
+        <div className={"ph-tile" + (cosJobs.filter(r => r.builder && !(r.builder.opens && r.builder.opens.opens)).length ? " bad" : "")}><div className="n">{cosJobs.filter(r => r.builder && !(r.builder.opens && r.builder.opens.opens)).length}</div><div className="l">Of those, link never opened</div></div>
+        <div className="ph-tile slate"><div className="n">{cosJobs.filter(r => !r.builder).length}</div><div className="l">Of those, no builder link</div></div>
+      </div>
+      <div className="ph-sec">Requests from GCs and designers</div>
+      <div className="ph-list">
+        {reqs === null ? <div className="ph-row"><div className="s">Reading…</div></div>
+          : reqList.length ? reqList.map(r => {
+            const j = (jobs || []).find(x => x && String(x.id) === String(r.jobId));
+            return (<div key={r.id} className="ph-row"><div style={{ minWidth: 0 }}>
+              <div className="t">{r.gcLabel || r.by || "A GC"}{r.by && r.gcLabel ? <span className="ph-faint" style={{ fontWeight: 400 }}> · {r.by}</span> : null}</div>
+              <div className="s">{jobLine(r.simproNo, r.jobName)} · {GC_REQ_TYPE[r.type] || "Sent something"}{r.text ? ": " + String(r.text).slice(0, 140) : ""}</div></div>
+              {j ? <button type="button" className="ph-btn" onClick={() => onOpenJob && onOpenJob(j)}>Open job</button> : null}</div>);
+          }) : <div className="ph-row"><div className="s">Nothing new from GCs or designers. Questions, dates, punch items and messages land here.</div></div>}
+      </div>
+      <div className="ph-sec">Waiting on the GC to sign</div>
+      <div className="ph-list">
+        {cosJobs.length ? cosJobs.map(r => (
+          <div key={r.id} className={"ph-row" + (r.builder && !(r.builder.opens && r.builder.opens.opens) ? " bad" : "")}><div style={{ minWidth: 0 }}>
+            <div className="t">{jobLine(r.no, r.name)}</div>
+            <div className="s">{r.builder ? r.builder.label : "No builder link"} · {r.cos.length} {r.cos.length === 1 ? "CO" : "COs"}: {r.cos.slice(0, 3).map(c => (c.quote ? "Q" + c.quote + " " : "") + c.text).join(" · ")}{r.cos.length > 3 ? ` and ${r.cos.length - 3} more` : ""}</div></div>
+            <div className="r">{r.builder ? linkLine(r.builder) : <span className="ph-slate">No link</span>}</div></div>
+        )) : <div className="ph-row"><div className="s">No COs are waiting on a GC.</div></div>}
+      </div>
+    </>);
+  }
+
+  // ── Who opened ──
+  if (tab === "plinks") {
+    const designs = links.filter(l => l.audience === "designer" && l.kind !== "super");
+    const noLinkJobs = jobRows.filter(r => !r.builder);
+    const shownJobs = linkChip === "never" ? jobRows.filter(r => r.builder && !(r.builder.opens && r.builder.opens.opens)) : linkChip === "nolink" ? noLinkJobs : jobRows.filter(r => r.builder || r.personal.length || r.design.length);
+    return (<>
+      <style>{css}</style>
+      {head("Who opened", "Every job's portal link, newest job first · tap a job for detail")}
+      <div className="ph-tiles">
+        <div className="ph-tile"><div className="n">{links.length}</div><div className="l">Links</div></div>
+        <div className="ph-tile good"><div className="n">{opened14.length}</div><div className="l">Opened in 14 days</div></div>
+        <div className={"ph-tile" + (neverOpened.length ? " bad" : "")}><div className="n">{neverOpened.length}</div><div className="l">Never opened</div></div>
+        <div className="ph-tile slate"><div className="n">{noLinkJobs.length}</div><div className="l">Jobs with COs and no link</div></div>
+      </div>
+      {chips([["jobs", "By job", jobRows.filter(r => r.builder || r.personal.length || r.design.length).length], ["design", "Design teams", designs.length], ["never", "Never opened", jobRows.filter(r => r.builder && !(r.builder.opens && r.builder.opens.opens)).length, "late"], ["nolink", "No link", noLinkJobs.length]], linkChip, setLinkChip)}
+      <div className="ph-list">
+        {linkChip === "design" ? (designs.length ? designs.map(l => (
+          <div key={l.token} className={"ph-row" + (l.opens && l.opens.opens ? "" : " bad")}><div style={{ minWidth: 0 }}>
+            <div className="t">{l.label}</div>
+            <div className="s">{l.openers.length ? "Opened by " + l.openers.map(o => o.name).join(", ") : "Nobody has opened it"}{l.jobs.length ? ` · ${l.jobs.map(j => j.simproNo + " " + j.name).slice(0, 3).join(", ")}${l.jobs.length > 3 ? ` and ${l.jobs.length - 3} more` : ""}` : " · no jobs linked"}</div></div>
+            <div className="r">{linkLine(l)}</div></div>
+        )) : <div className="ph-row"><div className="s">No design team links yet.</div></div>)
+        : shownJobs.length ? shownJobs.map(r => { const open = openJob === r.id; const b = r.builder; return (
+          <div key={r.id}>
+            <button type="button" className={"ph-row" + (b && !(b.opens && b.opens.opens) ? " bad" : "")} style={{ width: "100%", background: open ? C.steelBg : "transparent", border: "none", borderTop: `1px solid ${C.border}`, font: "inherit", textAlign: "left", cursor: "pointer", color: "inherit" }} aria-expanded={open} onClick={() => setOpenJob(open ? null : r.id)}>
+              <div style={{ minWidth: 0 }}><div className="t">{jobLine(r.no, r.name)}</div>
+                <div className="s">{b ? b.label : <span className="ph-slate">No builder link</span>}{r.personal.length ? ` · personal links: ${r.personal.filter(p => p.opens && p.opens.opens).length} of ${r.personal.length} opened` : ""}{r.design.length ? ` · ${r.design.map(d => d.label).join(", ")}` : ""}{r.cos.length ? ` · ${r.cos.length} ${r.cos.length === 1 ? "CO" : "COs"} waiting on the GC` : ""}</div></div>
+              <div className="r">{b ? linkLine(b) : <span className="ph-faint">—</span>}</div>
+            </button>
+            {open ? <div className="ph-detail">
+              {b ? <div><div className="h">COMPANY LINK</div>{linkLine(b)}{b.opens && b.opens.firstAt ? <div className="ph-faint">First opened {formatOpenWhen(b.opens.firstAt, now)}</div> : null}
+                <div className="ph-faint">{b.contactCount ? `Emails go to ${b.contactNames.join(", ") || b.contactCount + " people"}` : "Nobody on the link to email"}</div></div> : null}
+              {r.personal.length ? <div><div className="h">PERSONAL LINKS</div>{r.personal.map(p => <div key={p.token} className="ph-kv"><span>{p.viewName || p.label}</span>{linkLine(p)}</div>)}</div> : null}
+              {r.design.length ? <div><div className="h">DESIGN TEAM</div>{r.design.map(d => <div key={d.token} className="ph-kv"><span>{d.label}{d.openers.length ? " · " + d.openers.map(o => o.name).join(", ") : ""}</span>{linkLine(d)}</div>)}</div> : null}
+              {r.cos.length ? <div><div className="h">WAITING ON THE GC TO SIGN</div>{r.cos.map((c, i) => <div key={i}>{c.quote ? <b>Q{c.quote} </b> : null}{c.text || "Change order"}</div>)}</div> : null}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" className="ph-btn" onClick={() => onOpenJob && onOpenJob(r.job)}>Open job</button>
+                <button type="button" className="ph-btn" onClick={goContractors}>Contractors tab</button>
+              </div>
+            </div> : null}
+          </div>); })
+        : <div className="ph-row"><div className="s">No jobs in this group.</div></div>}
+      </div>
+      <div className="od-hint">Opens count phones, not people, and skip office devices. Tracked since Dec 14.</div>
+    </>);
+  }
+
+  // ── Broken links and logos ──
+  const issueRows = links.filter(l => (l.issues || []).length || l.logo.state === "broken");
+  const shownH = healthChip === "broken" ? issueRows : links;
+  return (<>
+    <style>{css}</style>
+    {head("Broken links and logos", "What's wrong with a portal link or its logo")}
+    <div className="ph-tiles">
+      <div className={"ph-tile" + (links.filter(l => l.issues.some(i => i.key === "nopage" || i.key === "nojobs")).length ? " bad" : "")}><div className="n">{links.filter(l => l.issues.some(i => i.key === "nopage" || i.key === "nojobs")).length}</div><div className="l">Links that show nothing</div></div>
+      <div className={"ph-tile" + (links.filter(l => l.logo.state === "broken").length ? " bad" : "")}><div className="n">{links.filter(l => l.logo.state === "broken").length}</div><div className="l">Broken logos</div></div>
+      <div className={"ph-tile" + (noContact.length ? " bad" : "")}><div className="n">{noContact.length}</div><div className="l">Nobody to email</div></div>
+      <div className="ph-tile slate"><div className="n">{links.filter(l => l.logo.state === "none").length}</div><div className="l">No logo of their own</div></div>
+    </div>
+    {chips([["broken", "Needs a fix", issueRows.length, "late"], ["all", "All links", links.length]], healthChip, setHealthChip)}
+    <div className="ph-list">
+      {shownH.length ? shownH.map(l => (
+        <div key={l.token} className={"ph-row" + (l.issues.length ? " bad" : "")}><div style={{ minWidth: 0 }}>
+          <div className="t">{l.label}{l.kind === "super" ? <span className="ph-tag">Personal</span> : l.audience === "designer" ? <span className="ph-tag">Design team</span> : null}</div>
+          <div className="s">{l.issues.length ? <span className="ph-red">{l.issues.map(i => i.text).join(" · ")}</span> : <span className="ph-blue">Works</span>}{` · ${l.jobs.length} ${l.jobs.length === 1 ? "job" : "jobs"} · logo: `}{l.logo.state === "ok" ? "loads" : l.logo.state === "broken" ? <span className="ph-red">won't load</span> : l.logo.state === "none" ? "ours only" : "not checked yet"}</div></div>
+          {l.issues.length ? <button type="button" className="ph-btn" onClick={goContractors}>Fix in Contractors</button> : null}</div>
+      )) : <div className="ph-row"><div className="s">Every portal link works and every logo loads.</div></div>}
+    </div>
+    <div className="od-hint">Checked when this page opens: each link's page and jobs, and each company logo (at most every 6 hours). Phones also report a logo that fails to load.</div>
+  </>);
+}
+
 // Dashboard → Shared links tab. Read-only: two batched reads (link_opens and
 // homeowner_requests, `documentId() in` chunks of 30) when the tab opens and on
 // Refresh — no listener per job, and nothing is ever written.
@@ -81717,6 +82058,8 @@ function GCPortalPage({ token, deepJobId }) {
   }, [link, token]);
   // v798: count this open once the link is live (a turned-off or wrong link isn't counted).
   useEffect(() => { if (link && link.revoked !== true) recordGcPortalOpen(token); }, [link, token]);
+  // v816: tell the office (Portals hub) whether this link's own logo loads on this phone.
+  useEffect(() => { if (link && link.revoked !== true && link.logoUrl) reportGcLogo(token, String(link.logoUrl)); }, [token, link && link.logoUrl, link && link.revoked]); // eslint-disable-line
 
   const accent = (link && /^#[0-9a-fA-F]{6}$/.test(link.accentColor||"")) ? link.accentColor : "#2F5BD9";
   const P = { board:"#F2F3F6", card:"#FFFFFF", line:"#E3E5EA", ink:"#232936", dim:"#5E6670",
@@ -82327,6 +82670,25 @@ const _gcSubmitCall = (payload) => _gcIsOfficePreview()
 // rough device label only (iPhone · Safari). Fire and forget: never throws,
 // never blocks, never shows anything. The server keeps it in gc_link_opens.
 let _gcOpenDone = "";
+// v816 (Koy: "what logo is broken"): one probe per link logo per page load. The server
+// keeps it only for the link's own logo address and writes at most once per state per
+// 6 hours (gc_link_opens/{token}.logoOkAt / logoBrokenAt). Previews never report.
+const _gcLogoReported = new Set();
+function reportGcLogo(token, url) {
+  try {
+    if (!token || !/^https:\/\//.test(url || "") || _gcLogoReported.has(token + "|" + url)) return;
+    _gcLogoReported.add(token + "|" + url);
+    if (_gcIsOfficePreview() || _gcIsBranchPreview() || _gcPreviewAsDesigner()) return;
+    if (typeof Image === "undefined") return;
+    const img = new Image();
+    let done = false;
+    const send = (ok) => { if (done) return; done = true;
+      httpsCallable(functions, "gcPortalSubmit")({ token, type: "logo", url, ok }).catch((e) => console.warn("[HE portal-logo] not reported:", e && e.message)); };
+    img.onload = () => send(true);
+    img.onerror = () => send(false);
+    img.src = url;
+  } catch (e) { console.warn("[HE portal-logo] skipped:", e && e.message); }
+}
 function recordGcPortalOpen(token) {
   try {
     if (!token || _gcOpenDone === token) return;
