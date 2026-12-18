@@ -1,5 +1,67 @@
 [
  {
+  "v": 816,
+  "heads": [
+   {
+    "h": "FIXED",
+    "first": "**The same job alert no longer goes out twice.** A return trip email reached a builder twice a few seconds apart; the app now sends each one once."
+   }
+  ],
+  "items": [
+   {
+    "h": "PORTALS ON THE DASHBOARD (OFFICE)",
+    "t": "New Portals section on the dashboard",
+    "d": "Every builder and design portal, link and email in one place, with five views: Overview, Emails, Coming in, Who opened, and Broken links and logos."
+   },
+   {
+    "h": "PORTALS ON THE DASHBOARD (OFFICE)",
+    "t": "Emails",
+    "d": "what went out to each GC and designer and whether it was delivered, what bounced, what went out twice, and which companies didn't get an email because nobody is on their link."
+   },
+   {
+    "h": "PORTALS ON THE DASHBOARD (OFFICE)",
+    "t": "Coming in",
+    "d": "new requests from GCs and designers, and every job with change orders waiting on the GC to sign."
+   },
+   {
+    "h": "PORTALS ON THE DASHBOARD (OFFICE)",
+    "t": "Who opened",
+    "d": "one row per job, newest job number first, with when the builder, each personal link and the design team last opened it."
+   },
+   {
+    "h": "PORTALS ON THE DASHBOARD (OFFICE)",
+    "t": "Broken links and logos",
+    "d": "a link that shows no jobs, a link with nobody to email, or a logo that won't load."
+   },
+   {
+    "h": "FIXED",
+    "t": "The same job alert no longer goes out twice",
+    "d": "A return trip email reached a builder twice a few seconds apart; the app now sends each one once."
+   }
+  ]
+ },
+ {
+  "v": 815,
+  "heads": [],
+  "items": [
+   {
+    "h": "BUILDER PORTAL LOGOS",
+    "t": "Mark Wintzer Company's logo now shows on their portal link every time",
+    "d": "When their link is texted, the preview card shows the Homestead longhorn next to the Wintzer logo in white, instead of a blank white circle."
+   },
+   {
+    "h": "BUILDER PORTAL LOGOS",
+    "t": "Same logo on their portal and emails",
+    "d": "The portal's header and the home screen icon use it too."
+   },
+   {
+    "h": "BUILDER PORTAL LOGOS",
+    "t": "Logos that sit in a circle or badge",
+    "d": "now drop the circle and show just the logo in white. If a logo would still come out as a blank shape, the card shows the plain Homestead card instead."
+   }
+  ]
+ },
+ {
   "v": 814,
   "heads": [],
   "items": [
@@ -589,43 +651,6 @@
     "h": "OFFICE ONLY",
     "t": "No second link for a builder",
     "d": "A builder that already has a link is no longer offered Create Link, even under another spelling. Typing their name shows Open instead."
-   }
-  ]
- },
- {
-  "v": 780,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**Fri / Sat hours in Crew stats (office only).** The Crew stats table on the dashboard has a Fri / Sat hours column next to Fri / Sat days: the hours each person worked on Fridays and Saturdays this y"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "Fri / Sat hours in Crew stats (office only)",
-    "d": "The Crew stats table on the dashboard has a Fri / Sat hours column next to Fri / Sat days: the hours each person worked on Fridays and Saturdays this year. It fills in after the next nightly rebuild, "
-   }
-  ]
- },
- {
-  "v": 779,
-  "heads": [
-   {
-    "h": "NEW",
-    "first": "**Redline walk on the job card.** In Job Info there's a new Redline walk card. Tick Redline walk scheduled, pick the walk date and tap Save walk. Foremen, jr. foremen and the office can set it; everyo"
-   }
-  ],
-  "items": [
-   {
-    "h": "NEW",
-    "t": "Redline walk on the job card",
-    "d": "In Job Info there's a new Redline walk card. Tick Redline walk scheduled, pick the walk date and tap Save walk. Foremen, jr. foremen and the office can set it; everyone sees it once it's set. The offi"
-   },
-   {
-    "h": "NEW",
-    "t": "Clear a GC request in one tap",
-    "d": "Under a job's GC request (Job Info), there's now Mark ready, Mark not ready and Clear request. No more re-entering the whole request to take off a Not ready."
    }
   ]
  }
