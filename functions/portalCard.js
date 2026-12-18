@@ -124,6 +124,7 @@ function whiteMask(rgba, width, height) {
       if (near3 / edge >= 0.35 && differ3 / n >= 0.02 && differ3 / n <= 0.9) { solidBg = true; r = mr; g = mg; b = mb; }
     }
   }
+  let alpha = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     let a = rgba[i * 4 + 3] / 255;
     if (solidBg) {
@@ -131,10 +132,110 @@ function whiteMask(rgba, width, height) {
       const d = Math.sqrt(dr * dr + dg * dg + db * db) / 441.7;
       a *= Math.max(0, Math.min(1, (d - 0.08) / 0.22));
     }
+    alpha[i] = a;
+  }
+  // v815: a plate left over once the background is gone (Mark Wintzer's
+  // black circle on a light square) is taken out too, so only the logo inside
+  // it stays.
+  const inner = innerPlate(rgba, width, height, alpha);
+  if (inner) alpha = inner;
+  for (let i = 0; i < n; i++) {
     out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = 255;
-    out[i * 4 + 3] = Math.round(a * 255);
+    out[i * 4 + 3] = Math.round(alpha[i] * 255);
   }
   return out;
+}
+
+// v815 (Koy 2026-12-18: "fix mark wintzer companys logo on the text preview",
+// then "it was good now its a white circle again"): Mark Wintzer's logo is a
+// white mark on a black circle, and the circle sits on a light square or on
+// see-through, depending on which copy their image server hands out. The
+// checks above sat right at their limits for it, so the same logo came out as
+// the mark one time and a plain white disc the next. Here: once the outer
+// background is gone, if what is left is a filled plate (it fills most of its
+// box, its rim is one colour, and something inside differs), the plate colour
+// is taken out as well and only what is inside it stays. Pure, for the gate:
+// takes the pixels and the alpha found so far (0..1), returns new alpha or null.
+function innerPlate(rgba, width, height, alpha) {
+  const n = width * height;
+  if (!n) return null;
+  const solid = (i) => alpha[i] >= 0.5;
+  let x0 = width, y0 = height, x1 = -1, y1 = -1, count = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (solid(y * width + x)) {
+    count++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  if (x1 < x0 || y1 < y0) return null;
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  if (bw < 24 || bh < 24 || count / (bw * bh) < 0.6) return null;   // a thin logo, not a plate
+  // The rim, read a few pixels in from the shape's edge (skips soft edges).
+  const k = Math.max(2, Math.round(Math.min(bw, bh) / 150));
+  const out1 = (x, y) => x < 0 || y < 0 || x >= width || y >= height || !solid(y * width + x);
+  const buckets = new Map();
+  let rim = 0;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const i = y * width + x;
+    if (!solid(i)) continue;
+    if (!(out1(x - k, y) || out1(x + k, y) || out1(x, y - k) || out1(x, y + k))) continue;
+    if (out1(x - 1, y) || out1(x + 1, y) || out1(x, y - 1) || out1(x, y + 1)) continue;   // the very edge pixel
+    rim++;
+    const p = i * 4, key = (rgba[p] >> 5) * 64 + (rgba[p + 1] >> 5) * 8 + (rgba[p + 2] >> 5);
+    const e = buckets.get(key) || { r: 0, g: 0, b: 0, c: 0 };
+    e.r += rgba[p]; e.g += rgba[p + 1]; e.b += rgba[p + 2]; e.c++; buckets.set(key, e);
+  }
+  let top = null;
+  buckets.forEach((e) => { if (!top || e.c > top.c) top = e; });
+  if (!top || rim < 16 || top.c / rim < 0.75) return null;
+  const pr = top.r / top.c, pg = top.g / top.c, pb = top.b / top.c;
+  // Each row's span of plate-coloured pixels, pulled in by k so the soft rim
+  // never draws as a ring.
+  const near = (p) => Math.abs(rgba[p] - pr) + Math.abs(rgba[p + 1] - pg) + Math.abs(rgba[p + 2] - pb) < 60;
+  const spanL = new Int32Array(height).fill(-1), spanR = new Int32Array(height).fill(-1);
+  let plateCount = 0;
+  for (let y = y0; y <= y1; y++) {
+    let l = -1, rr = -1;
+    for (let x = x0; x <= x1; x++) {
+      const i = y * width + x;
+      if (alpha[i] >= 0.5 && near(i * 4)) { if (l < 0) l = x; rr = x; plateCount++; }
+    }
+    if (l >= 0 && rr - l > 2 * k) { spanL[y] = l + k; spanR[y] = rr - k; }
+  }
+  // Something inside must differ from the plate (a mark, words), else the
+  // "plate" is the logo itself.
+  let differ = 0, inside = 0;
+  for (let y = y0; y <= y1; y++) {
+    if (spanL[y] < 0) continue;
+    for (let x = spanL[y]; x <= spanR[y]; x++) {
+      const p = (y * width + x) * 4;
+      inside++;
+      if (rgba[p + 3] >= 128 && Math.abs(rgba[p] - pr) + Math.abs(rgba[p + 1] - pg) + Math.abs(rgba[p + 2] - pb) >= 90) differ++;
+    }
+  }
+  if (!inside || plateCount / (bw * bh) < 0.4 || differ / inside < 0.02 || differ / inside > 0.6) return null;
+  const res = new Float32Array(n);
+  for (let y = 0; y < height; y++) {
+    if (spanL[y] < 0) continue;
+    for (let x = spanL[y]; x <= spanR[y]; x++) {
+      const i = y * width + x, p = i * 4;
+      const dr = rgba[p] - pr, dg = rgba[p + 1] - pg, db = rgba[p + 2] - pb;
+      const d = Math.sqrt(dr * dr + dg * dg + db * db) / 441.7;
+      res[i] = (rgba[p + 3] / 255) * Math.max(0, Math.min(1, (d - 0.08) / 0.22));
+    }
+  }
+  return res;
+}
+
+// v815: a white logo that is just a filled shape (a disc, a block) carries
+// no mark at all; Koy saw Mark Wintzer's as a blank white circle. Such a result
+// counts as a failed try, so the next try or the plain Homestead card is used
+// instead. Pure, for the gate: white RGBA from whiteMask → true when the solid
+// part fills most of its own box.
+function isPlainShape(white, width, height) {
+  let x0 = width, y0 = height, x1 = -1, y1 = -1, solid = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (white[(y * width + x) * 4 + 3] >= 128) {
+    solid++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  if (x1 < x0) return true;   // nothing left at all
+  return solid / ((x1 - x0 + 1) * (y1 - y0 + 1)) >= 0.7;
 }
 
 // A .ico holds several pictures; modern ones are PNGs inside. Take the biggest
@@ -166,6 +267,7 @@ async function whiteLogo(logoBuf) {
     .toBuffer({ resolveWithObject: true });
   const w = src.info.width, h = src.info.height;
   const white = whiteMask(src.data, w, h);
+  if (isPlainShape(white, w, h)) throw new Error("logo drew as a plain white shape");
   return sharp(Buffer.from(white), { raw: { width: w, height: h, channels: 4 } })
     .trim({ threshold: 1 }).png().toBuffer({ resolveWithObject: true });
 }
@@ -282,4 +384,4 @@ async function iconFor(logoUrl, size) {
   return null;
 }
 
-module.exports = { logoFetchUrl, logoCandidates, whiteMask, pngFromIco, drawCard, cardFor, drawIcon, iconFor, ICON_SIZES, BOX };
+module.exports = { logoFetchUrl, logoCandidates, whiteMask, innerPlate, isPlainShape, pngFromIco, drawCard, cardFor, drawIcon, iconFor, ICON_SIZES, BOX };

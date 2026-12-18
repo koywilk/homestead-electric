@@ -81272,6 +81272,8 @@ const GC_LOGOS = { robison: "/gc-logo-robison.png", "robison build co": "/gc-log
   "design:jorgenson builders design": "/gc-logo-jorgenson.png", "ebuilders": "/gc-logo-ebuilders.png",
   "design:wentworth interiors": "/gc-logo-wentworth.png",
   // v810 (Koy 2026-12-15: "fix Rakks logo on the live link text preview"): their stored logo ran off a white box, so it drew as a white square
+  // v815 (Koy 2026-12-18: "fix mark wintzer companys logo on the text preview"): their logo is a black circle, which drew as a blank white disc
+  "mark wintzer company": "/gc-logo-wintzer.png", "mark wintzer": "/gc-logo-wintzer.png",
   "rakk construction": "/gc-logo-rakk.png", "rakk": "/gc-logo-rakk.png" };   // v757, v801: keep in step with BUNDLED_LOGOS (functions/gcEmailDesign.js) and CARD_BUNDLED_LOGOS (functions/gcPortal.js)
 const _gcNorm = (s) => String(s || "").toLowerCase().replace(/\s+/g," ").trim().replace(/[.\s]+$/,"");
 const gcLogoCandidatesFor = (link) => {
