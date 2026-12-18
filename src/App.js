@@ -78858,7 +78858,7 @@ function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
   const load = useCallback(async () => {
     setBusy(true);
     try { const r = await gcAdminCallable("gcPortalHub", identity)({}); setData({ ...(r.data || {}), readAt: Date.now() }); }
-    catch (e) { console.warn("[HE portals] hub read failed:", e && e.message); setData(d => (d && !d.err ? { ...d, stale: true } : { err: (e && e.message) || "error" })); }
+    catch (e) { console.warn("[HE portals] hub read failed:", e && e.message); setData(d => (d && !d.err ? { ...d, stale: true } : { err: ((e && e.code) || "") + " " + ((e && e.message) || "error") })); }
     setBusy(false);
   }, [identity]);
   useEffect(() => { load(); }, [load]);
@@ -78925,7 +78925,7 @@ function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
       <button type="button" className="od-clear" disabled={busy} onClick={load}>{busy ? "Reading…" : "Refresh"}</button></div>
   );
   if (data === null) return (<><style>{css}</style>{head("Portals", "Every portal, link and email in one place")}<div className="od-white od-pad"><div className="od-empty">Reading the portals…</div></div></>);
-  if (data.err) return (<><style>{css}</style>{head("Portals", "Every portal, link and email in one place")}<div className="od-white od-pad"><div className="od-empty">Could not read the portals. Check the connection and tap Refresh.</div></div></>);
+  if (data.err) return (<><style>{css}</style>{head("Portals", "Every portal, link and email in one place")}<div className="od-white od-pad"><div className="od-empty">{/not-found|internal/i.test(String(data.err)) ? "The Portals reader isn't live yet. It goes live with this update." : "Could not read the portals. Check the connection and tap Refresh."}</div></div></>);
   const emailRowEl = (e) => (
     <div key={e.id} className={"ph-row" + (phBad(e.event) || e.dup ? " bad" : "")}>
       <div style={{ minWidth: 0 }}>
