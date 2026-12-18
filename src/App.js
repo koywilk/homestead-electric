@@ -32,6 +32,7 @@ import ScrambleToLead from "./scrambleToLead";   // v693: Add to lead meeting, o
 import CrewBriefsIndex from "./crewBriefsIndex.json";   // v666: crew briefs (prebuild), for the Lead Meeting's app training ideas
 import ScrambleCal from "./scrambleCal";   // v651: the Scramble calendar (all crews, Simpro bookings, forecasts, not-yet-booked list)
 import JobsiteDay from "./jobsiteDay";   // v653: the My jobsite card on My Day (Louis Hoffman via Koy, 2026-11-19)
+import JobReportsModel from "./jobReports";   // v814: My Day's Job Reports tab (Koy, 2026-12-17)
 import MyJobsModel from "./myJobs";   // v686: the My Jobs page (/myjobs) for foremen, jr. foremen and leads (Koy, 2026-11-25)
 import MyDayClaudeModel from "./myDayClaude";   // v717: My Day's "From Claude" section (Koy, 2026-12-02)
 import StartCal from "./startCal";   // v727: the start calendar (Friday strategy meeting, Koy, 2026-12-04)
@@ -61859,6 +61860,139 @@ function MyJobsReport({ r, body, onOpen }) {
         : <div className="od-rep-body"><ReportBlocks content={text}/><div className="od-rep-foot">No dollar figures · version {body.version || 1}</div></div>}
     </details>);
 }
+// v814 (Koy 2026-12-17, on a call: "Maybe we just put a job reports tab on there my day. Has all the reports.", then on
+// the mock-up "Keep but sort jobs by number lowest at bottom to highest at top" and "Build it"): My Day's Job Reports
+// tab. The current Claude tab reports grouped by job, highest job number on top (src/jobReports.js). Admins see every
+// job, owners-only ones marked Admins only; foremen, jr. foremen and leads see their own jobs (My Jobs' rule), the
+// foreman copy, % and hours only. Margin Watch rows carry Simpro's total job margin (settings/simproTotals). Read only.
+const JR_TONE = {
+  packet: ["#EAF0FC", "#2F5BD9"], finish: ["#E8ECF2", "#3F4B5C"], margin: ["#E3EEF6", "#1F5A7A"],
+  postrough: ["#EFE9F8", "#5B3699"], redline: ["#E1E7F5", "#1E3A8A"], other: ["#EEF0F3", "#5E6670"],
+};
+const JR_FIRST = 10;
+function JobReportsTab({ identity, signedIn, users = [], allJobs = [] }) {
+  const root = useRef(null);
+  const rec = MyJobsModel.recordOf(identity, users);
+  const callAs = identity && identity.pin && !identity._standIn ? identity : (signedIn && signedIn.pin ? signedIn : identity);
+  const callKey = callAs ? `${callAs.id || callAs.name || ""}|${callAs.pin || ""}` : "";
+  const [list, setList] = useState(undefined);     // undefined = reading · null = couldn't load · { isAdmin, reports }
+  const [tick, setTick] = useState(0);
+  const [totals, setTotals] = useState(null);
+  const [kind, setKind] = useState("all");
+  const [q, setQ] = useState("");
+  const [all, setAll] = useState(false);
+  const [old, setOld] = useState(false);
+  const [bodies, setBodies] = useState({});        // report id → "loading" | report | { err }
+  // The server decides who is an admin; until it answers, the Team record's guess (only for the money mask).
+  const admin = list ? !!list.isAdmin : MyJobsModel.isAdminRec(rec);
+  useOdMoneyMask(root, !admin);   // the safety net: a stray "$1,234" shows as $••• for anyone but admins
+  useEffect(() => {
+    if (!callAs || !callAs.pin) return undefined;
+    let dead = false;
+    setList(undefined);
+    memberCallable("claudeReports", callAs)({}).then(
+      r => { const d = r && r.data; if (!dead) setList(d && d.ok && Array.isArray(d.reports) ? { isAdmin: !!d.isAdmin, reports: d.reports } : null); },
+      e => { console.warn("[job reports]", e); if (!dead) setList(null); });
+    return () => { dead = true; };
+  }, [callKey, tick]); // eslint-disable-line
+  useEffect(() => {
+    let dead = false;
+    getDoc(doc(db, "settings", "simproTotals")).then(s => { if (!dead) setTotals(s.exists() ? (s.data() || null) : null); }, () => {});
+    return () => { dead = true; };
+  }, []);
+  const mine = useMemo(() => {
+    const mj = MyJobsModel.myJobsFor(rec, users, allJobs);
+    const nos = new Set(), ids = new Set();
+    mj.rows.forEach(r => { const no = JobReportsModel.jobNoOf(r.job.simproNo); if (no) nos.add(no); if (r.job.id) ids.add(String(r.job.id)); });
+    return { nos, ids };
+  }, [rec, users, allJobs]);
+  const jobsByNo = useMemo(() => { const m = {}; (allJobs || []).forEach(j => { const no = j && j.type !== "quote" ? JobReportsModel.jobNoOf(j.simproNo) : ""; if (no && !j.archived && !j.deleted && !m[no]) m[no] = j; }); return m; }, [allJobs]);
+  const model = useMemo(() => {
+    if (!list) return null;
+    const vis = JobReportsModel.visibleFor(list.reports, { isAdmin: !!list.isAdmin, mine });
+    const cur = JobReportsModel.currentOf(vis, { showOld: old });
+    return { cur, groups: JobReportsModel.groupByJob(cur.rows, jobsByNo), chips: JobReportsModel.chipsFor(!!list.isAdmin, cur.rows) };
+  }, [list, mine, old, jobsByNo]);
+  const openRep = (id) => {
+    if (bodies[id] !== undefined) { setBodies(m => { const { [id]: _x, ...rest } = m; return rest; }); return; }
+    setBodies(m => ({ ...m, [id]: "loading" }));
+    memberCallable("claudeReports", callAs)({ id }).then(
+      r => { const x = r && r.data; setBodies(m => (m[id] === undefined ? m : { ...m, [id]: x && x.ok && x.report && (admin || !x.report.ownersOnly) ? x.report : { err: "This report isn't there any more." } })); },
+      e => setBodies(m => (m[id] === undefined ? m : { ...m, [id]: { err: (e && e.message) || "Couldn't open it. Try again." } })));
+  };
+  const filtered = model ? JobReportsModel.filterGroups(model.groups, { kind, q }) : [];
+  const narrowed = kind !== "all" || !!q.trim();
+  const shown = narrowed || all ? filtered : filtered.slice(0, JR_FIRST);
+  const chip = (on) => ({ minHeight: 40, padding: "0 14px", borderRadius: 999, cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, fontWeight: on ? 700 : 600, whiteSpace: "nowrap",
+    border: `1px solid ${on ? C.blue : C.border}`, background: on ? C.blue : C.card, color: on ? "#fff" : C.slateInk });
+  const D = (x) => { const d = new Date(x); return isNaN(d) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
+  return (
+    <div ref={root} className="jr-tab" style={{ padding: "8px 0 24px" }}>
+      <style>{`
+        .jr-tab .jr-job{background:${C.card};border:1px solid ${C.border};border-radius:14px;overflow:hidden;margin:0 0 10px}
+        .jr-tab .jr-jh{padding:12px 14px 8px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+        .jr-tab .jr-jh b{font-size:16px}.jr-tab .jr-jh span{font-size:12.5px;color:${C.dim}}
+        .jr-tab .jr-row{width:100%;display:flex;align-items:center;gap:10px;padding:10px 14px;min-height:52px;border:none;border-top:1px solid ${C.border};background:${C.card};font:inherit;color:${C.text};text-align:left;cursor:pointer}
+        .jr-tab .jr-pill{flex-shrink:0;width:112px;text-align:center;font-size:12px;font-weight:700;border-radius:8px;padding:4px 6px}
+        .jr-tab .jr-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+        .jr-tab .jr-t b{font-size:14.5px;font-weight:600}
+        .jr-tab .jr-m{font-size:12.5px;color:${C.dim};display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+        .jr-tab .jr-pct{font-weight:700;color:#1E3A8A;background:${C.steelBg};border:1px solid ${C.steelLine};border-radius:8px;padding:1px 7px}
+        .jr-tab .jr-adm{display:inline-flex;align-items:center;gap:4px;font-weight:700;color:${C.slateInk};background:${C.slateBg};border:1px solid ${C.slateLine};border-radius:8px;padding:1px 7px}
+        .jr-tab .jr-body{border-top:1px solid ${C.border};padding:10px 14px 14px;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
+        .jr-tab .jr-body h3{font-size:16px;margin:2px 0 8px}.jr-tab .jr-body h4{font-size:14.5px;margin:14px 0 6px}.jr-tab .jr-body h5{font-size:13.5px;margin:12px 0 4px}
+        .jr-tab .jr-body p{margin:6px 0}.jr-tab .jr-body ul,.jr-tab .jr-body ol{margin:6px 0;padding-left:20px}
+        .jr-tab .jr-body .od-rep-tw{overflow-x:auto}.jr-tab .jr-body table{border-collapse:collapse;font-size:12.5px;min-width:100%}
+        .jr-tab .jr-body th,.jr-tab .jr-body td{border-bottom:1px solid ${C.border};padding:4px 6px;text-align:left;vertical-align:top}.jr-tab .jr-body th{color:${C.dim}}
+        .jr-tab .jr-foot{font-size:12px;color:${C.faint};margin-top:8px}
+        .jr-tab .jr-more{width:100%;min-height:44px;border-radius:999px;border:1px solid ${C.blue};background:transparent;color:${C.blue};font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+        .jr-tab .jr-link{border:none;background:none;color:${C.blue};font:inherit;font-weight:700;cursor:pointer;padding:6px 4px;min-height:36px}
+        @media (max-width:420px){.jr-tab .jr-pill{width:96px;font-size:11.5px}}
+      `}</style>
+      {list === undefined ? <div style={{ padding: 18, color: C.dim, fontSize: 14 }}>Reading reports…</div>
+        : list === null ? <div style={{ padding: 18, color: C.dim, fontSize: 14 }}>Couldn't load reports. <button type="button" className="jr-link" onClick={() => setTick(t => t + 1)}>Try again</button></div>
+        : <>
+          <div role="group" aria-label="Report type" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 10px" }}>
+            {[{ key: "all", label: "All" }, ...model.chips].map(c => (
+              <button key={c.key} type="button" aria-pressed={kind === c.key} onClick={() => setKind(c.key)} style={chip(kind === c.key)}>{c.label}</button>))}
+          </div>
+          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search job # or name" aria-label="Search job number or name"
+            style={{ width: "100%", boxSizing: "border-box", fontFamily: "inherit", fontSize: 15, padding: "0 12px", minHeight: 44, borderRadius: 10, border: `1px solid ${C.border}`, background: C.card, color: C.text, margin: "0 0 12px" }}/>
+          {!filtered.length ? <div style={{ padding: 18, textAlign: "center", color: C.dim, fontSize: 14, background: C.card, border: `1px solid ${C.border}`, borderRadius: 14 }}>
+              {model.groups.length ? "No reports match." : admin ? "No reports filed yet." : "No reports on your jobs yet."}</div>
+            : shown.map(g => (
+              <div key={g.key} className="jr-job">
+                <div className="jr-jh">
+                  <b>{g.no ? g.no : g.quoteNo ? `Quote #${g.quoteNo}` : "No job #"} · {g.name || "Job"}</b>
+                  <span>{[admin && g.job && g.job.foreman, g.job ? mjStageOf(g.job) : ""].filter(Boolean).join(" · ")}</span>
+                </div>
+                {g.rows.map(r => { const tone = JR_TONE[r.kind] || JR_TONE.other, b = bodies[r.id], pct = r.kind === "margin" ? JobReportsModel.marginLabel(totals, g.no) : "";
+                  return (<Fragment key={r.id}>
+                    <button type="button" className="jr-row" aria-expanded={b !== undefined} onClick={() => openRep(r.id)}>
+                      <span className="jr-pill" style={{ background: tone[0], color: tone[1] }}>{(JobReportsModel.KIND_BY_KEY[r.kind] || {}).label || "Report"}</span>
+                      <span className="jr-t">
+                        <b>{JobReportsModel.reportName(r)}</b>
+                        <span className="jr-m">
+                          <span>{`${r.version > 1 ? "Updated" : "Filed"} ${D(r.updatedAt || r.filedAt)}${r.version > 1 ? ` · v${r.version}` : ""}${r.older ? " · older copy" : ""}`}</span>
+                          {pct ? <span className="jr-pct">{pct}</span> : null}
+                          {r.ownersOnly ? <span className="jr-adm"><Icon name="lock" size={11} stroke={2.4}/>Admins only</span> : null}
+                        </span>
+                      </span>
+                      <Icon name={b !== undefined ? "chevronDown" : "chevronRight"} size={16}/>
+                    </button>
+                    {b === undefined ? null : <div className="jr-body">
+                      {b === "loading" ? <span style={{ color: C.dim }}>Opening…</span> : b.err ? <span style={{ color: C.dim }}>{b.err}</span>
+                        : <><ReportBlocks content={b.content}/><div className="jr-foot">{b.ownersOnly ? "Admins only: has dollar figures" : b.foremanCopy ? "Foreman copy: no dollar or cost figures" : "No dollar figures"} · version {b.version || 1}</div></>}
+                    </div>}
+                  </Fragment>); })}
+              </div>))}
+          {!narrowed && !all && filtered.length > JR_FIRST ? <button type="button" className="jr-more" onClick={() => setAll(true)}>Show {filtered.length - JR_FIRST} more jobs</button> : null}
+          {model.cur.hidden > 0 || old ? <div style={{ fontSize: 12.5, color: C.faint, textAlign: "center", paddingTop: 8 }}>
+            {old ? "Showing older and one-time reports too." : `${model.cur.hidden} older or one-time report${model.cur.hidden === 1 ? "" : "s"} hidden.`}
+            <button type="button" className="jr-link" onClick={() => setOld(o => !o)}>{old ? "Hide them" : "Show"}</button></div> : null}
+        </>}
+    </div>);
+}
 function MyJobsJob({ row, costs, reports, identity, users, allJobs, onOpenJob, onRetryReports }) {
   const j = row.job, no = String(j.simproNo || "").replace(/^#/, "").trim();
   const [open, setOpen] = useState(false);
@@ -71293,8 +71427,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-16 · App SW version: v811
+**Last manifest update:** 2026-12-17 · App SW version: v814
 ---
+
+- **My Day Job Reports tab: every current report on your jobs, grouped by job, highest job number on top** · 'built 2026-12-17' · 'SW v814' · 'src/jobReports.js' · 'JobReportsTab' · 'jobReportsSlot' · 'scripts/job-reports-test.js' · Koy, 2026-12-17, on a call: *"Maybe we just put a job reports tab on there my day. Has all the reports."*; on the mock-up: keep the total margin % on Margin Watch rows *"but sort jobs by number lowest at bottom to highest at top"*, then *"Build it"*. **Where:** My Day's tab row, a fifth tab **Job Reports** after Done, for foremen, jr. foremen, leads and admins (MyJobsModel.showsMyJobsLink; crew and contractors don't get it). **What:** the Claude tab reports (claudeReports list call, made when the tab opens) that stay current, as type pills: Foreman packet, Finish plan, Margin Watch, Post-Rough-In, Redline list (kind read from the title). Only the newest of each kind per job shows (a rough and a finish packet both count); one-time reports (Job Reports, game plans, material reports, margin reports for Josh) and older copies are hidden behind **Show** with a count. Grouped by job: job number and name (CC job's name), admins also see the foreman, everyone the stage; jobs sorted by number high to low, no number last; first 10 jobs then **Show N more jobs**. Type chips and a job number / name search. Tap a report to open it in place (claudeReports { id }). Margin Watch rows carry Simpro's total job margin from settings/simproTotals (byNo[no].margin), one decimal. **Who sees what:** the server's isAdmin decides: admins every job, owners-only reports marked **Admins only** (lock); everyone else only their own jobs (My Jobs' rule: run or lead, a foreman's whole crew), never owners-only or shared-off, and the body is the server's foreman copy (no dollar or cost lines); the money mask covers stray dollar text for non-admins. Guide 'myday.html' (The tabs, step 5). **Why it won't lose data:** read only: one callable list read, one read per opened report and one settings read; no write, rule, function or data shape changed.
 
 - **Dashboard Jobs: Return trips & quick jobs to schedule** · 'built 2026-12-16' · 'SW v811' · 'StartCal.toScheduleRows' · 'tsAll' · 'od-tsq' · Koy, 2026-12-16: *"the jobs tab in the dashboard section needs a return trips/quick jobs spot where it shows any open return trip that's not scheduled yet and quick job, etc. Feel like that's missing on that view"*. /dashboard › Jobs gets one list, under the jobs table on All and alone on its own chip **Trips & quick jobs to schedule** (residential): every open return trip (not signed off, not Complete) with no date, nobody on it (Unassigned counts as nobody), or a date or schedule-by date that passed while it's still open ("leave it open" trips stay); every quick job that's Needs to be scheduled, Scheduled with no date or nobody, or past its date; every temp ped with no status / Ready to schedule, Scheduled with no date, or past its date. From every live job (done jobs carry most trips). Grouped Return trips, Quick jobs, Temp peds; date passed first (longest late on top), then by job number. Each row: tag (Return trip N, the quick job's type, Temp ped #), job number and name, the trip's scope and material, what it needs, who's on it (the trip's person, the job foreman under it). The foreman / crew pick filters it like Upcoming. Tap: a trip opens the job sheet at Return trips, a quick job or ped opens its sheet. 'tripsToSchedule' now counts Unassigned as nobody. Display only. Test 'start-cal-test.js' (+8). **Why it won't lose data:** read only; nothing is written.
 
@@ -79365,7 +79501,7 @@ function MyDayFromClaude({ cards = [], jobs = [], identity, onOpenJob, onAnswere
     </section>);
 }
 
-function MyDay({ claudeSlot = null, claudeFlagged = null, roleSlot = null, phonesSlot = null, pinsSlot = null, messagesSlot = null, meetingsSlot = null, myJobsSlot = null, qcTracker = null, prioMap = {}, onSetPrio, identity, users = [], jobs = [], needs = [], onPatchNeed, onSaveNeed, onAddNeedUpdate, onEditNeedUpdate, onAddNeedPhotos, onRemoveNeedPhoto, photoBusyIds = null, onOpenJob, onTogglePunch, onAssignPunch, onUpdateJob, onGoHome, onOpenCrew, onOpenBoard, openQuickAdd, canCreate = false, canBoard = false, redlineWalks = [], onUpdateRedline, onOpenCOs, focusEntry = null, onSaveFocus, jumpNeedId = null, onJumped, msgsJump = null, msgCounts = null }) {
+function MyDay({ claudeSlot = null, claudeFlagged = null, roleSlot = null, phonesSlot = null, pinsSlot = null, messagesSlot = null, meetingsSlot = null, myJobsSlot = null, jobReportsSlot = null, qcTracker = null, prioMap = {}, onSetPrio, identity, users = [], jobs = [], needs = [], onPatchNeed, onSaveNeed, onAddNeedUpdate, onEditNeedUpdate, onAddNeedPhotos, onRemoveNeedPhoto, photoBusyIds = null, onOpenJob, onTogglePunch, onAssignPunch, onUpdateJob, onGoHome, onOpenCrew, onOpenBoard, openQuickAdd, canCreate = false, canBoard = false, redlineWalks = [], onUpdateRedline, onOpenCOs, focusEntry = null, onSaveFocus, jumpNeedId = null, onJumped, msgsJump = null, msgCounts = null }) {
   const [winW, setWinW] = useState(window.innerWidth);
   useEffect(() => { const h = () => setWinW(window.innerWidth); window.addEventListener("resize", h); return () => window.removeEventListener("resize", h); }, []);
   // v505 (Koy, screenshot 2026-10-06: the New-for-you row crushed to one word per line): judge
@@ -79427,7 +79563,7 @@ function MyDay({ claudeSlot = null, claudeFlagged = null, roleSlot = null, phone
   const [q, setQ] = useState("");
   const qOn = !!String(q || "").trim();
   const [tab, setTab] = useState("todo");
-  const curTab = tab === "team" && !iRunHead ? "todo" : tab;   // coverage ended mid-visit → never a blank page
+  const curTab = (tab === "team" && !iRunHead) || (tab === "reports" && !jobReportsSlot) ? "todo" : tab;   // coverage ended mid-visit → never a blank page
   const [gmenu, setGmenu] = useState(false);
   useEffect(() => {   // Escape closes the Group menu
     if (!gmenu) return undefined;
@@ -80720,11 +80856,13 @@ function MyDay({ claudeSlot = null, claudeFlagged = null, roleSlot = null, phone
     ["sent", "Waiting on others", String(sentSorted.length + (iRunHead ? 0 : headRowsQ.length)), false],
     ...(iRunHead ? [["team", "Team", String(teamGroups.reduce((n, g) => n + g.rows.length, 0)), false]] : []),
     ["done", "Done", String(doneMerged.length), false],
+    ...(jobReportsSlot ? [["reports", "Job Reports", "", false]] : []),   // v814
   ] : [
     ["todo", "To do", String(freshMine.length), overdueN > 0],   // freshMine already includes pinned rows
     ["sent", "Waiting on others", String(sentRows.length), false],
     ...(iRunHead ? [["team", "Team", "", false]] : []),
     ["done", "Done", "", false],
+    ...(jobReportsSlot ? [["reports", "Job Reports", "", false]] : []),   // v814: My Day's Job Reports tab (Koy, 2026-12-17)
   ];
 
   return (
@@ -80775,7 +80913,7 @@ function MyDay({ claudeSlot = null, claudeFlagged = null, roleSlot = null, phone
           </button>
         ))}
       </div>
-      {curTab === "todo" ? todoBody : curTab === "sent" ? sentBody : curTab === "team" ? teamBody : doneBody}
+      {curTab === "todo" ? todoBody : curTab === "sent" ? sentBody : curTab === "team" ? teamBody : curTab === "reports" ? jobReportsSlot : doneBody}
       {/* v429 batch action bar (Command Deck dark, steel blue accent). */}
       {selectMode && (
         <div onClick={e => e.stopPropagation()} style={{ position: "fixed", left: 16, right: 16, bottom: `calc(${(ON_MOBILE ? 92 : 24) + (undo ? 56 : 0)}px + env(safe-area-inset-bottom, 0px))`, zIndex: 8996, background: "#1B2030", color: "#E6EAF1", borderRadius: 12, padding: "10px 12px", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 14, boxShadow: "0 8px 24px rgba(0,0,0,.3)", maxWidth: 640, margin: "0 auto" }}>
@@ -90459,7 +90597,8 @@ function App() {
           pinsSlot={announcePins.length > 0 ? <AnnouncePins pins={announcePins} identity={identity} onOpen={(bid) => setAnnounceOpen(bid)}/> : null}
           messagesSlot={(officeMsgs.length || canBroadcast(identity)) ? <OfficeMessages msgs={officeMsgs} identity={identity} onOpen={(bid) => setAnnounceOpen(bid)} jump={officeJump}/> : null}
           meetingsSlot={!isContractor ? <MtgThisWeekCard identity={myLiveRec && myLiveRec.pin ? myLiveRec : identity} onOpen={(k) => { setMtgKindJump(k + "@" + Date.now()); setView("meetings"); }}/> : null}
-          myJobsSlot={!isContractor ? <MyJobsFold identity={myLiveRec} signedIn={identity} users={users} allJobs={allJobs} upcoming={upcoming} onOpenJob={(job) => { if (job && job.id) openJobById(job.id); }}/> : null}/>
+          myJobsSlot={!isContractor ? <MyJobsFold identity={myLiveRec} signedIn={identity} users={users} allJobs={allJobs} upcoming={upcoming} onOpenJob={(job) => { if (job && job.id) openJobById(job.id); }}/> : null}
+          jobReportsSlot={!isContractor && MyJobsModel.showsMyJobsLink(myLiveRec) ? <OdBoundary><JobReportsTab identity={myLiveRec} signedIn={identity} users={users} allJobs={allJobs}/></OdBoundary> : null}/>
       )}
 
       {view==="meetings"&&!isContractor&&(
