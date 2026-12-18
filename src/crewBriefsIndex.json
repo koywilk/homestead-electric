@@ -1,5 +1,16 @@
 [
  {
+  "v": 814,
+  "heads": [],
+  "items": [
+   {
+    "h": "FOREMEN, JR. FOREMEN, LEADS AND THE OFFICE",
+    "t": "Job Reports tab on My Day",
+    "d": "A new tab after Done. Every current report on your jobs in one list: foreman packets, finish plans, Margin Watch, post-rough-in reports and redline lists. Jobs go by job number, highest at the top, ea"
+   }
+  ]
+ },
+ {
   "v": 811,
   "heads": [],
   "items": [
@@ -615,22 +626,6 @@
     "h": "NEW",
     "t": "Clear a GC request in one tap",
     "d": "Under a job's GC request (Job Info), there's now Mark ready, Mark not ready and Clear request. No more re-entering the whole request to take off a Not ready."
-   }
-  ]
- },
- {
-  "v": 778,
-  "heads": [
-   {
-    "h": "CHANGED",
-    "first": "**ETA only on shipped orders.** On a supplier PO card the date box says ETA only after Order sent and Shipped are ticked. Before that it says Pick Up Date again, and the card just reads \"Ordered Dec 8"
-   }
-  ],
-  "items": [
-   {
-    "h": "CHANGED",
-    "t": "ETA only on shipped orders",
-    "d": "On a supplier PO card the date box says ETA only after Order sent and Shipped are ticked. Before that it says Pick Up Date again, and the card just reads \"Ordered Dec 8\"."
    }
   ]
  }
