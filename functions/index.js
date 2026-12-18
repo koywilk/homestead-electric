@@ -10295,8 +10295,8 @@ exports.dailyJobsMailPreview = functions.https.onCall(async (data) => {
 // Fired from onJobUpdate on the CO's move from not signed to approved / scheduled / converted (the "Change Order
 // Approved" push's edge: by hand in the app or the hourly Simpro check). Residential jobs only.
 // One email per CO, ever: gc_config/co_signed_mail_log.sent["<jobId>__<coKey>"] is claimed in a transaction first.
-// Settings: gc_config/co_signed_mail (server-only) { mode: off | test | live, testTo }. A MISSING doc is TEST: only
-// testTo (Koy's work inbox) gets it, with "[TEST → who it would reach]" in the subject.
+// Settings: gc_config/co_signed_mail (server-only) { mode: off | test | live, testTo }. A MISSING doc is LIVE (Koy,
+// 2026-12-17 9:27 PM: "Deploy and turn co emails on too"); mode "test" sends only to testTo with "[TEST → who]".
 // Emails come from Simpro's employee list at send time (mwContacts), never saved.
 // Pure half: functions/coSignedMail.js (scripts/co-signed-mail-test.js).
 // Deploy-functions: onJobUpdate,coSignedMailPreview

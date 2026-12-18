@@ -10,8 +10,8 @@
 // converted to a return trip). That is the same edge as the app's "Change Order Approved" push, set by hand in the
 // app or by the hourly Simpro check. One email per CO, ever (index.js keeps gc_config/co_signed_mail_log).
 //
-// Settings: gc_config/co_signed_mail (server-only) { mode: off | test | live, testTo }. A missing doc is TEST: every
-// email goes only to testTo (Koy's work inbox) with "[TEST → who it would reach]" in the subject.
+// Settings: gc_config/co_signed_mail (server-only) { mode: off | test | live, testTo }. A missing doc is LIVE (Koy,
+// 2026-12-17: "turn co emails on"); mode "test" sends only to testTo (Koy's work inbox) with "[TEST → who it would reach]".
 //
 // Pure: no Firebase. scripts/co-signed-mail-test.js runs it under node.
 "use strict";
@@ -27,11 +27,12 @@ const T = (v) => String(v == null ? "" : v).trim();
 const lc = (v) => T(v).toLowerCase();
 const TZ = "America/Denver";
 
-// gc_config/co_signed_mail → { mode, testTo }. Missing or unknown mode = test.
+// gc_config/co_signed_mail → { mode, testTo }. Missing or unknown mode = live (since Dec 17 PM).
 function configOf(raw, mail) {
   const c = raw && typeof raw === "object" ? raw : {};
   const m = mail && typeof mail === "object" ? mail : {};
-  const mode = MODES.includes(T(c.mode)) ? T(c.mode) : "test";
+  // Koy, 2026-12-17 9:27 PM: "Deploy and turn co emails on too". A missing doc is LIVE from then; mode "test" / "off" in the doc still wins.
+  const mode = MODES.includes(T(c.mode)) ? T(c.mode) : "live";
   const testTo = [T(c.testTo), T(m.soakTo), "koy@homesteadelectric.net"].find(e => EMAIL_RE.test(e));
   return { mode, testTo };
 }

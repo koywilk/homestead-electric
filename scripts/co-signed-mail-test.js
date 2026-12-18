@@ -4,10 +4,11 @@ const assert = require("assert");
 const M = require("../functions/coSignedMail.js");
 
 // config: a missing doc is TEST (only Koy's work inbox)
-assert.strictEqual(M.configOf(null, {}).mode, "test", "missing doc = test");
+assert.strictEqual(M.configOf(null, {}).mode, "live", "missing doc = live (Koy, Dec 17 PM: turn co emails on)");
+assert.strictEqual(M.configOf({ mode: "test" }, {}).mode, "test");
 assert.strictEqual(M.configOf({ mode: "live" }, {}).mode, "live");
 assert.strictEqual(M.configOf({ mode: "off" }, {}).mode, "off");
-assert.strictEqual(M.configOf({ mode: "nonsense" }, {}).mode, "test");
+assert.strictEqual(M.configOf({ mode: "nonsense" }, {}).mode, "live");
 assert.strictEqual(M.configOf(null, {}).testTo, "koy@homesteadelectric.net");
 
 // which changes count
