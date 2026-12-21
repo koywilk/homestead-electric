@@ -8790,11 +8790,12 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
         by: req.by || (dup.data() || {}).by || "", text: req.text || "",
         attachments: req.attachments, updatedAt: new Date().toISOString(),
         revisions: ((dup.data() || {}).revisions || 0) + 1,
+        ...gcPortal.NO_MARKS,   // v818: a new date hasn't been seen or cleared yet
       };
       await dup.ref.update(dupPatch);
       // v737: the crew copy + the portal's "Sent, we'll confirm" marker follow.
       await gcWriteInboxCopy(dup.id, { ...(dup.data() || {}), ...dupPatch, simproNo: (dup.data() || {}).simproNo || req.simproNo });
-      await gcSetRequestStatus(token, dup.id, { status: "new", type, jobId, itemId, at: dupPatch.updatedAt, said: gcPortal.requestEcho({ ...(dup.data() || {}), ...dupPatch }) });
+      await gcSetRequestStatus(token, dup.id, { status: "new", type, jobId, itemId, at: dupPatch.updatedAt, seenAt: "", said: gcPortal.requestEcho({ ...(dup.data() || {}), ...dupPatch }) });
       functions.logger.info("[gcPortal] date request superseded", { type, jobId, itemId, requestId: dup.id });
       const landedDup = await gcAutoLand(dup.id);   // v802: their newer date may land now
       return { ok: true, requestId: dup.id, filed: type, superseded: true, landed: !!(landedDup && landedDup.landed) };
@@ -8959,8 +8960,10 @@ exports.gcInboxUndo = functions.https.onCall(async (data) => {
     }
     const nowIso = new Date().toISOString();
     const auto = { ...r.auto, undoneAt: nowIso, undoneBy: who };
-    tx.update(reqRef, { status: "new", handledBy: "", handledAt: "", updatedAt: nowIso, auto });
-    out = { ...r, status: "new", handledBy: "", handledAt: "", updatedAt: nowIso, auto };
+    // v818: taken back = waiting on us again, so it comes back onto the Coming in list too.
+    const back = { status: "new", handledBy: "", handledAt: "", updatedAt: nowIso, auto, clearedAt: "", clearedBy: "" };
+    tx.update(reqRef, back);
+    out = { ...r, ...back };
   });
   await gcWriteInboxCopy(id, out);
   if (out.token) await gcSetRequestStatus(out.token, id, { status: "new", auto: false, respondedAt: "", type: out.type || "", jobId: out.jobId || "", itemId: out.itemId || "", said: gcPortal.requestEcho(out) });
@@ -9084,6 +9087,51 @@ exports.gcInboxRespond = functions.https.onCall(async (data) => {
   await gcRecountInbox();
   functions.logger.info("[gcPortal] request answered", { id, status, by: handledBy, type: req.type, jobId: req.jobId });
   return { ok: true, id, status, reply, handledBy, handledAt };
+});
+
+// v818: Seen and Clear on the dashboard's Portals › Coming in (admin PIN).
+// data = { id, action: "seen" | "unseen" | "clear" | "unclear" }; id is a gc_requests id, or
+// "fb_<id>" for portal feedback (gc_feedback). One transaction writes the mark on the request,
+// its crew copy (gc_inbox) and, for seen / unseen only, the sender's own link entry the portal
+// reads live. NEVER writes a job, a status, handledBy, respondedAt or an email.
+// → { ok, id, seenAt, seenBy, clearedAt, clearedBy, shown }  shown = it's on their portal
+exports.gcPortalMark = functions.https.onCall(async (data) => {
+  const user = await requireAdmin(data);
+  const id = String((data && data.id) || "").trim();
+  const action = String((data && data.action) || "");
+  const isFb = id.startsWith("fb_"), docId = isFb ? id.slice(3) : id;
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(docId)) throw new functions.https.HttpsError("invalid-argument", "bad request id");
+  if (!gcPortal.requestMarkPatch(action, {}, "", "")) throw new functions.https.HttpsError("invalid-argument", "bad action");
+  const who = String(user.name || "").slice(0, 60);
+  const ref = db.collection(isFb ? "gc_feedback" : "gc_requests").doc(docId);
+  const inboxRef = isFb ? null : db.collection("gc_inbox").doc(docId);
+  let out = null;
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new functions.https.HttpsError("not-found", "no such request");
+    const r = isFb ? { ...(snap.data() || {}), type: "feedback", status: "applied" } : (snap.data() || {});
+    const inSnap = inboxRef ? await tx.get(inboxRef) : null;
+    const onSeen = action === "seen" || action === "unseen";
+    const linkRef = onSeen && r.token ? db.collection("gc_links").doc(String(r.token)) : null;
+    const link = linkRef ? await tx.get(linkRef) : null;
+    const patch = gcPortal.requestMarkPatch(action, r, who, new Date().toISOString());
+    let shown = false;
+    if (link && link.exists) {
+      const l = link.data() || {};
+      const cur = l.requestStatuses && typeof l.requestStatuses === "object" ? l.requestStatuses : {};
+      const entry = gcPortal.seenStatusEntry(cur[id], r, patch.seenAt);
+      if (entry) {
+        const next = gcPortal.trimRequestStatuses({ ...cur, [id]: entry }, 60);
+        tx.update(linkRef, { requestStatuses: next });
+        shown = !!patch.seenAt && !!next[id] && l.revoked !== true;
+      }
+    }
+    tx.update(ref, patch);
+    if (inSnap && inSnap.exists) tx.update(inboxRef, patch);
+    out = { ...gcPortal.requestMarksOf({ ...r, ...patch }), shown };
+  });
+  functions.logger.info("[gcPortal] marked", { id, action, by: who, shown: out.shown });
+  return { ok: true, id, ...out };
 });
 
 // Live count of open requests for the Contractors tab badge (v397). gc_requests

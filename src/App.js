@@ -35510,7 +35510,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
   // contractor-link markups, inspections and uploads have their own tab; its
   // badge is the open count (live from gc_inbox).
   const gcRows = useGcInbox("jobId", job && job.id ? String(job.id) : "");
-  const gcOpenCount = (gcRows || []).filter(r => _gcIsNewReq(r) || _gcLandedFresh(r)).length;   // v802: waiting + new on the job
+  const gcOpenCount = (gcRows || []).filter(r => _gcIsNewReq(r) || (_gcLandedFresh(r) && !_gcOfficeCleared(r, identity))).length;   // v802: waiting + new on the job
   // v574: open approved COs per punch list — shown on the Rough/Finish tab and the Punch List header
   const coOpenRough = approvedCOsOnPhase(job, "rough").filter(e => !e.done).length;
   const coOpenFinish = approvedCOsOnPhase(job, "finish").filter(e => !e.done).length;
@@ -66589,6 +66589,9 @@ function useGcInbox(field, value) {
 const GC_LANDED_NEW_MS = 2 * 86400000;
 const _gcLanded = (r) => !!r && r.status === "applied" && !!r.landedAt && !r.autoUndoneAt;
 const _gcLandedFresh = (r) => _gcLanded(r) && (Date.now() - (Date.parse(r.landedAt) || 0)) < GC_LANDED_NEW_MS;
+// v818: cleared on the dashboard (Portals › Coming in) = the office is done with it, so it isn't
+// New again for admins and managers on the job or My Day. A foreman or lead still sees it as New.
+const _gcOfficeCleared = (r, identity) => !!(r && r.clearedAt) && !!identity && ["admin", "manager"].includes(getAccess(identity));
 function useGcInboxLanded() {
   const [rows, setRows] = useState(null);
   const sinceRef = useRef(new Date(Date.now() - GC_LANDED_NEW_MS).toISOString());
@@ -66645,7 +66648,7 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
   const isNew = _gcIsNewReq(r);
   const canAct = isNew && !landedRef.current && gcCanRespond(identity, job, users);
   const landed = _gcLanded(r);   // v802: it went straight onto the job
-  const fresh = _gcLandedFresh(r);
+  const fresh = _gcLandedFresh(r) && !_gcOfficeCleared(r, identity);
   const canTouchLanded = landed && gcCanRespond(identity, job, users);
   const undo = async () => {
     if (busy) return;
@@ -66776,6 +66779,7 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
           ) : null}
         </div>
       ) : null}
+      {r.seenAt ? <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 4 }}>Marked seen{r.seenBy ? " by " + r.seenBy : ""}{" · " + _gcAgo(r.seenAt)}</div> : null}
       {isNew && r.autoUndoneAt ? <div style={{ fontSize: 13, color: C.dim, marginBottom: 6 }}>Taken off the job{r.autoUndoneBy ? " by " + r.autoUndoneBy : ""}. Accept puts it back.</div> : null}
       {isNew && r.autoWhy && !r.autoUndoneAt ? <div style={{ fontSize: 13, color: C.dim, marginBottom: 6 }}>Didn't go on the job by itself: {r.autoWhy}</div> : null}
       {!isNew && !landed ? (
@@ -66873,8 +66877,9 @@ function GCInboxJobSection({ job, identity, users, onUpdateJob, rows: rowsIn, al
   if (!alwaysShow && !rows.length && !hasAsks && !(canAsk && job && String(job.gc || "").trim())) return null;
   const open = rows.filter(_gcIsNewReq).sort((a, b) => _gcTsMs(b.createdAt) - _gcTsMs(a.createdAt));
   // v802: what landed on the job by itself in the last 2 days shows as New, with no tap needed.
-  const fresh = rows.filter(_gcLandedFresh).sort((a, b) => _gcTsMs(b.landedAt) - _gcTsMs(a.landedAt));
-  const done = rows.filter(r => !_gcIsNewReq(r) && !_gcLandedFresh(r)).sort((a, b) => _gcTsMs(b.handledAt || b.updatedAt) - _gcTsMs(a.handledAt || a.updatedAt));
+  const isFresh = (r) => _gcLandedFresh(r) && !_gcOfficeCleared(r, identity);
+  const fresh = rows.filter(isFresh).sort((a, b) => _gcTsMs(b.landedAt) - _gcTsMs(a.landedAt));
+  const done = rows.filter(r => !_gcIsNewReq(r) && !isFresh(r)).sort((a, b) => _gcTsMs(b.handledAt || b.updatedAt) - _gcTsMs(a.handledAt || a.updatedAt));
   const sub = (t) => <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", color: C.dim, margin: "6px 0 6px" }}>{t}</div>;
   return (
     <Section label={"GC requests" + (fresh.length ? " · " + fresh.length + " new" : "") + (open.length ? " · " + open.length + " waiting" : "")} color={C.blue} defaultOpen={alwaysShow || open.length > 0 || fresh.length > 0 || hasAsks}>
@@ -66906,7 +66911,7 @@ function GCInboxMyDay({ identity, users, jobs, onUpdateJob, onOpenJob }) {
   const byId = new Map((jobs || []).map(j => [String(j.id), j]));
   const mine = rows.filter(r => {
     if (!_gcIsNewReq(r) && !_gcLandedFresh(r)) return false;
-    if (office) return true;
+    if (office) return !r.clearedAt;   // v818: cleared in Portals = off the office's My Day too
     const j = byId.get(String(r.jobId));
     return !!j && gcCanRespond(identity, j, users);
   }).sort((a, b) => (_gcIsNewReq(b) - _gcIsNewReq(a)) || (_gcTsMs(b.landedAt || b.createdAt) - _gcTsMs(a.landedAt || a.createdAt)));
@@ -78853,8 +78858,9 @@ const phWhen = (ms, now) => (ms ? formatOpenWhen(new Date(ms).toISOString(), now
 // here"): everything they sent, handled or not. server = gcPortalHub's incoming (every request,
 // roster changes, portal feedback); live = the newest gc_inbox copies. Once per request; the
 // live copy wins, except it never blanks a number or name the server filled in.
+// v818: marks = what this page just marked (seen / cleared), on top until the next read.
 const phInMs = (r) => Date.parse((r && r.createdAt) || "") || 0;
-function phIncoming(server, live) {
+function phIncoming(server, live, marks) {
   const by = new Map();
   (Array.isArray(server) ? server : []).forEach(r => { if (r && r.id) by.set(r.id, r); });
   (Array.isArray(live) ? live : []).forEach(r => {
@@ -78862,11 +78868,16 @@ function phIncoming(server, live) {
     const s = by.get(r.id) || {};
     by.set(r.id, { ...s, ...r, simproNo: String(r.simproNo || s.simproNo || "").replace(/^#/, ""), jobName: r.jobName || s.jobName || "", audience: r.audience || s.audience || "" });
   });
+  Object.keys(marks || {}).forEach(id => { const m = marks[id]; if (m && by.has(id)) by.set(id, { ...by.get(id), seenAt: m.seenAt || "", seenBy: m.seenBy || "", clearedAt: m.clearedAt || "", clearedBy: m.clearedBy || "" }); });
   return [...by.values()].sort((a, b) => phInMs(b) - phInMs(a));
 }
 // Our own test links and test names: listed with a Test tag, left out of the counts.
 const phInTest = (r) => /^homestead test\b/i.test(String((r && r.gcLabel) || "")) || /^(test|preview tester|sample designer)$/i.test(String((r && r.by) || "").trim());
-const phInWaits = (r) => !!r && (!r.status || r.status === "new");
+const phInOpen = (r) => !!r && (!r.status || r.status === "new");   // its status still waits on us
+const phInCleared = (r) => !!(r && r.clearedAt);                       // v818: off the list, nothing else
+const phInWaits = (r) => phInOpen(r) && !phInCleared(r);
+// v818: Seen needs a portal to show on. A markup from a FieldInk contractor link has none.
+const phInCanSeen = (r) => !!r && r.type !== "markup" && r.hasPortal !== false;
 const phInFiles = (r) => (Array.isArray(r && r.attachments) ? r.attachments.length : 0) + (r && r.fileUrl ? 1 : 0);
 const phInIsFiles = (r) => !!r && (r.type === "upload" || r.type === "file");
 // Where one stands, in plain words. tone: "red" waits on us, "blue" it's on the job, "" done.
@@ -78874,14 +78885,15 @@ function phInState(r) {
   const first = String((r && r.handledBy) || "").trim().split(/\s+/)[0];
   if (r && r.type === "feedback") return { tone: "blue", text: "Sent to Needs you" };
   if (phInWaits(r)) return { tone: "red", text: "Needs a look" };
+  if (phInOpen(r)) return { tone: "", text: "Still waiting on us" };   // cleared off the list, never answered
   if (r.status === "dismissed") return { tone: "", text: "Dismissed" + (first ? " by " + first : "") };
   if (r.landedAt && !r.autoUndoneAt) return { tone: "blue", text: "On the job" };
   return { tone: "", text: "Handled" + (first ? " by " + first : "") };
 }
-const phInFilter = (rows, chip) => (rows || []).filter(r => chip === "wait" ? phInWaits(r) : chip === "files" ? phInIsFiles(r) : chip === "req" ? !phInIsFiles(r) : true);
+const phInFilter = (rows, chip) => (rows || []).filter(r => phInCleared(r) === (chip === "cleared")).filter(r => chip === "wait" ? phInWaits(r) : chip === "files" ? phInIsFiles(r) : chip === "req" ? !phInIsFiles(r) : true);
 function phInCounts(rows, now) {
   const list = Array.isArray(rows) ? rows : [], in14 = list.filter(r => !phInTest(r) && phInMs(r) >= now - 14 * 86400000);
-  return { all: list.length, wait: phInFilter(list, "wait").length, files: phInFilter(list, "files").length, req: phInFilter(list, "req").length,
+  return { all: phInFilter(list, "all").length, cleared: phInFilter(list, "cleared").length, wait: phInFilter(list, "wait").length, files: phInFilter(list, "files").length, req: phInFilter(list, "req").length,
     in14: in14.length, files14: in14.filter(phInIsFiles).reduce((n, r) => n + phInFiles(r), 0) };
 }
 // ── end Portals hub helpers ──
@@ -78909,10 +78921,15 @@ function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
   const [healthChip, setHealthChip] = useState("broken");
   const [inChip, setInChip] = useState("all");
   const [inMore, setInMore] = useState(40);
+  const [inMarks, setInMarks] = useState({});     // v818: id → { seenAt, seenBy, clearedAt, clearedBy, t }
+  const [inBusy, setInBusy] = useState("");       // the request being marked
+  const [inAsk, setInAsk] = useState("");         // the waiting request whose Clear was tapped once
   const reqs = useGcInboxRecent(100);
   const load = useCallback(async () => {
     setBusy(true);
-    try { const r = await gcAdminCallable("gcPortalHub", identity)({}); setData({ ...(r.data || {}), readAt: Date.now() }); }
+    const t0 = Date.now();
+    try { const r = await gcAdminCallable("gcPortalHub", identity)({}); setData({ ...(r.data || {}), readAt: Date.now() });
+      setInMarks(m => Object.fromEntries(Object.entries(m).filter(([, v]) => v.t > t0))); }   // a tap made while it was reading stays
     catch (e) { console.warn("[HE portals] hub read failed:", e && e.message); setData(d => (d && !d.err ? { ...d, stale: true } : { err: ((e && e.code) || "") + " " + ((e && e.message) || "error") })); }
     setBusy(false);
   }, [identity]);
@@ -78934,7 +78951,29 @@ function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
   const opened14 = links.filter(l => l.opens && Date.parse(l.opens.lastAt || "") >= since14);
   const broken = links.filter(l => (l.issues || []).some(i => i.key !== "nocontact"));
   const cosJobs = jobRows.filter(r => r.cos.length);
-  const incoming = useMemo(() => phIncoming(data && data.incoming, reqs), [data, reqs]);
+  const incoming = useMemo(() => phIncoming(data && data.incoming, reqs, inMarks), [data, reqs, inMarks]);
+  // v818: Seen (their portal says so, no email) and Clear (off this list only). gcPortalMark
+  // writes the marks and nothing else. A preview build only shows it on this screen.
+  const markIn = async (r, action) => {
+    if (inBusy) return;
+    setInBusy(r.id); setInAsk("");
+    const done = (m) => setInMarks(p => ({ ...p, [r.id]: { seenAt: m.seenAt, seenBy: m.seenBy, clearedAt: m.clearedAt, clearedBy: m.clearedBy, t: Date.now() } }));
+    const who = r.gcLabel || r.by || "They";
+    try {
+      if (_gcIsBranchPreview()) {
+        const at = new Date().toISOString(), me = (identity && identity.name) || "";
+        done({ seenAt: r.seenAt, seenBy: r.seenBy, clearedAt: r.clearedAt, clearedBy: r.clearedBy,
+          ...(action === "seen" ? { seenAt: at, seenBy: me } : action === "unseen" ? { seenAt: "", seenBy: "" } : action === "clear" ? { clearedAt: at, clearedBy: me } : { clearedAt: "", clearedBy: "" }) });
+        toast.success("Preview only. Nothing was saved or sent.");
+      } else {
+        const m = (await gcAdminCallable("gcPortalMark", identity)({ id: r.id, action })).data || {};
+        done(m);
+        toast.success(action === "seen" ? (m.shown ? who + " can see you've seen it" : "Marked seen. Their portal link is off, so they won't see it.")
+          : action === "unseen" ? "Seen taken off their portal" : action === "clear" ? "Cleared. It's under Cleared if you need it back." : "Back on the list");
+      }
+    } catch (e) { console.warn("[HE portals] mark failed:", e && e.message); toast.error("Couldn't save. Try again."); }
+    setInBusy("");
+  };
   const inCounts = phInCounts(incoming, now);
   const reqList = incoming.filter(phInWaits);
   const inWhat = (r) => r.type === "feedback" ? (r.kind === "idea" ? "Has an idea for the portal" : "Says something isn't working") : r.type === "contact" ? "Asked to change their contact list" : (GC_REQ_TYPE[r.type] || "Sent something");
@@ -78963,6 +79002,9 @@ function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
     .ph-blue{color:${OD_B};font-weight:600} .ph-red{color:${OD_R};font-weight:600} .ph-slate{color:${C.slate};font-weight:600} .ph-faint{color:${C.faint}}
     .ph-tag{display:inline-block;background:${C.slateBg};color:${C.slateInk};border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700;margin-left:6px;vertical-align:1px}
     .ph-btn{border:1px solid ${C.border};background:${C.card};color:${C.text};border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;min-height:32px;white-space:nowrap}
+    .ph-btn:disabled{opacity:.55;cursor:default}
+    .ph-btn[aria-pressed="true"]{background:${OD_B};border-color:${OD_B};color:${OD_ON_A}}
+    .ph-acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-top:6px}
     .ph-detail{background:${C.steelBg};border-top:1px solid ${C.steelLine};padding:10px 14px 12px 14px;display:grid;gap:8px;font-size:13px}
     .ph-detail .h{font-size:11.5px;font-weight:800;color:${C.dim};letter-spacing:.03em}
     .ph-kv{display:flex;justify-content:space-between;gap:10px}
@@ -78972,7 +79014,7 @@ function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
     .sl-chips button.late[aria-pressed="false"]{color:${OD_R};border-color:${OD_R}55}
     .sl-chips button.late[aria-pressed="true"]{background:${OD_R};border-color:${OD_R}}
     .sl-chips .n{margin-left:6px;font-variant-numeric:tabular-nums;opacity:.8}
-    @media (max-width:640px){.ph-row{flex-wrap:wrap}.ph-row .r{text-align:left}}
+    @media (max-width:640px){.ph-row{flex-wrap:wrap}.ph-row .r{text-align:left}.ph-acts{justify-content:flex-start}.ph-acts .ph-btn{min-height:40px}}
   `;
   const chips = (list, val, set) => (
     <div className="sl-chips" role="group">
@@ -79107,7 +79149,8 @@ function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
         <div className="ph-tile"><div className="n">{cosJobs.length}</div><div className="l">Jobs with COs to sign</div></div>
       </div>
       <div className="ph-sec">What GCs and designers sent</div>
-      {chips([["all", "All", inCounts.all], ["wait", "Needs a look", inCounts.wait, "late"], ["files", "Plans and files", inCounts.files], ["req", "Requests and messages", inCounts.req]], inChip, (k) => { setInChip(k); setInMore(40); })}
+      {chips([["all", "All", inCounts.all], ["wait", "Needs a look", inCounts.wait, "late"], ["files", "Plans and files", inCounts.files], ["req", "Requests and messages", inCounts.req], ["cleared", "Cleared", inCounts.cleared]], inChip, (k) => { setInChip(k); setInMore(40); setInAsk(""); })}
+      <div className="od-hint" style={{ margin: "0 0 8px" }}>{inChip === "cleared" ? "Off the list. Everything is still on its job. Put back returns one to the list." : "Seen shows on their portal, with no email. Clear takes it off this list for the office and changes nothing on the job."}</div>
       <div className="ph-list">
         {reading ? <div className="ph-row"><div className="s">Reading…</div></div>
           : inShown.length ? inShown.slice(0, inMore).map(r => {
@@ -79121,14 +79164,27 @@ function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
                 {files.length || r.fileUrl ? <div className="s">{files.map((f, i) => <a key={i} href={safeUrl(f && f.url)} target="_blank" rel="noopener noreferrer" className="ph-blue" style={{ display: "inline-block", marginRight: 12, overflowWrap: "anywhere" }}>{(f && f.name) || "File"}</a>)}{r.fileUrl ? <a href={safeUrl(r.fileUrl)} target="_blank" rel="noopener noreferrer" className="ph-blue">{r.fileName || "Open file"}</a> : null}</div> : null}
                 {st.tone === "red" && r.autoWhy ? <div className="s">Didn't go on the job by itself: {r.autoWhy}</div> : st.text === "On the job" && r.autoSummary ? <div className="s">{r.autoSummary}</div> : null}
                 {r.reply ? <div className="s">We replied: {String(r.reply).slice(0, 160)}</div> : null}
+                {r.seenAt ? <div className="s">Seen{r.seenBy ? " by " + String(r.seenBy).split(" ")[0] : ""} {phWhen(Date.parse(r.seenAt) || 0, now)}</div> : null}
+                {phInCleared(r) ? <div className="s">Cleared{r.clearedBy ? " by " + String(r.clearedBy).split(" ")[0] : ""} {phWhen(Date.parse(r.clearedAt) || 0, now)}</div> : null}
+                {inAsk === r.id ? <div className="s" style={{ color: C.text }}>We haven't answered this one. Clearing takes it off this list, but it stays open.</div> : null}
               </div>
               <div className="r">
                 <div className={st.tone === "red" ? "ph-red" : st.tone === "blue" ? "ph-blue" : "ph-slate"}>{st.text}</div>
                 <div className="ph-faint">{phWhen(phInMs(r), now)}</div>
-                {j ? <button type="button" className="ph-btn" style={{ marginTop: 6 }} onClick={() => onOpenJob && onOpenJob(j, "GC Requests")}>Open job</button>
-                  : r.type === "contact" && st.tone === "red" ? <button type="button" className="ph-btn" style={{ marginTop: 6 }} onClick={goContractors}>Contractors tab</button> : null}
+                <div className="ph-acts">
+                  {inAsk === r.id ? (<>
+                    <button type="button" className="ph-btn" disabled={!!inBusy} onClick={() => markIn(r, "clear")}>Clear anyway</button>
+                    <button type="button" className="ph-btn" onClick={() => setInAsk("")}>Keep it</button>
+                  </>) : (<>
+                    {phInCanSeen(r) ? <button type="button" className="ph-btn" aria-pressed={!!r.seenAt} disabled={!!inBusy} title={r.seenAt ? "Tap to take it back off their portal" : "Shows on their portal. No email goes out."} onClick={() => markIn(r, r.seenAt ? "unseen" : "seen")}>{r.seenAt ? "✓ Seen" : "Seen"}</button> : null}
+                    {phInCleared(r) ? <button type="button" className="ph-btn" disabled={!!inBusy} onClick={() => markIn(r, "unclear")}>Put back</button>
+                      : <button type="button" className="ph-btn" disabled={!!inBusy} onClick={() => (phInOpen(r) ? setInAsk(r.id) : markIn(r, "clear"))}>Clear</button>}
+                    {j ? <button type="button" className="ph-btn" onClick={() => onOpenJob && onOpenJob(j, "GC Requests")}>Open job</button>
+                      : r.type === "contact" && st.tone === "red" ? <button type="button" className="ph-btn" onClick={goContractors}>Contractors tab</button> : null}
+                  </>)}
+                </div>
               </div></div>);
-          }) : <div className="ph-row"><div className="s">{inChip === "wait" ? "Nothing needs a look. What they send goes straight onto its job." : "Nothing here yet. Plans, questions, dates, items and messages land here."}</div></div>}
+          }) : <div className="ph-row"><div className="s">{inChip === "cleared" ? "Nothing cleared yet." : inChip === "all" && inCounts.cleared ? "All clear. What you cleared is under Cleared." : inChip === "wait" ? "Nothing needs a look. What they send goes straight onto its job." : "Nothing here yet. Plans, questions, dates, items and messages land here."}</div></div>}
       </div>
       {inShown.length > inMore ? <button type="button" className="ph-btn" style={{ marginTop: 10 }} onClick={() => setInMore(n => n + 40)}>Show more ({inShown.length - inMore})</button> : null}
       {data && !data.stale && !Array.isArray(data.incoming) ? <div className="od-hint">Showing the newest 100. Older ones, contact list changes and portal feedback couldn't be read. Tap Refresh.</div> : null}
@@ -81891,6 +81947,7 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
       {tile(news.length, "New since last visit")}
     </div>
     <GCInstallCard P={P} accent={P.accent} token={token} label={label}/>
+    <GCSeenCard P={P} link={link} jobs={jobs} onOpen={setOpenJob} style={{ margin:"14px 0 0" }}/>
     {news.length ? <Fragment>{secTitle("New since your last visit")}
       {card(news.slice(0, 20).map(n => (
         <div key={n.key} onClick={() => n.jobId && setOpenJob(String(n.jobId))} style={{ fontSize:14, color:P.ink, padding:"4px 0", cursor: n.jobId ? "pointer" : "default" }}>• {n.text}</div>)))}
@@ -82340,6 +82397,8 @@ function GCPortalPage({ token, deepJobId }) {
 
       {/* v409: install as their own app */}
       <GCInstallCard P={P} accent={accent} token={token} label={_gcHomeName(link)}/>
+      {/* v818: what they sent that we've seen */}
+      <GCSeenCard P={{...P, accent}} link={link} jobs={jobsV} onOpen={(id)=>{ setOpenSec("msgs"); setOpenId(id); }} style={{ margin:"12px 0 0" }}/>
 
       {/* v742 (Koy 2026-12-07): "How it works" guide inside the portal */}
       <div style={{display:"flex",justifyContent:"flex-end",margin:"12px 0 -4px"}}>
@@ -82567,6 +82626,37 @@ function _gcReqList(link, jobId, types){
   return Object.keys(rs).map(id => ({ id, ...(rs[id] && typeof rs[id] === "object" ? rs[id] : {}) }))
     .filter(e => String(e.jobId||"") === String(jobId) && types.includes(e.type))
     .sort((a, b) => String(b.respondedAt||b.at||"").localeCompare(String(a.respondedAt||a.at||"")));
+}
+// v818 (Koy 2026-12-21: "like show them ive seen it"): seenAt on the sender's own link entry,
+// set by the office's Seen button (gcPortalMark). Words only: who at Homestead isn't said.
+const _gcSeenWords = (e) => (e && e.seenAt ? "Seen by Homestead " + _gcShortDate(e.seenAt) : "");
+const _GC_SENT_WORD = { thread:"Your message", punch:"The item you added", upload:"The files you sent", inspection:"The inspection you reported", answer:"Your answer", date:"The date you sent", file:"The file you shared", contact:"Your contact list change", feedback:"Your note about the portal" };
+// What we've seen in the last 14 days, newest first, for the top of their portal.
+function _gcSeenList(link, nowMs){
+  const rs = (link && link.requestStatuses && typeof link.requestStatuses === "object") ? link.requestStatuses : {};
+  const since = new Date((nowMs || Date.now()) - 14*86400000).toISOString();
+  return Object.keys(rs).map(id => ({ id, ...(rs[id] && typeof rs[id] === "object" ? rs[id] : {}) }))
+    .filter(e => String(e.seenAt||"") > since)
+    .sort((a, b) => String(b.seenAt).localeCompare(String(a.seenAt)));
+}
+function GCSeenCard({ P, link, jobs, onOpen, style }){
+  const [all, setAll] = useState(false);
+  const list = _gcSeenList(link);
+  if (!list.length) return null;
+  return (
+    <div data-gc-seen="" style={{ background:P.card, border:"1px solid "+P.line, borderRadius:12, padding:"12px 14px", ...style }}>
+      <div style={{ fontSize:14, fontWeight:800, color:P.ink, marginBottom:4 }}>✓ Homestead has seen</div>
+      {(all ? list : list.slice(0, 3)).map(e => {
+        const j = (jobs || []).find(x => x && String(x.id) === String(e.jobId || "-"));
+        return (
+          <div key={e.id} onClick={j && onOpen ? () => onOpen(String(j.id)) : undefined} style={{ fontSize:13.5, color:P.dim, padding:"4px 0", lineHeight:1.4, cursor: j && onOpen ? "pointer" : "default", overflowWrap:"anywhere" }}>
+            <b style={{ color:P.ink }}>{_GC_SENT_WORD[e.type] || "What you sent"}{j ? " on " + _gcTxt(j.name) : ""}</b>{e.said ? ": " + _gcTxt(String(e.said).slice(0, 120)) : ""} <span style={{ color:P.muted }}>· {_gcShortDate(e.seenAt)}</span>
+          </div>
+        );
+      })}
+      {list.length > 3 ? <button onClick={() => setAll(x => !x)} style={{ ..._gcMiniBtn(P), marginTop:4 }}>{all ? "Show fewer" : "Show all " + list.length}</button> : null}
+    </div>
+  );
 }
 // v737: a question group counts as the GC's ("for you", Answer, Needs you) only
 // when its `who` is one of them: a contact on the link (full or first name), the
@@ -83776,6 +83866,7 @@ function GCSendBox({ P, label, placeholder, cta, multiline = true, onSend, doneT
           {st && st.status==="applied" ? (st.auto ? GC_ON_JOB_WORDS : _appliedWords)
             : st && st.status==="dismissed" ? "Homestead reviewed this."
             : "Sent " + (_gcAgo(_priorSent.at) || "recently") + ", we'll confirm."}
+          {st && st.seenAt ? <span style={{display:"block",marginTop:2}}>✓ {_gcSeenWords(st)}</span> : null}
           {st && st.reply ? <span style={{display:"block",color:(P&&P.ink)||"#1B1F24",marginTop:2}}>Homestead: {_gcTxt(st.reply)}</span> : null}
         </span>
         <button onClick={()=>{ try { const all=_readSent(); delete all[memoKey]; localStorage.setItem(_sentStoreKey, JSON.stringify(all)); } catch(e){} setOpen(true); setState(null); setReqId(null); }}
@@ -83791,6 +83882,7 @@ function GCSendBox({ P, label, placeholder, cta, multiline = true, onSend, doneT
         {st ? (
           <span style={{display:"block",fontWeight:600,color:(P&&P.dim)||"#5E6670",marginTop:2}}>
             {st.status==="applied" ? (st.auto ? GC_ON_JOB_WORDS : _appliedWords) : st.status==="dismissed" ? "Homestead reviewed this." : "Sent, we'll confirm."}
+            {st.seenAt ? <span style={{display:"block",marginTop:2}}>✓ {_gcSeenWords(st)}</span> : null}
             {st.reply ? <span style={{display:"block",color:(P&&P.ink)||"#1B1F24",marginTop:2}}>Homestead: {_gcTxt(st.reply)}</span> : null}
           </span>
         ) : null}
@@ -84402,6 +84494,7 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
     <div style={{fontSize:13,fontWeight:700,color:st.status==="applied"?"#2C5C40":P.dim,margin:"4px 0"}}>
       {showSaid || st.reply ? saidLine(st.said) : null}
       {st.status==="new" ? "Sent, we'll confirm." : st.status==="applied" ? (st.auto ? GC_ON_JOB_WORDS : (okWord||"Confirmed.")) : "We looked at this."}
+      {st.seenAt ? <span style={{display:"block",fontWeight:700,color:P.accent,marginTop:2}}>✓ {_gcSeenWords(st)}</span> : null}
       {st.reply ? <span style={{display:"block",fontWeight:600,color:P.ink,marginTop:2}}>Homestead: {_gcTxt(st.reply)}</span> : null}
     </div>
   );
@@ -84710,19 +84803,21 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
         {/* v737: what came of their messages and added items — "Sent, we'll
             confirm" until the crew or office answers, then their reply. */}
         {(()=>{
-          const sent = _gcReqList(link, j.id, ["thread","punch","upload","inspection"]).slice(0, 12);   // v749: files + inspections too
+          // v818: an answer or a date we've marked seen lists here too (its own spot on the job is gone once it's handled)
+          const sent = _gcReqList(link, j.id, ["thread","punch","upload","inspection","answer","date","file"])
+            .filter(e => e.seenAt || !["answer","date","file"].includes(e.type)).slice(0, 12);   // v749: files + inspections too
           if (!sent.length) return null;
-          const replied = sent.filter(e => e.reply).length;
+          const replied = sent.filter(e => e.reply).length, seenN = sent.filter(e => e.seenAt).length;
           return sec("msgs", "Your messages", (
             <Fragment>
               {sent.map(e => (
                 <div key={e.id} style={{padding:"6px 0",borderBottom:"1px solid "+P.line}}>
-                  <div style={{fontSize:13,color:P.muted}}>{e.type==="punch" ? "Item you added" : e.type==="upload" ? "Files you sent" : e.type==="inspection" ? "Inspection you reported" : "Message"}{e.at ? " · " + _gcShortDate(e.at) : ""}</div>
-                  {reqLine(e, e.type==="punch" ? "Added to our list." : e.type==="upload" ? "Got your files." : e.type==="inspection" ? "Got it, thanks." : "Read by our crew.", true)}
+                  <div style={{fontSize:13,color:P.muted}}>{e.type==="punch" ? "Item you added" : e.type==="upload" ? "Files you sent" : e.type==="inspection" ? "Inspection you reported" : e.type==="answer" ? "Answer you sent" : e.type==="date" ? "Date you sent" : e.type==="file" ? "File you shared" : "Message"}{e.at ? " · " + _gcShortDate(e.at) : ""}</div>
+                  {reqLine(e, e.type==="punch" ? "Added to our list." : e.type==="upload" ? "Got your files." : e.type==="inspection" ? "Got it, thanks." : e.type==="answer" ? "Answer received." : e.type==="date" ? "Date received." : e.type==="file" ? "Got your file." : "Read by our crew.", true)}
                 </div>
               ))}
             </Fragment>
-          ), { count: String(sent.length), hot: replied ? "· "+replied+" with a reply" : "", tone: "act" });
+          ), { count: String(sent.length), hot: [replied ? "· "+replied+" with a reply" : "", seenN ? "· "+seenN+" seen" : ""].filter(Boolean).join(" "), tone: "act" });
         })()}
 
         {/* two-way: message the crew / add an item (Piece 4a) — v410: one sticky

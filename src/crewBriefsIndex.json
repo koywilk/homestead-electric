@@ -1,5 +1,31 @@
 [
  {
+  "v": 818,
+  "heads": [
+   {
+    "h": "NEW (OFFICE)",
+    "first": "**Seen: tell a builder or designer you've looked at what they sent.** On the dashboard, open Portals, then Coming in, and tap Seen. Their portal says Homestead has seen it, with the date. No email goe"
+   }
+  ],
+  "items": [
+   {
+    "h": "NEW (OFFICE)",
+    "t": "Seen: tell a builder or designer you've looked at what they sent",
+    "d": "On the dashboard, open Portals, then Coming in, and tap Seen. Their portal says Homestead has seen it, with the date. No email goes out. Tap it again to take it back."
+   },
+   {
+    "h": "NEW (OFFICE)",
+    "t": "Clear: take a request off the list once you're done with it",
+    "d": "Nothing on the job changes. It stays under the Cleared chip, and Put back returns it to the list."
+   },
+   {
+    "h": "NEW (OFFICE)",
+    "t": "One we haven't answered asks before it clears",
+    "d": ", and stays open on the job until someone answers it."
+   }
+  ]
+ },
+ {
   "v": 817,
   "heads": [
    {
@@ -640,22 +666,6 @@
     "h": "BUILDER AND DESIGNER PORTALS",
     "t": "Send us plans is now at the top of every builder and designer portal",
     "d": "A big box right under the header: pick the job, then drag the files in on a computer or tap Choose files, and tap Send. A bar shows it sending, and it says Sent when we have it. Files land in the same"
-   }
-  ]
- },
- {
-  "v": 782,
-  "heads": [
-   {
-    "h": "REMOVED OR CHANGED",
-    "first": "The old claude.ai links still work, but the Trainings tab now points at the new links. The GC portal tutorial is no longer on the starting list (the builder training covers the portal)."
-   }
-  ],
-  "items": [
-   {
-    "h": "EVERYONE",
-    "t": "Every training has its own Homestead link now",
-    "d": "The trainings live on our own site, so anyone you send one to can open it on their phone with no sign-in. The builder training is at homestead-electric.vercel.app/trainings/builder-portal.html. The cr"
    }
   ]
  }

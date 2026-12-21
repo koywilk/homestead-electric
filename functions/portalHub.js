@@ -192,6 +192,9 @@ function incomingRow(id, r, job) {
     status: ["applied", "dismissed"].indexOf(x.status) !== -1 ? x.status : "new",
     createdAt: s(x.createdAt, 40), handledBy: s(x.handledBy, 60), handledAt: s(x.handledAt, 40), reply: s(x.reply, 300),
     landedAt: s(auto.landedAt, 40), autoSummary: s(auto.summary, 300), autoUndoneAt: s(auto.undoneAt, 40), autoWhy: s(x.autoWhy, 300),
+    // v818: our own marks, and whether the sender has a portal to see "Seen" on (a FieldInk
+    // contractor-link markup has none). A yes / no, never the token.
+    seenAt: s(x.seenAt, 40), seenBy: s(x.seenBy, 60), clearedAt: s(x.clearedAt, 40), clearedBy: s(x.clearedBy, 60), hasPortal: !!x.token,
   };
 }
 // "Something's not working" / "An idea" from a portal (gc_feedback). It already went to

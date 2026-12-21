@@ -807,7 +807,46 @@ function gcInboxDocFrom(id, req) {
     autoUndoneAt: r.auto && r.auto.undoneAt ? s(r.auto.undoneAt, 40) : "",
     autoUndoneBy: r.auto && r.auto.undoneBy ? s(r.auto.undoneBy, 60) : "",
     autoWhy: s(r.autoWhy, 300),
+    ...requestMarksOf(r),   // v818: seen / cleared in the dashboard's Portals hub
   };
+}
+// ── v818 Seen and Clear (Koy 2026-12-21: "there is no way for me to clear a builders or
+// designers request or like show them ive seen it or anything"). Two marks of our own on a
+// request, apart from its status: status "applied" is set by the machine the moment a request
+// lands on its job, so it can't mean a person looked. Neither mark touches the job.
+//   seenAt / seenBy        the sender's portal says "Seen by Homestead" (no email, no name)
+//   clearedAt / clearedBy  off the office's Coming in list; the sender sees nothing
+const NO_MARKS = { seenAt: "", seenBy: "", clearedAt: "", clearedBy: "" };
+function requestMarksOf(r) {
+  const x = r && typeof r === "object" ? r : {};
+  const s = (v, n) => String(v == null ? "" : v).slice(0, n);
+  return { seenAt: s(x.seenAt, 40), seenBy: s(x.seenBy, 60), clearedAt: s(x.clearedAt, 40), clearedBy: s(x.clearedBy, 60) };
+}
+// What one tap changes. null = not a mark we know. Tapping the same one twice keeps the first
+// time, so a second person's tap never moves the date the sender already sees.
+function requestMarkPatch(action, req, who, nowIso) {
+  const cur = requestMarksOf(req), by = String(who || "").slice(0, 60);
+  switch (action) {
+    case "seen": return cur.seenAt ? { seenAt: cur.seenAt, seenBy: cur.seenBy } : { seenAt: nowIso, seenBy: by };
+    case "unseen": return { seenAt: "", seenBy: "" };
+    case "clear": return cur.clearedAt ? { clearedAt: cur.clearedAt, clearedBy: cur.clearedBy } : { clearedAt: nowIso, clearedBy: by };
+    case "unclear": return { clearedAt: "", clearedBy: "" };
+    default: return null;
+  }
+}
+// The sender's own copy on their link (link.requestStatuses[id]) once we've seen it. An entry
+// that is there keeps everything it had. One that isn't (trimmed off, a contact list change,
+// portal feedback) comes back WITHOUT its itemId: with it, an old sent date would count as
+// answering an ask the portal is showing again. respondedAt is never set: the daily email
+// reads it. Returns null when there is nothing to change.
+function seenStatusEntry(prev, req, seenAt) {
+  const has = !!prev && typeof prev === "object";
+  if (!has && !seenAt) return null;
+  const r = req && typeof req === "object" ? req : {};
+  const at = String(r.createdAt || r.at || "").slice(0, 40), said = requestEcho(r);
+  if (has) return { ...prev, ...(prev.at ? {} : { at }), ...(prev.said ? {} : { said }), seenAt: String(seenAt || "") };
+  return { status: ["applied", "dismissed"].indexOf(r.status) !== -1 ? r.status : "new", ...(r.auto && r.auto.landedAt && !r.auto.undoneAt ? { auto: true } : {}),
+    type: String(r.type || "").slice(0, 20), jobId: String(r.jobId || "").slice(0, 64), at, said, seenAt: String(seenAt) };
 }
 // link.requestStatuses: keep the newest `max` entries by at/respondedAt, but
 // never drop an entry still "new" (the portal shows "Sent, we'll confirm" from
@@ -819,7 +858,7 @@ function trimRequestStatuses(map, max) {
   const src = map && typeof map === "object" && !Array.isArray(map) ? map : {};
   const keys = Object.keys(src);
   if (keys.length <= lim) return { ...src };
-  const when = (e) => String((e && (e.respondedAt || e.at)) || "");
+  const when = (e) => { const w = String((e && (e.respondedAt || e.at)) || ""), seen = String((e && e.seenAt) || ""); return seen > w ? seen : w; };   // v818: just marked seen = recent
   const newestFirst = (a, b) => when(src[b]).localeCompare(when(src[a]));
   const isNew = (k) => (src[k] || {}).status === "new";
   const keepNew = keys.filter(isNew).sort(newestFirst).slice(0, REQUEST_STATUSES_HARD_CAP);
@@ -1547,7 +1586,7 @@ module.exports = {
   GC_UPLOADS_FOLDER, gcUploadDriveName,   // v750
   DESIGN_UPLOADS_FOLDER, uploadsFolderFor, uploadsStatusFor,   // v770
   duplicateCompanyLinks,   // v745
-  gcInboxDocFrom,
+  gcInboxDocFrom, requestMarksOf, requestMarkPatch, seenStatusEntry, NO_MARKS,
   trimRequestStatuses,
   canRespondToGcRequest,
   gcRequestCrewNames,

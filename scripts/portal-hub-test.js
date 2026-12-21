@@ -90,7 +90,7 @@ const src = fs.readFileSync(path.join(__dirname, "..", "src", "App.js"), "utf8")
 const a = src.indexOf("// ── Portals hub helpers"), b = src.indexOf("// ── end Portals hub helpers");
 if (a < 0 || b < 0) { console.error("portal-hub-test: App.js helper markers not found"); process.exit(1); }
 const ctx = vm.createContext({});
-vm.runInContext(src.slice(a, b) + "\nthis.T = { phJobNo, phCompanyFor, phCoWaiting, phJobRows, phWhen, phIncoming, phInState, phInCounts, phInFilter };", ctx);
+vm.runInContext(src.slice(a, b) + "\nthis.T = { phJobNo, phCompanyFor, phCoWaiting, phJobRows, phWhen, phIncoming, phInState, phInCounts, phInFilter, phInWaits, phInCleared, phInCanSeen };", ctx);
 const T = ctx.T;
 assert.strictEqual(T.phJobNo({ simproNo: "#1438" }), "1438"); assert.strictEqual(T.phJobNo({}), ""); ok("job number");
 const hubLinks = [
@@ -153,6 +153,102 @@ assert.strictEqual(T.phInState({ status: "applied" }).text, "Handled");
 assert.strictEqual(T.phInState({ status: "dismissed", handledBy: "Koy Wilkinson" }).text, "Dismissed by Koy"); ok("where each one stands, in plain words");
 const now = Date.parse("2026-12-21T22:00:00Z");
 const withTest = T.phIncoming(server.concat(H.incomingRows([{ id: "t1", ...base, type: "upload", gcLabel: "Homestead Test Design", attachments: [{ name: "x.pdf", url: PFX + "x.pdf" }], status: "dismissed", createdAt: "2026-12-10T20:43:11Z" }], [], {})), []);
-deq(T.phInCounts(withTest, now), { all: 8, wait: 2, files: 2, req: 6, in14: 7, files14: 2 }); ok("counts: tests are listed but not counted in the 14-day tiles");
+deq(T.phInCounts(withTest, now), { all: 8, cleared: 0, wait: 2, files: 2, req: 6, in14: 7, files14: 2 }); ok("counts: tests are listed but not counted in the 14-day tiles");
 deq(T.phInFilter(withTest, "files").map((x) => x.id), ["up", "t1"]); deq(T.phInFilter(withTest, "wait").map((x) => x.id), ["ct", "bad"]); ok("chips");
-console.log(n + " checks passed");
+
+// ── v818 Seen and Clear ──
+// Koy 2026-12-21: "there is no way for me to clear a builders or designers request or like show them ive seen it or anything".
+// The REAL gcPortalMark body from functions/index.js runs against a small in-memory Firestore
+// holding records made by the real path above (planLand, gcInboxDocFrom, requestEcho).
+const fnSrc = fs.readFileSync(path.join(__dirname, "..", "functions", "index.js"), "utf8");
+const m0 = fnSrc.indexOf("exports.gcPortalMark = "), m1 = fnSrc.indexOf("\n});\n", m0) + 5;
+assert.ok(m0 > 0 && m1 > m0); 
+const markSrc = fnSrc.slice(m0, m1);
+assert.ok(!/collection\("jobs"\)|sendGcMail|gc_notify|handledBy|respondedAt|sendToName/.test(markSrc.replace(/\/\/.*$/gm, ""))); ok("the mark callable never touches a job, an email, a push or who handled it");
+const store = {};
+const docOf = (col, id) => ({ col, id, key: col + "/" + id });
+const writes = [];
+const snapOf = (r) => ({ exists: !!store[r.key], data: () => JSON.parse(JSON.stringify(store[r.key])) });
+class HttpsError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
+const fakeDb = { collection: (c) => ({ doc: (id) => docOf(c, id) }), runTransaction: async (fn) => {
+  const pend = []; let wrote = false;
+  await fn({ get: async (r) => { assert.ok(!wrote, "a read after a write in the transaction"); return snapOf(r); }, update: (r, p) => { wrote = true; assert.ok(store[r.key], "update of a missing doc " + r.key); pend.push([r, p]); } });
+  pend.forEach(([r, p]) => { store[r.key] = { ...store[r.key], ...JSON.parse(JSON.stringify(p)) }; writes.push(r.key); });
+} };
+let adminOk = true;
+const mctx = vm.createContext({ exports: {}, console, db: fakeDb, gcPortal: GP,
+  functions: { https: { onCall: (f) => f, HttpsError }, logger: { info() {}, warn() {} } },
+  requireAdmin: async () => { if (!adminOk) throw new HttpsError("permission-denied", "no"); return { name: "Koy Wilkinson" }; } });
+vm.runInContext(markSrc, mctx);
+const mark = mctx.exports.gcPortalMark;
+const GN = require(path.join(__dirname, "..", "functions", "gcNotify.js"));
+(async () => {
+  const entryFor = (r) => ({ status: r.status, ...(r.auto ? { auto: true, respondedAt: r.auto.landedAt } : {}), type: r.type, jobId: r.jobId, itemId: r.itemId || "", at: r.createdAt, said: GP.requestEcho(r) });
+  const seed = () => {
+    Object.keys(store).forEach((k) => delete store[k]); writes.length = 0;
+    Object.keys(recs).forEach((k) => { store["gc_requests/" + k] = { ...recs[k], token: k === "up" ? "tokDesign" : "tokRobison" }; store["gc_inbox/" + k] = GP.gcInboxDocFrom(k, recs[k]); });
+    store["gc_requests/ct"] = { ...contact, token: "tokRobison" };
+    store["gc_requests/fi_abc"] = { type: "markup", jobId: "1788319922110", status: "applied", createdAt: "2026-12-19T00:00:00Z" };
+    store["gc_inbox/fi_abc"] = GP.gcInboxDocFrom("fi_abc", store["gc_requests/fi_abc"]);
+    store["gc_feedback/fb1"] = { ...fbk, token: "tokRobison" };
+    store["gc_links/tokRobison"] = { token: "tokRobison", revoked: false, label: "Robison Build Co", requestStatuses: Object.fromEntries(["pu", "dt", "th", "bad"].map((k) => [k, entryFor(recs[k])])) };
+    store["gc_links/tokDesign"] = { token: "tokDesign", revoked: false, label: "CopperHAUS", audience: "designer", requestStatuses: { up: entryFor(recs.up) } };
+    store["gc_links/tokOther"] = { token: "tokOther", revoked: false, requestStatuses: {} };
+  };
+  const cp = (x) => JSON.parse(JSON.stringify(x));
+  seed();
+  const before = cp(store);
+  // Seen
+  let r = await mark({ id: "pu", action: "seen" });
+  assert.ok(r.ok && r.shown && r.seenAt && r.seenBy === "Koy Wilkinson" && !r.clearedAt);
+  deq([...new Set(writes)].sort(), ["gc_inbox/pu", "gc_links/tokRobison", "gc_requests/pu"]); ok("Seen writes the request, its crew copy and the sender's own link, nothing else");
+  assert.strictEqual(store["gc_links/tokRobison"].requestStatuses.pu.seenAt, r.seenAt);
+  deq(store["gc_links/tokDesign"], before["gc_links/tokDesign"]); deq(store["gc_links/tokOther"], before["gc_links/tokOther"]); ok("only the sender's link gets the mark: no other builder or design team");
+  assert.ok(!/Koy/.test(JSON.stringify(store["gc_links/tokRobison"]))); ok("the sender is never told which person saw it");
+  const strip = (o) => { const x = cp(o); ["seenAt", "seenBy", "clearedAt", "clearedBy"].forEach((k) => delete x[k]); return x; };
+  deq(strip(store["gc_requests/pu"]), strip(before["gc_requests/pu"])); deq(strip(store["gc_links/tokRobison"].requestStatuses.pu), strip(before["gc_links/tokRobison"].requestStatuses.pu)); ok("status, landed summary and undo material are untouched");
+  const first = r.seenAt; await new Promise((z) => setTimeout(z, 5));
+  r = await mark({ id: "pu", action: "seen" }); assert.strictEqual(r.seenAt, first); ok("Seen twice keeps the first time");
+  // No email: the daily email reads the same link; its content must be the same with and without the mark.
+  const pj = [{ id: "1788319922110", name: "Miller Residence - Alpine", rough: { status: "complete" }, finish: {}, returnTrips: [{ id: "rt1", scope: "Deck heater", needsSchedule: true }], questions: { byFor: [] }, asks: [] }];
+  const dig = (link) => JSON.stringify([GN.digestSections(pj, { link, since: "2026-12-21T00:00:00Z" }), GN.designDigestSections(pj, { link, since: "2026-12-21T00:00:00Z" })]);
+  assert.strictEqual(dig(store["gc_links/tokRobison"]), dig(before["gc_links/tokRobison"])); ok("the daily builder and design emails read exactly the same with the mark on");
+  r = await mark({ id: "pu", action: "unseen" }); assert.ok(!r.seenAt && !r.shown && store["gc_links/tokRobison"].requestStatuses.pu.seenAt === "" && store["gc_requests/pu"].seenBy === ""); ok("a mistaken Seen comes back off their portal");
+  // Clear
+  seed(); r = await mark({ id: "dt", action: "clear" });
+  assert.ok(r.clearedAt && r.clearedBy === "Koy Wilkinson" && !r.seenAt);
+  deq([...new Set(writes)].sort(), ["gc_inbox/dt", "gc_requests/dt"]); ok("Clear writes the request and its crew copy only: the sender's portal doesn't change");
+  deq(strip(store["gc_requests/dt"]), strip(before["gc_requests/dt"])); ok("Clear keeps the date it put on the return trip, and Undo in GC Requests still has its material");
+  const afterClear = T.phIncoming(H.incomingRows(["pu", "dt", "bad"].map((k) => ({ ...store["gc_requests/" + k], id: k })), [], {}), [store["gc_inbox/dt"]]);
+  deq(T.phInFilter(afterClear, "all").map((x) => x.id), ["pu", "bad"]); deq(T.phInFilter(afterClear, "cleared").map((x) => x.id), ["dt"]); ok("a cleared one leaves the list and sits under Cleared");
+  r = await mark({ id: "dt", action: "unclear" }); assert.ok(!r.clearedAt);
+  deq(T.phInFilter(T.phIncoming(null, [store["gc_inbox/dt"]]), "all").map((x) => x.id), ["dt"]); ok("Put back returns it");
+  // a waiting one: cleared, never marked handled
+  r = await mark({ id: "bad", action: "clear" }); assert.strictEqual(store["gc_requests/bad"].status, "new"); assert.strictEqual(store["gc_inbox/bad"].status, "new");
+  const w = T.phIncoming(null, [store["gc_inbox/bad"]])[0];
+  assert.ok(!T.phInWaits(w) && T.phInCleared(w)); assert.strictEqual(T.phInState(w).text, "Still waiting on us"); ok("clearing a waiting one leaves it waiting on the job, and Cleared says so");
+  // the ones with no crew copy
+  r = await mark({ id: "ct", action: "seen" }); assert.ok(r.shown); assert.ok(!store["gc_inbox/ct"]); assert.strictEqual(store["gc_links/tokRobison"].requestStatuses.ct.type, "contact");
+  r = await mark({ id: "fb_fb1", action: "seen" }); assert.ok(r.shown && store["gc_feedback/fb1"].seenAt); assert.strictEqual(store["gc_feedback/fb1"].status, "new");
+  assert.strictEqual(store["gc_links/tokRobison"].requestStatuses.fb_fb1.said, "The photos won't open"); ok("a contact list change and portal feedback can be marked seen too");
+  r = await mark({ id: "fb_fb1", action: "clear" }); assert.ok(r.clearedAt && r.seenAt); assert.ok(H.incomingRows([], [{ ...store["gc_feedback/fb1"], id: "fb1" }], {})[0].clearedAt); ok("feedback can be cleared");
+  r = await mark({ id: "fi_abc", action: "seen" }); assert.ok(r.seenAt && !r.shown); ok("no portal behind it (a FieldInk contractor link): marked, and reported as not shown");
+  const mk = H.incomingRow("fi_abc", store["gc_requests/fi_abc"]); assert.ok(!T.phInCanSeen(mk) && T.phInCanSeen(H.incomingRow("pu", store["gc_requests/pu"]))); assert.ok(!/tokRobison/.test(JSON.stringify(H.incomingRow("pu", store["gc_requests/pu"])))); ok("Seen only shows where there is a portal, and the token still never leaves the server");
+  store["gc_links/tokRobison"].revoked = true; r = await mark({ id: "th", action: "seen" }); assert.ok(r.seenAt && !r.shown); ok("a link that's off: the page says they won't see it");
+  // an entry trimmed off the link
+  seed(); const full = {}; for (let i = 0; i < 60; i++) full["x" + i] = { status: "applied", at: "2026-12-20T00:00:" + String(i).padStart(2, "0") + "Z", type: "thread", jobId: "9" };
+  store["gc_links/tokRobison"].requestStatuses = full;
+  r = await mark({ id: "dt", action: "seen" }); const back = store["gc_links/tokRobison"].requestStatuses;
+  assert.ok(r.shown && Object.keys(back).length === 60 && back.dt.said && back.dt.jobId === "1788319922110" && back.dt.itemId === undefined); ok("an old one trimmed off a full link still shows as seen, and can't pass for a new answer to an open ask");
+  assert.strictEqual(GP.seenStatusEntry({ status: "applied" }, { type: "date", itemId: "rt1", jobId: "1", createdAt: "2026-07-20T00:00:00Z", date: "Mon" }, "s").itemId, undefined); ok("an old bare entry isn't given an item either");
+  // guards
+  const fails = async (d, code) => { try { await mark(d); } catch (e) { assert.strictEqual(e.code, code); return; } assert.fail("should refuse " + JSON.stringify(d)); };
+  await fails({ id: "nope", action: "seen" }, "not-found"); await fails({ id: "a/b", action: "seen" }, "invalid-argument"); await fails({ id: "pu", action: "delete" }, "invalid-argument"); await fails({}, "invalid-argument");
+  adminOk = false; const w0 = JSON.stringify(store); await fails({ id: "pu", action: "clear" }, "permission-denied"); assert.strictEqual(JSON.stringify(store), w0); adminOk = true; ok("only the office's admin PIN can mark, and bad ids are refused");
+  // new content brings it back
+  assert.ok(/\.\.\.gcPortal\.NO_MARKS/.test(fnSrc)); assert.ok(/const back = \{ status: "new"[^}]*clearedAt: ""/.test(fnSrc)); ok("a changed date, or one taken back off the job, isn't left cleared");
+  // this page's own taps sit on top until the next read
+  const rows = T.phIncoming(server, live, { pu: { seenAt: "2026-12-21T23:00:00Z", seenBy: "Koy", clearedAt: "", clearedBy: "" }, gone: { seenAt: "x" } });
+  assert.ok(rows.find((x) => x.id === "pu").seenAt && !rows.some((x) => x.id === "gone")); ok("a tap shows right away");
+  console.log(n + " checks passed");
+})().catch((e) => { console.error(e); process.exit(1); });
