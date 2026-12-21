@@ -1,5 +1,31 @@
 [
  {
+  "v": 817,
+  "heads": [
+   {
+    "h": "FIXED (OFFICE)",
+    "first": "**Portals now shows everything builders and designers send.** Coming in used to list only what was still waiting on us, and most of it goes straight onto the job, so plans and requests never showed. N"
+   }
+  ],
+  "items": [
+   {
+    "h": "FIXED (OFFICE)",
+    "t": "Portals now shows everything builders and designers send",
+    "d": "Coming in used to list only what was still waiting on us, and most of it goes straight onto the job, so plans and requests never showed. Now every one is there, newest first, with the job, who sent it"
+   },
+   {
+    "h": "FIXED (OFFICE)",
+    "t": "Plans and files open right from the list",
+    "d": "Tap a file name to open it, or Open job to go to that job's GC Requests tab."
+   },
+   {
+    "h": "FIXED (OFFICE)",
+    "t": "Anything that needs a person says Needs a look",
+    "d": ", with the reason. Contact list changes a builder asked for show there too."
+   }
+  ]
+ },
+ {
   "v": 816,
   "heads": [
    {
@@ -630,27 +656,6 @@
     "h": "EVERYONE",
     "t": "Every training has its own Homestead link now",
     "d": "The trainings live on our own site, so anyone you send one to can open it on their phone with no sign-in. The builder training is at homestead-electric.vercel.app/trainings/builder-portal.html. The cr"
-   }
-  ]
- },
- {
-  "v": 781,
-  "heads": [
-   {
-    "h": "CHANGED NAMES",
-    "first": "Revoke is now Turn off. Rebuild is now Refresh portal. Super links are now personal links. Turned-off links are folded at the bottom of the tab."
-   }
-  ],
-  "items": [
-   {
-    "h": "OFFICE ONLY",
-    "t": "Contractors tab is faster and simpler",
-    "d": "Each builder and design team is one line showing its jobs, its people and how many of them get emails. Tap a line to open it. Adding a new one is behind + Add builder or + Add design team, and a Find "
-   },
-   {
-    "h": "OFFICE ONLY",
-    "t": "No second link for a builder",
-    "d": "A builder that already has a link is no longer offered Create Link, even under another spelling. Typing their name shows Open instead."
    }
   ]
  }

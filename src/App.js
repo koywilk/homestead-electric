@@ -66604,6 +66604,22 @@ function useGcInboxLanded() {
   }, []);
   return rows;
 }
+// v817: the newest requests of every status, live, for the dashboard's Portals hub (one
+// orderBy on one field: no composite index). null = still reading.
+function useGcInboxRecent(n) {
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    let live = true;
+    let unsub = () => {};
+    try {
+      unsub = onSnapshot(query(collection(db, "gc_inbox"), orderBy("createdAt", "desc"), limit(n)),
+        snap => { if (live) setRows(snap.docs.map(d => ({ ...d.data(), id: d.id }))); },
+        () => { if (live) setRows([]); });
+    } catch (e) { setRows([]); }
+    return () => { live = false; try { unsub(); } catch (e) {} };
+  }, [n]);
+  return rows;
+}
 const GC_REQ_TYPE = { answer: "Answered a question", punch: "Added an item", date: "Asked for a date", thread: "Sent a message", file: "Shared a file", rsvp: "Replied", inspection: "Inspection", upload: "Sent files", markup: "Marked up the plan" };
 function _gcAnchorOf(r, job) {
   const id = String((r && r.itemId) || "");
@@ -78833,6 +78849,41 @@ function phJobRows(jobs, links) {
   return out.sort((a, b) => (parseInt(b.no, 10) || -1) - (parseInt(a.no, 10) || -1));
 }
 const phWhen = (ms, now) => (ms ? formatOpenWhen(new Date(ms).toISOString(), now || Date.now()) : "");
+// v817 (Koy 2026-12-21: "theres been plans uploaded and requests made etc that dont show up
+// here"): everything they sent, handled or not. server = gcPortalHub's incoming (every request,
+// roster changes, portal feedback); live = the newest gc_inbox copies. Once per request; the
+// live copy wins, except it never blanks a number or name the server filled in.
+const phInMs = (r) => Date.parse((r && r.createdAt) || "") || 0;
+function phIncoming(server, live) {
+  const by = new Map();
+  (Array.isArray(server) ? server : []).forEach(r => { if (r && r.id) by.set(r.id, r); });
+  (Array.isArray(live) ? live : []).forEach(r => {
+    if (!r || !r.id) return;
+    const s = by.get(r.id) || {};
+    by.set(r.id, { ...s, ...r, simproNo: String(r.simproNo || s.simproNo || "").replace(/^#/, ""), jobName: r.jobName || s.jobName || "", audience: r.audience || s.audience || "" });
+  });
+  return [...by.values()].sort((a, b) => phInMs(b) - phInMs(a));
+}
+// Our own test links and test names: listed with a Test tag, left out of the counts.
+const phInTest = (r) => /^homestead test\b/i.test(String((r && r.gcLabel) || "")) || /^(test|preview tester|sample designer)$/i.test(String((r && r.by) || "").trim());
+const phInWaits = (r) => !!r && (!r.status || r.status === "new");
+const phInFiles = (r) => (Array.isArray(r && r.attachments) ? r.attachments.length : 0) + (r && r.fileUrl ? 1 : 0);
+const phInIsFiles = (r) => !!r && (r.type === "upload" || r.type === "file");
+// Where one stands, in plain words. tone: "red" waits on us, "blue" it's on the job, "" done.
+function phInState(r) {
+  const first = String((r && r.handledBy) || "").trim().split(/\s+/)[0];
+  if (r && r.type === "feedback") return { tone: "blue", text: "Sent to Needs you" };
+  if (phInWaits(r)) return { tone: "red", text: "Needs a look" };
+  if (r.status === "dismissed") return { tone: "", text: "Dismissed" + (first ? " by " + first : "") };
+  if (r.landedAt && !r.autoUndoneAt) return { tone: "blue", text: "On the job" };
+  return { tone: "", text: "Handled" + (first ? " by " + first : "") };
+}
+const phInFilter = (rows, chip) => (rows || []).filter(r => chip === "wait" ? phInWaits(r) : chip === "files" ? phInIsFiles(r) : chip === "req" ? !phInIsFiles(r) : true);
+function phInCounts(rows, now) {
+  const list = Array.isArray(rows) ? rows : [], in14 = list.filter(r => !phInTest(r) && phInMs(r) >= now - 14 * 86400000);
+  return { all: list.length, wait: phInFilter(list, "wait").length, files: phInFilter(list, "files").length, req: phInFilter(list, "req").length,
+    in14: in14.length, files14: in14.filter(phInIsFiles).reduce((n, r) => n + phInFiles(r), 0) };
+}
 // ── end Portals hub helpers ──
 
 const PH_EVENT = { delivered: "Delivered", opened: "Opened", clicked: "Clicked a link", bounced: "Bounced", complained: "Marked spam", failed: "Failed", suppressed: "Blocked", delivery_delayed: "Delayed", sent: "Sent", queued: "Queued", scheduled: "Scheduled" };
@@ -78847,6 +78898,8 @@ function phOpensText(l, now) {
 // Dashboard → Portals (v816): Overview, Emails, Coming in, Who opened, Broken links and logos.
 // One gcPortalHub read when the section opens and on Refresh (admin PIN); the GC requests
 // come live from gc_inbox and the change orders from the jobs already on the page.
+// v817: Coming in lists everything they sent. Since v802 a request lands on its job by itself
+// and is never "new", so the old status == "new" read showed nothing.
 function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
   const [data, setData] = useState(null);   // null = reading; { err } on a failure
   const [busy, setBusy] = useState(false);
@@ -78854,7 +78907,9 @@ function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
   const [emailChip, setEmailChip] = useState("outside");
   const [linkChip, setLinkChip] = useState("jobs");
   const [healthChip, setHealthChip] = useState("broken");
-  const reqs = useGcInbox("status", "new");
+  const [inChip, setInChip] = useState("all");
+  const [inMore, setInMore] = useState(40);
+  const reqs = useGcInboxRecent(100);
   const load = useCallback(async () => {
     setBusy(true);
     try { const r = await gcAdminCallable("gcPortalHub", identity)({}); setData({ ...(r.data || {}), readAt: Date.now() }); }
@@ -78879,7 +78934,11 @@ function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
   const opened14 = links.filter(l => l.opens && Date.parse(l.opens.lastAt || "") >= since14);
   const broken = links.filter(l => (l.issues || []).some(i => i.key !== "nocontact"));
   const cosJobs = jobRows.filter(r => r.cos.length);
-  const reqList = (reqs || []).slice().sort((a, b) => String(b.createdAt || b.at || "").localeCompare(String(a.createdAt || a.at || "")));
+  const incoming = useMemo(() => phIncoming(data && data.incoming, reqs), [data, reqs]);
+  const inCounts = phInCounts(incoming, now);
+  const reqList = incoming.filter(phInWaits);
+  const inWhat = (r) => r.type === "feedback" ? (r.kind === "idea" ? "Has an idea for the portal" : "Says something isn't working") : r.type === "contact" ? "Asked to change their contact list" : (GC_REQ_TYPE[r.type] || "Sent something");
+  const inJob = (r) => r.quoteNo ? <span className="ph-job"><b>Quote {r.quoteNo}</b> {r.jobName}</span> : (r.jobId || r.jobName) ? jobLine(r.simproNo, r.jobName) : null;
   const trk = data && data.tracking;
   const opensTracked = !!(trk && trk.opens);
   const readAt = data && data.readAt ? formatOpenWhen(new Date(data.readAt).toISOString(), now) : "";
@@ -78924,8 +78983,9 @@ function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
     <div className="od-head"><div><h1>{title}</h1><p>{sub}{readAt ? ` · read ${readAt}` : ""}</p></div>
       <button type="button" className="od-clear" disabled={busy} onClick={load}>{busy ? "Reading…" : "Refresh"}</button></div>
   );
-  if (data === null) return (<><style>{css}</style>{head("Portals", "Every portal, link and email in one place")}<div className="od-white od-pad"><div className="od-empty">Reading the portals…</div></div></>);
-  if (data.err) return (<><style>{css}</style>{head("Portals", "Every portal, link and email in one place")}<div className="od-white od-pad"><div className="od-empty">{/not-found|internal/i.test(String(data.err)) ? "The Portals reader isn't live yet. It goes live with this update." : "Could not read the portals. Check the connection and tap Refresh."}</div></div></>);
+  // Coming in has its own live read, so it never waits on the hub's.
+  if (data === null && tab !== "pincoming") return (<><style>{css}</style>{head("Portals", "Every portal, link and email in one place")}<div className="od-white od-pad"><div className="od-empty">Reading the portals…</div></div></>);
+  if (data && data.err && tab !== "pincoming") return (<><style>{css}</style>{head("Portals", "Every portal, link and email in one place")}<div className="od-white od-pad"><div className="od-empty">{/not-found|internal/i.test(String(data.err)) ? "The Portals reader isn't live yet. It goes live with this update." : "Could not read the portals. Check the connection and tap Refresh."}</div></div></>);
   const emailRowEl = (e) => (
     <div key={e.id} className={"ph-row" + (phBad(e.event) || e.dup ? " bad" : "")}>
       <div style={{ minWidth: 0 }}>
@@ -78949,13 +79009,13 @@ function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
     if (dupCount) needs.push({ k: "dup", t: `${dupCount === 1 ? "1 email" : dupCount + " emails"} went out twice`, s: "The same email reached the same people twice within 2 minutes", go: "pemails", b: "See emails" });
     if (badEmails.length) needs.push({ k: "bad", t: `${badEmails.length} ${badEmails.length === 1 ? "email" : "emails"} bounced or failed`, s: badEmails.slice(0, 3).map(e => e.label).join(", "), go: "pemails", b: "See who" });
     if (noContact.length) needs.push({ k: "noc", t: `${noContact.length} ${noContact.length === 1 ? "link has" : "links have"} nobody to email`, s: noContact.slice(0, 4).map(l => l.label).join(", ") + (noContact.length > 4 ? ` and ${noContact.length - 4} more` : ""), go: "pemails", b: "See who" });
-    if (reqList.length) needs.push({ k: "req", t: `${reqList.length} ${reqList.length === 1 ? "request" : "requests"} from GCs and designers`, s: reqList.slice(0, 3).map(r => r.gcLabel || r.by).filter(Boolean).join(", "), go: "pincoming", b: "See requests" });
+    if (reqList.length) needs.push({ k: "req", t: `${reqList.length} ${reqList.length === 1 ? "request needs" : "requests need"} a look`, s: reqList.slice(0, 3).map(r => r.gcLabel || r.by).filter(Boolean).join(", "), go: "pincoming", b: "See requests" });
     if (broken.length) needs.push({ k: "brk", t: `${broken.length} ${broken.length === 1 ? "link needs" : "links need"} a fix`, s: broken.slice(0, 3).map(l => l.label + ": " + l.issues.filter(i => i.key !== "nocontact").map(i => i.text).join(", ")).join(" · "), go: "phealth", b: "See links" });
     if (cosJobs.length) needs.push({ k: "co", t: `${cosJobs.length} ${cosJobs.length === 1 ? "job has" : "jobs have"} COs waiting on the GC to sign`, s: cosJobs.slice(0, 3).map(r => r.no + " " + r.name).join(", "), go: "pincoming", b: "See COs" });
     const recent = [
       ...outside.slice(0, 12).map(e => ({ at: e.at, kind: "Email", what: `${e.label}${e.names.length ? " · " + e.names.join(", ") : ""} · ${e.subject}`, st: (PH_EVENT[e.event] || e.event) + (e.dup ? " · sent twice" : ""), bad: phBad(e.event) || e.dup })),
       ...links.filter(l => l.opens && l.opens.lastAt).map(l => ({ at: Date.parse(l.opens.lastAt), kind: "Opened", what: `${l.label} opened their link (${l.opens.opens}×)`, st: "", bad: false })),
-      ...reqList.slice(0, 6).map(r => ({ at: Date.parse(r.createdAt || r.at || "") || 0, kind: "Request", what: `${r.gcLabel || r.by || "A GC"} · ${GC_REQ_TYPE[r.type] || "Sent something"}${r.simproNo ? " · " + r.simproNo : ""}`, st: "New", bad: false })),
+      ...incoming.filter(r => !phInTest(r)).slice(0, 12).map(r => ({ at: phInMs(r), kind: phInIsFiles(r) ? "Files" : "Request", what: `${r.gcLabel || r.by || "A GC"} · ${inWhat(r)}${r.simproNo || r.jobName ? " · " + [r.simproNo, r.jobName].filter(Boolean).join(" ") : ""}`, st: phInState(r).text, bad: phInWaits(r) })),
     ].filter(x => x.at).sort((a, b) => b.at - a.at).slice(0, 12);
     return (<>
       <style>{css}</style>
@@ -78965,7 +79025,7 @@ function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
         <div className={"ph-tile" + (badEmails.length ? " bad" : "")}><div className="n">{badEmails.length}</div><div className="l">Bounced or failed</div></div>
         <div className={"ph-tile" + (dupCount ? " bad" : "")}><div className="n">{dupCount}</div><div className="l">Sent twice</div></div>
         <div className="ph-tile good"><div className="n">{opened14.length} of {links.length}</div><div className="l">Links opened in 14 days</div></div>
-        <div className="ph-tile"><div className="n">{reqList.length}</div><div className="l">GC requests waiting</div></div>
+        <button type="button" className="ph-tile" onClick={() => onTab && onTab("pincoming")}><div className="n">{inCounts.in14}</div><div className="l">Came in, 14 days</div></button>
         <div className="ph-tile"><div className="n">{cosJobs.length}</div><div className="l">Jobs with COs to sign</div></div>
       </div>
       <div className="ph-sec">Needs you</div>
@@ -79035,26 +79095,43 @@ function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
 
   // ── Coming in ──
   if (tab === "pincoming") {
+    const inShown = phInFilter(incoming, inChip);
+    const reading = reqs === null && !(data && Array.isArray(data.incoming));
     return (<>
       <style>{css}</style>
-      {head("Coming in", "GC and designer requests, and COs waiting on them to sign")}
+      {head("Coming in", "Everything GCs and designers sent, and COs waiting on them to sign")}
       <div className="ph-tiles">
-        <div className="ph-tile"><div className="n">{reqList.length}</div><div className="l">GC requests waiting</div></div>
+        <div className="ph-tile good"><div className="n">{inCounts.in14}</div><div className="l">Came in, 14 days</div></div>
+        <div className="ph-tile"><div className="n">{inCounts.files14}</div><div className="l">Plans and files, 14 days</div></div>
+        <div className={"ph-tile" + (inCounts.wait ? " bad" : "")}><div className="n">{inCounts.wait}</div><div className="l">Needs a look</div></div>
         <div className="ph-tile"><div className="n">{cosJobs.length}</div><div className="l">Jobs with COs to sign</div></div>
-        <div className={"ph-tile" + (cosJobs.filter(r => r.builder && !(r.builder.opens && r.builder.opens.opens)).length ? " bad" : "")}><div className="n">{cosJobs.filter(r => r.builder && !(r.builder.opens && r.builder.opens.opens)).length}</div><div className="l">Of those, link never opened</div></div>
-        <div className="ph-tile slate"><div className="n">{cosJobs.filter(r => !r.builder).length}</div><div className="l">Of those, no builder link</div></div>
       </div>
-      <div className="ph-sec">Requests from GCs and designers</div>
+      <div className="ph-sec">What GCs and designers sent</div>
+      {chips([["all", "All", inCounts.all], ["wait", "Needs a look", inCounts.wait, "late"], ["files", "Plans and files", inCounts.files], ["req", "Requests and messages", inCounts.req]], inChip, (k) => { setInChip(k); setInMore(40); })}
       <div className="ph-list">
-        {reqs === null ? <div className="ph-row"><div className="s">Reading…</div></div>
-          : reqList.length ? reqList.map(r => {
-            const j = (jobs || []).find(x => x && String(x.id) === String(r.jobId));
-            return (<div key={r.id} className="ph-row"><div style={{ minWidth: 0 }}>
-              <div className="t">{r.gcLabel || r.by || "A GC"}{r.by && r.gcLabel ? <span className="ph-faint" style={{ fontWeight: 400 }}> · {r.by}</span> : null}</div>
-              <div className="s">{jobLine(r.simproNo, r.jobName)} · {GC_REQ_TYPE[r.type] || "Sent something"}{r.text ? ": " + String(r.text).slice(0, 140) : ""}</div></div>
-              {j ? <button type="button" className="ph-btn" onClick={() => onOpenJob && onOpenJob(j)}>Open job</button> : null}</div>);
-          }) : <div className="ph-row"><div className="s">Nothing new from GCs or designers. Questions, dates, punch items and messages land here.</div></div>}
+        {reading ? <div className="ph-row"><div className="s">Reading…</div></div>
+          : inShown.length ? inShown.slice(0, inMore).map(r => {
+            const j = r.jobId ? (jobs || []).find(x => x && String(x.id) === String(r.jobId)) : null;
+            const st = phInState(r), files = Array.isArray(r.attachments) ? r.attachments : [], jl = inJob(r);
+            const said = r.type === "contact" ? "" : [r.date, r.timeNote && !String(r.date || "").includes(r.timeNote) ? r.timeNote : "", r.text].filter(Boolean).join(" · ");
+            return (<div key={r.id} className={"ph-row" + (st.tone === "red" ? " bad" : "")}>
+              <div style={{ minWidth: 0, flex: "1 1 260px" }}>
+                <div className="t">{r.gcLabel || r.by || "A GC"}{r.by && r.gcLabel ? <span className="ph-faint" style={{ fontWeight: 400 }}> · {r.by}</span> : null}{r.audience === "designer" ? <span className="ph-tag">Design team</span> : null}{phInTest(r) ? <span className="ph-tag">Test</span> : null}</div>
+                <div className="s">{jl}{jl ? " · " : ""}{inWhat(r)}{said ? ": " + String(said).slice(0, 220) : ""}</div>
+                {files.length || r.fileUrl ? <div className="s">{files.map((f, i) => <a key={i} href={safeUrl(f && f.url)} target="_blank" rel="noopener noreferrer" className="ph-blue" style={{ display: "inline-block", marginRight: 12, overflowWrap: "anywhere" }}>{(f && f.name) || "File"}</a>)}{r.fileUrl ? <a href={safeUrl(r.fileUrl)} target="_blank" rel="noopener noreferrer" className="ph-blue">{r.fileName || "Open file"}</a> : null}</div> : null}
+                {st.tone === "red" && r.autoWhy ? <div className="s">Didn't go on the job by itself: {r.autoWhy}</div> : st.text === "On the job" && r.autoSummary ? <div className="s">{r.autoSummary}</div> : null}
+                {r.reply ? <div className="s">We replied: {String(r.reply).slice(0, 160)}</div> : null}
+              </div>
+              <div className="r">
+                <div className={st.tone === "red" ? "ph-red" : st.tone === "blue" ? "ph-blue" : "ph-slate"}>{st.text}</div>
+                <div className="ph-faint">{phWhen(phInMs(r), now)}</div>
+                {j ? <button type="button" className="ph-btn" style={{ marginTop: 6 }} onClick={() => onOpenJob && onOpenJob(j, "GC Requests")}>Open job</button>
+                  : r.type === "contact" && st.tone === "red" ? <button type="button" className="ph-btn" style={{ marginTop: 6 }} onClick={goContractors}>Contractors tab</button> : null}
+              </div></div>);
+          }) : <div className="ph-row"><div className="s">{inChip === "wait" ? "Nothing needs a look. What they send goes straight onto its job." : "Nothing here yet. Plans, questions, dates, items and messages land here."}</div></div>}
       </div>
+      {inShown.length > inMore ? <button type="button" className="ph-btn" style={{ marginTop: 10 }} onClick={() => setInMore(n => n + 40)}>Show more ({inShown.length - inMore})</button> : null}
+      {data && !data.stale && !Array.isArray(data.incoming) ? <div className="od-hint">Showing the newest 100. Older ones, contact list changes and portal feedback couldn't be read. Tap Refresh.</div> : null}
       <div className="ph-sec">Waiting on the GC to sign</div>
       <div className="ph-list">
         {cosJobs.length ? cosJobs.map(r => (

@@ -9405,6 +9405,25 @@ async function gcHubDomainTracking(cfg) {
     return { domain: fromDomain, opens: pick(d.open_tracking, d.tracking && d.tracking.open), clicks: pick(d.click_tracking, d.tracking && d.tracking.click) };
   } catch (e) { return null; }
 }
+// v817: everything sent from a portal, handled or not: the newest 400 requests plus every one
+// still waiting however old, and portal feedback. null = the read failed (the page says so).
+async function gcHubIncoming() {
+  try {
+    const [recent, open, fb] = await Promise.all([
+      db.collection("gc_requests").orderBy("createdAt", "desc").limit(400).get(),
+      db.collection("gc_requests").where("status", "==", "new").get(),
+      db.collection("gc_feedback").orderBy("at", "desc").limit(100).get().catch((e) => { functions.logger.warn("[gcPortalHub] feedback read failed (non-fatal)", e.message); return { docs: [] }; }),
+    ]);
+    const reqs = recent.docs.concat(open.docs).map((d) => ({ ...(d.data() || {}), id: d.id }));
+    const need = [...new Set(reqs.filter((r) => r.jobId && (!r.simproNo || !r.jobName)).map((r) => String(r.jobId)).filter((id) => /^\d{10,15}$/.test(id)))].slice(0, 200);
+    const jobsById = {};
+    if (need.length) {
+      const js = await db.getAll(...need.map((id) => db.collection("jobs").doc(id)), { fieldMask: ["data.simproNo", "data.name"] });
+      js.forEach((d) => { if (d.exists) { const j = (d.data() || {}).data || {}; jobsById[d.id] = { simproNo: String(j.simproNo || ""), name: String(j.name || "") }; } });
+    }
+    return portalHub.incomingRows(reqs, fb.docs.map((d) => ({ ...(d.data() || {}), id: d.id })), jobsById);
+  } catch (e) { functions.logger.warn("[gcPortalHub] requests read failed (non-fatal)", e.message); return null; }
+}
 exports.gcPortalHub = functions.runWith({ timeoutSeconds: 120 }).https.onCall(async (data) => {
   await requireAdmin(data);
   const snap = await db.collection("gc_links").where("revoked", "==", false).get();
@@ -9489,7 +9508,8 @@ exports.gcPortalHub = functions.runWith({ timeoutSeconds: 120 }).https.onCall(as
     at: portalHub.timeMs(x.at), status: x.status, kind: x.kind, label: x.label, subject: x.subject, reason: x.reason,
     names: (x.to || []).map((a) => (idx.get(String(a).toLowerCase()) || {}).name || "").filter(Boolean),
   }));
-  return { at: new Date().toISOString(), links: outLinks, emails: emails.slice(0, 300), notSent, bounces,
+  const incoming = await gcHubIncoming();   // v817
+  return { at: new Date().toISOString(), incoming, links: outLinks, emails: emails.slice(0, 300), notSent, bounces,
     resendErr: resend.err, tracking, soak: !!cfg.soakTo, logSince: log.length ? log[log.length - 1].at : "" };
 });
 

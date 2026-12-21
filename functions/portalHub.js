@@ -170,7 +170,47 @@ function mailLogEntry(x) {
   };
 }
 
+// ── v817 Coming in (Koy 2026-12-21: "theres been plans uploaded and requests made etc
+// that dont show up here"). Since v802 a portal request lands on its job by itself and is
+// "applied" the moment it arrives, so a list of status "new" is almost always empty. The hub
+// gets EVERY request instead, handled or not, with what became of it. An allowlist: never the
+// link token, the portal id, an email, a phone number or a proposed contact.
+function incomingRow(id, r, job) {
+  const x = r && typeof r === "object" ? r : {};
+  const j = job && typeof job === "object" ? job : {};
+  const auto = x.auto && typeof x.auto === "object" ? x.auto : {};
+  const quoteNo = /^\d{1,9}$/.test(String(x.quoteNo || "")) && !(x.carriedAt || x.fromQuote) ? String(x.quoteNo) : "";
+  return {
+    id: s(id, 64), type: s(x.type, 20), jobId: s(x.jobId, 64),
+    jobName: s(x.jobName || j.name, 80), simproNo: s(x.simproNo || j.simproNo, 20).replace(/^#/, ""), quoteNo,
+    gcLabel: s(x.gcLabel, 80), by: s(x.by, 60), audience: x.audience === "designer" ? "designer" : "",
+    text: s(x.text, 600), date: s(x.date, 40), timeNote: s(x.timeNote, 40),
+    inspWhich: s(x.inspWhich, 10), inspResult: s(x.inspResult, 12),
+    fileName: s(x.fileName, 200), fileUrl: /^https:\/\//.test(String(x.fileUrl || "")) ? s(x.fileUrl, 500) : "",
+    attachments: (Array.isArray(x.attachments) ? x.attachments : []).slice(0, 10)
+      .filter((a) => a && /^https:\/\//.test(String(a.url || ""))).map((a) => ({ name: s(a.name, 120) || "file", url: s(a.url, 700) })),
+    status: ["applied", "dismissed"].indexOf(x.status) !== -1 ? x.status : "new",
+    createdAt: s(x.createdAt, 40), handledBy: s(x.handledBy, 60), handledAt: s(x.handledAt, 40), reply: s(x.reply, 300),
+    landedAt: s(auto.landedAt, 40), autoSummary: s(auto.summary, 300), autoUndoneAt: s(auto.undoneAt, 40), autoWhy: s(x.autoWhy, 300),
+  };
+}
+// "Something's not working" / "An idea" from a portal (gc_feedback). It already went to
+// Koy's Needs you list, so it never waits here.
+function feedbackRow(id, r) {
+  const x = r && typeof r === "object" ? r : {};
+  return { ...incomingRow("fb_" + s(id, 60), { ...x, type: "feedback", status: "applied", createdAt: x.at, attachments: x.photos }), kind: x.kind === "idea" ? "idea" : "problem" };
+}
+// requests / feedback = [{ id, ...doc }]; jobsById = { jobId: { simproNo, name } } for old
+// requests filed before the number was kept. Newest first, one row per id.
+function incomingRows(requests, feedback, jobsById) {
+  const by = new Map(), jobs = jobsById || {};
+  (Array.isArray(requests) ? requests : []).forEach((r) => { if (r && r.id && !by.has(r.id)) by.set(r.id, incomingRow(r.id, r, jobs[String(r.jobId || "")])); });
+  (Array.isArray(feedback) ? feedback : []).forEach((r) => { if (r && r.id && !by.has("fb_" + r.id)) by.set("fb_" + r.id, feedbackRow(r.id, r)); });
+  return [...by.values()].sort((a, b) => timeMs(b.createdAt) - timeMs(a.createdAt));
+}
+
 module.exports = {
+  incomingRow, feedbackRow, incomingRows,
   OUR_DOMAINS, timeMs, isOurs, kindOf, contactIndex, emailRow, duplicateIds, eventBucket,
   emailableContacts, linkIssues, logoState, logoCheckOf, nextLogoReport, mailLogEntry,
 };
