@@ -631,6 +631,7 @@ module.exports = function makePlanIntake(deps) {
           await pendOrQueue("no open quote at this address yet");
         }
       } catch (e) {
+        if (e.simproUnreachable) { noteSimproDown(counts, e); break; }
         counts.errors.push(`walk ${base.title}: ${e.message}`.slice(0, 200));
         log.warn("planIntake: walk failed", { eventId: ev.id, error: e.message });
       }
@@ -700,9 +701,18 @@ module.exports = function makePlanIntake(deps) {
             links: st.folderId ? [{ label: "Folder", url: folderUrl(st.folderId) }] : [] });
         }
       } catch (e) {
+        // Simpro itself out of reach (after retries): every other quote would fail
+        // the same way, so log it once and check the rest on the next run (Dec 20:
+        // one outage showed as 15 errors led by quote 1984, which was fine).
+        if (e.simproUnreachable) { noteSimproDown(counts, e); break; }
         counts.errors.push(`quote ${st.quoteNo}: ${e.message}`.slice(0, 200));
       }
     }
+  }
+  function noteSimproDown(counts, e) {
+    if (counts.simproDown) return;
+    counts.simproDown = true;
+    counts.errors.push(`Simpro: ${e.message}`.slice(0, 200));
   }
 
   // ── Step C: new attachments on tracked quotes + the jobs they became ────
@@ -880,7 +890,7 @@ module.exports = function makePlanIntake(deps) {
       try {
         if (st.kind === "job") await watchJob(ctx, wm, ref, st, counts, preview);
         else await watchQuote(ctx, wm, ref, st, counts, preview);
-      } catch (e) { counts.errors.push(`watch ${st.kind} ${st.no}: ${e.message}`.slice(0, 200)); await ref.update({ lastCheckAt: nowIso(), lastError: String(e.message).slice(0, 200) }).catch(() => {}); }
+      } catch (e) { if (e.simproUnreachable) { noteSimproDown(counts, e); break; } counts.errors.push(`watch ${st.kind} ${st.no}: ${e.message}`.slice(0, 200)); await ref.update({ lastCheckAt: nowIso(), lastError: String(e.message).slice(0, 200) }).catch(() => {}); }
     }
     if (wm === "dry" && (preview.jobs || preview.quotes)) {
       const pref = db.collection(STATE).doc("simproWatchPreview");
@@ -1748,21 +1758,21 @@ module.exports = function makePlanIntake(deps) {
       if (cfg.mode === "test" && !cfg.testParentId) throw new Error("test mode needs planIntakeState/config.testParentId");
       const { drive, auth } = driveFullClient();
       const ctx = { cfg, drive, auth, deadline: () => RUN_BUDGET_MS - (Date.now() - started) };
-      await processWalks(ctx, counts).catch(e => { counts.errors.push(`calendar: ${e.message}`.slice(0, 200)); });
-      await processMail(ctx, counts).catch(e => { counts.errors.push(`mail: ${e.message}`.slice(0, 200)); });
-      await processChat(ctx, counts).catch(e => { counts.errors.push(`chat: ${e.message}`.slice(0, 200)); });
-      await processDrops(ctx, counts).catch(e => { counts.errors.push(`drops: ${e.message}`.slice(0, 200)); });
+      await processWalks(ctx, counts).catch(e => { if (e.simproUnreachable) noteSimproDown(counts, e); else counts.errors.push(`calendar: ${e.message}`.slice(0, 200)); });
+      await processMail(ctx, counts).catch(e => { if (e.simproUnreachable) noteSimproDown(counts, e); else counts.errors.push(`mail: ${e.message}`.slice(0, 200)); });
+      await processChat(ctx, counts).catch(e => { if (e.simproUnreachable) noteSimproDown(counts, e); else counts.errors.push(`chat: ${e.message}`.slice(0, 200)); });
+      await processDrops(ctx, counts).catch(e => { if (e.simproUnreachable) noteSimproDown(counts, e); else counts.errors.push(`drops: ${e.message}`.slice(0, 200)); });
       const p = prefixOf(cfg.mode);
       const snap = await db.collection(STATE).where("type", "==", "quote").get();
       const tracked = snap.docs.filter(d => d.id.startsWith(`${p}quote_`))
         .map(d => ({ ref: d.ref, st: d.data() })).filter(t => t.st.tracking !== false);
-      await adoptHqFolders(ctx, tracked, counts).catch(e => { counts.errors.push(`hq folders: ${e.message}`.slice(0, 200)); });
+      await adoptHqFolders(ctx, tracked, counts).catch(e => { if (e.simproUnreachable) noteSimproDown(counts, e); else counts.errors.push(`hq folders: ${e.message}`.slice(0, 200)); });
       await processConversions(ctx, tracked, counts);
       const fresh = (await db.collection(STATE).where("type", "==", "quote").get()).docs
         .filter(d => d.id.startsWith(`${p}quote_`)).map(d => ({ ref: d.ref, st: d.data() }));
       await processFiles(ctx, fresh.filter(t => t.st.tracking !== false), counts);
-      await refreshCandidates(ctx, counts).catch(e => { counts.errors.push(`candidates: ${e.message}`.slice(0, 200)); });
-      await processWatch(ctx, counts).catch(e => { counts.errors.push(`simpro watch: ${e.message}`.slice(0, 200)); });
+      await refreshCandidates(ctx, counts).catch(e => { if (e.simproUnreachable) noteSimproDown(counts, e); else counts.errors.push(`candidates: ${e.message}`.slice(0, 200)); });
+      await processWatch(ctx, counts).catch(e => { if (e.simproUnreachable) noteSimproDown(counts, e); else counts.errors.push(`simpro watch: ${e.message}`.slice(0, 200)); });
     } catch (e) {
       counts.errors.push(String(e.message || e).slice(0, 200));
     } finally {
@@ -1780,7 +1790,11 @@ module.exports = function makePlanIntake(deps) {
           }).catch(e => log.warn("planIntake: calendar alert push failed", { error: e.message }));
         }
       }
-      if (counts.errors.length) {
+      // A Simpro outage that only one run saw is not worth a "needs you": the
+      // next run (30 min) checks everything again. Flag it when two runs in a row hit it.
+      const onlySimproDown = counts.simproDown && counts.errors.every(e => e.startsWith("Simpro: "));
+      const flagIt = counts.errors.length && !(onlySimproDown && !(cfg.lastRun && cfg.lastRun.simproDown));
+      if (flagIt) {
         await finding(cfg.mode, `watcher_error_${today()}`, { number: "", type: "watcher_error",
           summary: `Plan intake hit ${counts.errors.length} error${counts.errors.length === 1 ? "" : "s"}: ${counts.errors[0]}` });
       }
