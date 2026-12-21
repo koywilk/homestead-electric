@@ -2755,7 +2755,23 @@ async function simproReq(method, path, body) {
 async function simproReqWithRetry(method, path, body, {maxAttempts = 5} = {}) {
   let lastRes = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const r = await simproReq(method, path, body);
+    let r;
+    try {
+      r = await simproReq(method, path, body);
+    } catch (e) {
+      // Network-level failure (Node fetch throws "fetch failed": DNS, reset,
+      // timeout). Retry reads only: a write may have reached Simpro before the
+      // connection dropped, and resending it could double it. Dec 20: one blip
+      // turned into 15 plan intake errors because nothing retried.
+      if (String(method).toUpperCase() !== "GET") throw e;
+      if (attempt === maxAttempts) {
+        const err = new Error(`Simpro unreachable (${e.message || e})`);
+        err.simproUnreachable = true;
+        throw err;
+      }
+      await new Promise(res => setTimeout(res, Math.min(15000, 1000 * Math.pow(2, attempt - 1)) + Math.floor(Math.random() * 400)));
+      continue;
+    }
     lastRes = r;
     const shouldRetry = r.status === 429 || (r.status >= 500 && r.status < 600);
     if (!shouldRetry) return r;
