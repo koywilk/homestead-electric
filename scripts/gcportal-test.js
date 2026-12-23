@@ -269,6 +269,23 @@ t("card: image address changes when the logo does", portalCardFor({ token: "gcp_
   { const W = 10, H = 10, a = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) a.push(x * 25, y * 25, 255 - x * 12 - y * 12, 255);
     const m = wm(a, W, H);
     t("v810: a photo-like picture with no one edge colour is left as it was", m.filter((v, i) => i % 4 === 3).every((v) => v === 255)); }
+  // v815 (Mark Wintzer): a white mark on a black circle, the circle on see-through or on a light square
+  for (const corner of [[0, 0, 0, 0], [230, 230, 230, 255]]) {
+    const W = 120, H = 120, a = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const inDisc = (x - 59.5) ** 2 + (y - 59.5) ** 2 <= 59 ** 2, mark = x >= 35 && x <= 85 && y >= 50 && y <= 62 && x % 4 < 2;   // letter-like strokes
+      a.push(...(!inDisc ? corner : mark ? [255, 255, 255, 255] : [0, 0, 0, 255]));
+    }
+    const m = pc.whiteMask(Uint8Array.from(a), W, H);
+    const al = (x, y) => m[(y * W + x) * 4 + 3];
+    t("v815: a white mark on a black circle (" + (corner[3] ? "light square" : "see-through") + "): only the mark shows, no white disc", al(60, 56) === 255 && al(62, 56) === 0 && al(60, 30) === 0 && al(60, 95) === 0 && al(2, 2) === 0 && !pc.isPlainShape(m, W, H));
+  }
+  { const W = 60, H = 60, a = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) a.push(255, 255, 255, (x - 29.5) ** 2 + (y - 29.5) ** 2 <= 29 ** 2 ? 255 : 0);
+    t("v815: a logo that drew as a plain white disc counts as failed (next try or the plain card)", pc.isPlainShape(Uint8Array.from(a), W, H) === true); }
+  { const W = 60, H = 20, a = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) a.push(255, 255, 255, (y >= 4 && y <= 15 && x % 8 < 3) ? 255 : 0);
+    t("v815: a thin word-style logo is not a plain shape", pc.isPlainShape(Uint8Array.from(a), W, H) === false); }
   t("logo: fetch address only https or a bundled path", pc.logoFetchUrl("/gc-logo-robison.png") === "https://homestead-electric.vercel.app/gc-logo-robison.png" && pc.logoFetchUrl("http://x/y.png") === "" && pc.logoFetchUrl("//x/y.png") === "");
 }
 
@@ -484,7 +501,7 @@ console.log("gc_inbox copy (v737):");
   const d = gcInboxDocFrom("req1", REQ);
   const dj = JSON.stringify(d);
   t("no token / portalId / gcKey anywhere", !dj.includes("TOKENSECRET") && !dj.includes("PORTALSECRET") && !("token" in d) && !("portalId" in d) && !("gcKey" in d));
-  t("keys are exactly the contract", Object.keys(d).sort().join(",") === "attachments,autoSummary,autoUndoneAt,autoUndoneBy,autoWhy,by,canUndo,createdAt,date,dateIso,dateKind,fileName,fileUrl,gcLabel,handledAt,handledBy,id,inspItems,inspResult,inspWhich,itemId,jobId,jobName,landedAt,quoteNo,reply,simproNo,status,text,timeNote,type,updatedAt", Object.keys(d).sort().join(","));
+  t("keys are exactly the contract", Object.keys(d).sort().join(",") === "attachments,autoSummary,autoUndoneAt,autoUndoneBy,autoWhy,by,canUndo,clearedAt,clearedBy,createdAt,date,dateIso,dateKind,fileName,fileUrl,gcLabel,handledAt,handledBy,id,inspItems,inspResult,inspWhich,itemId,jobId,jobName,landedAt,quoteNo,reply,seenAt,seenBy,simproNo,status,text,timeNote,type,updatedAt", Object.keys(d).sort().join(","));
   t("fields copied, defaults blank", d.id === "req1" && d.jobId === "1773092930059" && d.simproNo === "1107" && d.status === "new" && d.handledBy === "" && d.handledAt === "" && d.reply === "" && d.updatedAt === "2026-12-07T15:00:00.000Z");
   t("non-https file url / attachment dropped", d.fileUrl === "" && d.attachments.length === 1 && d.attachments[0].name === "a.pdf");
   t("handled copy keeps handled fields", (() => { const h = gcInboxDocFrom("r", { ...REQ, status: "applied", handledBy: "Keegan", handledAt: "2026-12-07T16:00:00.000Z", reply: "Works for us" }); return h.status === "applied" && h.handledBy === "Keegan" && h.reply === "Works for us"; })());

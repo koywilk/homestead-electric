@@ -104,5 +104,35 @@ ok(lanesOk, "no two bars overlap in one lane");
   ok(S.tripsToSchedule({ returnTrips: [{ rtStatus: "scheduled", rtStatusDate: "2026-12-18", assignedTo: "Louis" }, { rtStatus: "scheduled", rtStatusDate: "2026-12-18" }, { signedOff: true }, { rtStatus: "complete" }, null] }) === 1 && S.tripsToSchedule(null) === 0,
     "v809: scheduled with a date and a person is done; no person still counts; signed off and complete don't");
 }
+{ // v811: the Jobs tab's "Trips & quick jobs to schedule" list
+  const now = D(2026, 12, 16);
+  const jobs = [
+    { id: "a", name: "Koplin Residence - Mapleton", simproNo: "1443", foreman: "Daegan", returnTrips: [
+      { id: "t1", number: 1, scope: "<p>QC Fail</p>", rtStatus: "needs" },
+      { id: "t2", number: 2, scope: "4-way items", rtStatus: "scheduled", rtStatusDate: "2026-12-18", assignedTo: "Louis" },
+      { id: "t3", number: 3, scope: "Fixtures", rtStatus: "scheduled", rtStatusDate: "2026-12-10", assignedTo: "Louis" },
+      { id: "t4", number: 4, scope: "Done", rtStatus: "complete" },
+      { id: "t5", number: 5, scope: "Signed", signedOff: true },
+      { id: "t6", number: 6, scope: "No crew", rtStatus: "scheduled", rtStatusDate: "2026-12-20", assignedTo: "Unassigned" },
+      { id: "t7", number: 7, scope: "Target", rtStatus: "needs", rtStatusDate: "2026-12-12" }] },
+    { id: "b", name: "2001 Smith Quick", quickJob: true, quickJobStatus: "new", foreman: "Unassigned" },
+    { id: "c", name: "Late quick", simproNo: "2002", quickJob: true, quickJobStatus: "scheduled", quickJobDate: "2026-12-11", foreman: "Keegan" },
+    { id: "d", name: "Set quick", simproNo: "2003", quickJob: true, quickJobStatus: "scheduled", quickJobDate: "2026-12-19", foreman: "Keegan" },
+    { id: "e", name: "Going quick", simproNo: "2004", quickJob: true, quickJobStatus: "inprogress" },
+    { id: "f", name: "Ped A", simproNo: "2005", tempPed: true, tempPedStatus: "ready" },
+    { id: "g", name: "Ped B", simproNo: "2006", tempPed: true, tempPedStatus: "scheduled", tempPedScheduledDate: "2026-12-22" },
+    { id: "h", name: "Ped C", simproNo: "2007", tempPed: true, tempPedStatus: "completed" },
+    { id: "i", name: "Gone", simproNo: "2008", archived: true, returnTrips: [{ rtStatus: "needs" }] },
+  ];
+  const R = S.toScheduleRows(jobs, now), k = (x) => R.find(r => r.key === x);
+  ok(R.map(r => r.key).join() === "rt:a:t3,q:c,rt:a:t7,rt:a:t1,rt:a:t6,q:b,ped:f", "v811: passed dates first (longest late on top), then by job #; scheduled, started, done, completed and archived left off");
+  ok(k("rt:a:t1").why === "No date, nobody on it" && k("rt:a:t1").scope === "QC Fail" && k("rt:a:t1").no === "1443" && k("rt:a:t1").tripNo === 1, "v811: an unscheduled trip says what's missing, scope without markup");
+  ok(k("rt:a:t3").late && k("rt:a:t3").why === "Was set for 12/10, not done" && k("rt:a:t3").lateDays === 6, "v811: a trip past its date, not done, stays on the list");
+  ok(k("rt:a:t6").why === "Set for 12/20, nobody on it" && !k("rt:a:t6").late, "v811: Unassigned is nobody");
+  ok(k("rt:a:t7").late && k("rt:a:t7").why === "Schedule by 12/12 passed, nobody on it", "v811: a schedule-by date that passed");
+  ok(k("q:b").why === "Needs to be scheduled" && k("q:b").no === "2001" && k("q:b").name === "Smith Quick" && k("q:c").why === "Was set for 12/11, not started", "v811: quick jobs: needs a date, or past its date");
+  ok(k("ped:f").why === "Ready to schedule" && !k("ped:g"), "v811: temp peds: ready to schedule shows, a dated one doesn't");
+  ok(S.tripsToSchedule({ returnTrips: [{ rtStatus: "scheduled", rtStatusDate: "2026-12-18", assignedTo: "Unassigned" }] }) === 1, "v811: tripsToSchedule counts Unassigned as nobody");
+}
 if (bad) { console.error(`\n${bad} FAILED`); process.exit(1); }
 console.log("\nstart-cal-test: all passed");

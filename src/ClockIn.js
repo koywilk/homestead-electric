@@ -10,7 +10,7 @@
 // clockMine callable, his own live PIN). Nothing goes to Simpro; Simpro still runs payroll.
 // ClockInAdmin is the office's view of every tester's week (clockAdmin, office PIN).
 import React, { useEffect, useMemo, useState } from "react";
-import CU from "./clockUpdate";   // v811: "No daily update today" pop-up at Stop (leads, jr. foremen, foremen)
+import CU from "./clockUpdate";   // v819: "No daily update today" pop-up at Stop (leads, jr. foremen, foremen)
 
 export const CLOCK_TESTERS_DEFAULT = ["u_1773780761778"];   // Keegan Wilkinson
 const K = { blue: "#2F5BD9", navy: "#14213D", ink: "#1B1F24", dim: "#5E6670", line: "#E1E4E9", soft: "#EAF0FC", softLine: "#C7D5F5", bg: "#F4F6F8", slate: "#56657A", slateBg: "#E8ECF2", red: "#C62828", green: "#1E7E34", orange: "#C2570C", orangeBg: "#FBE9DC" };
@@ -34,7 +34,7 @@ function BlockEditor({ kind, block, at, office, busy, onSave, onDelete, onCancel
   const [job, setJob] = useState(kind === "block" ? { no: block.jobNo, name: block.jobName || "" } : null);
   const [pickJob, setPickJob] = useState(false);
   const moved = !!(job && block && job.no !== block.jobNo);
-  // v812: what the week's 1.5x becomes with this fix, before Save (times only; lunch stays as it was).
+  // v819: what the week's 1.5x becomes with this fix, before Save (times only; lunch stays as it was).
   const toMin = (v) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(v || "")); return m ? (+m[1]) * 60 + (+m[2]) : NaN; };
   let otPreview = "";
   if (kind === "block" && block && block.end && weekMinutes != null) {
@@ -130,7 +130,7 @@ const btn = (kind) => SOLID[kind] ? ({ minHeight: 48, borderRadius: 12, fontFami
   border: kind === "primary" ? "none" : kind === "dark" ? "none" : `1.5px solid ${kind === "blue" ? K.blue : "#CDD3DB"}`,
   background: kind === "primary" ? K.blue : kind === "dark" ? K.navy : "#fff", color: kind === "primary" || kind === "dark" ? "#fff" : kind === "blue" ? K.blue : K.ink });
 const chip = { display: "inline-block", background: K.soft, color: K.blue, borderRadius: 6, padding: "2px 8px", fontSize: 12.5, fontWeight: 700 };
-// v812 (Koy 2026-12-13): 1.5x past hour 40, shown on the job it lands on. w = the week summary (split, byJob, crossAt).
+// v819 (Koy 2026-12-13): 1.5x past hour 40, shown on the job it lands on. w = the week summary (split, byJob, crossAt).
 const OT = { bg: K.navy, fg: "#fff" };
 const otChip = { display: "inline-block", background: OT.bg, color: OT.fg, borderRadius: 6, padding: "1px 7px", fontSize: 12, fontWeight: 800, whiteSpace: "nowrap" };
 const otOf = (w, b) => (w && w.split && b && w.split[b.id]) || null;
@@ -172,7 +172,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters, title = "
   const [gaps, setGaps] = useState(null);
   const [fill, setFill] = useState("");
   const [editId, setEditId] = useState("");
-  const [ask, setAsk] = useState(null);       // v811: { jobId, jobNo, jobName, phase, text } — no daily update today on the job they just left
+  const [ask, setAsk] = useState(null);       // v819: { jobId, jobNo, jobName, phase, text } — no daily update today on the job they just left
   const [, tick] = useState(0);
   const nameOf = useMemo(() => { const m = {}; (jobs || []).forEach(j => { const n = jobNoOf(j); if (n && j.name && !m[n]) m[n] = j.name; }); return m; }, [jobs]);
 
@@ -205,7 +205,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters, title = "
     } catch (e) { setErr((e && e.message) || "That didn't save. Try again."); return null; }
     finally { setBusy(""); }
   };
-  // v811 (Koy 2026-12-13): a lead, jr. foreman or foreman who stops work on a job that has no daily
+  // v819 (Koy 2026-12-13): a lead, jr. foreman or foreman who stops work on a job that has no daily
   // update today gets a pop-up to add one right there (their work note filled in), or Skip.
   const stopJob = async (block, note) => {
     const d = await act("stop", { note });
@@ -347,7 +347,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters, title = "
   );
 }
 
-// ── v811: "No daily update today" pop-up ─────────────────────────────────────
+// ── v819: "No daily update today" pop-up ─────────────────────────────────────
 // onSave(jobId, phase, text) → true when the update was added to the job (the job's own save).
 function DailyUpdateAsk({ ask, onSave, onDone }) {
   const [phase, setPhase] = useState(ask.phase);
@@ -395,7 +395,7 @@ function ClearDay({ busy, onCancel, onClear }) {
   </div>;
 }
 
-// ── v812: the office week grid — one row per person, one box per day ───────
+// ── v819: the office week grid — one row per person, one box per day ───────
 const flagChip = (k) => ({ display: "inline-block", borderRadius: 6, padding: "1px 7px", fontSize: 12, fontWeight: 700,
   ...(["missed", "open", "late"].includes(k) ? { background: "#FBE9DC", color: "#8A3A08" } : k === "look" ? { background: K.slateBg, color: K.slate } : { background: K.soft, color: K.blue }) });
 function WeekGrid({ d, onPick }) {
@@ -429,7 +429,7 @@ function WeekGrid({ d, onPick }) {
 }
 const CTdays = (monday) => { if (!monday) return []; const [y, m, dd] = monday.split("-").map(Number); return [0, 1, 2, 3, 4, 5, 6].map(i => new Date(Date.UTC(y, m - 1, dd + i, 12)).toISOString().slice(0, 10)); };
 
-// ── v812: clock-in lock settings (office) ─────────────────────────────────
+// ── v819: clock-in lock settings (office) ─────────────────────────────────
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 function LockSettings({ lock, form, setForm, busy, onSave }) {
   const l = lock || { on: false, days: [1, 2, 3, 4], bookedDays: true, from: "06:30", to: "18:00" };
@@ -457,8 +457,8 @@ function LockSettings({ lock, form, setForm, busy, onSave }) {
   </div>;
 }
 
-// ── v812: the clock-in lock screen (whole app) ────────────────────────────
-// Koy 2026-12-13: "does it make you or have the clock in from 6:30am -6 on the app? With the small bypass" → "Build v812".
+// ── v819: the clock-in lock screen (whole app) ────────────────────────────
+// Koy 2026-12-13: "does it make you or have the clock in from 6:30am -6 on the app? With the small bypass" → "Build v819".
 // Shows only for testers, only when the office has turned the lock on, between its hours on a work day (or a booked day),
 // and only before they clock on. "Off the clock, just looking" opens the app for this visit and is logged for the office.
 export function ClockLock({ identity, call, jobs = [], readTesters }) {
@@ -514,7 +514,7 @@ export function ClockLock({ identity, call, jobs = [], readTesters }) {
 }
 
 
-// ── v812: the office timesheet (Koy: "the office would need a more detailed breakdown of each
+// ── v819: the office timesheet (Koy: "the office would need a more detailed breakdown of each
 // person's job cards and timesheets") — every job card of the week as a row, day totals, the week by
 // job and cost center, and one download for payroll. Worked out from the same week data; nothing new saved.
 const titleName = (t) => ({ crew: "Crew", lead: "Lead", jrforeman: "Jr. Foreman", foreman: "Foreman", admin: "Admin" })[t] || t || "";
@@ -583,7 +583,7 @@ function Timesheet({ p, jobs }) {
 }
 
 // ── The office's view (Koy, Justin) ──────────────────────────────────────────
-// ── v813: send hours to Josh's HQ (Koy 2026-12-16, "Yes, use Keegan") ─────────
+// ── v819: send hours to Josh's HQ (Koy 2026-12-16, "Yes, use Keegan") ─────────
 // Josh: "Can we start with one person for one day? I'll check it against SimPro before we turn on the rest."
 // Off (nothing goes) / Test (the office sends one person-day by hand) / On (each stopped job goes on its own,
 // with a 9 PM catch-up). The key is a server secret (hqAdmin); the app never sees it.
@@ -645,8 +645,11 @@ function HqPanel({ identity, call, people = [], onSent }) {
         <button type="button" style={{ ...btn(), minHeight: 44, fontSize: 14 }} disabled={!pick || busy} onClick={() => run({ action: "preview", person: uid, day }, (x) => { setPrev(x); setSent(null); })}>Preview</button>
         <button type="button" style={{ ...btn("blue"), minHeight: 44, fontSize: 14 }} disabled={!prev || busy || s.mode === "off" || !prev.lines.length && !prev.deletes}
           onClick={() => run({ action: "send", person: uid, day }, (x) => { setSent(x.hq); if (onSent) onSent(); })}>Send to HQ</button>
+        {(() => { const o = days.find(z => z.key === pick); return o && o.x.hq && o.x.hq.mark ? <button type="button" style={{ ...btn(), minHeight: 44, fontSize: 14, color: K.red }} disabled={busy || s.mode === "off"}
+          onClick={() => run({ action: "remove", person: uid, day }, (x) => { setSent(x.hq); setPrev(null); if (onSent) onSent(); })}>Remove from HQ</button> : null; })()}
       </div>
-      {s.mode === "off" ? <span style={{ fontSize: 12.5, color: K.dim }}>Switch to Test to send.</span> : null}
+      {s.mode === "off" ? <span style={{ fontSize: 12.5, color: K.dim }}>Switch to Test to send.</span>
+        : s.mode === "test" ? <span style={{ fontSize: 12.5, color: K.dim }}>Test days are already in Simpro, so each entry's note starts "TEST, already in Simpro". Tell Josh the day, so HQ's office checks it and doesn't send it on to Simpro. Remove from HQ takes the day back out after.</span> : null}
       {prev ? <div style={{ fontSize: 13.5, display: "grid", gap: 2 }}>
         <b>{prev.lines.length} {prev.lines.length === 1 ? "entry" : "entries"} would go{prev.deletes ? `, ${prev.deletes} removed` : ""}</b>
         {prev.lines.map(l => <div key={l.id}>{l.label} · {hhmm12(l.starts_at)}–{hhmm12(l.ends_at)} · {hm(l.minutes)}</div>)}
@@ -668,7 +671,7 @@ export function ClockInAdmin({ identity, call, jobs = [] }) {
   const [busy, setBusy] = useState(false);
   const [add, setAdd] = useState("");
   const [ed, setEd] = useState("");   // "<uid>|<day>|<clockOn|clockOff|blockId>"
-  const [lockForm, setLockForm] = useState(null);   // v812: clock-in lock settings being edited
+  const [lockForm, setLockForm] = useState(null);   // v819: clock-in lock settings being edited
   const jump = (uid, day) => { const el = typeof document !== "undefined" && document.getElementById(`ci-${uid}-${day}`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "center" }); };
   const go = async (payload) => {
     setBusy(true); setErr("");

@@ -1,4 +1,4 @@
-// hqSync.js — clock in / out hours into Josh's HQ (SW v813, Koy 2026-12-16).
+// hqSync.js — clock in / out hours into Josh's HQ (SW v819, Koy 2026-12-16).
 //
 // Josh (email "Connecting your timeclock to HQ", 2026-12-15): POST time-entries to
 // https://homestead-platform.vercel.app/api/sync/v1/ with "Authorization: Bearer <key>"; external_id is our
@@ -15,6 +15,8 @@ const CT = require("./clockTest.js");
 const HQ_BASE = "https://homestead-platform.vercel.app/api/sync/v1/";
 const MODES = ["off", "test", "on"];   // off: nothing goes; test: the office sends one person-day by hand; on: sends on its own
 const BATCH = 500;                       // Josh: up to 500 entries a call
+// Test mode: the day is already in Simpro (the tester clocks in there too), so HQ must not send it on.
+const TEST_NOTE = "TEST, already in Simpro, don't send on: ";
 const HELD_ACTIVITY = "Shop, Store run, Training and Meeting have no job number, so they wait until Josh says where they go.";
 
 const modeOf = (cfg) => { const m = cfg && cfg.hq && cfg.hq.mode; return MODES.includes(m) ? m : "off"; };
@@ -109,12 +111,12 @@ const extId = (uid, day, blockId, n) => `cc-${uid}-${day}-${blockId}-${n}`;
 const blockLabel = (b) => (b.kind === "activity" ? b.activity : `#${b.jobNo}${b.jobName ? ` ${b.jobName}` : ""} · ${b.ccName || "no cost center"}`);
 
 // One person-day → what goes to HQ.
-// ctx: { uid, staffId, jobs: jobsMap(...), prevSent: [external_id] }
+// ctx: { uid, staffId, jobs: jobsMap(...), prevSent: [external_id], notePrefix?, removeAll? }
 // → { entries, deletes, held: [{ blockId, label, why }], lines: [{ id, label, day, starts_at, ends_at }] }
 function planDay(doc, ctx) {
   const uid = ctx.uid, day = (doc && doc.day) || "";
   const entries = [], held = [], lines = [];
-  (doc && doc.blocks || []).forEach(b => {
+  (ctx.removeAll ? [] : (doc && doc.blocks || [])).forEach(b => {
     if (!b || !b.id || !b.end) return;                       // a running job goes once it's stopped
     const label = blockLabel(b);
     if (b.kind === "activity") { held.push({ blockId: b.id, label, why: HELD_ACTIVITY }); return; }
@@ -127,7 +129,7 @@ function planDay(doc, ctx) {
     piecesOf(b).forEach(p => {
       const id = extId(uid, day, b.id, p.n);
       entries.push({ external_id: id, job_number: Number(b.jobNo), job_cost_center_id: m.cc.id, staff_id: String(ctx.staffId),
-        work_date: p.day, starts_at: p.starts_at, ends_at: p.ends_at, multiplier: 1, notes: (str(b.note) || str(b.ccName)).slice(0, 300) });
+        work_date: p.day, starts_at: p.starts_at, ends_at: p.ends_at, multiplier: 1, notes: ((ctx.notePrefix || "") + (str(b.note) || str(b.ccName))).slice(0, 300) });
       lines.push({ id, label, day: p.day, starts_at: p.starts_at, ends_at: p.ends_at, minutes: p.minutes });
     });
   });
@@ -187,5 +189,5 @@ function markOf(hq) {
   return "Sent";
 }
 
-module.exports = { HQ_BASE, MODES, BATCH, HELD_ACTIVITY, modeOf, staffMapOf, staffList, matchStaff, jobsMap, matchCc, piecesOf, extId,
+module.exports = { HQ_BASE, MODES, BATCH, HELD_ACTIVITY, TEST_NOTE, modeOf, staffMapOf, staffList, matchStaff, jobsMap, matchCc, piecesOf, extId,
   planDay, hashOf, blocksKey, readResults, hqAfter, markOf };

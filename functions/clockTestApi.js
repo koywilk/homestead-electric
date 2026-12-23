@@ -7,7 +7,7 @@
 // index.js wires it: require("./clockTestApi.js")({ functions, db, requireMember, requireAdmin, getUsers, simproReqWithRetry, gcAdminAccessOf }).
 "use strict";
 const CT = require("./clockTest.js");
-const HQ = require("./hqSync.js");   // v813: each day's HQ mark for the office grid
+const HQ = require("./hqSync.js");   // v819: each day's HQ mark for the office grid
 
 module.exports = function clockTestApi(deps) {
   const { functions, db, requireMember, requireAdmin, getUsers, simproReqWithRetry, gcAdminAccessOf } = deps;
@@ -90,7 +90,7 @@ module.exports = function clockTestApi(deps) {
       bookedHours = CT.bookedHours(rows, user.name);
     } catch (e) { functions.logger.warn("[clockMine] schedule read failed", e.message); }
     const todaySum = CT.summary(ds.exists ? ds.data() : null, nowIso);
-    const lock = CT.lockOf(conf);   // v812: the clock-in lock (off until the office turns it on)
+    const lock = CT.lockOf(conf);   // v819: the clock-in lock (off until the office turns it on)
     return { ok: true, tester: true, todayDay: today, today: todaySum, week: w.week, booked, bookedHours, activities: CT.ACTIVITIES,
       lock, lockNow: CT.lockActive(lock, { state: todaySum.state, bookedToday: !!(booked && booked.length), nowIso }) };
   });
@@ -126,7 +126,7 @@ module.exports = function clockTestApi(deps) {
       if (!ok.length) return { ok: false, err: "Keep at least one tester." };
       await cfgRef().set({ testers: ok.slice(0, 20), updatedAt: nowIso, updatedBy: String(user.name || "") }, { merge: true });
     }
-    if (action === "setLock") {   // v812: the clock-in lock's settings (Koy 2026-12-13)
+    if (action === "setLock") {   // v819: the clock-in lock's settings (Koy 2026-12-13)
       const l = (data && data.lock) || {};
       const next = CT.lockOf({ lock: { on: l.on === true, days: l.days, bookedDays: l.bookedDays, from: l.from, to: l.to } });
       if (!(next.from < next.to)) return { ok: false, err: "The lock has to start before it ends." };
@@ -139,7 +139,7 @@ module.exports = function clockTestApi(deps) {
     }
     const conf = await cfg();
     const testers = CT.testersOf(conf);
-    // v812: this week's Simpro bookings, read once, for "Booked, no clock in" and booked hours (read-only)
+    // v819: this week's Simpro bookings, read once, for "Booked, no clock in" and booked hours (read-only)
     let rows = null;
     try { rows = await schedule(monday, CT.addDays(monday, 6)); } catch (e) { functions.logger.warn("[clockAdmin] schedule read failed", e.message); }
     const people = await Promise.all(testers.map(async (uid) => {

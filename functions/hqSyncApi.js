@@ -1,4 +1,4 @@
-// hqSyncApi.js — sends clock in / out hours into Josh's HQ (SW v813, Koy 2026-12-16: "Yes, use Keegan").
+// hqSyncApi.js — sends clock in / out hours into Josh's HQ (SW v819, Koy 2026-12-16: "Yes, use Keegan").
 // Pure logic and Josh's rules: functions/hqSync.js; tests: scripts/hq-sync-test.js.
 //
 // The key Josh texted lives ONLY in the HQ_SYNC_KEY secret (firebase functions:secrets:set HQ_SYNC_KEY
@@ -47,14 +47,16 @@ module.exports = function hqSyncApi(deps) {
   }
 
   // Plan and (unless preview) send one person-day. Writes the result onto the day doc's `hq` field.
-  async function sendDay(uid, day, { by, preview, jobs }) {
+  async function sendDay(uid, day, { by, preview, jobs, removeAll }) {
     const conf = await cfg();
+    // Test mode: every note says the day is already in Simpro, so HQ's office doesn't send it on (it would count twice).
+    const notePrefix = HQ.modeOf(conf) === "on" ? "" : HQ.TEST_NOTE;
     const staffId = String(HQ.staffMapOf(conf)[uid] || "");
     const s = await dayRef(uid, day).get();
     if (!s.exists) return { ok: false, err: "No clock-in that day." };
     const doc = s.data();
     const prev = doc.hq || null;
-    const plan = HQ.planDay(doc, { uid, staffId, jobs: jobs || await hqJobs(), prevSent: (prev && prev.sent) || [] });
+    const plan = HQ.planDay(doc, { uid, staffId, jobs: removeAll ? new Map() : (jobs || await hqJobs()), prevSent: (prev && prev.sent) || [], notePrefix, removeAll: !!removeAll });
     if (preview) return { ok: true, preview: true, lines: plan.lines, held: plan.held, deletes: plan.deletes.length, staffId };
     const batch = plan.entries.concat(plan.deletes);
     const ids = batch.map(e => e.external_id);
@@ -91,12 +93,13 @@ module.exports = function hqSyncApi(deps) {
       if (!CT.okUid(uid)) throw fail("invalid-argument", "Bad person.");
       await cfgRef().set({ hq: { staff: { [uid]: staffId } } }, { merge: true });
     }
-    if (action === "preview" || action === "send") {
+    if (action === "preview" || action === "send" || action === "remove") {
       const uid = String(data.person || ""), day = String(data.day || "");
       if (!CT.okUid(uid) || !CT.isDay(day)) throw fail("invalid-argument", "Bad person or day.");
       const conf = await cfg();
-      if (action === "send" && HQ.modeOf(conf) === "off") return { ok: false, err: "HQ sending is Off. Switch it to Test first." };
-      try { return await sendDay(uid, day, { by, preview: action === "preview" }); }
+      if (action !== "preview" && HQ.modeOf(conf) === "off") return { ok: false, err: "HQ sending is Off. Switch it to Test first." };
+      // remove: take back everything this app put in HQ for that day (after Josh has checked the test day).
+      try { return await sendDay(uid, day, { by, preview: action === "preview", removeAll: action === "remove" }); }
       catch (e) { return { ok: false, err: e.message || "Couldn't reach HQ." }; }
     }
     // status: mode, key check (GET me), and each tester's HQ person

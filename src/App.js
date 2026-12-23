@@ -32,6 +32,7 @@ import ScrambleToLead from "./scrambleToLead";   // v693: Add to lead meeting, o
 import CrewBriefsIndex from "./crewBriefsIndex.json";   // v666: crew briefs (prebuild), for the Lead Meeting's app training ideas
 import ScrambleCal from "./scrambleCal";   // v651: the Scramble calendar (all crews, Simpro bookings, forecasts, not-yet-booked list)
 import JobsiteDay from "./jobsiteDay";   // v653: the My jobsite card on My Day (Louis Hoffman via Koy, 2026-11-19)
+import JobReportsModel from "./jobReports";   // v814: My Day's Job Reports tab (Koy, 2026-12-17)
 import MyJobsModel from "./myJobs";   // v686: the My Jobs page (/myjobs) for foremen, jr. foremen and leads (Koy, 2026-11-25)
 import MyDayClaudeModel from "./myDayClaude";   // v717: My Day's "From Claude" section (Koy, 2026-12-02)
 import StartCal from "./startCal";   // v727: the start calendar (Friday strategy meeting, Koy, 2026-12-04)
@@ -35509,7 +35510,7 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
   // contractor-link markups, inspections and uploads have their own tab; its
   // badge is the open count (live from gc_inbox).
   const gcRows = useGcInbox("jobId", job && job.id ? String(job.id) : "");
-  const gcOpenCount = (gcRows || []).filter(r => _gcIsNewReq(r) || _gcLandedFresh(r)).length;   // v802: waiting + new on the job
+  const gcOpenCount = (gcRows || []).filter(r => _gcIsNewReq(r) || (_gcLandedFresh(r) && !_gcOfficeCleared(r, identity))).length;   // v802: waiting + new on the job
   // v574: open approved COs per punch list — shown on the Rough/Finish tab and the Punch List header
   const coOpenRough = approvedCOsOnPhase(job, "rough").filter(e => !e.done).length;
   const coOpenFinish = approvedCOsOnPhase(job, "finish").filter(e => !e.done).length;
@@ -51433,7 +51434,7 @@ function PlansCard({ identity, users = [] }) {
 // (planFileByHand / planDismissByHand callables, name + PIN), Ask <foreman> to
 // import (one My Day task through the stamped needs write) and Run now on the
 // Wednesday / Friday meeting-prep docs (their existing test-trigger callables).
-const OD_TABS = [["overview","Overview"],["jobs","Jobs"],["activity","Activity"],["links","Shared links"],["schedule","Schedule"],["quality","Quality"],["people","People"],["meetings","Meetings"],["cc","Automations"],["claude","Claude"],["goals","Goals"],["costs","Job Costs"],["stats","Crew stats"],["sheets","Sheets"],["trainings","Trainings"]];
+const OD_TABS = [["overview","Overview"],["jobs","Jobs"],["activity","Activity"],["links","Shared links"],["schedule","Schedule"],["quality","Quality"],["people","People"],["meetings","Meetings"],["cc","Automations"],["claude","Claude"],["goals","Goals"],["costs","Job Costs"],["stats","Crew stats"],["sheets","Sheets"],["trainings","Trainings"],["portals","Portals"],["pemails","Emails"],["pincoming","Coming in"],["plinks","Who opened"],["phealth","Broken links and logos"]];
 // v711 (Koy 2026-12-02, "Build it", from the dashboard mock-up): six sections in a sidebar, plus a My Day link.
 // Every old tab lives on inside a section as a view, so nothing is lost; the stored tab key still works.
 const OD_SECTIONS = [
@@ -51448,11 +51449,13 @@ const OD_SECTIONS = [
   { key: "sheets",   label: "Sheets",   icon: "fileText",  views: [["sheets", "Sheets"]] },
   // v752 (Koy 2026-12-08): "make a new trainings tab i think".
   { key: "trainings", label: "Trainings", icon: "clipboard", views: [["trainings", "Trainings"]] },
+  // v816 (Koy 2026-12-18): "this is like a main hub for the portal ... Everything in its own tab on the dashboard".
+  { key: "portals",  label: "Portals",  icon: "link",      views: [["portals", "Overview"], ["pemails", "Emails"], ["pincoming", "Coming in"], ["plinks", "Who opened"], ["phealth", "Broken links and logos"]] },
   { key: "claude",   label: "Claude",   icon: "sliders",   views: [["claude", "Claude"], ["cc", "Automations"], ["links", "Shared links"]] },
 ];
 const odSectionOf = (tab) => OD_SECTIONS.find(s => s.views.some(v => v[0] === tab)) || OD_SECTIONS[0];
 const OD_TABS_MONEY = new Set(["goals", "sheets"]);
-const OD_TABS_ADMIN = new Set(["goals", "sheets", "stats", "claude", "cc", "trainings"]);   // v727: not shown to a foreman who opens the dashboard   // v569: hidden in Foreman view (the Goals tab is mostly revenue). v727: Sheets too (bonus and profit sheets).
+const OD_TABS_ADMIN = new Set(["goals", "sheets", "stats", "claude", "cc", "trainings", "portals", "pemails", "pincoming", "plinks", "phealth"]);   // v816: Portals is admin only (the hub callable checks the admin PIN)   // v727: not shown to a foreman who opens the dashboard   // v569: hidden in Foreman view (the Goals tab is mostly revenue). v727: Sheets too (bonus and profit sheets).
 // Automations tab (v533; tab key stays "cc" so a remembered tab still opens):
 // what Koy's two Claude Routines produced, read from where they already put it.
 // Plan intake → agentFindings (the Today Plans card's source, live listener
@@ -58958,6 +58961,20 @@ function odDashCss() {
         .odash .od-table small.qtag.rt{background:#fff;color:#1E4FAF;box-shadow:inset 0 0 0 1.5px #1E4FAF}
         .odash .od-table.upc .tr.rtrow{background:rgba(30,79,175,.05);box-shadow:inset 3px 0 0 #1E4FAF}
         .odash .od-table.upc .up-grp{padding:14px 6px 4px;font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#1E4FAF;border-bottom:1px solid var(--cline)}
+        .odash .od-table.tsq{min-width:0}
+        .odash .od-table.tsq .tr{grid-template-columns:minmax(0,2fr) minmax(0,1.3fr) minmax(0,1fr);gap:10px;align-items:start;padding:10px 4px}
+        .odash .od-table.tsq .tr:not(.hd){cursor:pointer}.odash .od-table.tsq .tr:not(.hd):hover{background:var(--hov)}
+        .odash .od-table.tsq .th{cursor:default}
+        .odash .od-table.tsq .c{white-space:normal;line-height:1.35;overflow:visible}
+        .odash .od-table.tsq .c small{display:block;color:var(--cdim);font-size:11.5px}
+        .odash .od-table.tsq .no{color:#1E4FAF;font-weight:800;font-variant-numeric:tabular-nums}
+        .odash .od-table.tsq .dim{color:var(--cdim);font-weight:500}
+        .odash .od-table.tsq .tr.late{box-shadow:inset 4px 0 0 #1A3F8C}
+        .odash .od-table.tsq small.ts-tag{display:inline-block;width:max-content;margin-bottom:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:rgba(30,79,175,.12);color:#1E4FAF}
+        .odash .od-table.tsq small.ts-late{display:inline-block;width:max-content;margin-bottom:3px;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;background:#1A3F8C;color:#fff}
+        .odash .od-table.tsq .ts-nb{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:800;background:#fff;color:#1A3F8C;box-shadow:inset 0 0 0 1.5px #1A3F8C}
+        .odash .od-table.tsq .ts-grp{padding:14px 6px 4px;font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#1E4FAF;border-bottom:1px solid var(--cline)}
+        .odash .od-table.tsq .ts-grp span{color:var(--cdim);margin-left:4px}
         .odash .od-table.upc .up-grp.g0{color:#B4580A}.odash .od-table.upc .up-grp.g1{color:#5B6B84}.odash .od-table.upc .up-grp.g3{color:#2B2F3A}
         .odash .od-table.upc .up-su{display:block;border-left:3px solid #1E4FAF;padding-left:7px}
         .odash .od-table.upc .up-su b{display:block;font-size:12.5px;font-weight:700;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -60048,7 +60065,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const jobFilt = { __soon: j => soonIds.has(j.id), __past: j => pastIds.has(j.id), __nodate: j => noDateIds.has(j.id),
       ...Object.fromEntries(Object.entries(WAIT_CHIP).map(([c, k]) => [c, j => odJobWaiting(j, { users, needs, now: d.now }).some(x => x.k === k)])) };
     const base = jobsStage === "__doneco" ? doneCoJobs : jobsStage === "__quiet" ? quietJobs : jobFilt[jobsStage] ? d.active.filter(jobFilt[jobsStage])
-      : jobsStage === "__up" ? [] : d.active.filter(j => !jobsStage || (d.secOf(j) && d.secOf(j).key === jobsStage));
+      : jobsStage === "__up" || jobsStage === "__tsq" ? [] : d.active.filter(j => !jobsStage || (d.secOf(j) && d.secOf(j).key === jobsStage));
     let list = base.filter(j => !jq || `${j.name || ""} ${j.simproNo || ""} ${j.address || ""} ${j.gc || ""} ${j.foreman || ""} ${j.lead || ""}`.toLowerCase().includes(jq));
     // v580 audit: Punch column out; Days in stage (from the date the job records for entering it,
     // blank when it records none) and Waiting on (GC · Inspection · Us) in, both sortable. Memoised per render.
@@ -60128,6 +60145,15 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
     const UP_GROUPS = ["Date passed", "Started, on hold", "Coming up", "Needs a date"];
     const upList = upAll.filter(upF[2]).map((r, i) => ({ r, i, g: upGroup(r) })).sort((a, b) => a.g - b.g || a.i - b.i).map(x => x.r);
     const upNoFm = upAll.filter(r => !r.foreman && r.kind !== "rt");
+    // v811 (Koy 2026-12-16: "the jobs tab in the dashboard section needs a return trips/quick jobs spot where it shows any
+    // open return trip that's not scheduled yet and quick job, etc."): one list of the small work still needing a spot on
+    // the calendar (StartCal.toScheduleRows). A trip goes with the person on it, else the job's foreman (v738's rule).
+    const tsAll = mode === "commercial" ? [] : (() => { let rows = []; try { rows = StartCal.toScheduleRows(d.allLive, d.now); } catch (e) { rows = []; }
+      return rows.filter(r => upMine({ kind: "rt", foreman: r.who, jobForeman: r.jobForeman })); })();
+    const TS_GROUPS = [["rt", "Return trips"], ["quick", "Quick jobs"], ["ped", "Temp peds"]];
+    const tsTag = (r) => r.kind === "rt" ? `Return trip ${r.tripNo}` : r.kind === "ped" ? `Temp ped${r.pedNo ? " #" + r.pedNo : ""}`
+      : r.qType && r.qType !== "other" ? ((QUICK_JOB_TYPES.find(t => t.value === r.qType) || {}).label || "Quick job") : "Quick job";
+    const tapTs = (r) => { trackDash("dash_tap", { list: "to-schedule-" + r.kind, tab }); if (r.kind === "rt") openJobTrips(r.j); else openJob(r.j); };
     const upFor = (name) => mode === "commercial" ? 0 : upM.rows.filter(r => r.foreman && sameName(r.foreman, name)).length;
     const flipUp = (k) => { setUpOpen(cur => cur === k ? "" : k); trackDash("dash_tap", { list: "upcoming-row", tab }); };
     // Return trips and quick jobs open the job's own sheet (its status, return trips and GC panel live there).
@@ -60203,7 +60229,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
         {doneCoJobs.length > 0 && <button type="button" aria-pressed={jobsStage === "__doneco"} onClick={() => setJobsStage(jobsStage === "__doneco" ? "" : "__doneco")} style={{ "--c": OD_B }}><i/>Finished, COs open <span>{doneCoJobs.length}</span></button>}
       </div>
       <div className="od-chips od-chips2" aria-label="Schedule and waiting-on filters">
-        {[mode !== "commercial" && ["__up", "Upcoming", upAll.length, OD_B], ["__soon", "Starts in 2 weeks", d.active.filter(jobFilt.__soon).length, OD_B], ["__nodate", "Needs a date", d.active.filter(jobFilt.__nodate).length, OD_O],
+        {[mode !== "commercial" && ["__up", "Upcoming", upAll.length, OD_B], mode !== "commercial" && ["__tsq", "Trips & quick jobs to schedule", tsAll.length, OD_A], ["__soon", "Starts in 2 weeks", d.active.filter(jobFilt.__soon).length, OD_B], ["__nodate", "Needs a date", d.active.filter(jobFilt.__nodate).length, OD_O],
           ["__past", "Past their date", d.active.filter(jobFilt.__past).length, OD_R], ["__wgc", "Waiting on GC", d.active.filter(jobFilt.__wgc).length, OD_R], ["__winsp", "Waiting on inspection", d.active.filter(jobFilt.__winsp).length, OD_O], ["__wus", "Waiting on us", d.active.filter(jobFilt.__wus).length, OD_SLATE]]
           .filter(Boolean).map(([k, l, n, c]) => <button type="button" key={k} aria-pressed={jobsStage === k} onClick={() => setJobsStage(jobsStage === k ? "" : k)} style={{ "--c": c }}><i/>{l} <span>{n}</span></button>)}
       </div>
@@ -60215,7 +60241,7 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             <span className="n">{mine.length}<small>{mine.length === 1 ? "job" : "jobs"}</small></span>
             <small className="s">{mine.length ? `${asF} as foreman · ${asL} as lead` : "not named on a job"}{upFor(n) ? ` · ${upFor(n)} upcoming` : ""}</small></button>); })}</div>
       </div> : null}
-      {jobsStage !== "__up" && <div className="od-white od-pad">
+      {jobsStage !== "__up" && jobsStage !== "__tsq" && <div className="od-white od-pad">
         <input className="od-q" type="search" value={jobsQ} onChange={e => setJobsQ(e.target.value)} placeholder="Filter by job, number, address, GC, foreman or lead" aria-label="Filter jobs"/>
         <label className="od-sortby"><span>Sort by</span>
           <select value={SORTS.some(x => x[0] === jobsSort.key) ? jobsSort.key : ""} onChange={e => { const x = SORTS.find(y => y[0] === e.target.value); if (x) setJobsSort({ key: x[0], dir: x[2] }); }} aria-label="Sort jobs by">
@@ -60245,6 +60271,21 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             {!list.length && <div className="od-empty">No jobs match.</div>}
           </div>
         </div>
+      </div>}
+      {mode !== "commercial" && (jobsStage === "__tsq" || (!jobsStage && tsAll.length > 0)) && <div className="od-white od-pad od-tsq">
+        <div className="od-ct">Return trips &amp; quick jobs to schedule<small>{tsAll.length ? `${odPlural(tsAll.length, "item")} with no date, nobody on it, or past its date${fmLabel ? ` · ${fmLabel.replace(/ \(foreman or lead\)$/, "")}` : ""} · tap a row to open the job` : "Nothing waiting to be scheduled"}</small></div>
+        {tsAll.length ? <div className="od-table tsq">
+          <div className="tr hd"><span className="c th">Job</span><span className="c th">What it needs</span><span className="c th">Who</span></div>
+          {TS_GROUPS.map(([k, l]) => { const rows = tsAll.filter(r => r.kind === k); return rows.length ? <Fragment key={k}>
+            <div className="ts-grp">{l} <span>{rows.length}</span></div>
+            {rows.map(r => <div key={r.key} className={"tr" + (r.late ? " late" : "")} role="button" tabIndex={0} onClick={() => tapTs(r)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapTs(r); } }}>
+              <span className="c nm"><small className="ts-tag">{tsTag(r)}</small><b>{r.no ? <span className="no">#{r.no}</span> : <span className="dim">No job #</span>} · {r.name || "Untitled"}</b>
+                {r.scope ? <small>{r.scope}</small> : null}{r.kind === "rt" ? <small className="dim">{r.material ? "Material: " + r.material : "No material on the trip yet"}</small> : null}</span>
+              <span className="c">{r.late ? <small className="ts-late">Date passed {r.lateDays} d ago</small> : null}<b>{r.why}</b></span>
+              <span className="c">{r.who ? <b>{r.who}</b> : <span className="ts-nb">Nobody on it</span>}{r.kind === "rt" && r.jobForeman && !sameName(r.jobForeman, r.who) ? <small className="dim">Job foreman {r.jobForeman}</small> : null}</span>
+            </div>)}
+          </Fragment> : null; })}
+        </div> : null}
       </div>}
       {mode !== "commercial" && (!jobsStage || jobsStage === "__up") && <div className="od-white od-pad od-upc">
         <div className="od-ct">Upcoming<small>{odPlural(upAll.length, "job")} coming up{fmLabel ? ` · ${fmLabel.replace(/ \(foreman or lead\)$/, "")}` : ""} · closest start first · {upNoFm.length} with no foreman{upEdit ? " · tap a row to change its status, start date or GC request" : " · tap a row for its details"}{pulledAt && !isNaN(pulledAt) ? ` · Simpro read ${odShort(pulledAt)} ${pulledAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : " · Simpro not read yet"}</small></div>
@@ -60369,6 +60410,9 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
   } else if (tab === "links") {
     // Shared links (Koy's spec, 2026-11-30): every share link on the active jobs in view, read-only.
     main = <OdSharedLinks jobs={d.active} onOpenJob={goApp}/>;
+  } else if (tab === "portals" || tab === "pemails" || tab === "pincoming" || tab === "plinks" || tab === "phealth") {
+    // v816 Portals hub: one component for all five views, so its one read is shared.
+    main = <OdPortals tab={tab} jobs={d.active} identity={identity} onOpenJob={goApp} onOpenApp={openApp} onTab={pickTab}/>;
   } else if (tab === "activity") {
     const aq = actQ.trim().toLowerCase();
     const base = actDay ? d.events.filter(e => localYmd(e.at) === actDay) : d.inRange;
@@ -61820,6 +61864,139 @@ function MyJobsReport({ r, body, onOpen }) {
         : body.err ? <div className="od-rep-body od-empty">{body.err}</div>
         : <div className="od-rep-body"><ReportBlocks content={text}/><div className="od-rep-foot">No dollar figures · version {body.version || 1}</div></div>}
     </details>);
+}
+// v814 (Koy 2026-12-17, on a call: "Maybe we just put a job reports tab on there my day. Has all the reports.", then on
+// the mock-up "Keep but sort jobs by number lowest at bottom to highest at top" and "Build it"): My Day's Job Reports
+// tab. The current Claude tab reports grouped by job, highest job number on top (src/jobReports.js). Admins see every
+// job, owners-only ones marked Admins only; foremen, jr. foremen and leads see their own jobs (My Jobs' rule), the
+// foreman copy, % and hours only. Margin Watch rows carry Simpro's total job margin (settings/simproTotals). Read only.
+const JR_TONE = {
+  packet: ["#EAF0FC", "#2F5BD9"], finish: ["#E8ECF2", "#3F4B5C"], margin: ["#E3EEF6", "#1F5A7A"],
+  postrough: ["#EFE9F8", "#5B3699"], redline: ["#E1E7F5", "#1E3A8A"], other: ["#EEF0F3", "#5E6670"],
+};
+const JR_FIRST = 10;
+function JobReportsTab({ identity, signedIn, users = [], allJobs = [] }) {
+  const root = useRef(null);
+  const rec = MyJobsModel.recordOf(identity, users);
+  const callAs = identity && identity.pin && !identity._standIn ? identity : (signedIn && signedIn.pin ? signedIn : identity);
+  const callKey = callAs ? `${callAs.id || callAs.name || ""}|${callAs.pin || ""}` : "";
+  const [list, setList] = useState(undefined);     // undefined = reading · null = couldn't load · { isAdmin, reports }
+  const [tick, setTick] = useState(0);
+  const [totals, setTotals] = useState(null);
+  const [kind, setKind] = useState("all");
+  const [q, setQ] = useState("");
+  const [all, setAll] = useState(false);
+  const [old, setOld] = useState(false);
+  const [bodies, setBodies] = useState({});        // report id → "loading" | report | { err }
+  // The server decides who is an admin; until it answers, the Team record's guess (only for the money mask).
+  const admin = list ? !!list.isAdmin : MyJobsModel.isAdminRec(rec);
+  useOdMoneyMask(root, !admin);   // the safety net: a stray "$1,234" shows as $••• for anyone but admins
+  useEffect(() => {
+    if (!callAs || !callAs.pin) return undefined;
+    let dead = false;
+    setList(undefined);
+    memberCallable("claudeReports", callAs)({}).then(
+      r => { const d = r && r.data; if (!dead) setList(d && d.ok && Array.isArray(d.reports) ? { isAdmin: !!d.isAdmin, reports: d.reports } : null); },
+      e => { console.warn("[job reports]", e); if (!dead) setList(null); });
+    return () => { dead = true; };
+  }, [callKey, tick]); // eslint-disable-line
+  useEffect(() => {
+    let dead = false;
+    getDoc(doc(db, "settings", "simproTotals")).then(s => { if (!dead) setTotals(s.exists() ? (s.data() || null) : null); }, () => {});
+    return () => { dead = true; };
+  }, []);
+  const mine = useMemo(() => {
+    const mj = MyJobsModel.myJobsFor(rec, users, allJobs);
+    const nos = new Set(), ids = new Set();
+    mj.rows.forEach(r => { const no = JobReportsModel.jobNoOf(r.job.simproNo); if (no) nos.add(no); if (r.job.id) ids.add(String(r.job.id)); });
+    return { nos, ids };
+  }, [rec, users, allJobs]);
+  const jobsByNo = useMemo(() => { const m = {}; (allJobs || []).forEach(j => { const no = j && j.type !== "quote" ? JobReportsModel.jobNoOf(j.simproNo) : ""; if (no && !j.archived && !j.deleted && !m[no]) m[no] = j; }); return m; }, [allJobs]);
+  const model = useMemo(() => {
+    if (!list) return null;
+    const vis = JobReportsModel.visibleFor(list.reports, { isAdmin: !!list.isAdmin, mine });
+    const cur = JobReportsModel.currentOf(vis, { showOld: old });
+    return { cur, groups: JobReportsModel.groupByJob(cur.rows, jobsByNo), chips: JobReportsModel.chipsFor(!!list.isAdmin, cur.rows) };
+  }, [list, mine, old, jobsByNo]);
+  const openRep = (id) => {
+    if (bodies[id] !== undefined) { setBodies(m => { const { [id]: _x, ...rest } = m; return rest; }); return; }
+    setBodies(m => ({ ...m, [id]: "loading" }));
+    memberCallable("claudeReports", callAs)({ id }).then(
+      r => { const x = r && r.data; setBodies(m => (m[id] === undefined ? m : { ...m, [id]: x && x.ok && x.report && (admin || !x.report.ownersOnly) ? x.report : { err: "This report isn't there any more." } })); },
+      e => setBodies(m => (m[id] === undefined ? m : { ...m, [id]: { err: (e && e.message) || "Couldn't open it. Try again." } })));
+  };
+  const filtered = model ? JobReportsModel.filterGroups(model.groups, { kind, q }) : [];
+  const narrowed = kind !== "all" || !!q.trim();
+  const shown = narrowed || all ? filtered : filtered.slice(0, JR_FIRST);
+  const chip = (on) => ({ minHeight: 40, padding: "0 14px", borderRadius: 999, cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, fontWeight: on ? 700 : 600, whiteSpace: "nowrap",
+    border: `1px solid ${on ? C.blue : C.border}`, background: on ? C.blue : C.card, color: on ? "#fff" : C.slateInk });
+  const D = (x) => { const d = new Date(x); return isNaN(d) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
+  return (
+    <div ref={root} className="jr-tab" style={{ padding: "8px 0 24px" }}>
+      <style>{`
+        .jr-tab .jr-job{background:${C.card};border:1px solid ${C.border};border-radius:14px;overflow:hidden;margin:0 0 10px}
+        .jr-tab .jr-jh{padding:12px 14px 8px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+        .jr-tab .jr-jh b{font-size:16px}.jr-tab .jr-jh span{font-size:12.5px;color:${C.dim}}
+        .jr-tab .jr-row{width:100%;display:flex;align-items:center;gap:10px;padding:10px 14px;min-height:52px;border:none;border-top:1px solid ${C.border};background:${C.card};font:inherit;color:${C.text};text-align:left;cursor:pointer}
+        .jr-tab .jr-pill{flex-shrink:0;width:112px;text-align:center;font-size:12px;font-weight:700;border-radius:8px;padding:4px 6px}
+        .jr-tab .jr-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+        .jr-tab .jr-t b{font-size:14.5px;font-weight:600}
+        .jr-tab .jr-m{font-size:12.5px;color:${C.dim};display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+        .jr-tab .jr-pct{font-weight:700;color:#1E3A8A;background:${C.steelBg};border:1px solid ${C.steelLine};border-radius:8px;padding:1px 7px}
+        .jr-tab .jr-adm{display:inline-flex;align-items:center;gap:4px;font-weight:700;color:${C.slateInk};background:${C.slateBg};border:1px solid ${C.slateLine};border-radius:8px;padding:1px 7px}
+        .jr-tab .jr-body{border-top:1px solid ${C.border};padding:10px 14px 14px;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
+        .jr-tab .jr-body h3{font-size:16px;margin:2px 0 8px}.jr-tab .jr-body h4{font-size:14.5px;margin:14px 0 6px}.jr-tab .jr-body h5{font-size:13.5px;margin:12px 0 4px}
+        .jr-tab .jr-body p{margin:6px 0}.jr-tab .jr-body ul,.jr-tab .jr-body ol{margin:6px 0;padding-left:20px}
+        .jr-tab .jr-body .od-rep-tw{overflow-x:auto}.jr-tab .jr-body table{border-collapse:collapse;font-size:12.5px;min-width:100%}
+        .jr-tab .jr-body th,.jr-tab .jr-body td{border-bottom:1px solid ${C.border};padding:4px 6px;text-align:left;vertical-align:top}.jr-tab .jr-body th{color:${C.dim}}
+        .jr-tab .jr-foot{font-size:12px;color:${C.faint};margin-top:8px}
+        .jr-tab .jr-more{width:100%;min-height:44px;border-radius:999px;border:1px solid ${C.blue};background:transparent;color:${C.blue};font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+        .jr-tab .jr-link{border:none;background:none;color:${C.blue};font:inherit;font-weight:700;cursor:pointer;padding:6px 4px;min-height:36px}
+        @media (max-width:420px){.jr-tab .jr-pill{width:96px;font-size:11.5px}}
+      `}</style>
+      {list === undefined ? <div style={{ padding: 18, color: C.dim, fontSize: 14 }}>Reading reports…</div>
+        : list === null ? <div style={{ padding: 18, color: C.dim, fontSize: 14 }}>Couldn't load reports. <button type="button" className="jr-link" onClick={() => setTick(t => t + 1)}>Try again</button></div>
+        : <>
+          <div role="group" aria-label="Report type" style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 10px" }}>
+            {[{ key: "all", label: "All" }, ...model.chips].map(c => (
+              <button key={c.key} type="button" aria-pressed={kind === c.key} onClick={() => setKind(c.key)} style={chip(kind === c.key)}>{c.label}</button>))}
+          </div>
+          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search job # or name" aria-label="Search job number or name"
+            style={{ width: "100%", boxSizing: "border-box", fontFamily: "inherit", fontSize: 15, padding: "0 12px", minHeight: 44, borderRadius: 10, border: `1px solid ${C.border}`, background: C.card, color: C.text, margin: "0 0 12px" }}/>
+          {!filtered.length ? <div style={{ padding: 18, textAlign: "center", color: C.dim, fontSize: 14, background: C.card, border: `1px solid ${C.border}`, borderRadius: 14 }}>
+              {model.groups.length ? "No reports match." : admin ? "No reports filed yet." : "No reports on your jobs yet."}</div>
+            : shown.map(g => (
+              <div key={g.key} className="jr-job">
+                <div className="jr-jh">
+                  <b>{g.no ? g.no : g.quoteNo ? `Quote #${g.quoteNo}` : "No job #"} · {g.name || "Job"}</b>
+                  <span>{[admin && g.job && g.job.foreman, g.job ? mjStageOf(g.job) : ""].filter(Boolean).join(" · ")}</span>
+                </div>
+                {g.rows.map(r => { const tone = JR_TONE[r.kind] || JR_TONE.other, b = bodies[r.id], pct = r.kind === "margin" ? JobReportsModel.marginLabel(totals, g.no) : "";
+                  return (<Fragment key={r.id}>
+                    <button type="button" className="jr-row" aria-expanded={b !== undefined} onClick={() => openRep(r.id)}>
+                      <span className="jr-pill" style={{ background: tone[0], color: tone[1] }}>{(JobReportsModel.KIND_BY_KEY[r.kind] || {}).label || "Report"}</span>
+                      <span className="jr-t">
+                        <b>{JobReportsModel.reportName(r)}</b>
+                        <span className="jr-m">
+                          <span>{`${r.version > 1 ? "Updated" : "Filed"} ${D(r.updatedAt || r.filedAt)}${r.version > 1 ? ` · v${r.version}` : ""}${r.older ? " · older copy" : ""}`}</span>
+                          {pct ? <span className="jr-pct">{pct}</span> : null}
+                          {r.ownersOnly ? <span className="jr-adm"><Icon name="lock" size={11} stroke={2.4}/>Admins only</span> : null}
+                        </span>
+                      </span>
+                      <Icon name={b !== undefined ? "chevronDown" : "chevronRight"} size={16}/>
+                    </button>
+                    {b === undefined ? null : <div className="jr-body">
+                      {b === "loading" ? <span style={{ color: C.dim }}>Opening…</span> : b.err ? <span style={{ color: C.dim }}>{b.err}</span>
+                        : <><ReportBlocks content={b.content}/><div className="jr-foot">{b.ownersOnly ? "Admins only: has dollar figures" : b.foremanCopy ? "Foreman copy: no dollar or cost figures" : "No dollar figures"} · version {b.version || 1}</div></>}
+                    </div>}
+                  </Fragment>); })}
+              </div>))}
+          {!narrowed && !all && filtered.length > JR_FIRST ? <button type="button" className="jr-more" onClick={() => setAll(true)}>Show {filtered.length - JR_FIRST} more jobs</button> : null}
+          {model.cur.hidden > 0 || old ? <div style={{ fontSize: 12.5, color: C.faint, textAlign: "center", paddingTop: 8 }}>
+            {old ? "Showing older and one-time reports too." : `${model.cur.hidden} older or one-time report${model.cur.hidden === 1 ? "" : "s"} hidden.`}
+            <button type="button" className="jr-link" onClick={() => setOld(o => !o)}>{old ? "Hide them" : "Show"}</button></div> : null}
+        </>}
+    </div>);
 }
 function MyJobsJob({ row, costs, reports, identity, users, allJobs, onOpenJob, onRetryReports }) {
   const j = row.job, no = String(j.simproNo || "").replace(/^#/, "").trim();
@@ -66412,6 +66589,9 @@ function useGcInbox(field, value) {
 const GC_LANDED_NEW_MS = 2 * 86400000;
 const _gcLanded = (r) => !!r && r.status === "applied" && !!r.landedAt && !r.autoUndoneAt;
 const _gcLandedFresh = (r) => _gcLanded(r) && (Date.now() - (Date.parse(r.landedAt) || 0)) < GC_LANDED_NEW_MS;
+// v818: cleared on the dashboard (Portals › Coming in) = the office is done with it, so it isn't
+// New again for admins and managers on the job or My Day. A foreman or lead still sees it as New.
+const _gcOfficeCleared = (r, identity) => !!(r && r.clearedAt) && !!identity && ["admin", "manager"].includes(getAccess(identity));
 function useGcInboxLanded() {
   const [rows, setRows] = useState(null);
   const sinceRef = useRef(new Date(Date.now() - GC_LANDED_NEW_MS).toISOString());
@@ -66425,6 +66605,22 @@ function useGcInboxLanded() {
     } catch (e) { setRows([]); }
     return () => { live = false; try { unsub(); } catch (e) {} };
   }, []);
+  return rows;
+}
+// v817: the newest requests of every status, live, for the dashboard's Portals hub (one
+// orderBy on one field: no composite index). null = still reading.
+function useGcInboxRecent(n) {
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    let live = true;
+    let unsub = () => {};
+    try {
+      unsub = onSnapshot(query(collection(db, "gc_inbox"), orderBy("createdAt", "desc"), limit(n)),
+        snap => { if (live) setRows(snap.docs.map(d => ({ ...d.data(), id: d.id }))); },
+        () => { if (live) setRows([]); });
+    } catch (e) { setRows([]); }
+    return () => { live = false; try { unsub(); } catch (e) {} };
+  }, [n]);
   return rows;
 }
 const GC_REQ_TYPE = { answer: "Answered a question", punch: "Added an item", date: "Asked for a date", thread: "Sent a message", file: "Shared a file", rsvp: "Replied", inspection: "Inspection", upload: "Sent files", markup: "Marked up the plan" };
@@ -66452,7 +66648,7 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
   const isNew = _gcIsNewReq(r);
   const canAct = isNew && !landedRef.current && gcCanRespond(identity, job, users);
   const landed = _gcLanded(r);   // v802: it went straight onto the job
-  const fresh = _gcLandedFresh(r);
+  const fresh = _gcLandedFresh(r) && !_gcOfficeCleared(r, identity);
   const canTouchLanded = landed && gcCanRespond(identity, job, users);
   const undo = async () => {
     if (busy) return;
@@ -66583,6 +66779,7 @@ function GCRequestCard({ req, job, identity, users, onUpdateJob, onOpenJob, show
           ) : null}
         </div>
       ) : null}
+      {r.seenAt ? <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 4 }}>Marked seen{r.seenBy ? " by " + r.seenBy : ""}{" · " + _gcAgo(r.seenAt)}</div> : null}
       {isNew && r.autoUndoneAt ? <div style={{ fontSize: 13, color: C.dim, marginBottom: 6 }}>Taken off the job{r.autoUndoneBy ? " by " + r.autoUndoneBy : ""}. Accept puts it back.</div> : null}
       {isNew && r.autoWhy && !r.autoUndoneAt ? <div style={{ fontSize: 13, color: C.dim, marginBottom: 6 }}>Didn't go on the job by itself: {r.autoWhy}</div> : null}
       {!isNew && !landed ? (
@@ -66680,8 +66877,9 @@ function GCInboxJobSection({ job, identity, users, onUpdateJob, rows: rowsIn, al
   if (!alwaysShow && !rows.length && !hasAsks && !(canAsk && job && String(job.gc || "").trim())) return null;
   const open = rows.filter(_gcIsNewReq).sort((a, b) => _gcTsMs(b.createdAt) - _gcTsMs(a.createdAt));
   // v802: what landed on the job by itself in the last 2 days shows as New, with no tap needed.
-  const fresh = rows.filter(_gcLandedFresh).sort((a, b) => _gcTsMs(b.landedAt) - _gcTsMs(a.landedAt));
-  const done = rows.filter(r => !_gcIsNewReq(r) && !_gcLandedFresh(r)).sort((a, b) => _gcTsMs(b.handledAt || b.updatedAt) - _gcTsMs(a.handledAt || a.updatedAt));
+  const isFresh = (r) => _gcLandedFresh(r) && !_gcOfficeCleared(r, identity);
+  const fresh = rows.filter(isFresh).sort((a, b) => _gcTsMs(b.landedAt) - _gcTsMs(a.landedAt));
+  const done = rows.filter(r => !_gcIsNewReq(r) && !isFresh(r)).sort((a, b) => _gcTsMs(b.handledAt || b.updatedAt) - _gcTsMs(a.handledAt || a.updatedAt));
   const sub = (t) => <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", color: C.dim, margin: "6px 0 6px" }}>{t}</div>;
   return (
     <Section label={"GC requests" + (fresh.length ? " · " + fresh.length + " new" : "") + (open.length ? " · " + open.length + " waiting" : "")} color={C.blue} defaultOpen={alwaysShow || open.length > 0 || fresh.length > 0 || hasAsks}>
@@ -66713,7 +66911,7 @@ function GCInboxMyDay({ identity, users, jobs, onUpdateJob, onOpenJob }) {
   const byId = new Map((jobs || []).map(j => [String(j.id), j]));
   const mine = rows.filter(r => {
     if (!_gcIsNewReq(r) && !_gcLandedFresh(r)) return false;
-    if (office) return true;
+    if (office) return !r.clearedAt;   // v818: cleared in Portals = off the office's My Day too
     const j = byId.get(String(r.jobId));
     return !!j && gcCanRespond(identity, j, users);
   }).sort((a, b) => (_gcIsNewReq(b) - _gcIsNewReq(a)) || (_gcTsMs(b.landedAt || b.createdAt) - _gcTsMs(a.landedAt || a.createdAt)));
@@ -71255,14 +71453,26 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-17 · App SW version: v813
+**Last manifest update:** 2026-12-23 · App SW version: v819
 ---
 
-- **Clock in: the office can send hours to Josh's HQ, one person-day by hand first (Off / Test / On), and each day shows Sent, Held, Failed or Locked** · 'built 2026-12-17' · 'SW v813' · 'functions/hqSync.js' · 'functions/hqSyncApi.js' · 'hqAdmin' · 'hqOnClockDay' · 'hqSyncNightly' · 'HqPanel' · 'HqDayNote' · 'clockTestConfig/main.hq' · 'clockTestDays.hq' · Josh, 2026-12-15 (email "Connecting your timeclock to HQ"): POST time-entries with our own external_id, the cost center id, multiplier 1 (HQ does overtime), 24-hour Mountain time, past midnight as two entries, deletes as '{external_id, deleted:true}', HQ refuses changes once the office sends a day on to Simpro; *"Can we start with one person for one day?"* Koy, 2026-12-16: *"Yes, use Keegan"*. **Key:** the 'HQ_SYNC_KEY' secret only ('firebase functions:secrets:set HQ_SYNC_KEY --project homestead-electric'), read by the three functions, never in the app or logs. **Mapping:** each tester to an HQ person (GET staff: email, then exact name, then a unique first + last; saved in 'clockTestConfig/main.hq.staff', the office confirms with Use or picks); job # from the block; cost center by the Simpro cost center id the crew picked, else by name on that HQ job (one match only, never guessed). **Pieces:** a stopped job's worked time with lunch taken out (two entries around lunch) and split at Denver midnight (first part ends 23:59); external_id 'cc-<uid>-<day>-<block>-<n>'; a piece that's gone after an edit is sent as deleted. **Held, not sent:** Shop, Store run, Training and Meeting (no job number; waiting on Josh), a block with no cost center, a job not open in HQ, a person not matched; running jobs wait until stopped. **When:** Off (default) nothing; Test: the office picks a day, Preview, Send to HQ; On: 'hqOnClockDay' sends a day when its blocks change, 'hqSyncNightly' (9 PM Denver) resends failed or changed days from the last 14. The 1.5x past 40 stays on screen only. **Shown:** an HQ tag on each day of the office's Day by day list, with HQ's reason for any that failed and why any were held; Locked = already sent on to Simpro, fix it there. Crew see nothing new. Test 'scripts/hq-sync-test.js' (25 checks, prebuild). Guides 'trainings/clock-in.html' (step 17), 'myday.html'. **Deploy:** set the secret first, then hosting + 'Deploy-functions: hqAdmin,hqOnClockDay,hqSyncNightly,clockMine,clockAdmin'. **Why it won't lose data:** the only write is a new 'hq' field on the day doc (merge) and 'hq' settings on the test config; clock blocks are never changed by it; nothing is written to Simpro; it starts Off.
+- **Clock in: the office can send hours to Josh's HQ, one person-day by hand first (Off / Test / On), and each day shows Sent, Held, Failed or Locked** · 'built 2026-12-17' · 'SW v819' · 'functions/hqSync.js' · 'functions/hqSyncApi.js' · 'hqAdmin' · 'hqOnClockDay' · 'hqSyncNightly' · 'HqPanel' · 'HqDayNote' · 'clockTestConfig/main.hq' · 'clockTestDays.hq' · Josh, 2026-12-15 (email "Connecting your timeclock to HQ"): POST time-entries with our own external_id, the cost center id, multiplier 1 (HQ does overtime), 24-hour Mountain time, past midnight as two entries, deletes as '{external_id, deleted:true}', HQ refuses changes once the office sends a day on to Simpro; *"Can we start with one person for one day?"* Koy, 2026-12-16: *"Yes, use Keegan"*. **Key:** the 'HQ_SYNC_KEY' secret only ('firebase functions:secrets:set HQ_SYNC_KEY --project homestead-electric'), read by the three functions, never in the app or logs. **Mapping:** each tester to an HQ person (GET staff: email, then exact name, then a unique first + last; saved in 'clockTestConfig/main.hq.staff', the office confirms with Use or picks); job # from the block; cost center by the Simpro cost center id the crew picked, else by name on that HQ job (one match only, never guessed). **Pieces:** a stopped job's worked time with lunch taken out (two entries around lunch) and split at Denver midnight (first part ends 23:59); external_id 'cc-<uid>-<day>-<block>-<n>'; a piece that's gone after an edit is sent as deleted. **Held, not sent:** Shop, Store run, Training and Meeting (no job number; waiting on Josh), a block with no cost center, a job not open in HQ, a person not matched; running jobs wait until stopped. **When:** Off (default) nothing; Test: the office picks a day, Preview, Send to HQ; On: 'hqOnClockDay' sends a day when its blocks change, 'hqSyncNightly' (9 PM Denver) resends failed or changed days from the last 14. The 1.5x past 40 stays on screen only. **Test days are already in Simpro** (testers clock in there too), so in Test every entry's note starts "TEST, already in Simpro, don't send on: " and the office tells Josh the day, so HQ's office checks it and never sends it on (that would count it twice); **Remove from HQ** (action 'remove') sends every piece sent for that day as deleted. **Shown:** an HQ tag on each day of the office's Day by day list, with HQ's reason for any that failed and why any were held; Locked = already sent on to Simpro, fix it there. Crew see nothing new. Test 'scripts/hq-sync-test.js' (25 checks, prebuild). Guides 'trainings/clock-in.html' (step 17), 'myday.html'. **Deploy:** set the secret first, then hosting + 'Deploy-functions: hqAdmin,hqOnClockDay,hqSyncNightly,clockMine,clockAdmin'. **Why it won't lose data:** the only write is a new 'hq' field on the day doc (merge) and 'hq' settings on the test config; clock blocks are never changed by it; nothing is written to Simpro; it starts Off.
 
-- **Clock in: office week grid with flags, 1.5x placed on the jobs it happened on (with Fix preview), and a 6:30 AM to 6 PM clock-in lock with "Off the clock, just looking"** · 'built 2026-12-13' · 'SW v812' · 'overtimeOf' · 'dayFlags' · 'lockActive' · 'ClockLock' · 'WeekGrid' · 'LockSettings' · Koy, 2026-12-13: *"We need a week view of clock in times, and does it make you or have the clock in from 6:30am -6 on the app? With the small bypass"*, *"Does it auto start counting 1.5x on hours on the jobs they are on"*, *"Mock it up with a good view of that and easy to change or fix"*, then *"Build v812"*. **1.5x:** worked minutes are walked in time order across the week (Mon to Sun, Denver); the first 40 hours are regular and every minute after is 1.5x on the job block it falls in, so the block that crosses hour 40 is split ('split[blockId] = {reg, ot, crossAt}') and the week has 'byJob' rows (job number, name, cost center, regular, 1.5x). Crew card: week bar with the hour 40 mark, "regular · at 1.5x · Hour 40" line, hours by job, a 1.5x note under each block that has some. Fixing a block's times shows the week after the fix before Save, and the split moves with it. **No Send week** (Koy: *"Don't want the crew to have to tap send week"*): the crew button is gone; the week goes to the office on its own when it ends, Sunday 11:59 PM Denver ('weekSummary.closed' = Monday or later in Denver, worked out on read, nothing stored). Crew card says it goes in Sunday night, then "went to the office Sunday night. Waiting on the OK."; office shows Open / Week done / Approved and can Fix and Approve any time. 'sendWeek' still answers for old builds. **Office:** a week grid (one row per tester, one cell per day, weekend only when used, total + 1.5x + Sent/Approved); orange tags Booked, no clock in (booked in Simpro that day, read-only schedule read), Never clocked off, In at 7:24 AM (after 7:15); in the day, Nm not on a job, Office changed, Just looking ×N. Tap a cell to jump to that day. **Timesheet** (Koy: *"I think the office would need a more detailed breakdown of each person's job cards and timesheets."*): per person, an open 'Timesheet' table ('timesheetRows') with one row per job card (day with in/out, job # · name or activity, cost center, start, end, lunch, hours, regular, 1.5x from 'split', daily update that day Yes/No from the job's rough/finish updates, work note, changed by), a total per day and for the week; **Download timesheets** ('timesheetCsv') saves every person's rows for the week as 'timesheets-week-of-<monday>.csv' with title and week status. Read-only, worked out in the browser from the same week data. **Lock:** 'clockTestConfig/main.lock = {on, days[0-6], bookedDays, from, to}', default off, Mon to Thu plus any day booked, 6:30 AM to 6 PM; set from the Clock-in lock box on the Clock-in test card ('clockAdmin' action 'setLock', office only, from must be before until). When on, a tester who hasn't clocked on today opening the app inside the hours on a work day sees a full-screen page with today's booking and Clock on; **Off the clock, just looking** hides it for that visit and logs a 'look' on the day (last 50 kept). Clocked on or off already, outside the hours, days off, non-testers and contractors never see it. No Simpro writes. Gate 'clock-test-test' (16). Guides myday.html, trainings/clock-in.html. **Why it won't lose data:** new fields only ('looks' on a day doc, 'lock' on the config doc, merged); the 1.5x split is worked out on read and never stored over the blocks; the lock screen only covers the app and never blocks a save.
+- **Clock in: office week grid with flags, 1.5x placed on the jobs it happened on (with Fix preview), and a 6:30 AM to 6 PM clock-in lock with "Off the clock, just looking"** · 'built 2026-12-13' · 'SW v819' · 'overtimeOf' · 'dayFlags' · 'lockActive' · 'ClockLock' · 'WeekGrid' · 'LockSettings' · Koy, 2026-12-13: *"We need a week view of clock in times, and does it make you or have the clock in from 6:30am -6 on the app? With the small bypass"*, *"Does it auto start counting 1.5x on hours on the jobs they are on"*, *"Mock it up with a good view of that and easy to change or fix"*, then *"Build v819"*. **1.5x:** worked minutes are walked in time order across the week (Mon to Sun, Denver); the first 40 hours are regular and every minute after is 1.5x on the job block it falls in, so the block that crosses hour 40 is split ('split[blockId] = {reg, ot, crossAt}') and the week has 'byJob' rows (job number, name, cost center, regular, 1.5x). Crew card: week bar with the hour 40 mark, "regular · at 1.5x · Hour 40" line, hours by job, a 1.5x note under each block that has some. Fixing a block's times shows the week after the fix before Save, and the split moves with it. **No Send week** (Koy: *"Don't want the crew to have to tap send week"*): the crew button is gone; the week goes to the office on its own when it ends, Sunday 11:59 PM Denver ('weekSummary.closed' = Monday or later in Denver, worked out on read, nothing stored). Crew card says it goes in Sunday night, then "went to the office Sunday night. Waiting on the OK."; office shows Open / Week done / Approved and can Fix and Approve any time. 'sendWeek' still answers for old builds. **Office:** a week grid (one row per tester, one cell per day, weekend only when used, total + 1.5x + Sent/Approved); orange tags Booked, no clock in (booked in Simpro that day, read-only schedule read), Never clocked off, In at 7:24 AM (after 7:15); in the day, Nm not on a job, Office changed, Just looking ×N. Tap a cell to jump to that day. **Timesheet** (Koy: *"I think the office would need a more detailed breakdown of each person's job cards and timesheets."*): per person, an open 'Timesheet' table ('timesheetRows') with one row per job card (day with in/out, job # · name or activity, cost center, start, end, lunch, hours, regular, 1.5x from 'split', daily update that day Yes/No from the job's rough/finish updates, work note, changed by), a total per day and for the week; **Download timesheets** ('timesheetCsv') saves every person's rows for the week as 'timesheets-week-of-<monday>.csv' with title and week status. Read-only, worked out in the browser from the same week data. **Lock:** 'clockTestConfig/main.lock = {on, days[0-6], bookedDays, from, to}', default off, Mon to Thu plus any day booked, 6:30 AM to 6 PM; set from the Clock-in lock box on the Clock-in test card ('clockAdmin' action 'setLock', office only, from must be before until). When on, a tester who hasn't clocked on today opening the app inside the hours on a work day sees a full-screen page with today's booking and Clock on; **Off the clock, just looking** hides it for that visit and logs a 'look' on the day (last 50 kept). Clocked on or off already, outside the hours, days off, non-testers and contractors never see it. No Simpro writes. Gate 'clock-test-test' (16). Guides myday.html, trainings/clock-in.html. **Why it won't lose data:** new fields only ('looks' on a day doc, 'lock' on the config doc, merged); the 1.5x split is worked out on read and never stored over the blocks; the lock screen only covers the app and never blocks a save.
 
-- **Clock in: a "No daily update today" pop-up when a lead, jr. foreman or foreman stops work on a job with no update yet** · 'built 2026-12-13' · 'SW v811' · 'src/clockUpdate.js' · 'DailyUpdateAsk' · 'addClockDailyUpdate' · Koy, 2026-12-13: *"With clocking in, we need a way to help guys leave a daily update, maybe if the lead or foreman is clocking out of one of their jobs, it has a pop up flagging no update if there hasn't been one yet."* **When:** right after **Stop and save** on a job block in the Clock in card (Stop is the only way off a job; Clock off needs every job stopped first), when the person's Team title is lead, jrforeman or foreman, the job is in the app (not a quote, not deleted, not commercial) and it has no rough or finish daily update saved or dated today in Denver (same rule as the 4:45 PM 'dailyUpdateMissing' push). Crew members, Shop / Store run / Training / Meeting and a job that already has one today never see it. **Pop-up:** job number and name, Rough / Finish (from the cost center: Finish or Trim → Finish, Rough → Rough, otherwise the job's finish progress), the work note already filled in, **Save update** or **Skip**. **Save** writes the same entry the job's Daily Updates box writes ('{id, date, text, addedBy, createdAt}', newest first) into 'roughUpdates' / 'finishUpdates' through the job's own save ('updateJob'), so the usual daily update push, the morning email and the builder portal pick it up. Still only for clock-in testers (the card shows only for them). Gate 'clock-update-test' (6). Guides myday.html, trainings/clock-in.html. **Why it won't lose data:** one daily update added through the same save path the job page uses; the stop itself is saved before the pop-up shows, so Skip or closing the app loses nothing; no rules, functions or loader change.
+- **Clock in: a "No daily update today" pop-up when a lead, jr. foreman or foreman stops work on a job with no update yet** · 'built 2026-12-13' · 'SW v819' · 'src/clockUpdate.js' · 'DailyUpdateAsk' · 'addClockDailyUpdate' · Koy, 2026-12-13: *"With clocking in, we need a way to help guys leave a daily update, maybe if the lead or foreman is clocking out of one of their jobs, it has a pop up flagging no update if there hasn't been one yet."* **When:** right after **Stop and save** on a job block in the Clock in card (Stop is the only way off a job; Clock off needs every job stopped first), when the person's Team title is lead, jrforeman or foreman, the job is in the app (not a quote, not deleted, not commercial) and it has no rough or finish daily update saved or dated today in Denver (same rule as the 4:45 PM 'dailyUpdateMissing' push). Crew members, Shop / Store run / Training / Meeting and a job that already has one today never see it. **Pop-up:** job number and name, Rough / Finish (from the cost center: Finish or Trim → Finish, Rough → Rough, otherwise the job's finish progress), the work note already filled in, **Save update** or **Skip**. **Save** writes the same entry the job's Daily Updates box writes ('{id, date, text, addedBy, createdAt}', newest first) into 'roughUpdates' / 'finishUpdates' through the job's own save ('updateJob'), so the usual daily update push, the morning email and the builder portal pick it up. Still only for clock-in testers (the card shows only for them). Gate 'clock-update-test' (6). Guides myday.html, trainings/clock-in.html. **Why it won't lose data:** one daily update added through the same save path the job page uses; the stop itself is saved before the pop-up shows, so Skip or closing the app loses nothing; no rules, functions or loader change.
+
+- **Portals hub, Coming in: Seen (the builder or designer sees it on their portal) and Clear (off the office's list, Put back returns it)** · 'built 2026-12-21' · 'SW v818' · 'gcPortalMark' · 'gcPortal.requestMarkPatch' · 'gcPortal.seenStatusEntry' · 'phInCleared' · 'GCSeenCard' · '_gcOfficeCleared' · Koy, 2026-12-21: *"there is no way for me to clear a builders or designers request or like show them ive seen it or anything"*. Two marks of our own on a request, apart from its status ('applied' is set by the machine on arrival, so it can't mean a person looked): 'seenAt/seenBy' and 'clearedAt/clearedBy' on 'gc_requests' (or 'gc_feedback', id 'fb_…') and the crew copy 'gc_inbox'. **Seen** also puts 'seenAt' on the sender's own 'gc_links.requestStatuses[id]': the top of their portal lists **Homestead has seen** (14 days), and the item itself reads **Seen by Homestead 12/21**; no email (the daily email reads 'respondedAt', never set here), no person's name, only that sender's link. Tap **✓ Seen** again to take it back. A FieldInk contractor-link markup has no portal, so it has Clear only. **Clear** is shared by the office: off Coming in, off admins' and managers' My Day, and no longer New for them on the job's GC Requests tab; a foreman or lead still sees it as New. A waiting one asks first (**Clear anyway** / **Keep it**) and stays waiting on the job. The **Cleared** chip holds them with **Put back**. A changed date, or an Undo in GC Requests, brings one back by itself. **Why it won't lose data:** the callable writes only those marks, in one transaction; it never reads or writes a job, a status, the Undo material or an email. Tests: 'scripts/portal-hub-test.js' runs the real callable.
+
+- **Portals hub, Coming in: everything builders and design teams sent, not only what still waits** · 'built 2026-12-21' · 'SW v817' · 'OdPortals' · 'useGcInboxRecent' · 'phIncoming' · 'phInState' · 'gcHubIncoming' · 'portalHub.incomingRows' · Koy, 2026-12-21: *"theres been plans uploaded and requests made etc that dont show up here"*. **Cause:** the hub (v816) read 'gc_inbox' where 'status == "new"', but since v802 'gcAutoLand' puts a request on its job and marks it 'applied' the moment it arrives, so nothing was ever new; roster changes ('gc_requests' type 'contact', no crew copy) and portal feedback ('gc_feedback') were never read at all. **Now:** 'gcPortalHub' also returns 'incoming' (newest 400 'gc_requests' + every one still waiting + newest 100 'gc_feedback', an allowlist with no token, portal id, email, phone or proposed contacts; an old request with no number gets the job's), merged by id with a live read of the newest 100 'gc_inbox' copies (live wins). **Coming in** lists each one newest first: company, person, job number and name, what it was, its files as links, what became of it (On the job + what landed / Needs a look + why / Handled by / Dismissed by / Sent to Needs you), our reply, Open job (opens on GC Requests); chips All, Needs a look, Plans and files, Requests and messages; tiles Came in 14 days, Plans and files 14 days, Needs a look, Jobs with COs to sign. Our test links are tagged Test and left out of the counts. It shows even when the hub's own read fails. **Overview:** Came in 14 days tile, and Latest activity shows files and requests. Gate 'portal-hub-test' (+11, driven through the real 'gcAutoApply.planLand' and 'gcInboxDocFrom'). Guide 'dashboard.html'. **Deploy:** hosting + 'Deploy-functions: gcPortalHub'. **Why it won't lose data:** read-only on both sides; no write, rules, loader, job or link change.
+
+- **Dashboard Portals hub: every portal, link and email in one section (Overview, Emails, Coming in, Who opened, Broken links and logos)** · 'built 2026-12-18' · 'SW v816' · 'OdPortals' · 'phJobRows' · 'gcPortalHub' · 'functions/portalHub.js' · 'gc_mail_log' · 'reportGcLogo' · Koy, 2026-12-18: *"I feel like I need a better view of activity as well as uh, like use and requests"*, then on the mock-up (claude.ai/artifact/WDamTQ8GWaXCZyakyyVeqa) *"this is like a main hub for the portal ... Email, What emails went out, What didn't, What didn't work, What worked, What's coming in, Who broke an email, Everything about portal, Everything about the link, What link is broken, What logo is broken, Everything in its own tab on the dashboard"* and *"Build it and everything that still needs to be built"*. New dashboard section **Portals** (admin only, link icon) with five views. **Overview:** tiles (emails out in 14 days, bounced or failed, sent twice, links opened in 14 days, GC requests waiting, jobs with COs to sign), a **Needs you** list that jumps to the right view, and the latest emails, opens and requests. **Emails:** delivered / opened / bounced / sent twice / didn't go out; **Who broke an email** (Resend's bounced, failed, spam and gc_bounces); **What didn't go out** (links with nobody to email, with Add a contact → Contractors tab, and every logged failure or skip); **What went out** with chips To GCs and designers / To our team / Test copies, each email's company, person, kind and Resend's last event. **Coming in:** live new GC requests (gc_inbox status new) and every job with change orders Sent, pending approval, with whether its builder link was ever opened. **Who opened:** one row per job (number and name, newest first) with its builder link, personal links, design teams and COs waiting; tap a job for first and last opened, who gets its emails, each personal link and design team; chips By job / Design teams / Never opened / No link. **Broken links and logos:** links whose page isn't built or shows no jobs, nobody to email, a company logo that won't load (the server checks each custom logo at most every 6 hours, gc_config/logo_checks) or that failed on a contractor's phone (the portal page now reports it: gcPortalSubmit type "logo", gc_link_opens.logoOkAt / logoBrokenAt). **Server:** new admin callable **gcPortalHub** (one read: active links, each portal's jobs from its mirror, opens, design openers without test names, logo checks, gc_mail_log, gc_bounces, Resend GET /emails up to 300 with last_event, and the sending domain's tracking flags). **sendGcMail** now logs every contractor send, failure and skip to **gc_mail_log** (function-only; status, kind, to, subject, label, token, Resend id, reason), and the 6:30 AM digest logs a portal with news but nobody on its links as "didn't go out". **Sent twice fix:** the same return-trip alert reached Rakk twice 0.3 s apart (Dec 16 and Dec 18); gcPortalDrainQueue now claims each queue item in a transaction and sends the same address + subject at most once in 10 minutes (gc_notify_sent). Opens and clicks show once open / click tracking is turned on for the sending domain in Resend (off today); replies go to the work inbox and aren't read. Gate 'scripts/portal-hub-test.js' (41 checks, prebuild). Guide 'dashboard.html' (Portals). **Deploy:** hosting + 'Deploy-functions: gcPortalHub,gcPortalSubmit,gcPortalDailyDigest,gcPortalDrainQueue,gcPortalSendTestMail,gcPortalSendWelcome,gcPortalUpdateLink,duetApi,onJobUpdate' (every function that sends contractor mail now logs it). **Why it won't lose data:** the dashboard only reads; the new writes go to three new function-only collections (gc_mail_log, gc_notify_sent, gc_config/logo_checks) and two new fields on gc_link_opens; no job, link, mirror, rules or loader change; a failed log write never stops a send.
+
+- **Mark Wintzer Company's logo on its link card every time, not a blank white circle** · 'built 2026-12-18' · 'SW v815' · 'public/gc-logo-wintzer.png' · 'portalCard.innerPlate' · 'portalCard.isPlainShape' · 'GC_LOGOS' · 'BUNDLED_LOGOS' · 'CARD_BUNDLED_LOGOS' · Koy, 2026-12-18: *"fix mark wintzer companys logo on the text preview"*, then *"well it was good now its a white circle again"*. Their logo is a white mark on a black circle, and their image host hands out the circle either on a light square or on see-through. On see-through the round-plate check missed it (its soft rim isn't one colour), so 'whiteMask' turned the whole circle white: a blank white disc on the texted card and the home screen icon. Three fixes. (1) 'innerPlate': once the outer background is gone, a filled plate left over (fills most of its box, one rim colour, something different inside) is taken out too, so only the mark inside stays; both copies of their logo now draw the same white mark. (2) 'isPlainShape': a logo that still comes out as a filled white shape counts as a failed try, so the next try or the plain Homestead card is used, never a blank circle. (3) Our own see-through white copy, keyed 'mark wintzer company' and 'mark wintzer' in all three maps (card, portal header, emails). Every other live link's card was checked on 12-18 and none changes (bundled copies give the same picture as before). Tests 'gcportal-test' (+4), 'gcnotify-test' (Wintzer added to the bundled-copy checks). Guide 'gcportal.html' (one line). **Deploy:** hosting + 'Deploy-functions: gcPortalCardImage,gcPortalHtml,gcPortalManifest,gcPortalDailyDigest,gcPortalSendTestMail,gcPortalSendWelcome,gcPortalUpdateLink,gcPortalSubmit,onJobUpdate'. **Why it won't lose data:** a picture and lookup tables only; no link, job or rule changes; the link keeps its stored logo.
+
+- **My Day Job Reports tab: every current report on your jobs, grouped by job, highest job number on top** · 'built 2026-12-17' · 'SW v814' · 'src/jobReports.js' · 'JobReportsTab' · 'jobReportsSlot' · 'scripts/job-reports-test.js' · Koy, 2026-12-17, on a call: *"Maybe we just put a job reports tab on there my day. Has all the reports."*; on the mock-up: keep the total margin % on Margin Watch rows *"but sort jobs by number lowest at bottom to highest at top"*, then *"Build it"*. **Where:** My Day's tab row, a fifth tab **Job Reports** after Done, for foremen, jr. foremen, leads and admins (MyJobsModel.showsMyJobsLink; crew and contractors don't get it). **What:** the Claude tab reports (claudeReports list call, made when the tab opens) that stay current, as type pills: Foreman packet, Finish plan, Margin Watch, Post-Rough-In, Redline list (kind read from the title). Only the newest of each kind per job shows (a rough and a finish packet both count); one-time reports (Job Reports, game plans, material reports, margin reports for Josh) and older copies are hidden behind **Show** with a count. Grouped by job: job number and name (CC job's name), admins also see the foreman, everyone the stage; jobs sorted by number high to low, no number last; first 10 jobs then **Show N more jobs**. Type chips and a job number / name search. Tap a report to open it in place (claudeReports { id }). Margin Watch rows carry Simpro's total job margin from settings/simproTotals (byNo[no].margin), one decimal. **Who sees what:** the server's isAdmin decides: admins every job, owners-only reports marked **Admins only** (lock); everyone else only their own jobs (My Jobs' rule: run or lead, a foreman's whole crew), never owners-only or shared-off, and the body is the server's foreman copy (no dollar or cost lines); the money mask covers stray dollar text for non-admins. Guide 'myday.html' (The tabs, step 5). **Why it won't lose data:** read only: one callable list read, one read per opened report and one settings read; no write, rule, function or data shape changed.
+
+- **Dashboard Jobs: Return trips & quick jobs to schedule** · 'built 2026-12-16' · 'SW v811' · 'StartCal.toScheduleRows' · 'tsAll' · 'od-tsq' · Koy, 2026-12-16: *"the jobs tab in the dashboard section needs a return trips/quick jobs spot where it shows any open return trip that's not scheduled yet and quick job, etc. Feel like that's missing on that view"*. /dashboard › Jobs gets one list, under the jobs table on All and alone on its own chip **Trips & quick jobs to schedule** (residential): every open return trip (not signed off, not Complete) with no date, nobody on it (Unassigned counts as nobody), or a date or schedule-by date that passed while it's still open ("leave it open" trips stay); every quick job that's Needs to be scheduled, Scheduled with no date or nobody, or past its date; every temp ped with no status / Ready to schedule, Scheduled with no date, or past its date. From every live job (done jobs carry most trips). Grouped Return trips, Quick jobs, Temp peds; date passed first (longest late on top), then by job number. Each row: tag (Return trip N, the quick job's type, Temp ped #), job number and name, the trip's scope and material, what it needs, who's on it (the trip's person, the job foreman under it). The foreman / crew pick filters it like Upcoming. Tap: a trip opens the job sheet at Return trips, a quick job or ped opens its sheet. 'tripsToSchedule' now counts Unassigned as nobody. Display only. Test 'start-cal-test.js' (+8). **Why it won't lose data:** read only; nothing is written.
 
 - **Rakk Construction's logo on its link card, portal header and emails; a logo that runs off its box no longer draws as a white square** · 'built 2026-12-15' · 'SW v810' · 'public/gc-logo-rakk.png' · 'GC_LOGOS' · 'BUNDLED_LOGOS' · 'CARD_BUNDLED_LOGOS' · 'portalCard.whiteMask' · Koy, 2026-12-15: *"fix Rakks logo on the live link text preview and stuff"*. The Rakk Construction builder link (made 12-15) has a stored logo whose "RC" runs off the left and right edges of a white box, so 'whiteMask' found no background (the edge was only partly white) and the texted card and home screen icon drew a solid white square. Two fixes. (1) Our own see-through white copy of the full logo (RC over RAKK CONSTRUCTION, from their site's share picture), keyed 'rakk construction' and 'rakk' in all three maps, so the card, the home screen icon, the portal header and the emails use it first. (2) 'whiteMask': a picture with no see-through part and no background found now takes the edge's most common colour as the background when it holds at least a third of the edge and 2 to 90 percent of the inside differs from it; before, such a picture always drew as a white block. See-through logos and every bundled copy are untouched (they never reach this step). Tests 'gcportal-test' (+2), 'gcnotify-test' (Rakk added to the bundled-copy checks). Guide 'gcportal.html' (one line). **Deploy:** hosting + 'Deploy-functions: gcPortalCardImage,gcPortalHtml,gcPortalManifest,gcPortalDailyDigest,gcPortalSendTestMail,gcPortalSendWelcome,gcPortalUpdateLink,gcPortalSubmit,onJobUpdate'. **Why it won't lose data:** a picture and lookup tables only; no link, job or rule changes; the link keeps its stored logo.
 
@@ -71299,6 +71509,7 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 - **Portal links show a Homestead card when texted or emailed (logo on blue, the builder's company name, builder or design wording)** · 'shipped 2026-12-11' · 'SW v788' · 'portalCardFor' · 'portalHtmlFor' · 'gcPortalHtml' · 'public/og-portal.png' · Koy, 2026-12-11: *"can we get a preview for the portal links"*. Open Graph + Twitter tags baked into the portal page by the server so iMessage, mail and Slack see them. Company name only, never a person, job, address or number. A link already texted may keep its old look on that phone.
 
 - **Every app email to Koy goes to his work inbox** · 'built 2026-12-11, not deployed' · 'functions only (no SW bump)' · 'gcLoadMailConfig' · 'planIntakeDigest' · 'marginWatchMail.recipientsFor' · 'dailyJobsMail.recipientsFor' · Koy, 2026-12-11: *"I want all the reports and shit. I want everything to go to my worky email. I don't really look at the other one."* **Test copies:** gc_config/mail.soakTo stays the on/off switch, but every rerouted builder, designer, plan-intake and material PO test email now lands at koy@homesteadelectric.net whatever address the doc holds. **Plan intake 5 pm summary:** default to his work inbox (planIntakeState/config.digestTo still overrides). **Margin Watch and Daily job updates:** his copy goes to his work inbox, not the address Simpro has for him (WORK_INBOX). **Why it won't lose data:** only who an email to Koy is addressed to changes; no data, rules or job writes.
+- **"Change order signed" email to the job's foreman and lead** · 'shipped 2026-12-17' · 'functions only (no SW bump)' · 'onJobUpdate' · 'coSignedMailPreview' · 'functions/coSignedMail.js' · 'gc_config/co_signed_mail' · Koy, 2026-12-17 (main channel): when a change order gets signed, the job's foreman gets an email with the CO's task and material lines and estimated time, so the crew knows the new work before they show up; on the plan *"Probably the lead too"*; on the preview *"The materials part of the CO is approved should just say 3x material, 2x this material, not provide and install"*. **When:** the moment a CO goes from needs sending / pending / blank to approved, scheduled or converted to a return trip (the "Change Order Approved" push's edge: by hand in the app or the hourly Simpro check). A CO that arrives new is skipped, so restores and re-saves never mail old COs. Residential jobs only. One email per CO, ever: claimed in a transaction in gc_config/co_signed_mail_log before it sends. **To:** the job card's foreman and lead (Unassigned skipped), matched to Simpro's employee list (full name or a first name only one person has); Koy always at his work inbox; emails read at send time, never saved; a missing person goes in the run log. **Says:** job number and name, CO number and title, estimated time, quote number, signed date, task lines as typed, material lines as quantity and item only ("3x item"; bullet and "Provide and Install" taken off; a size like 4 inch or 12/2 is never read as a count), a button to the job's Change Orders. **Money:** reads no money field; a typed dollar amount shows as [$ left out]; the finished email is checked for dollar signs and not sent if one is left. **Settings:** gc_config/co_signed_mail (server-only) 'mode' off / test / live, 'testTo'. Shipped in Test (Dec 17 ~5:58 PM, only Koy's work inbox); LIVE from Koy, 2026-12-17 9:27 PM: *"Deploy and turn co emails on too"*: a missing doc is now live; mode "test" sends only to Koy with "[TEST → foreman, lead]". COs signed while it was in Test are already in the log and never resend. 'coSignedMailPreview' (admin PIN, '{ jobId, co }') renders one CO's email without sending. Test 'scripts/co-signed-mail-test.js'. Deploy-functions: onJobUpdate,coSignedMailPreview. **Why it won't lose data:** reads the job the trigger already has and Simpro's employee list; writes only the new server-only gc_config/co_signed_mail_log; no job, rules or app change.
 - **Daily Job Updates email moves to 8 PM** · 'built 2026-12-15, not deployed' · 'functions only (no SW bump)' · 'dailyJobsMailMorning' · Koy, 2026-12-15 (voice): *"we have a daily updates email every day at 8 8 or yeah, sometime in the morning. Can we change that to like 8 p.m.?"* Schedule '0 20 * * 1-5' America/Denver (was '0 6 * * 1-5'); same function name, so the deploy moves the existing schedule. Each email still covers everything since the last one went out (lastSentLive), so the first 8 PM run picks up from that morning's 6 AM email: nothing skipped, nothing sent twice. Monday's covers Friday 8 PM on. Footer reads "Sent weekday evenings at 8:00." Nothing else in the email changes. Test: 'scripts/daily-jobs-mail-test.js' (8 PM block). **Why it won't lose data:** only the run time and one footer line change; it still writes only gc_config/daily_jobs_mail_log.
 - **Morning Daily Job Updates email to Koy, Josh, Brady and Justin** · 'shipped 2026-12-11' · 'functions only (no SW bump)' · 'dailyJobsMailMorning' · 'dailyJobsMailPreview' · 'functions/dailyJobsMail.js' · 'gc_config/daily_jobs_mail' · Koy, 2026-12-11 (voice): *"a daily email to me, Josh, Brady, and Justin with all daily updates in it and all recent and not recent and all job status notes all in one spot so we can see them all"* (not the foremen or leads). Koy on the sample: *"yup great. throw the homestead logo in and its good. send a first one now and then everyday after"* (test mode first). Then Koy, 2026-12-11: *"Yes, I want them added to the daily email"*: a missing gc_config/daily_jobs_mail doc is now LIVE (Koy, Josh, Brady, Justin at their homesteadelectric.net addresses from Simpro), starting with the next 6 AM run; the first live run picks up from the last test email. White Homestead logo (origin/hs-logo-white.png) on the navy header. 'dailyJobsMailFirst' (every 5 min) sends the first email right after deploy and then only reads the log (stops once lastSentTest/lastSentLive is set, max 3 tries). Weekdays 6:00 AM Denver (Monday covers Fri-Sun): one email, every live job by job number and name. **New since the last email** first: every new daily update (roughUpdates / finishUpdates) and status note (statusUpdate / statusUpdateHistory) in full, NEW-tagged, with the latest older updates under it. **Every other job:** status note + latest daily updates + days since the last one. One line for live jobs with nothing yet. Live = not a quote, not archived/deleted, not finish 100%/complete (a finished job still shows when something new was written). Lookback capped at 7 days. **Money:** reads no money field; a typed dollar amount shows as [$ left out]; finished email checked for dollar signs. **Size:** older updates per job shrink 3 → 1 → 0 past 95 KB (Gmail clips ~100 KB). **To:** 'always' (Koy Wilkinson, Josh Cloward, Brady Nelson, Justin Cloward) matched to Simpro's employee list at send time; missing names in the footer and run log. **Settings:** gc_config/daily_jobs_mail 'mode' off / test / live (missing = test, only Koy with "[TEST → names]"), 'testTo', 'always', 'alwaysTo'; log gc_config/daily_jobs_mail_log (lastSentLive / lastSentTest / lastRun). 'dailyJobsMailPreview' (admin) renders without sending. Test 'scripts/daily-jobs-mail-test.js'. **Why it won't lose data:** reads jobs and Simpro employees; writes only server-only gc_config/daily_jobs_mail_log and the settings/autoDocRuns stamp.
 - **Nightly Margin Watch email to Koy, Josh, Brady and the job's foreman and lead** · 'shipped 2026-12-11' · 'functions only (no SW bump)' · 'marginWatchMailNightly' · 'marginWatchMailPreview' · 'functions/marginWatchMail.js' · 'gc_config/margin_watch_mail' · Koy, 2026-12-10 (margin-tracker): *"Set up a nightly email to me Josh Brady and the foreman and lead of the job for any job in margin watch with the report"*, *"I approve the auto send."*, then on the build *"Deploy in full swing"* (live, no test period). Every day at 2:00 PM Denver (moved from 7 PM on 2026-12-11, Koy: *"Let's have the margin watch go out at two"*; a 2:30 PM pass sends only a report that wasn't ready at 2), each job on the margin watch whose Margin Watch report has a version not yet emailed gets one email (from Homestead Electric <updates@...>, reply-to Koy): the report as it reads in the Claude tab, margin % and hours only. **On the watch:** a Claude tab report of type margin with "Margin Watch" in the title, not archived, updated in the last 7 days, on a live CC job, and Simpro's stage (settings/simproTotals) not Invoiced / Complete / Archived. Newest report per job; the same version is never sent twice (gc_config/margin_watch_mail_log sentLive / sentTest). **To:** the names in 'always' (Koy Wilkinson, Josh Cloward, Brady Nelson) and the job card's foreman and lead, each matched to Simpro's employee list by full name or a first name only one person has; emails read at send time, never saved; a missing person is named in the email's footer and the run log. **Money:** owners-only and shared-off reports never go; a report the foreman cut would trim (a dollar sign, USD, or a money word with an amount) is skipped whole; the finished subject, text and HTML are checked again for dollar signs. **Foreman and lead copy** (Koy, 2026-12-11, on the line "labor at the crew's real cost per hour, about 25% under the quoted rate": *"Cut that line"*): when a report talks about the crew's real / hourly labor cost or the quoted / priced rate, the owners get the full report and the foreman and lead get their own email without it (an aside in brackets goes alone, a line that still says it goes whole; 'crewCopy', 'RATE'); a crew copy that still reads that way is not sent. Same copy for everyone = one email. **Settings:** gc_config/margin_watch_mail (server-only) 'mode' off / test / live (missing = test: everything to the test inbox with "[TEST → names]"), 'testTo', 'always', 'alwaysTo'. Off = mode "off". 'marginWatchMailPreview' (admin PIN) renders tonight's emails without sending. Test 'scripts/margin-watch-mail-test.js'; 'functions/reportMd.js' is a synced copy of 'src/reportMd.js' (job-notes-sync). Deploy-functions: marginWatchMailNightly,marginWatchMailPreview. **Why it won't lose data:** reads claude_reports, jobs and settings/simproTotals; writes only the new server-only gc_config/margin_watch_mail_log and the settings/autoDocRuns stamp; no job, report or rules change.
@@ -78627,6 +78838,454 @@ const slBuildRows = (jobs, opensById, hrById, nowMs) => {
 };
 // ── end Shared links helpers ───────────────────────────────────────────────
 
+// ── Portals hub helpers (v816; tested verbatim by scripts/portal-hub-test.js) ──
+// Koy 2026-12-18: "a main hub for the portal ... Everything in its own tab on the dashboard".
+const phJobNo = (j) => String((j && (j.simproNo || j.number || j.jobNumber)) || "").replace(/^#/, "").trim();
+// One job's links from the hub's link list: its builder company link, personal links, design teams.
+function phCompanyFor(jobId, links) {
+  const id = String(jobId || "");
+  const on = (Array.isArray(links) ? links : []).filter(l => l && Array.isArray(l.jobs) && l.jobs.some(x => x && String(x.id) === id));
+  return {
+    builder: on.find(l => l.audience !== "designer" && l.kind !== "super") || null,
+    personal: on.filter(l => l.audience !== "designer" && l.kind === "super"),
+    design: on.filter(l => l.audience === "designer" && l.kind !== "super"),
+  };
+}
+// Change orders sent to the GC and waiting on their signature (CO board: Sent — Pending Approval).
+function phCoWaiting(j) {
+  return (Array.isArray(j && j.changeOrders) ? j.changeOrders : []).filter(co => co && co.coStatus === "pending")
+    .map(co => ({ quote: String(co.quoteNumber || co.quoteNo || "").replace(/^#/, ""), text: String(co.desc || co.task || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 90) }));
+}
+// By job: every active job with a portal link or a CO waiting on the GC, newest number first.
+function phJobRows(jobs, links) {
+  const out = [];
+  (Array.isArray(jobs) ? jobs : []).forEach(j => {
+    if (!j || !j.id) return;
+    const c = phCompanyFor(j.id, links), cos = phCoWaiting(j);
+    if (!c.builder && !c.personal.length && !c.design.length && !cos.length) return;
+    out.push({ id: String(j.id), no: phJobNo(j), name: String(j.name || ""), job: j, builder: c.builder, personal: c.personal, design: c.design, cos });
+  });
+  return out.sort((a, b) => (parseInt(b.no, 10) || -1) - (parseInt(a.no, 10) || -1));
+}
+const phWhen = (ms, now) => (ms ? formatOpenWhen(new Date(ms).toISOString(), now || Date.now()) : "");
+// v817 (Koy 2026-12-21: "theres been plans uploaded and requests made etc that dont show up
+// here"): everything they sent, handled or not. server = gcPortalHub's incoming (every request,
+// roster changes, portal feedback); live = the newest gc_inbox copies. Once per request; the
+// live copy wins, except it never blanks a number or name the server filled in.
+// v818: marks = what this page just marked (seen / cleared), on top until the next read.
+const phInMs = (r) => Date.parse((r && r.createdAt) || "") || 0;
+function phIncoming(server, live, marks) {
+  const by = new Map();
+  (Array.isArray(server) ? server : []).forEach(r => { if (r && r.id) by.set(r.id, r); });
+  (Array.isArray(live) ? live : []).forEach(r => {
+    if (!r || !r.id) return;
+    const s = by.get(r.id) || {};
+    by.set(r.id, { ...s, ...r, simproNo: String(r.simproNo || s.simproNo || "").replace(/^#/, ""), jobName: r.jobName || s.jobName || "", audience: r.audience || s.audience || "" });
+  });
+  Object.keys(marks || {}).forEach(id => { const m = marks[id]; if (m && by.has(id)) by.set(id, { ...by.get(id), seenAt: m.seenAt || "", seenBy: m.seenBy || "", clearedAt: m.clearedAt || "", clearedBy: m.clearedBy || "" }); });
+  return [...by.values()].sort((a, b) => phInMs(b) - phInMs(a));
+}
+// Our own test links and test names: listed with a Test tag, left out of the counts.
+const phInTest = (r) => /^homestead test\b/i.test(String((r && r.gcLabel) || "")) || /^(test|preview tester|sample designer)$/i.test(String((r && r.by) || "").trim());
+const phInOpen = (r) => !!r && (!r.status || r.status === "new");   // its status still waits on us
+const phInCleared = (r) => !!(r && r.clearedAt);                       // v818: off the list, nothing else
+const phInWaits = (r) => phInOpen(r) && !phInCleared(r);
+// v818: Seen needs a portal to show on. A markup from a FieldInk contractor link has none.
+const phInCanSeen = (r) => !!r && r.type !== "markup" && r.hasPortal !== false;
+const phInFiles = (r) => (Array.isArray(r && r.attachments) ? r.attachments.length : 0) + (r && r.fileUrl ? 1 : 0);
+const phInIsFiles = (r) => !!r && (r.type === "upload" || r.type === "file");
+// Where one stands, in plain words. tone: "red" waits on us, "blue" it's on the job, "" done.
+function phInState(r) {
+  const first = String((r && r.handledBy) || "").trim().split(/\s+/)[0];
+  if (r && r.type === "feedback") return { tone: "blue", text: "Sent to Needs you" };
+  if (phInWaits(r)) return { tone: "red", text: "Needs a look" };
+  if (phInOpen(r)) return { tone: "", text: "Still waiting on us" };   // cleared off the list, never answered
+  if (r.status === "dismissed") return { tone: "", text: "Dismissed" + (first ? " by " + first : "") };
+  if (r.landedAt && !r.autoUndoneAt) return { tone: "blue", text: "On the job" };
+  return { tone: "", text: "Handled" + (first ? " by " + first : "") };
+}
+const phInFilter = (rows, chip) => (rows || []).filter(r => phInCleared(r) === (chip === "cleared")).filter(r => chip === "wait" ? phInWaits(r) : chip === "files" ? phInIsFiles(r) : chip === "req" ? !phInIsFiles(r) : true);
+function phInCounts(rows, now) {
+  const list = Array.isArray(rows) ? rows : [], in14 = list.filter(r => !phInTest(r) && phInMs(r) >= now - 14 * 86400000);
+  return { all: phInFilter(list, "all").length, cleared: phInFilter(list, "cleared").length, wait: phInFilter(list, "wait").length, files: phInFilter(list, "files").length, req: phInFilter(list, "req").length,
+    in14: in14.length, files14: in14.filter(phInIsFiles).reduce((n, r) => n + phInFiles(r), 0) };
+}
+// ── end Portals hub helpers ──
+
+const PH_EVENT = { delivered: "Delivered", opened: "Opened", clicked: "Clicked a link", bounced: "Bounced", complained: "Marked spam", failed: "Failed", suppressed: "Blocked", delivery_delayed: "Delayed", sent: "Sent", queued: "Queued", scheduled: "Scheduled" };
+const PH_KIND = { daily: "Daily email", invite: "Portal invite", alert: "Job alert", co: "CO signed", margin: "Margin Watch", office: "Office email", test: "Test copy" };
+const phBad = (ev) => ["bounced", "complained", "failed", "suppressed"].includes(ev);
+function phOpensText(l, now) {
+  const o = l && l.opens;
+  if (!o || !(o.opens > 0)) return "";
+  const dev = Object.keys(o.devices || {}).length;
+  return `Opened ${o.opens}×${dev > 1 ? ` · ${dev} phones` : ""} · ${formatOpenWhen(o.lastAt, now)}`;
+}
+// Dashboard → Portals (v816): Overview, Emails, Coming in, Who opened, Broken links and logos.
+// One gcPortalHub read when the section opens and on Refresh (admin PIN); the GC requests
+// come live from gc_inbox and the change orders from the jobs already on the page.
+// v817: Coming in lists everything they sent. Since v802 a request lands on its job by itself
+// and is never "new", so the old status == "new" read showed nothing.
+function OdPortals({ tab, jobs, identity, onOpenJob, onOpenApp, onTab }) {
+  const [data, setData] = useState(null);   // null = reading; { err } on a failure
+  const [busy, setBusy] = useState(false);
+  const [openJob, setOpenJob] = useState(null);
+  const [emailChip, setEmailChip] = useState("outside");
+  const [linkChip, setLinkChip] = useState("jobs");
+  const [healthChip, setHealthChip] = useState("broken");
+  const [inChip, setInChip] = useState("all");
+  const [inMore, setInMore] = useState(40);
+  const [inMarks, setInMarks] = useState({});     // v818: id → { seenAt, seenBy, clearedAt, clearedBy, t }
+  const [inBusy, setInBusy] = useState("");       // the request being marked
+  const [inAsk, setInAsk] = useState("");         // the waiting request whose Clear was tapped once
+  const reqs = useGcInboxRecent(100);
+  const load = useCallback(async () => {
+    setBusy(true);
+    const t0 = Date.now();
+    try { const r = await gcAdminCallable("gcPortalHub", identity)({}); setData({ ...(r.data || {}), readAt: Date.now() });
+      setInMarks(m => Object.fromEntries(Object.entries(m).filter(([, v]) => v.t > t0))); }   // a tap made while it was reading stays
+    catch (e) { console.warn("[HE portals] hub read failed:", e && e.message); setData(d => (d && !d.err ? { ...d, stale: true } : { err: ((e && e.code) || "") + " " + ((e && e.message) || "error") })); }
+    setBusy(false);
+  }, [identity]);
+  useEffect(() => { load(); }, [load]);
+  const now = Date.now();
+  const links = (data && Array.isArray(data.links)) ? data.links : [];
+  const emails = (data && Array.isArray(data.emails)) ? data.emails : [];
+  const notSent = (data && Array.isArray(data.notSent)) ? data.notSent : [];
+  const bounces = (data && Array.isArray(data.bounces)) ? data.bounces : [];
+  const jobRows = useMemo(() => phJobRows(jobs, links), [jobs, links]);
+  const outside = emails.filter(e => e.group === "outside");
+  const since14 = now - 14 * 86400000, since30 = now - 30 * 86400000;
+  const out14 = outside.filter(e => e.at >= since14);
+  const dupCount = Math.ceil(outside.filter(e => e.dup && e.at >= since30).length / 2);
+  const badEmails = emails.filter(e => phBad(e.event) && e.at >= since30);
+  const opened = out14.filter(e => e.event === "opened" || e.event === "clicked");
+  const noContact = links.filter(l => l.kind !== "super" && !(l.contactCount > 0));
+  const neverOpened = links.filter(l => !(l.opens && l.opens.opens > 0));
+  const opened14 = links.filter(l => l.opens && Date.parse(l.opens.lastAt || "") >= since14);
+  const broken = links.filter(l => (l.issues || []).some(i => i.key !== "nocontact"));
+  const cosJobs = jobRows.filter(r => r.cos.length);
+  const incoming = useMemo(() => phIncoming(data && data.incoming, reqs, inMarks), [data, reqs, inMarks]);
+  // v818: Seen (their portal says so, no email) and Clear (off this list only). gcPortalMark
+  // writes the marks and nothing else. A preview build only shows it on this screen.
+  const markIn = async (r, action) => {
+    if (inBusy) return;
+    setInBusy(r.id); setInAsk("");
+    const done = (m) => setInMarks(p => ({ ...p, [r.id]: { seenAt: m.seenAt, seenBy: m.seenBy, clearedAt: m.clearedAt, clearedBy: m.clearedBy, t: Date.now() } }));
+    const who = r.gcLabel || r.by || "They";
+    try {
+      if (_gcIsBranchPreview()) {
+        const at = new Date().toISOString(), me = (identity && identity.name) || "";
+        done({ seenAt: r.seenAt, seenBy: r.seenBy, clearedAt: r.clearedAt, clearedBy: r.clearedBy,
+          ...(action === "seen" ? { seenAt: at, seenBy: me } : action === "unseen" ? { seenAt: "", seenBy: "" } : action === "clear" ? { clearedAt: at, clearedBy: me } : { clearedAt: "", clearedBy: "" }) });
+        toast.success("Preview only. Nothing was saved or sent.");
+      } else {
+        const m = (await gcAdminCallable("gcPortalMark", identity)({ id: r.id, action })).data || {};
+        done(m);
+        toast.success(action === "seen" ? (m.shown ? who + " can see you've seen it" : "Marked seen. Their portal link is off, so they won't see it.")
+          : action === "unseen" ? "Seen taken off their portal" : action === "clear" ? "Cleared. It's under Cleared if you need it back." : "Back on the list");
+      }
+    } catch (e) { console.warn("[HE portals] mark failed:", e && e.message); toast.error("Couldn't save. Try again."); }
+    setInBusy("");
+  };
+  const inCounts = phInCounts(incoming, now);
+  const reqList = incoming.filter(phInWaits);
+  const inWhat = (r) => r.type === "feedback" ? (r.kind === "idea" ? "Has an idea for the portal" : "Says something isn't working") : r.type === "contact" ? "Asked to change their contact list" : (GC_REQ_TYPE[r.type] || "Sent something");
+  const inJob = (r) => r.quoteNo ? <span className="ph-job"><b>Quote {r.quoteNo}</b> {r.jobName}</span> : (r.jobId || r.jobName) ? jobLine(r.simproNo, r.jobName) : null;
+  const trk = data && data.tracking;
+  const opensTracked = !!(trk && trk.opens);
+  const readAt = data && data.readAt ? formatOpenWhen(new Date(data.readAt).toISOString(), now) : "";
+  const jobLine = (no, name) => <span className="ph-job"><b>{no ? no : "No job #"}</b> {name}</span>;
+  const goContractors = () => onOpenApp && onOpenApp("/?view=contractors");
+  const css = `
+    .ph-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 14px}
+    .ph-tile{background:${C.card};border:1px solid ${C.border};border-radius:12px;padding:12px 14px;text-align:left;font:inherit;color:inherit}
+    button.ph-tile{cursor:pointer}
+    .ph-tile .n{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+    .ph-tile .l{font-size:12.5px;color:${C.dim};margin-top:2px}
+    .ph-tile.bad .n{color:${OD_R}} .ph-tile.good .n{color:${OD_B}} .ph-tile.slate .n{color:${C.slate}}
+    .ph-sec{font-size:15px;font-weight:800;margin:16px 0 8px}
+    .ph-list{background:${C.card};border:1px solid ${C.border};border-radius:12px;overflow:hidden}
+    .ph-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:11px 14px;border-top:1px solid ${C.border}}
+    .ph-row:first-child{border-top:none}
+    .ph-row.bad{box-shadow:inset 3px 0 0 ${OD_R}}
+    .ph-row .t{font-weight:700;font-size:14px}
+    .ph-row .s{font-size:12.5px;color:${C.dim};margin-top:2px;line-height:1.4}
+    .ph-row .r{flex:none;text-align:right;font-size:12.5px}
+    .ph-job b{color:${OD_A}}
+    .ph-blue{color:${OD_B};font-weight:600} .ph-red{color:${OD_R};font-weight:600} .ph-slate{color:${C.slate};font-weight:600} .ph-faint{color:${C.faint}}
+    .ph-tag{display:inline-block;background:${C.slateBg};color:${C.slateInk};border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700;margin-left:6px;vertical-align:1px}
+    .ph-btn{border:1px solid ${C.border};background:${C.card};color:${C.text};border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;min-height:32px;white-space:nowrap}
+    .ph-btn:disabled{opacity:.55;cursor:default}
+    .ph-btn[aria-pressed="true"]{background:${OD_B};border-color:${OD_B};color:${OD_ON_A}}
+    .ph-acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-top:6px}
+    .ph-detail{background:${C.steelBg};border-top:1px solid ${C.steelLine};padding:10px 14px 12px 14px;display:grid;gap:8px;font-size:13px}
+    .ph-detail .h{font-size:11.5px;font-weight:800;color:${C.dim};letter-spacing:.03em}
+    .ph-kv{display:flex;justify-content:space-between;gap:10px}
+    .sl-chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+    .sl-chips button{border:1px solid ${C.border};background:${C.card};color:${C.text};border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;min-height:32px}
+    .sl-chips button[aria-pressed="true"]{background:${OD_B};border-color:${OD_B};color:${OD_ON_A}}
+    .sl-chips button.late[aria-pressed="false"]{color:${OD_R};border-color:${OD_R}55}
+    .sl-chips button.late[aria-pressed="true"]{background:${OD_R};border-color:${OD_R}}
+    .sl-chips .n{margin-left:6px;font-variant-numeric:tabular-nums;opacity:.8}
+    @media (max-width:640px){.ph-row{flex-wrap:wrap}.ph-row .r{text-align:left}.ph-acts{justify-content:flex-start}.ph-acts .ph-btn{min-height:40px}}
+  `;
+  const chips = (list, val, set) => (
+    <div className="sl-chips" role="group">
+      {list.map(([k, l, n, cls]) => <button type="button" key={k} className={cls || ""} aria-pressed={val === k} onClick={() => set(k)}>{l}{n != null ? <span className="n">{n}</span> : null}</button>)}
+    </div>
+  );
+  const head = (title, sub) => (
+    <div className="od-head"><div><h1>{title}</h1><p>{sub}{readAt ? ` · read ${readAt}` : ""}</p></div>
+      <button type="button" className="od-clear" disabled={busy} onClick={load}>{busy ? "Reading…" : "Refresh"}</button></div>
+  );
+  // Coming in has its own live read, so it never waits on the hub's.
+  if (data === null && tab !== "pincoming") return (<><style>{css}</style>{head("Portals", "Every portal, link and email in one place")}<div className="od-white od-pad"><div className="od-empty">Reading the portals…</div></div></>);
+  if (data && data.err && tab !== "pincoming") return (<><style>{css}</style>{head("Portals", "Every portal, link and email in one place")}<div className="od-white od-pad"><div className="od-empty">{/not-found|internal/i.test(String(data.err)) ? "The Portals reader isn't live yet. It goes live with this update." : "Could not read the portals. Check the connection and tap Refresh."}</div></div></>);
+  const emailRowEl = (e) => (
+    <div key={e.id} className={"ph-row" + (phBad(e.event) || e.dup ? " bad" : "")}>
+      <div style={{ minWidth: 0 }}>
+        <div className="t">{e.label || "—"}{e.names && e.names.length ? <span className="ph-faint" style={{ fontWeight: 400 }}> · {e.names.join(", ")}</span> : null}</div>
+        <div className="s">{PH_KIND[e.kind] || "Email"} · {e.subject}</div>
+      </div>
+      <div className="r">
+        <div className={phBad(e.event) ? "ph-red" : e.dup ? "ph-red" : "ph-blue"}>{PH_EVENT[e.event] || e.event}{e.dup ? " · sent twice" : ""}</div>
+        <div className="ph-faint">{phWhen(e.at, now)}</div>
+      </div>
+    </div>
+  );
+  const linkLine = (l) => {
+    const t = phOpensText(l, now);
+    return t ? <span className="ph-blue">{t}</span> : <span className="ph-red">Never opened</span>;
+  };
+
+  // ── Overview ──
+  if (tab === "portals") {
+    const needs = [];
+    if (dupCount) needs.push({ k: "dup", t: `${dupCount === 1 ? "1 email" : dupCount + " emails"} went out twice`, s: "The same email reached the same people twice within 2 minutes", go: "pemails", b: "See emails" });
+    if (badEmails.length) needs.push({ k: "bad", t: `${badEmails.length} ${badEmails.length === 1 ? "email" : "emails"} bounced or failed`, s: badEmails.slice(0, 3).map(e => e.label).join(", "), go: "pemails", b: "See who" });
+    if (noContact.length) needs.push({ k: "noc", t: `${noContact.length} ${noContact.length === 1 ? "link has" : "links have"} nobody to email`, s: noContact.slice(0, 4).map(l => l.label).join(", ") + (noContact.length > 4 ? ` and ${noContact.length - 4} more` : ""), go: "pemails", b: "See who" });
+    if (reqList.length) needs.push({ k: "req", t: `${reqList.length} ${reqList.length === 1 ? "request needs" : "requests need"} a look`, s: reqList.slice(0, 3).map(r => r.gcLabel || r.by).filter(Boolean).join(", "), go: "pincoming", b: "See requests" });
+    if (broken.length) needs.push({ k: "brk", t: `${broken.length} ${broken.length === 1 ? "link needs" : "links need"} a fix`, s: broken.slice(0, 3).map(l => l.label + ": " + l.issues.filter(i => i.key !== "nocontact").map(i => i.text).join(", ")).join(" · "), go: "phealth", b: "See links" });
+    if (cosJobs.length) needs.push({ k: "co", t: `${cosJobs.length} ${cosJobs.length === 1 ? "job has" : "jobs have"} COs waiting on the GC to sign`, s: cosJobs.slice(0, 3).map(r => r.no + " " + r.name).join(", "), go: "pincoming", b: "See COs" });
+    const recent = [
+      ...outside.slice(0, 12).map(e => ({ at: e.at, kind: "Email", what: `${e.label}${e.names.length ? " · " + e.names.join(", ") : ""} · ${e.subject}`, st: (PH_EVENT[e.event] || e.event) + (e.dup ? " · sent twice" : ""), bad: phBad(e.event) || e.dup })),
+      ...links.filter(l => l.opens && l.opens.lastAt).map(l => ({ at: Date.parse(l.opens.lastAt), kind: "Opened", what: `${l.label} opened their link (${l.opens.opens}×)`, st: "", bad: false })),
+      ...incoming.filter(r => !phInTest(r)).slice(0, 12).map(r => ({ at: phInMs(r), kind: phInIsFiles(r) ? "Files" : "Request", what: `${r.gcLabel || r.by || "A GC"} · ${inWhat(r)}${r.simproNo || r.jobName ? " · " + [r.simproNo, r.jobName].filter(Boolean).join(" ") : ""}`, st: phInState(r).text, bad: phInWaits(r) })),
+    ].filter(x => x.at).sort((a, b) => b.at - a.at).slice(0, 12);
+    return (<>
+      <style>{css}</style>
+      {head("Portals", "Every portal, link and email in one place")}
+      <div className="ph-tiles">
+        <button type="button" className="ph-tile" onClick={() => onTab && onTab("pemails")}><div className="n">{out14.length}</div><div className="l">Emails out in 14 days</div></button>
+        <div className={"ph-tile" + (badEmails.length ? " bad" : "")}><div className="n">{badEmails.length}</div><div className="l">Bounced or failed</div></div>
+        <div className={"ph-tile" + (dupCount ? " bad" : "")}><div className="n">{dupCount}</div><div className="l">Sent twice</div></div>
+        <div className="ph-tile good"><div className="n">{opened14.length} of {links.length}</div><div className="l">Links opened in 14 days</div></div>
+        <button type="button" className="ph-tile" onClick={() => onTab && onTab("pincoming")}><div className="n">{inCounts.in14}</div><div className="l">Came in, 14 days</div></button>
+        <div className="ph-tile"><div className="n">{cosJobs.length}</div><div className="l">Jobs with COs to sign</div></div>
+      </div>
+      <div className="ph-sec">Needs you</div>
+      <div className="ph-list">
+        {needs.length ? needs.map(n => (
+          <div key={n.k} className="ph-row"><div style={{ minWidth: 0 }}><div className="t">{n.t}</div><div className="s">{n.s}</div></div>
+            <button type="button" className="ph-btn" onClick={() => onTab && onTab(n.go)}>{n.b}</button></div>
+        )) : <div className="ph-row"><div className="s">Nothing needs you on the portals right now.</div></div>}
+      </div>
+      <div className="ph-sec">Latest activity</div>
+      <div className="ph-list">
+        {recent.length ? recent.map((x, i) => (
+          <div key={i} className={"ph-row" + (x.bad ? " bad" : "")}><div style={{ minWidth: 0 }}><div className="s"><span className="ph-tag" style={{ marginLeft: 0, marginRight: 6 }}>{x.kind}</span>{x.what}</div></div>
+            <div className="r">{x.st ? <div className={x.bad ? "ph-red" : "ph-blue"}>{x.st}</div> : null}<div className="ph-faint">{phWhen(x.at, now)}</div></div></div>
+        )) : <div className="ph-row"><div className="s">No portal activity yet.</div></div>}
+      </div>
+    </>);
+  }
+
+  // ── Emails ──
+  if (tab === "pemails") {
+    const team = emails.filter(e => e.group === "team"), tests = emails.filter(e => e.group === "test");
+    const shown = emailChip === "outside" ? outside : emailChip === "team" ? team : tests;
+    return (<>
+      <style>{css}</style>
+      {head("Emails", "What went out, what didn't and what bounced")}
+      <div className="ph-tiles">
+        <div className="ph-tile"><div className="n">{out14.length}</div><div className="l">To GCs and designers, 14 days</div></div>
+        <div className="ph-tile good"><div className="n">{out14.filter(e => e.event === "delivered" || e.event === "opened" || e.event === "clicked").length}</div><div className="l">Delivered</div></div>
+        <div className={"ph-tile" + (opensTracked ? " good" : " slate")}><div className="n">{opensTracked ? opened.length : "—"}</div><div className="l">{opensTracked ? "Opened" : "Opens not tracked yet"}</div></div>
+        <div className={"ph-tile" + (badEmails.length ? " bad" : "")}><div className="n">{badEmails.length}</div><div className="l">Bounced or failed, 30 days</div></div>
+        <div className={"ph-tile" + (dupCount ? " bad" : "")}><div className="n">{dupCount}</div><div className="l">Sent twice</div></div>
+        <div className={"ph-tile" + (notSent.length ? " bad" : "")}><div className="n">{notSent.length + noContact.length}</div><div className="l">Didn't go out</div></div>
+      </div>
+      {data.resendErr === "key" ? <div className="od-hint">The email service key can send but can't list emails, so this shows what the app logged since this update. A full-access key in gc_config/mail shows delivery for each one.</div> : null}
+      {data.soak ? <div className="od-hint">Test mode is on: contractor emails go to your work inbox instead.</div> : null}
+      <div className="ph-sec">Who broke an email</div>
+      <div className="ph-list">
+        {badEmails.length || bounces.length ? <>
+          {badEmails.map(emailRowEl)}
+          {bounces.map((b, i) => (
+            <div key={"b" + i} className="ph-row bad"><div><div className="t">{b.email}</div><div className="s">{b.reason}</div></div><div className="r"><div className="ph-red">{b.event === "spamreport" ? "Marked spam" : "Bounced"}</div><div className="ph-faint">{formatOpenWhen(b.at, now)}</div></div></div>
+          ))}
+        </> : <div className="ph-row"><div className="s">No bounces, failures or spam reports in the last 30 days.</div></div>}
+      </div>
+      <div className="ph-sec">What didn't go out</div>
+      <div className="ph-list">
+        {noContact.map(l => (
+          <div key={l.token} className="ph-row bad"><div style={{ minWidth: 0 }}><div className="t">{l.label}{l.audience === "designer" ? <span className="ph-tag">Design team</span> : null}</div>
+            <div className="s ph-red">Nobody on the link to email{l.jobs.length ? ` · ${l.jobs.length} ${l.jobs.length === 1 ? "job" : "jobs"} on it` : ""}</div></div>
+            <button type="button" className="ph-btn" onClick={goContractors}>Add a contact</button></div>
+        ))}
+        {notSent.filter(x => !(x.reason === "Nobody on the link to email" && noContact.some(l => l.label === x.label))).map((x, i) => (
+          <div key={"n" + i} className="ph-row bad"><div style={{ minWidth: 0 }}><div className="t">{x.label || "—"}</div><div className="s">{PH_KIND[x.kind] || "Email"} · {x.subject || ""}</div><div className="s ph-red">{x.status === "failed" ? "Failed: " : ""}{x.reason}</div></div>
+            <div className="r ph-faint">{phWhen(x.at, now)}</div></div>
+        ))}
+        {!noContact.length && !notSent.length ? <div className="ph-row"><div className="s">Everything that should have gone out did.</div></div> : null}
+      </div>
+      <div className="ph-sec">What went out</div>
+      {chips([["outside", "To GCs and designers", outside.length], ["team", "To our team", team.length], ["test", "Test copies", tests.length]], emailChip, setEmailChip)}
+      <div className="ph-list">
+        {shown.length ? shown.slice(0, 120).map(emailRowEl) : <div className="ph-row"><div className="s">No emails here yet.</div></div>}
+      </div>
+      <div className="od-hint">Replies to portal emails go to your work inbox and aren't shown here.</div>
+    </>);
+  }
+
+  // ── Coming in ──
+  if (tab === "pincoming") {
+    const inShown = phInFilter(incoming, inChip);
+    const reading = reqs === null && !(data && Array.isArray(data.incoming));
+    return (<>
+      <style>{css}</style>
+      {head("Coming in", "Everything GCs and designers sent, and COs waiting on them to sign")}
+      <div className="ph-tiles">
+        <div className="ph-tile good"><div className="n">{inCounts.in14}</div><div className="l">Came in, 14 days</div></div>
+        <div className="ph-tile"><div className="n">{inCounts.files14}</div><div className="l">Plans and files, 14 days</div></div>
+        <div className={"ph-tile" + (inCounts.wait ? " bad" : "")}><div className="n">{inCounts.wait}</div><div className="l">Needs a look</div></div>
+        <div className="ph-tile"><div className="n">{cosJobs.length}</div><div className="l">Jobs with COs to sign</div></div>
+      </div>
+      <div className="ph-sec">What GCs and designers sent</div>
+      {chips([["all", "All", inCounts.all], ["wait", "Needs a look", inCounts.wait, "late"], ["files", "Plans and files", inCounts.files], ["req", "Requests and messages", inCounts.req], ["cleared", "Cleared", inCounts.cleared]], inChip, (k) => { setInChip(k); setInMore(40); setInAsk(""); })}
+      <div className="od-hint" style={{ margin: "0 0 8px" }}>{inChip === "cleared" ? "Off the list. Everything is still on its job. Put back returns one to the list." : "Seen shows on their portal, with no email. Clear takes it off this list for the office and changes nothing on the job."}</div>
+      <div className="ph-list">
+        {reading ? <div className="ph-row"><div className="s">Reading…</div></div>
+          : inShown.length ? inShown.slice(0, inMore).map(r => {
+            const j = r.jobId ? (jobs || []).find(x => x && String(x.id) === String(r.jobId)) : null;
+            const st = phInState(r), files = Array.isArray(r.attachments) ? r.attachments : [], jl = inJob(r);
+            const said = r.type === "contact" ? "" : [r.date, r.timeNote && !String(r.date || "").includes(r.timeNote) ? r.timeNote : "", r.text].filter(Boolean).join(" · ");
+            return (<div key={r.id} className={"ph-row" + (st.tone === "red" ? " bad" : "")}>
+              <div style={{ minWidth: 0, flex: "1 1 260px" }}>
+                <div className="t">{r.gcLabel || r.by || "A GC"}{r.by && r.gcLabel ? <span className="ph-faint" style={{ fontWeight: 400 }}> · {r.by}</span> : null}{r.audience === "designer" ? <span className="ph-tag">Design team</span> : null}{phInTest(r) ? <span className="ph-tag">Test</span> : null}</div>
+                <div className="s">{jl}{jl ? " · " : ""}{inWhat(r)}{said ? ": " + String(said).slice(0, 220) : ""}</div>
+                {files.length || r.fileUrl ? <div className="s">{files.map((f, i) => <a key={i} href={safeUrl(f && f.url)} target="_blank" rel="noopener noreferrer" className="ph-blue" style={{ display: "inline-block", marginRight: 12, overflowWrap: "anywhere" }}>{(f && f.name) || "File"}</a>)}{r.fileUrl ? <a href={safeUrl(r.fileUrl)} target="_blank" rel="noopener noreferrer" className="ph-blue">{r.fileName || "Open file"}</a> : null}</div> : null}
+                {st.tone === "red" && r.autoWhy ? <div className="s">Didn't go on the job by itself: {r.autoWhy}</div> : st.text === "On the job" && r.autoSummary ? <div className="s">{r.autoSummary}</div> : null}
+                {r.reply ? <div className="s">We replied: {String(r.reply).slice(0, 160)}</div> : null}
+                {r.seenAt ? <div className="s">Seen{r.seenBy ? " by " + String(r.seenBy).split(" ")[0] : ""} {phWhen(Date.parse(r.seenAt) || 0, now)}</div> : null}
+                {phInCleared(r) ? <div className="s">Cleared{r.clearedBy ? " by " + String(r.clearedBy).split(" ")[0] : ""} {phWhen(Date.parse(r.clearedAt) || 0, now)}</div> : null}
+                {inAsk === r.id ? <div className="s" style={{ color: C.text }}>We haven't answered this one. Clearing takes it off this list, but it stays open.</div> : null}
+              </div>
+              <div className="r">
+                <div className={st.tone === "red" ? "ph-red" : st.tone === "blue" ? "ph-blue" : "ph-slate"}>{st.text}</div>
+                <div className="ph-faint">{phWhen(phInMs(r), now)}</div>
+                <div className="ph-acts">
+                  {inAsk === r.id ? (<>
+                    <button type="button" className="ph-btn" disabled={!!inBusy} onClick={() => markIn(r, "clear")}>Clear anyway</button>
+                    <button type="button" className="ph-btn" onClick={() => setInAsk("")}>Keep it</button>
+                  </>) : (<>
+                    {phInCanSeen(r) ? <button type="button" className="ph-btn" aria-pressed={!!r.seenAt} disabled={!!inBusy} title={r.seenAt ? "Tap to take it back off their portal" : "Shows on their portal. No email goes out."} onClick={() => markIn(r, r.seenAt ? "unseen" : "seen")}>{r.seenAt ? "✓ Seen" : "Seen"}</button> : null}
+                    {phInCleared(r) ? <button type="button" className="ph-btn" disabled={!!inBusy} onClick={() => markIn(r, "unclear")}>Put back</button>
+                      : <button type="button" className="ph-btn" disabled={!!inBusy} onClick={() => (phInOpen(r) ? setInAsk(r.id) : markIn(r, "clear"))}>Clear</button>}
+                    {j ? <button type="button" className="ph-btn" onClick={() => onOpenJob && onOpenJob(j, "GC Requests")}>Open job</button>
+                      : r.type === "contact" && st.tone === "red" ? <button type="button" className="ph-btn" onClick={goContractors}>Contractors tab</button> : null}
+                  </>)}
+                </div>
+              </div></div>);
+          }) : <div className="ph-row"><div className="s">{inChip === "cleared" ? "Nothing cleared yet." : inChip === "all" && inCounts.cleared ? "All clear. What you cleared is under Cleared." : inChip === "wait" ? "Nothing needs a look. What they send goes straight onto its job." : "Nothing here yet. Plans, questions, dates, items and messages land here."}</div></div>}
+      </div>
+      {inShown.length > inMore ? <button type="button" className="ph-btn" style={{ marginTop: 10 }} onClick={() => setInMore(n => n + 40)}>Show more ({inShown.length - inMore})</button> : null}
+      {data && !data.stale && !Array.isArray(data.incoming) ? <div className="od-hint">Showing the newest 100. Older ones, contact list changes and portal feedback couldn't be read. Tap Refresh.</div> : null}
+      <div className="ph-sec">Waiting on the GC to sign</div>
+      <div className="ph-list">
+        {cosJobs.length ? cosJobs.map(r => (
+          <div key={r.id} className={"ph-row" + (r.builder && !(r.builder.opens && r.builder.opens.opens) ? " bad" : "")}><div style={{ minWidth: 0 }}>
+            <div className="t">{jobLine(r.no, r.name)}</div>
+            <div className="s">{r.builder ? r.builder.label : "No builder link"} · {r.cos.length} {r.cos.length === 1 ? "CO" : "COs"}: {r.cos.slice(0, 3).map(c => (c.quote ? "Q" + c.quote + " " : "") + c.text).join(" · ")}{r.cos.length > 3 ? ` and ${r.cos.length - 3} more` : ""}</div></div>
+            <div className="r">{r.builder ? linkLine(r.builder) : <span className="ph-slate">No link</span>}</div></div>
+        )) : <div className="ph-row"><div className="s">No COs are waiting on a GC.</div></div>}
+      </div>
+    </>);
+  }
+
+  // ── Who opened ──
+  if (tab === "plinks") {
+    const designs = links.filter(l => l.audience === "designer" && l.kind !== "super");
+    const noLinkJobs = jobRows.filter(r => !r.builder);
+    const shownJobs = linkChip === "never" ? jobRows.filter(r => r.builder && !(r.builder.opens && r.builder.opens.opens)) : linkChip === "nolink" ? noLinkJobs : jobRows.filter(r => r.builder || r.personal.length || r.design.length);
+    return (<>
+      <style>{css}</style>
+      {head("Who opened", "Every job's portal link, newest job first · tap a job for detail")}
+      <div className="ph-tiles">
+        <div className="ph-tile"><div className="n">{links.length}</div><div className="l">Links</div></div>
+        <div className="ph-tile good"><div className="n">{opened14.length}</div><div className="l">Opened in 14 days</div></div>
+        <div className={"ph-tile" + (neverOpened.length ? " bad" : "")}><div className="n">{neverOpened.length}</div><div className="l">Never opened</div></div>
+        <div className="ph-tile slate"><div className="n">{noLinkJobs.length}</div><div className="l">Jobs with COs and no link</div></div>
+      </div>
+      {chips([["jobs", "By job", jobRows.filter(r => r.builder || r.personal.length || r.design.length).length], ["design", "Design teams", designs.length], ["never", "Never opened", jobRows.filter(r => r.builder && !(r.builder.opens && r.builder.opens.opens)).length, "late"], ["nolink", "No link", noLinkJobs.length]], linkChip, setLinkChip)}
+      <div className="ph-list">
+        {linkChip === "design" ? (designs.length ? designs.map(l => (
+          <div key={l.token} className={"ph-row" + (l.opens && l.opens.opens ? "" : " bad")}><div style={{ minWidth: 0 }}>
+            <div className="t">{l.label}</div>
+            <div className="s">{l.openers.length ? "Opened by " + l.openers.map(o => o.name).join(", ") : "Nobody has opened it"}{l.jobs.length ? ` · ${l.jobs.map(j => j.simproNo + " " + j.name).slice(0, 3).join(", ")}${l.jobs.length > 3 ? ` and ${l.jobs.length - 3} more` : ""}` : " · no jobs linked"}</div></div>
+            <div className="r">{linkLine(l)}</div></div>
+        )) : <div className="ph-row"><div className="s">No design team links yet.</div></div>)
+        : shownJobs.length ? shownJobs.map(r => { const open = openJob === r.id; const b = r.builder; return (
+          <div key={r.id}>
+            <button type="button" className={"ph-row" + (b && !(b.opens && b.opens.opens) ? " bad" : "")} style={{ width: "100%", background: open ? C.steelBg : "transparent", border: "none", borderTop: `1px solid ${C.border}`, font: "inherit", textAlign: "left", cursor: "pointer", color: "inherit" }} aria-expanded={open} onClick={() => setOpenJob(open ? null : r.id)}>
+              <div style={{ minWidth: 0 }}><div className="t">{jobLine(r.no, r.name)}</div>
+                <div className="s">{b ? b.label : <span className="ph-slate">No builder link</span>}{r.personal.length ? ` · personal links: ${r.personal.filter(p => p.opens && p.opens.opens).length} of ${r.personal.length} opened` : ""}{r.design.length ? ` · ${r.design.map(d => d.label).join(", ")}` : ""}{r.cos.length ? ` · ${r.cos.length} ${r.cos.length === 1 ? "CO" : "COs"} waiting on the GC` : ""}</div></div>
+              <div className="r">{b ? linkLine(b) : <span className="ph-faint">—</span>}</div>
+            </button>
+            {open ? <div className="ph-detail">
+              {b ? <div><div className="h">COMPANY LINK</div>{linkLine(b)}{b.opens && b.opens.firstAt ? <div className="ph-faint">First opened {formatOpenWhen(b.opens.firstAt, now)}</div> : null}
+                <div className="ph-faint">{b.contactCount ? `Emails go to ${b.contactNames.join(", ") || b.contactCount + " people"}` : "Nobody on the link to email"}</div></div> : null}
+              {r.personal.length ? <div><div className="h">PERSONAL LINKS</div>{r.personal.map(p => <div key={p.token} className="ph-kv"><span>{p.viewName || p.label}</span>{linkLine(p)}</div>)}</div> : null}
+              {r.design.length ? <div><div className="h">DESIGN TEAM</div>{r.design.map(d => <div key={d.token} className="ph-kv"><span>{d.label}{d.openers.length ? " · " + d.openers.map(o => o.name).join(", ") : ""}</span>{linkLine(d)}</div>)}</div> : null}
+              {r.cos.length ? <div><div className="h">WAITING ON THE GC TO SIGN</div>{r.cos.map((c, i) => <div key={i}>{c.quote ? <b>Q{c.quote} </b> : null}{c.text || "Change order"}</div>)}</div> : null}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" className="ph-btn" onClick={() => onOpenJob && onOpenJob(r.job)}>Open job</button>
+                <button type="button" className="ph-btn" onClick={goContractors}>Contractors tab</button>
+              </div>
+            </div> : null}
+          </div>); })
+        : <div className="ph-row"><div className="s">No jobs in this group.</div></div>}
+      </div>
+      <div className="od-hint">Opens count phones, not people, and skip office devices. Tracked since Dec 14.</div>
+    </>);
+  }
+
+  // ── Broken links and logos ──
+  const issueRows = links.filter(l => (l.issues || []).length || l.logo.state === "broken");
+  const shownH = healthChip === "broken" ? issueRows : links;
+  return (<>
+    <style>{css}</style>
+    {head("Broken links and logos", "What's wrong with a portal link or its logo")}
+    <div className="ph-tiles">
+      <div className={"ph-tile" + (links.filter(l => l.issues.some(i => i.key === "nopage" || i.key === "nojobs")).length ? " bad" : "")}><div className="n">{links.filter(l => l.issues.some(i => i.key === "nopage" || i.key === "nojobs")).length}</div><div className="l">Links that show nothing</div></div>
+      <div className={"ph-tile" + (links.filter(l => l.logo.state === "broken").length ? " bad" : "")}><div className="n">{links.filter(l => l.logo.state === "broken").length}</div><div className="l">Broken logos</div></div>
+      <div className={"ph-tile" + (noContact.length ? " bad" : "")}><div className="n">{noContact.length}</div><div className="l">Nobody to email</div></div>
+      <div className="ph-tile slate"><div className="n">{links.filter(l => l.logo.state === "none").length}</div><div className="l">No logo of their own</div></div>
+    </div>
+    {chips([["broken", "Needs a fix", issueRows.length, "late"], ["all", "All links", links.length]], healthChip, setHealthChip)}
+    <div className="ph-list">
+      {shownH.length ? shownH.map(l => (
+        <div key={l.token} className={"ph-row" + (l.issues.length ? " bad" : "")}><div style={{ minWidth: 0 }}>
+          <div className="t">{l.label}{l.kind === "super" ? <span className="ph-tag">Personal</span> : l.audience === "designer" ? <span className="ph-tag">Design team</span> : null}</div>
+          <div className="s">{l.issues.length ? <span className="ph-red">{l.issues.map(i => i.text).join(" · ")}</span> : <span className="ph-blue">Works</span>}{` · ${l.jobs.length} ${l.jobs.length === 1 ? "job" : "jobs"} · logo: `}{l.logo.state === "ok" ? "loads" : l.logo.state === "broken" ? <span className="ph-red">won't load</span> : l.logo.state === "none" ? "ours only" : "not checked yet"}</div></div>
+          {l.issues.length ? <button type="button" className="ph-btn" onClick={goContractors}>Fix in Contractors</button> : null}</div>
+      )) : <div className="ph-row"><div className="s">Every portal link works and every logo loads.</div></div>}
+    </div>
+    <div className="od-hint">Checked when this page opens: each link's page and jobs, and each company logo (at most every 6 hours). Phones also report a logo that fails to load.</div>
+  </>);
+}
+
 // Dashboard → Shared links tab. Read-only: two batched reads (link_opens and
 // homeowner_requests, `documentId() in` chunks of 30) when the tab opens and on
 // Refresh — no listener per job, and nothing is ever written.
@@ -79330,7 +79989,7 @@ function MyDayFromClaude({ cards = [], jobs = [], identity, onOpenJob, onAnswere
     </section>);
 }
 
-function MyDay({ claudeSlot = null, claudeFlagged = null, roleSlot = null, phonesSlot = null, pinsSlot = null, messagesSlot = null, meetingsSlot = null, myJobsSlot = null, qcTracker = null, prioMap = {}, onSetPrio, identity, users = [], jobs = [], needs = [], onPatchNeed, onSaveNeed, onAddNeedUpdate, onEditNeedUpdate, onAddNeedPhotos, onRemoveNeedPhoto, photoBusyIds = null, onOpenJob, onTogglePunch, onAssignPunch, onUpdateJob, onGoHome, onOpenCrew, onOpenBoard, openQuickAdd, canCreate = false, canBoard = false, redlineWalks = [], onUpdateRedline, onOpenCOs, focusEntry = null, onSaveFocus, jumpNeedId = null, onJumped, msgsJump = null, msgCounts = null }) {
+function MyDay({ claudeSlot = null, claudeFlagged = null, roleSlot = null, phonesSlot = null, pinsSlot = null, messagesSlot = null, meetingsSlot = null, myJobsSlot = null, jobReportsSlot = null, qcTracker = null, prioMap = {}, onSetPrio, identity, users = [], jobs = [], needs = [], onPatchNeed, onSaveNeed, onAddNeedUpdate, onEditNeedUpdate, onAddNeedPhotos, onRemoveNeedPhoto, photoBusyIds = null, onOpenJob, onTogglePunch, onAssignPunch, onUpdateJob, onGoHome, onOpenCrew, onOpenBoard, openQuickAdd, canCreate = false, canBoard = false, redlineWalks = [], onUpdateRedline, onOpenCOs, focusEntry = null, onSaveFocus, jumpNeedId = null, onJumped, msgsJump = null, msgCounts = null }) {
   const [winW, setWinW] = useState(window.innerWidth);
   useEffect(() => { const h = () => setWinW(window.innerWidth); window.addEventListener("resize", h); return () => window.removeEventListener("resize", h); }, []);
   // v505 (Koy, screenshot 2026-10-06: the New-for-you row crushed to one word per line): judge
@@ -79392,7 +80051,7 @@ function MyDay({ claudeSlot = null, claudeFlagged = null, roleSlot = null, phone
   const [q, setQ] = useState("");
   const qOn = !!String(q || "").trim();
   const [tab, setTab] = useState("todo");
-  const curTab = tab === "team" && !iRunHead ? "todo" : tab;   // coverage ended mid-visit → never a blank page
+  const curTab = (tab === "team" && !iRunHead) || (tab === "reports" && !jobReportsSlot) ? "todo" : tab;   // coverage ended mid-visit → never a blank page
   const [gmenu, setGmenu] = useState(false);
   useEffect(() => {   // Escape closes the Group menu
     if (!gmenu) return undefined;
@@ -80685,11 +81344,13 @@ function MyDay({ claudeSlot = null, claudeFlagged = null, roleSlot = null, phone
     ["sent", "Waiting on others", String(sentSorted.length + (iRunHead ? 0 : headRowsQ.length)), false],
     ...(iRunHead ? [["team", "Team", String(teamGroups.reduce((n, g) => n + g.rows.length, 0)), false]] : []),
     ["done", "Done", String(doneMerged.length), false],
+    ...(jobReportsSlot ? [["reports", "Job Reports", "", false]] : []),   // v814
   ] : [
     ["todo", "To do", String(freshMine.length), overdueN > 0],   // freshMine already includes pinned rows
     ["sent", "Waiting on others", String(sentRows.length), false],
     ...(iRunHead ? [["team", "Team", "", false]] : []),
     ["done", "Done", "", false],
+    ...(jobReportsSlot ? [["reports", "Job Reports", "", false]] : []),   // v814: My Day's Job Reports tab (Koy, 2026-12-17)
   ];
 
   return (
@@ -80740,7 +81401,7 @@ function MyDay({ claudeSlot = null, claudeFlagged = null, roleSlot = null, phone
           </button>
         ))}
       </div>
-      {curTab === "todo" ? todoBody : curTab === "sent" ? sentBody : curTab === "team" ? teamBody : doneBody}
+      {curTab === "todo" ? todoBody : curTab === "sent" ? sentBody : curTab === "team" ? teamBody : curTab === "reports" ? jobReportsSlot : doneBody}
       {/* v429 batch action bar (Command Deck dark, steel blue accent). */}
       {selectMode && (
         <div onClick={e => e.stopPropagation()} style={{ position: "fixed", left: 16, right: 16, bottom: `calc(${(ON_MOBILE ? 92 : 24) + (undo ? 56 : 0)}px + env(safe-area-inset-bottom, 0px))`, zIndex: 8996, background: "#1B2030", color: "#E6EAF1", borderRadius: 12, padding: "10px 12px", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 14, boxShadow: "0 8px 24px rgba(0,0,0,.3)", maxWidth: 640, margin: "0 auto" }}>
@@ -81099,6 +81760,8 @@ const GC_LOGOS = { robison: "/gc-logo-robison.png", "robison build co": "/gc-log
   "design:jorgenson builders design": "/gc-logo-jorgenson.png", "ebuilders": "/gc-logo-ebuilders.png",
   "design:wentworth interiors": "/gc-logo-wentworth.png",
   // v810 (Koy 2026-12-15: "fix Rakks logo on the live link text preview"): their stored logo ran off a white box, so it drew as a white square
+  // v815 (Koy 2026-12-18: "fix mark wintzer companys logo on the text preview"): their logo is a black circle, which drew as a blank white disc
+  "mark wintzer company": "/gc-logo-wintzer.png", "mark wintzer": "/gc-logo-wintzer.png",
   "rakk construction": "/gc-logo-rakk.png", "rakk": "/gc-logo-rakk.png" };   // v757, v801: keep in step with BUNDLED_LOGOS (functions/gcEmailDesign.js) and CARD_BUNDLED_LOGOS (functions/gcPortal.js)
 const _gcNorm = (s) => String(s || "").toLowerCase().replace(/\s+/g," ").trim().replace(/[.\s]+$/,"");
 const gcLogoCandidatesFor = (link) => {
@@ -81298,6 +81961,7 @@ function DesignPortalHome({ token, link, jobs, P, gcLogo, onLogoError, livePlans
       {tile(news.length, "New since last visit")}
     </div>
     <GCInstallCard P={P} accent={P.accent} token={token} label={label}/>
+    <GCSeenCard P={P} link={link} jobs={jobs} onOpen={setOpenJob} style={{ margin:"14px 0 0" }}/>
     {news.length ? <Fragment>{secTitle("New since your last visit")}
       {card(news.slice(0, 20).map(n => (
         <div key={n.key} onClick={() => n.jobId && setOpenJob(String(n.jobId))} style={{ fontSize:14, color:P.ink, padding:"4px 0", cursor: n.jobId ? "pointer" : "default" }}>• {n.text}</div>)))}
@@ -81542,6 +82206,8 @@ function GCPortalPage({ token, deepJobId }) {
   }, [link, token]);
   // v798: count this open once the link is live (a turned-off or wrong link isn't counted).
   useEffect(() => { if (link && link.revoked !== true) recordGcPortalOpen(token); }, [link, token]);
+  // v816: tell the office (Portals hub) whether this link's own logo loads on this phone.
+  useEffect(() => { if (link && link.revoked !== true && link.logoUrl) reportGcLogo(token, String(link.logoUrl)); }, [token, link && link.logoUrl, link && link.revoked]); // eslint-disable-line
 
   const accent = (link && /^#[0-9a-fA-F]{6}$/.test(link.accentColor||"")) ? link.accentColor : "#2F5BD9";
   const P = { board:"#F2F3F6", card:"#FFFFFF", line:"#E3E5EA", ink:"#232936", dim:"#5E6670",
@@ -81745,6 +82411,8 @@ function GCPortalPage({ token, deepJobId }) {
 
       {/* v409: install as their own app */}
       <GCInstallCard P={P} accent={accent} token={token} label={_gcHomeName(link)}/>
+      {/* v818: what they sent that we've seen */}
+      <GCSeenCard P={{...P, accent}} link={link} jobs={jobsV} onOpen={(id)=>{ setOpenSec("msgs"); setOpenId(id); }} style={{ margin:"12px 0 0" }}/>
 
       {/* v742 (Koy 2026-12-07): "How it works" guide inside the portal */}
       <div style={{display:"flex",justifyContent:"flex-end",margin:"12px 0 -4px"}}>
@@ -81973,6 +82641,37 @@ function _gcReqList(link, jobId, types){
     .filter(e => String(e.jobId||"") === String(jobId) && types.includes(e.type))
     .sort((a, b) => String(b.respondedAt||b.at||"").localeCompare(String(a.respondedAt||a.at||"")));
 }
+// v818 (Koy 2026-12-21: "like show them ive seen it"): seenAt on the sender's own link entry,
+// set by the office's Seen button (gcPortalMark). Words only: who at Homestead isn't said.
+const _gcSeenWords = (e) => (e && e.seenAt ? "Seen by Homestead " + _gcShortDate(e.seenAt) : "");
+const _GC_SENT_WORD = { thread:"Your message", punch:"The item you added", upload:"The files you sent", inspection:"The inspection you reported", answer:"Your answer", date:"The date you sent", file:"The file you shared", contact:"Your contact list change", feedback:"Your note about the portal" };
+// What we've seen in the last 14 days, newest first, for the top of their portal.
+function _gcSeenList(link, nowMs){
+  const rs = (link && link.requestStatuses && typeof link.requestStatuses === "object") ? link.requestStatuses : {};
+  const since = new Date((nowMs || Date.now()) - 14*86400000).toISOString();
+  return Object.keys(rs).map(id => ({ id, ...(rs[id] && typeof rs[id] === "object" ? rs[id] : {}) }))
+    .filter(e => String(e.seenAt||"") > since)
+    .sort((a, b) => String(b.seenAt).localeCompare(String(a.seenAt)));
+}
+function GCSeenCard({ P, link, jobs, onOpen, style }){
+  const [all, setAll] = useState(false);
+  const list = _gcSeenList(link);
+  if (!list.length) return null;
+  return (
+    <div data-gc-seen="" style={{ background:P.card, border:"1px solid "+P.line, borderRadius:12, padding:"12px 14px", ...style }}>
+      <div style={{ fontSize:14, fontWeight:800, color:P.ink, marginBottom:4 }}>✓ Homestead has seen</div>
+      {(all ? list : list.slice(0, 3)).map(e => {
+        const j = (jobs || []).find(x => x && String(x.id) === String(e.jobId || "-"));
+        return (
+          <div key={e.id} onClick={j && onOpen ? () => onOpen(String(j.id)) : undefined} style={{ fontSize:13.5, color:P.dim, padding:"4px 0", lineHeight:1.4, cursor: j && onOpen ? "pointer" : "default", overflowWrap:"anywhere" }}>
+            <b style={{ color:P.ink }}>{_GC_SENT_WORD[e.type] || "What you sent"}{j ? " on " + _gcTxt(j.name) : ""}</b>{e.said ? ": " + _gcTxt(String(e.said).slice(0, 120)) : ""} <span style={{ color:P.muted }}>· {_gcShortDate(e.seenAt)}</span>
+          </div>
+        );
+      })}
+      {list.length > 3 ? <button onClick={() => setAll(x => !x)} style={{ ..._gcMiniBtn(P), marginTop:4 }}>{all ? "Show fewer" : "Show all " + list.length}</button> : null}
+    </div>
+  );
+}
 // v737: a question group counts as the GC's ("for you", Answer, Needs you) only
 // when its `who` is one of them: a contact on the link (full or first name), the
 // super link's person, or the company label. Questions for the designer or the
@@ -82152,6 +82851,25 @@ const _gcSubmitCall = (payload) => _gcIsOfficePreview()
 // rough device label only (iPhone · Safari). Fire and forget: never throws,
 // never blocks, never shows anything. The server keeps it in gc_link_opens.
 let _gcOpenDone = "";
+// v816 (Koy: "what logo is broken"): one probe per link logo per page load. The server
+// keeps it only for the link's own logo address and writes at most once per state per
+// 6 hours (gc_link_opens/{token}.logoOkAt / logoBrokenAt). Previews never report.
+const _gcLogoReported = new Set();
+function reportGcLogo(token, url) {
+  try {
+    if (!token || !/^https:\/\//.test(url || "") || _gcLogoReported.has(token + "|" + url)) return;
+    _gcLogoReported.add(token + "|" + url);
+    if (_gcIsOfficePreview() || _gcIsBranchPreview() || _gcPreviewAsDesigner()) return;
+    if (typeof Image === "undefined") return;
+    const img = new Image();
+    let done = false;
+    const send = (ok) => { if (done) return; done = true;
+      httpsCallable(functions, "gcPortalSubmit")({ token, type: "logo", url, ok }).catch((e) => console.warn("[HE portal-logo] not reported:", e && e.message)); };
+    img.onload = () => send(true);
+    img.onerror = () => send(false);
+    img.src = url;
+  } catch (e) { console.warn("[HE portal-logo] skipped:", e && e.message); }
+}
 function recordGcPortalOpen(token) {
   try {
     if (!token || _gcOpenDone === token) return;
@@ -83162,6 +83880,7 @@ function GCSendBox({ P, label, placeholder, cta, multiline = true, onSend, doneT
           {st && st.status==="applied" ? (st.auto ? GC_ON_JOB_WORDS : _appliedWords)
             : st && st.status==="dismissed" ? "Homestead reviewed this."
             : "Sent " + (_gcAgo(_priorSent.at) || "recently") + ", we'll confirm."}
+          {st && st.seenAt ? <span style={{display:"block",marginTop:2}}>✓ {_gcSeenWords(st)}</span> : null}
           {st && st.reply ? <span style={{display:"block",color:(P&&P.ink)||"#1B1F24",marginTop:2}}>Homestead: {_gcTxt(st.reply)}</span> : null}
         </span>
         <button onClick={()=>{ try { const all=_readSent(); delete all[memoKey]; localStorage.setItem(_sentStoreKey, JSON.stringify(all)); } catch(e){} setOpen(true); setState(null); setReqId(null); }}
@@ -83177,6 +83896,7 @@ function GCSendBox({ P, label, placeholder, cta, multiline = true, onSend, doneT
         {st ? (
           <span style={{display:"block",fontWeight:600,color:(P&&P.dim)||"#5E6670",marginTop:2}}>
             {st.status==="applied" ? (st.auto ? GC_ON_JOB_WORDS : _appliedWords) : st.status==="dismissed" ? "Homestead reviewed this." : "Sent, we'll confirm."}
+            {st.seenAt ? <span style={{display:"block",marginTop:2}}>✓ {_gcSeenWords(st)}</span> : null}
             {st.reply ? <span style={{display:"block",color:(P&&P.ink)||"#1B1F24",marginTop:2}}>Homestead: {_gcTxt(st.reply)}</span> : null}
           </span>
         ) : null}
@@ -83788,6 +84508,7 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
     <div style={{fontSize:13,fontWeight:700,color:st.status==="applied"?"#2C5C40":P.dim,margin:"4px 0"}}>
       {showSaid || st.reply ? saidLine(st.said) : null}
       {st.status==="new" ? "Sent, we'll confirm." : st.status==="applied" ? (st.auto ? GC_ON_JOB_WORDS : (okWord||"Confirmed.")) : "We looked at this."}
+      {st.seenAt ? <span style={{display:"block",fontWeight:700,color:P.accent,marginTop:2}}>✓ {_gcSeenWords(st)}</span> : null}
       {st.reply ? <span style={{display:"block",fontWeight:600,color:P.ink,marginTop:2}}>Homestead: {_gcTxt(st.reply)}</span> : null}
     </div>
   );
@@ -84096,19 +84817,21 @@ function GCPortalDetail({ job, link, P, livePlans, initialSection, onClose, shar
         {/* v737: what came of their messages and added items — "Sent, we'll
             confirm" until the crew or office answers, then their reply. */}
         {(()=>{
-          const sent = _gcReqList(link, j.id, ["thread","punch","upload","inspection"]).slice(0, 12);   // v749: files + inspections too
+          // v818: an answer or a date we've marked seen lists here too (its own spot on the job is gone once it's handled)
+          const sent = _gcReqList(link, j.id, ["thread","punch","upload","inspection","answer","date","file"])
+            .filter(e => e.seenAt || !["answer","date","file"].includes(e.type)).slice(0, 12);   // v749: files + inspections too
           if (!sent.length) return null;
-          const replied = sent.filter(e => e.reply).length;
+          const replied = sent.filter(e => e.reply).length, seenN = sent.filter(e => e.seenAt).length;
           return sec("msgs", "Your messages", (
             <Fragment>
               {sent.map(e => (
                 <div key={e.id} style={{padding:"6px 0",borderBottom:"1px solid "+P.line}}>
-                  <div style={{fontSize:13,color:P.muted}}>{e.type==="punch" ? "Item you added" : e.type==="upload" ? "Files you sent" : e.type==="inspection" ? "Inspection you reported" : "Message"}{e.at ? " · " + _gcShortDate(e.at) : ""}</div>
-                  {reqLine(e, e.type==="punch" ? "Added to our list." : e.type==="upload" ? "Got your files." : e.type==="inspection" ? "Got it, thanks." : "Read by our crew.", true)}
+                  <div style={{fontSize:13,color:P.muted}}>{e.type==="punch" ? "Item you added" : e.type==="upload" ? "Files you sent" : e.type==="inspection" ? "Inspection you reported" : e.type==="answer" ? "Answer you sent" : e.type==="date" ? "Date you sent" : e.type==="file" ? "File you shared" : "Message"}{e.at ? " · " + _gcShortDate(e.at) : ""}</div>
+                  {reqLine(e, e.type==="punch" ? "Added to our list." : e.type==="upload" ? "Got your files." : e.type==="inspection" ? "Got it, thanks." : e.type==="answer" ? "Answer received." : e.type==="date" ? "Date received." : e.type==="file" ? "Got your file." : "Read by our crew.", true)}
                 </div>
               ))}
             </Fragment>
-          ), { count: String(sent.length), hot: replied ? "· "+replied+" with a reply" : "", tone: "act" });
+          ), { count: String(sent.length), hot: [replied ? "· "+replied+" with a reply" : "", seenN ? "· "+seenN+" seen" : ""].filter(Boolean).join(" "), tone: "act" });
         })()}
 
         {/* two-way: message the crew / add an item (Piece 4a) — v410: one sticky
@@ -87229,7 +87952,7 @@ function App() {
     setSelected(s => (s && s.id === updated.id) ? updated : s);
     saveJob(updated, patch);
   };
-  // v811 (Koy 2026-12-13): the clock-in "No daily update today" pop-up. Same entry DailyUpdates.add
+  // v819 (Koy 2026-12-13): the clock-in "No daily update today" pop-up. Same entry DailyUpdates.add
   // writes ({id, date, text, addedBy, createdAt}, newest first) through the job's own save.
   const addClockDailyUpdate = (jobId, phase, text) => {
     const job = allJobs.find(j => j.id === jobId);
@@ -90437,7 +91160,8 @@ function App() {
           pinsSlot={announcePins.length > 0 ? <AnnouncePins pins={announcePins} identity={identity} onOpen={(bid) => setAnnounceOpen(bid)}/> : null}
           messagesSlot={(officeMsgs.length || canBroadcast(identity)) ? <OfficeMessages msgs={officeMsgs} identity={identity} onOpen={(bid) => setAnnounceOpen(bid)} jump={officeJump}/> : null}
           meetingsSlot={!isContractor ? <MtgThisWeekCard identity={myLiveRec && myLiveRec.pin ? myLiveRec : identity} onOpen={(k) => { setMtgKindJump(k + "@" + Date.now()); setView("meetings"); }}/> : null}
-          myJobsSlot={!isContractor ? <MyJobsFold identity={myLiveRec} signedIn={identity} users={users} allJobs={allJobs} upcoming={upcoming} onOpenJob={(job) => { if (job && job.id) openJobById(job.id); }}/> : null}/>
+          myJobsSlot={!isContractor ? <MyJobsFold identity={myLiveRec} signedIn={identity} users={users} allJobs={allJobs} upcoming={upcoming} onOpenJob={(job) => { if (job && job.id) openJobById(job.id); }}/> : null}
+          jobReportsSlot={!isContractor && MyJobsModel.showsMyJobsLink(myLiveRec) ? <OdBoundary><JobReportsTab identity={myLiveRec} signedIn={identity} users={users} allJobs={allJobs}/></OdBoundary> : null}/>
       )}
 
       {view==="meetings"&&!isContractor&&(

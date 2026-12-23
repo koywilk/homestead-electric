@@ -1,5 +1,5 @@
 // clockUpdate.js — the "No daily update today" pop-up when a lead, jr. foreman or foreman stops work
-// on a job (SW v811, Koy 2026-12-13): "With clocking in, we need a way to help guys leave a daily
+// on a job (SW v819, Koy 2026-12-13): "With clocking in, we need a way to help guys leave a daily
 // update, maybe if the lead or foreman is clocking out of one of their jobs, it has a pop up flagging
 // no update if there hasn't been one yet."
 //

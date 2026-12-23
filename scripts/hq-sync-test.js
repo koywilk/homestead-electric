@@ -1,4 +1,4 @@
-// hq-sync-test.js — gate for functions/hqSync.js (clock hours into Josh's HQ, SW v813). Pure logic, no network.
+// hq-sync-test.js — gate for functions/hqSync.js (clock hours into Josh's HQ, SW v819). Pure logic, no network.
 "use strict";
 const assert = require("assert");
 const HQ = require("../functions/hqSync.js");
@@ -60,6 +60,10 @@ eq([hq.failed, hq.locked, hq.heldCount], [0, 1, 3], "counts");
 eq(HQ.markOf(hq), "Locked", "office mark");
 const failed = HQ.readResults({ results: [{ external_id: "x", ok: false, error: "Unknown job" }] }, ["x", "y"], true);
 ok(!failed.get("x").ok && !failed.get("x").locked && !failed.get("y").ok, "a failure and a missing answer both read as not sent");
+const tplan = HQ.planDay(doc, { uid: "u_k", staffId: "s1", jobs, prevSent: [], notePrefix: HQ.TEST_NOTE });
+ok(tplan.entries.every(e => e.notes.startsWith("TEST, already in Simpro")), "test sends say the day is already in Simpro");
+const rm = HQ.planDay(doc, { uid: "u_k", staffId: "s1", jobs: new Map(), prevSent: ["a", "b"], removeAll: true });
+eq([rm.entries.length, rm.deletes.map(d => d.external_id)], [0, ["a", "b"]], "remove takes back everything sent for the day");
 eq(HQ.modeOf({ hq: { mode: "test" } }), "test", "mode read");
 eq(HQ.modeOf(null), "off", "off by default");
 

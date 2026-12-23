@@ -106,7 +106,8 @@
   Automations, Shared links). A section with more than one view has a small picker at the top. <b>My Day</b> at the
   bottom of the sidebar opens My Day in Command Center. Today opens with three numbers: decisions waiting (tap to open My
   Day), who is out today, and active jobs nobody is scheduled on. The Jobs table has a second row of tap filters:
-  <b>Upcoming</b> (shows the Upcoming list in place of the table), <b>Starts in 2 weeks</b>, <b>Needs a date</b>,
+  <b>Upcoming</b> (shows the Upcoming list in place of the table), <b>Trips &amp; quick jobs to schedule</b> (shows only
+  that list), <b>Starts in 2 weeks</b>, <b>Needs a date</b>,
   <b>Past their date</b>, and <b>Waiting on GC</b>, <b>inspection</b> or <b>us</b>. Every old tab is still here.</p></div>
 
   <div class="step"><div class="num">1</div><div class="body">
@@ -199,6 +200,11 @@
     21+ d</b> (underway, nothing logged in three weeks) and <b>Finished, COs open</b>. A job with a plan waiting to
     be filed says so under its name. The right rail lists the crews and the people; the stage bars that used to
     sit there are gone, the chips above the table carry the same counts.</p>
+    <p><b>Return trips &amp; quick jobs to schedule</b> (under the jobs table, SW v811): every open return trip with no
+    date, nobody on it, or a date that passed while it's still open, every quick job that needs a date or is past its
+    date, and every temp ped ready to schedule. Grouped Return trips, Quick jobs, Temp peds; past-date ones on top with
+    <b>Date passed N d ago</b>. Each row shows the job number and name, what it needs and who's on it. Tap a return trip
+    to open the job at its Return trips; tap a quick job or temp ped to open it. Display only.</p>
     <p><b>Upcoming</b> (under the jobs table, SW v722): what's coming and who's on it, with no sideways scroll. Every
     job on the Upcoming board plus every active job whose rough or finish hasn't started, <b>closest start date first</b>
     (a passed date sits on top; jobs with no date come after, biggest hours left first). Open <b>return trips</b> (no date yet, a date coming up, or a date that passed with the trip still open) and
@@ -506,6 +512,28 @@
     In <b>Foreman view</b> the dollar columns come off: Hours is the same, Materials and Labor show rough % and finish % of the
     estimate (a job's cost centers too), and Margin shows margin so far, the estimate's margin and the whole job, with each cost
     center's share going to rough and finish instead of its sell.</p>
+  </div></div>
+
+  <div class="step"><div class="num">P</div><div class="body">
+    <h3>Portals (v816, Coming in v817, Seen and Clear v818)</h3>
+    <p>Every builder and design portal, link and email in one section (the link icon; office admins only). Five views:
+    <b>Overview</b> (emails out in 14 days, bounced or failed, sent twice, links opened, how much came in, jobs with COs to sign, a
+    <b>Needs you</b> list that jumps to the right view, and the latest emails, opens and requests);
+    <b>Emails</b> (<b>Who broke an email</b>: bounced, failed or marked spam; <b>What didn't go out</b>: links with nobody to email, with
+    <b>Add a contact</b>, and any send that failed or was skipped; <b>What went out</b>, split To GCs and designers, To our team and Test copies,
+    each with the company, the person and its delivery status);
+    <b>Coming in</b> (everything GCs and designers sent from their portal, newest first: plans and files you can open, dates, items, answers and
+    messages, with the job, who sent it and where it stands. <b>On the job</b> means it went on the job by itself; <b>Needs a look</b> means it
+    couldn't, with the reason. Chips: All, Needs a look, Plans and files, Requests and messages. <b>Open job</b> goes to its GC Requests tab.
+    <b>Seen</b> tells the sender: their portal says Homestead has seen it, with the date. No email goes out. Tap <b>✓ Seen</b> again to take it back.
+    <b>Clear</b> takes one off this list for the whole office and changes nothing on the job; it waits under the <b>Cleared</b> chip, where <b>Put back</b>
+    returns it. One we haven't answered asks first, and stays open on the job.
+    Below it, every job with change orders waiting on the GC to sign, with whether their link was ever opened);
+    <b>Who opened</b> (one row per job, newest job number first: its builder link, personal links and design team, and when each was opened;
+    tap a job for the detail; chips for Design teams, Never opened and No link);
+    <b>Broken links and logos</b> (a link whose page shows no jobs or isn't built, nobody to email, or a company logo that won't load).
+    It reads everything when you open it; <b>Refresh</b> reads again. Opens and clicks on emails show once tracking is turned on in the
+    email service. Replies to portal emails go to Koy's work inbox and don't show here. Fixes happen on the <b>Contractors</b> tab.</p>
   </div></div>
 
   <div class="call key"><span class="lbl">Crews and leads (v571)</span><p>On every tab a job is a person's when they are its
