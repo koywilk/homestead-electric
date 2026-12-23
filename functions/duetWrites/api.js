@@ -2043,13 +2043,15 @@ module.exports = function makeDuetApi({ functions, db, FieldValue, FieldPath, ge
         res.status(502).json({ ok: false, error: `Couldn't split the PDF: ${(e && e.message) || "unknown"}. The original is untouched; any part listed as saved stays in the folder.` });
       }
     });
+  // Dec 22 2026: put a clean page file in place of a FieldInk plan's PDF, old one saved first (planPage.js). Same bearer token.
+  const duetPlanPage = require("../planPage.js").make({ functions, SECRET, tokenOk });
   // v633: Koy's own Yes on a dashboard flag runs each proposed change through this
   // same handle() in-process (claudeFlagAnswer in index.js): same checks, audit, undo.
   const runAsKoy = async (body) => {
     try { return await handle(body, io, { okBy: "Koy (dashboard)" }); }
     catch (e) { if (e instanceof Refusal) return { status: e.status, body: { ok: false, refused: e.message } }; throw e; }
   };
-  return { duetApi, duetRead, duetBook, duetSplit, runAsKoy, io };
+  return { duetApi, duetRead, duetBook, duetSplit, duetPlanPage, runAsKoy, io };
 };
 module.exports.handle = handle;
 module.exports.tokenOk = tokenOk;
