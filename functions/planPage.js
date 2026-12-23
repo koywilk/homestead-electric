@@ -13,7 +13,7 @@
 const crypto = require("crypto");
 const pdfLib = () => require("pdf-lib");   // on first use, like pdfSplit.js
 
-const MAX_BYTES = 300 * 1024 * 1024;
+const MAX_BYTES = 250 * 1024 * 1024;   // the connector draws both files for the preview in 2 GB
 const SIZE_TOL = 0.5;            // points; marks are placed in points, half a point is under a pencil line
 const ID = /^[A-Za-z0-9_-]{10,120}$/;
 const DATA_FOLDER = "FieldInk Data";
