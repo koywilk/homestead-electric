@@ -630,16 +630,6 @@ function lastWeekRows({ jobs, live, users, prevState, blocked, today }) {
   return { error: false, finished, inspPassed, inspFailed, cosCreated, cosApproved, cosConverted, rtCreated, rtAvg4, punchClosed, qAsked, qAnswered, cleared: blocked.cleared, counts };
 }
 
-// ── recipients ───────────────────────────────────────────────────────────────
-const EXTRA_RECIPIENTS = ["josh", "brady", "justin"];
-function resolveRecipients(users) {
-  const accessOf = (u) => u.access || ({ admin: "admin", justin: "admin", jeromy: "manager", foreman: "standard" }[u.role] || "limited");
-  const out = [], seen = new Set();
-  arr(users).forEach(u => { if (!u || u.active === false) return; const n = String(u.name || "").toLowerCase().trim(); const isAdmin = accessOf(u) === "admin", isExtra = EXTRA_RECIPIENTS.some(x => n === x || n.startsWith(x + " "));
-    if (!isAdmin && !isExtra) return; const id = u.id || u.name; if (!id || seen.has(id)) return; seen.add(id); out.push({ user: u, reason: isAdmin ? "admin" : "added" }); });
-  return out;
-}
-
 // ── model ────────────────────────────────────────────────────────────────────
 function buildModel(inputs) {
   const I = inputs || {}; const now = I.now instanceof Date ? I.now : new Date();
@@ -933,4 +923,4 @@ function renderLines(m) {
 module.exports = { TZ, NOTES_READ_HINT, startDateOf, nextStartOf, phasePending, normPrevDates, MARGIN_TARGET, CAPS, DAY_LBL, SPECIAL_JOB, PREP_ITEMS, WAIT_BUCKETS, toDateAny, startOfDay, addDays, daysBetween, ymd, fmtShort, fmtMD, firstKey, personKey, plural, arr, clip, esc, stripHtml, fmtMoney, median,
   snOf, effStatus, pctOf, hasForeman, leadOf, liveJobs, walkPunch, openPunchCount, waitingItems, openQuestions, waitBucket, prepOf, weekOf, daysLabel, buildScheduleIndex, classifySchedule, docsRequests,
   dateKeys, movedDates, nextDates, calendarRows, peopleRows, conflictRows, isRoster, normName, overlapDays, blockedRows, GROUP_ORDER,
-  buildModel, parseNotesCarry, renderLines, docParas, sectionsOf, carryItems, comingRows, moneyRows, qcRows, lastWeekRows, collectSimproCandidates, resolveRecipients, isFinishingOpen, isRti, mondayOf, EXTRA_RECIPIENTS };
+  buildModel, parseNotesCarry, renderLines, docParas, sectionsOf, carryItems, comingRows, moneyRows, qcRows, lastWeekRows, collectSimproCandidates, isFinishingOpen, isRti, mondayOf };

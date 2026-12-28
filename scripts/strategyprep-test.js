@@ -386,7 +386,7 @@ function fixture(over = {}) {
   t("degrade: null jobs → every section error string, model still returned", typeof bad.schedule.error === "string" && typeof bad.blocked.error === "string" && Array.isArray(bad.headline));
   const noSimpro = S.buildModel({ ...f, scheduleEntries: [], simproOk: false });
   t("degrade: simproOk false flags schedule.simproOk false", noSimpro.schedule.simproOk === false);
-  t("recipients: admins + josh/brady/justin, never manager, deduped", (() => { const r = S.resolveRecipients([...f.users, { id: "jer", name: "Jeromy Cloward", access: "manager" }]); const n = r.map(x => x.user.name); return n.includes("Koy Wilkinson") && n.includes("Brady Nelson") && !n.includes("Jeromy Cloward") && new Set(n).size === n.length; })());
+  t("nobody is on a notice list by first name: the finished-prep notice ended Oct 2026, so its josh / brady / justin list is gone too (Koy, 2026-12-28)", !("EXTRA_RECIPIENTS" in S) && !("resolveRecipients" in S) && !/startsWith\(x \+ " "\)/.test(require("fs").readFileSync(require.resolve("../functions/strategyPrep.js"), "utf8")));
   t("collectSimproCandidates: RTI + finishing, trimmed, cap", (() => { const c = S.collectSimproCandidates(f.jobs); return c.includes("1419") && c.includes("694") && !c.includes("1444") && c.every(s => s === s.trim()); })(), JSON.stringify(S.collectSimproCandidates(f.jobs)));
 }
 
