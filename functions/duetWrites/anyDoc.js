@@ -32,12 +32,15 @@
 //   • confirm words: doc.delete → the docId (jobs / needs / suggestions only —
 //     the collections the app itself hard-deletes; > 900 KB refuses); the
 //     all-phones switches gc_config/material_po, settings/appGate, config/app
-//     → the docId on EVERY op; team.edit → the person's name AFTER the edit.
+//     → the docId on EVERY op; team.edit → the person's name AFTER the edit
+//     (2026-12-28, Koy: "Change it": a NEW crew member or lead with no manager
+//     or admin rights needs no word; a preview first, then that preview's id).
 //     Compared after trim, case-sensitive. A missing or wrong word is a
 //     deterministic refusal whose text names the exact word.
 //   • every value / item / patch / data is plain JSON ≤ 100 KB (no NaN /
 //     Infinity / undefined / __proto__ / functions).
 //   • never a whole-document replace: every op is a field, an item or a create.
+const crypto = require("crypto");
 const FP = require("./fieldPolicy.js");
 const JS = require("../jobShape.js");
 
@@ -337,18 +340,57 @@ function planDoc(action, args, live, ctx) {
 
 // ── 3. team.edit: ONE person in settings/users.list ─────────────────────────
 // usersDoc = the raw settings/users doc {list, updated_at, saved_by, device}.
-// → {refused} | {noop, result} | {list, before, after, userId, name, result}
+// → {refused} | {noop, result} | {list, before, after, userId, name, result, preview?}
+// preview {hash, person} = a plain new person: api.js writes it only with that preview's id.
 // The list never shrinks ("remove" is active:false); the caller can't
 // deactivate his own record; the audited person never carries pin / tokens.
 const redact = (u) => { const o = clone(u); TEAM_REDACT.forEach(k => { delete o[k]; }); return o; };
 const isCaller = (u, ctx) => T(u && u.name).toLowerCase() === ME.toLowerCase() || (!!(ctx && ctx.email) && T(u && u.email).toLowerCase() === T(ctx.email).toLowerCase());
+// Which NEW people still need the typed name: anyone whose title or access gives
+// manager or admin rights, and anything this list doesn't know. The app's own
+// rules: access admin / manager are the two office tiers (App.js PERMISSIONS);
+// the admin title counts as office (notifyDelivery), and the foreman / jr.
+// foreman titles open the dashboard and boxes only admins otherwise have
+// (isDashForeman, canWalk, canGc); caps are per-person hats that open office
+// pages; role is the old field that still means admin. No title reads as crew
+// and no access as limited, so both may be left out.
+const PLAIN_TITLES = ["crew", "lead"];
+const PLAIN_ACCESS = ["standard", "limited", "contractor"];
+const PLAIN_KEYS = ["id", "name", "title", "access", "foremanId", "active", "phone", "email", "notifPrefs", "division"];
+const blank = (v) => v === undefined || v === null || v === "";
+function typedNameWhy(person) {
+  if (!blank(person.access) && !PLAIN_ACCESS.includes(person.access)) return `access is ${JSON.stringify(person.access).slice(0, 40)}`;
+  if (!blank(person.title) && !PLAIN_TITLES.includes(person.title)) return `the title is ${JSON.stringify(person.title).slice(0, 40)}`;
+  const other = Object.keys(person).filter(k => !PLAIN_KEYS.includes(k));
+  return other.length ? `the record also sets ${other.join(", ").slice(0, 120)}` : "";
+}
+// What Koy is shown, and the hash the add must still match (the id is minted at the add).
+const TEAM_PREVIEW_TTL_MS = 15 * 60 * 1000;
+function teamPreview(person, list) {
+  const { id, ...fields } = person;
+  const { name, title, access, foremanId, ...rest } = fields;
+  const fm = blank(foremanId) ? null : list.find(u => isObj(u) && String(u.id) === String(foremanId));
+  return {
+    hash: crypto.createHash("sha256").update(JSON.stringify(norm(fields))).digest("hex"),
+    person: { name, title: title || "crew", access: access || "limited", ...(blank(foremanId) ? {} : { foreman: fm ? T(fm.name) : `nobody on the team has the id ${String(foremanId).slice(0, 64)}` }), ...rest },
+  };
+}
+// "" = the add may go ahead on this preview; else why not.
+function teamPreviewMismatch(prior, hash, nowIso) {
+  if (!prior || prior.action !== "team.edit" || prior.ok !== true || prior.read !== true || !prior.preview) return "That confirmPreviewId isn't the preview of a new team member. Preview first and show Koy. Nothing was written.";
+  const age = Date.parse(nowIso) - Date.parse(prior.at || "");
+  if (!(age >= 0 && age <= TEAM_PREVIEW_TTL_MS)) return `That preview is older than ${TEAM_PREVIEW_TTL_MS / 60e3} minutes. Preview again and show Koy the fresh one. Nothing was written.`;
+  if (prior.preview.hash !== hash) return "The person changed since that preview (name, title, access or another field). Preview again and show Koy the fresh one. Nothing was written.";
+  return "";
+}
 function planTeamEdit(args, usersDoc, ctx) {
   const t = checkTarget("team.edit", args); if (t.refused) return t;
   const a = args || {};
   if (!usersDoc || !Array.isArray(usersDoc.list) || !usersDoc.list.length) return refuse("settings/users (the Team roster) isn't loaded or holds no list — the door never makes it from scratch. Nothing was written.");
   const list = usersDoc.list;
   const confirm = t.confirmWord;
-  const nameTaken = (name, exceptId) => list.find(u => isObj(u) && String(u.id) !== String(exceptId) && T(u.name).toLowerCase() === T(name).toLowerCase());
+  const nameKey = (v) => T(v).toLowerCase().replace(/\s+/g, " ");
+  const nameTaken = (name, exceptId) => list.find(u => isObj(u) && String(u.id) !== String(exceptId) && nameKey(u.name) === nameKey(name));
   const base = { coll: "settings", docId: "users" };
   if (a.userId === undefined || a.userId === null) {
     // add
@@ -356,11 +398,12 @@ function planTeamEdit(args, usersDoc, ctx) {
     if (!name) return refuse("A new team member needs a name (patch.name). Nothing was written.");
     const dup = nameTaken(name, null);
     if (dup) return refuse(`There is already a team member named ${dup.name}${dup.active === false ? " (deactivated — set active:true on that record instead of adding a second)" : ""} — one record per person (the Justin lesson). Nothing was written.`);
-    if (confirm !== name) return confirmRefusal(name);
     const person = { id: `u_${Date.parse(ctx.nowIso)}`, ...clone(a.patch), name };
     for (const k of Object.keys(person)) if (isDel(person[k])) delete person[k];
     const next = [...list, person];
-    return { list: next, before: null, after: redact(person), userId: person.id, name, result: { ...base, userId: person.id, name, added: true, changed: Object.keys(person), listNow: next.length, note: "Added to settings/users only — the app seeds FieldInk's crewroster for a new person the next time a phone saves the team (P4.2), not from here." } };
+    const typed = typedNameWhy(person);
+    if (typed && confirm !== name) return refuse(`${confirmRefusal(name).refused} A new person needs the typed name when ${typed}.`);
+    return { ...(typed ? {} : { preview: teamPreview(person, list) }), list: next, before: null, after: redact(person), userId: person.id, name, result: { ...base, userId: person.id, name, added: true, changed: Object.keys(person), listNow: next.length, note: "Added to settings/users only — the app seeds FieldInk's crewroster for a new person the next time a phone saves the team (P4.2), not from here." } };
   }
   const userId = String(a.userId);
   const i = findById(list, userId);
@@ -397,4 +440,4 @@ function stampFor(kind, live, ctx, requestId) {
 }
 
 module.exports = { DOC_ACTIONS, SAVED_BY, NEVER_COLLS, HARD_DELETE_COLLS, CONFIRM_DOCS, DATA_COLLS, ID_CACHE_DENY, TEAM_NEVER_KEYS, TEAM_REDACT, MAX_JSON, MAX_DELETE,
-  kindOf, neverReason, checkTarget, planDoc, planTeamEdit, stampFor, same, norm, getPath, redact, freshIso, confirmRefusal };
+  kindOf, neverReason, checkTarget, planDoc, planTeamEdit, teamPreviewMismatch, TEAM_PREVIEW_TTL_MS, stampFor, same, norm, getPath, redact, freshIso, confirmRefusal };
