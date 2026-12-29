@@ -40,13 +40,14 @@
   <div class="kick">Homestead Electric · Command Center training</div>
   <h1>Clock in and out</h1>
   <p class="lead">How to clock on, put your time on the right job, and clock off in Command Center. Part 1 is for the crew, part 2 for the office.</p>
-  <div class="test"><b>This is a test with Keegan only.</b> Only testers see the Clock in card on My Day. Nothing here goes to Simpro or payroll yet, so <b>keep clocking in Simpro too</b> until the office says otherwise.</div>
+  <div class="test"><b>This is a test with Keegan only.</b> Only testers see the Clock in card on My Day. Nothing here goes to Simpro or payroll yet (sending hours to HQ starts Off, see step 17), so <b>keep clocking in Simpro too</b> until the office says otherwise.</div>
   <nav><b>What's in here</b>
     <ol>
       <li><a href="#crew">Crew: clock on, work, clock off</a></li>
       <li><a href="#fix">Crew: fix a job's times</a></li>
-      <li><a href="#week">Crew: your week and Send to Justin</a></li>
+      <li><a href="#week">Crew: your week</a></li>
       <li><a href="#office">Office: check, fix and approve</a></li>
+      <li><a href="#lock">The 6:30 AM to 6 PM lock</a></li>
     </ol>
   </nav>
 
@@ -76,6 +77,7 @@
   <div class="step"><h3><span class="num">6</span>Done with the job, or switching jobs</h3>
     <p>Tap <b class="btn">Stop</b>. Add a work note if you want (what you got done), then <b class="btn">Stop and save</b>.</p>
     <p>Going to another job? After you stop, pick the next job the same way as step 2.</p>
+    <p><b>Leads, junior foremen and foremen:</b> if nobody has put a daily update on that job today, a <b>No daily update today</b> box pops up when you stop. Your work note is already in it. Pick Rough or Finish, fix the words if you want, and tap <b class="btn">Save update</b>. It lands on the job's Rough or Finish daily updates. Tap <b class="btn">Skip</b> to leave it for now.</p>
     <img class="shot" src="clock-in/06-stop-note.png" alt="Work note and Stop and save" loading="lazy">
   </div>
   <div class="step"><h3><span class="num">7</span>Clock off at the end of the day</h3>
@@ -101,20 +103,23 @@
     <p class="tip">A job's times have to stay between your clock on and clock off, and can't overlap another job. Only the office can change your clock on or clock off.</p>
   </div>
 
-  <h2 id="week">3. Crew: your week and Send to Justin</h2>
+  <h2 id="week">3. Crew: your week</h2>
   <div class="step"><h3><span class="num">10</span>Check your week</h3>
-    <p>Tap <b>This week</b> at the bottom of the card. You'll see your hours each day next to what you were booked for in Simpro. Hours past 40 show at 1.5x.</p>
-    <p>At the end of the week tap <b class="btn">Send week to Justin</b>. The card shows when it's sent and when it's approved.</p>
-    <img class="shot" src="clock-in/10-week.png" alt="This week with hours per day and Send week to Justin" loading="lazy">
+    <p>Tap <b>This week</b> at the bottom of the card. You'll see your hours each day next to what you were booked for in Simpro, a bar for the week with a mark at hour 40, and your hours by job. Once you pass 40 hours, every minute after that is 1.5x, and it lands on the job you were on at the time. The job you were on at hour 40 shows the split, for example "2h 30m regular, 1h 30m at 1.5x".</p>
+    <p>Fix a time and the 1.5x moves with it: before you save, the edit box shows what your week will be after the fix.</p>
+    <p>You don't send anything. Your week goes to the office on its own Sunday night at 11:59 PM, so fix any times before then. The card shows when it's gone in and when it's approved.</p>
   </div>
 
   <h2 id="office">4. Office: check, fix and approve</h2>
   <div class="step"><h3><span class="num">11</span>The Clock-in test card</h3>
-    <p>Admins see <b>Clock-in test</b> on My Day. Tap <b>Show</b>. Use <b>‹</b> and <b>›</b> to move between weeks. Each tester shows every day: clock on and off, each job with its cost center and note, lunch, gaps, and the week's hours.</p>
+    <p>Admins see <b>Clock-in test</b> on My Day. Tap <b>Show</b>. Use <b>‹</b> and <b>›</b> to move between weeks. A grid at the top shows every tester's week: one row each, one box per day, their total and any hours at 1.5x. Orange tags mark what to check: <b>Booked, no clock in</b>, <b>Never clocked off</b> and a late start (after 7:15 AM). Tap a day to jump to it. Each tester's week below shows every day (clock on and off, each job with its cost center and note, lunch, gaps), the week bar, and hours by job with the 1.5x split. Inside a day you'll also see small tags for <b>not on a job</b> time, <b>Office changed</b>, and <b>Just looking</b> (opened the app after hours without clocking on).</p>
     <img class="shot" src="clock-in/12-office.png" alt="Office view of a tester's week" loading="lazy">
   </div>
-  <div class="step"><h3><span class="num">12</span>Fix a day, with a why</h3>
-    <p>Tap <b class="btn">Edit</b> next to a clock on, a clock off or any job. Change it, add a <b>why</b> (for example "forgot to clock off"), and <b class="btn">Save</b>. On a job you can also <b>Delete</b> it.</p>
+  <div class="step"><h3><span class="num">12</span>Timesheet and download</h3>
+    <p>Each person has a <b>Timesheet</b>: every job card of the week as a row with the job, cost center, start, end, lunch, hours, regular, 1.5x, whether the job got a daily update that day, and the work note, plus a total for each day and the week. <b class="btn">Download timesheets</b> at the top saves everyone's week as a spreadsheet file (CSV) for payroll.</p>
+  </div>
+  <div class="step"><h3><span class="num">12b</span>Fix a day, with a why</h3>
+    <p>Tap <b class="btn">Edit</b> next to a clock on, a clock off or any job. Change it, add a <b>why</b> (for example "forgot to clock off"), and <b class="btn">Save</b>. On a job you can also <b>Delete</b> it. Before you save, the box shows the week's hours and 1.5x after the fix, next to what they are now.</p>
     <img class="shot" src="clock-in/13-office-edit.png" alt="Office editing a clock off time with a why" loading="lazy">
     <p>Every change is kept under <b>Changes</b> on that day, with who made it, when and why. The tester sees that the office changed their day.</p>
   </div>
@@ -123,10 +128,24 @@
     <img class="shot" src="clock-in/15-delete-day.png" alt="Delete this whole day, with a why" loading="lazy">
   </div>
   <div class="step"><h3><span class="num">14</span>Approve the week, and pick testers</h3>
-    <p>Once a tester sends their week, tap <b class="btn">Approve week</b>. Under <b>Testers</b>, pick someone in <b>Add a tester</b> and tap <b class="btn">Add</b>; tap <b>×</b> to take someone off. Only testers see the Clock in card.</p>
+    <p>Each week shows <b>Open</b> until Sunday 11:59 PM, then <b>Week done</b>. Tap <b class="btn">Approve week</b> once it looks right (you can approve or fix any time). Under <b>Testers</b>, pick someone in <b>Add a tester</b> and tap <b class="btn">Add</b>; tap <b>×</b> to take someone off. Only testers see the Clock in card.</p>
     <img class="shot" src="clock-in/16-testers.png" alt="Approve week and the Testers list" loading="lazy">
   </div>
 
-  <div class="foot">Pictures use sample jobs and a sample tester. Command Center v754, December 2026.</div>
+  <h2 id="lock">5. The 6:30 AM to 6 PM lock</h2>
+  <div class="step"><h3><span class="num">15</span>What the crew sees</h3>
+    <p>When the office turns the lock on, opening Command Center on a work day between 6:30 AM and 6 PM without being clocked on shows a full screen: today's booking and a big <b class="btn">Clock on</b> button. Clocking on opens the app as usual.</p>
+    <p>Just need to check something? Tap <b>Off the clock, just looking</b>. The app opens for that visit and the office sees a <b>Just looking</b> tag on the day. Outside those hours, on days off, and once you're clocked on or off for the day, there's no lock.</p>
+  </div>
+  <div class="step"><h3><span class="num">16</span>Office: turn it on and set it</h3>
+    <p>On the Clock-in test card, find <b>Clock-in lock</b> and tap <b class="btn">Change</b>. Tick <b>Lock is on</b>, pick the work days (Monday to Thursday to start), keep the box for any other day they're booked in Simpro ticked, set <b>From</b> and <b>Until</b>, and tap <b class="btn">Save lock settings</b>. It's off until you turn it on, and it only ever shows for testers.</p>
+  </div>
+
+  <div class="step"><h3><span class="num">17</span>Office: send hours to HQ</h3>
+    <p>On the Clock-in test card, <b>Send hours to HQ</b> has three buttons. <b>Off</b>: nothing goes (it starts here). <b>Test</b>: you send one person's day by hand. <b>On</b>: each job goes to HQ when it's stopped, and again when anyone fixes it, with a catch-up every night at 9 PM. Everything goes at normal time; HQ works out the overtime over 40.</p>
+    <p>First check <b>Key</b> says <b>Key works</b> and each tester shows their HQ person (tap <b class="btn">Use</b> or pick one). Then pick a day, tap <b class="btn">Preview</b> to see each entry that would go (a job with lunch goes as two), and <b class="btn">Send to HQ</b>. In Test the day is already in Simpro (testers clock in there too), so each entry's note starts "TEST, already in Simpro": tell Josh the day so HQ's office checks it and doesn't send it on, which would count the hours twice. <b class="btn">Remove from HQ</b> takes that day back out afterwards. Each day then shows an <b>HQ</b> tag: <b>Sent</b>, <b>Held</b> (Shop, Store run, Training and Meeting, a job with no cost center, or a job not open in HQ; it says why), <b>Failed</b> (with HQ's reason) or <b>Locked</b> (already sent on to Simpro, so fix it in Simpro).</p>
+  </div>
+
+  <div class="foot">Pictures use sample jobs and a sample tester. Command Center v819, December 2026.</div>
 </div></body>
 </html>

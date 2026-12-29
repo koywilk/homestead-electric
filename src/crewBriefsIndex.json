@@ -1,5 +1,112 @@
 [
  {
+  "v": 820,
+  "heads": [],
+  "items": [
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "HQ check on My Day",
+    "d": "Type a job number and tap Compare to see HQ's numbers next to Simpro's: each cost center's bid hours, hours used, bid material, material spent, sell and invoiced %. Anything that doesn't match shows i"
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "POs, invoices and the crew schedule",
+    "d": "for that job are listed under it, Simpro next to HQ."
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "Labor cost and margin say \"Not sent by HQ\"",
+    "d": "HQ's invoiced % is an estimate. Job Costs, Margin Watch and finish plans keep using Simpro."
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "Nothing changes for the crew",
+    "d": "Foremen, leads and crew don't see this card."
+   }
+  ]
+ },
+ {
+  "v": 819,
+  "heads": [],
+  "items": [
+   {
+    "h": "CLOCK IN (TESTERS ONLY)",
+    "t": "Leads, junior foremen and foremen get a reminder to leave a daily update",
+    "d": "When you tap Stop on a job and nobody has put a daily update on it today, a \"No daily update today\" box pops up."
+   },
+   {
+    "h": "CLOCK IN (TESTERS ONLY)",
+    "t": "Your work note is already in it",
+    "d": "Pick Rough or Finish, fix the words if you want, and tap Save update. It shows on the job's Rough or Finish daily updates like any other update."
+   },
+   {
+    "h": "CLOCK IN (TESTERS ONLY)",
+    "t": "Skip leaves it for now",
+    "d": "Your stop is already saved either way."
+   },
+   {
+    "h": "CLOCK IN (TESTERS ONLY)",
+    "t": "Your week shows where 1.5x starts",
+    "d": "Under This week there's a bar with a mark at hour 40. Every minute after 40 is 1.5x, and it's put on the job you were on at the time. The job you were on at hour 40 shows the split."
+   },
+   {
+    "h": "CLOCK IN (TESTERS ONLY)",
+    "t": "Hours by job",
+    "d": "This week lists each job with its regular hours and any 1.5x."
+   },
+   {
+    "h": "CLOCK IN (TESTERS ONLY)",
+    "t": "No more Send week",
+    "d": "Your week goes to the office on its own Sunday night at 11:59 PM. Fix any times before then."
+   },
+   {
+    "h": "CLOCK IN (TESTERS ONLY)",
+    "t": "Fixing a time shows the new week first",
+    "d": "When you edit a job's times, the box shows your week and 1.5x after the fix before you tap Save."
+   },
+   {
+    "h": "CLOCK IN (TESTERS ONLY)",
+    "t": "A Clock on screen may show when you open the app",
+    "d": "If the office turns on the lock, opening Command Center on a work day between 6:30 AM and 6 PM without clocking on shows a full screen with today's booking and Clock on. Just checking something? Tap \""
+   },
+   {
+    "h": "CLOCK IN (TESTERS ONLY)",
+    "t": "Keep clocking in Simpro too",
+    "d": "until the office says otherwise."
+   },
+   {
+    "h": "OFFICE",
+    "t": "Week grid on the Clock-in test card",
+    "d": "One row per tester, one box per day, the total and any 1.5x. Orange tags for booked with no clock in, never clocked off, and a late start after 7:15 AM. Tap a day to jump to it."
+   },
+   {
+    "h": "OFFICE",
+    "t": "Timesheet for each person",
+    "d": "Every job card of the week in one table: job, cost center, start, end, lunch, hours, regular, 1.5x, daily update that day and the work note, with day and week totals. Download timesheets saves everyon"
+   },
+   {
+    "h": "OFFICE",
+    "t": "Clock-in lock box",
+    "d": "Turn the lock on or off, pick the work days and hours. It starts off."
+   },
+   {
+    "h": "OFFICE",
+    "t": "Send hours to HQ, on the Clock-in test card",
+    "d": "Off, Test or On. It starts Off. Test lets you send one person's day by hand: pick the day, tap Preview to see each entry, then Send to HQ."
+   },
+   {
+    "h": "OFFICE",
+    "t": "An HQ tag on each day",
+    "d": "Sent, Held (Shop, Training, Meeting, no cost center, or a job not open in HQ, with the reason), Failed (with HQ's reason; send the day again once it's fixed) or Locked (already sent on to Simpro, so f"
+   },
+   {
+    "h": "OFFICE",
+    "t": "Everything goes at normal time",
+    "d": "HQ works out the overtime over 40."
+   }
+  ]
+ },
+ {
   "v": 818,
   "heads": [
    {
@@ -629,43 +736,6 @@
     "h": "OFFICE",
     "t": "Designer training has real pictures now",
     "d": "Every step of the design portal part shows the real screen: the front page, Send us plans, a project opened, plans and files, messages and the team list. Names are blurred."
-   }
-  ]
- },
- {
-  "v": 784,
-  "heads": [
-   {
-    "h": "REMOVED OR CHANGED",
-    "first": "The builder training's old \"Send us files\" step is now part of Send us plans, and the file limit there now says 20 GB (it said 2 GB)."
-   }
-  ],
-  "items": [
-   {
-    "h": "OFFICE",
-    "t": "Builder training shows the new Send us plans box",
-    "d": "Step 3 now walks a builder through it: pick the job, drag files in or tap Choose files, Send. The front page picture is new too."
-   },
-   {
-    "h": "OFFICE",
-    "t": "Designer training redone to match the builder one",
-    "d": "Same link as before. Part 1 is the design portal (signing in once, Send us plans, Needs you, opening a project, messages, our emails, your team). Part 2 is the live plan link."
-   }
-  ]
- },
- {
-  "v": 783,
-  "heads": [
-   {
-    "h": "REMOVED OR CHANGED",
-    "first": "Nothing removed. Send us files inside each job is still there and works the same."
-   }
-  ],
-  "items": [
-   {
-    "h": "BUILDER AND DESIGNER PORTALS",
-    "t": "Send us plans is now at the top of every builder and designer portal",
-    "d": "A big box right under the header: pick the job, then drag the files in on a computer or tap Choose files, and tap Send. A bar shows it sending, and it says Sent when we have it. Files land in the same"
    }
   ]
  }
