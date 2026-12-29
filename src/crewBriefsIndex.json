@@ -1,5 +1,31 @@
 [
  {
+  "v": 823,
+  "heads": [],
+  "items": [
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "HQ invoices show up",
+    "d": "The HQ check now lists a job's invoices from HQ, both Simpro's as HQ holds them and HQ's own."
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "No more false \"differ\"",
+    "d": "A tenth of an hour or a dollar apart is rounding, so it isn't marked anymore."
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "HQ names in the clock-in HQ panel",
+    "d": "HQ people now show with their names, so the office can match each tester to the right HQ person."
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "Nothing changes for the crew",
+    "d": "Foremen, leads and crew don't see these."
+   }
+  ]
+ },
+ {
   "v": 822,
   "heads": [],
   "items": [
@@ -750,17 +776,6 @@
     "h": "OFFICE (CONTRACTORS TAB)",
     "t": "Preview a builder's or designer's portal",
     "d": "Every company on the Contractors tab has a Preview button. It shows the card their link makes in a text, with our logo next to theirs, and their portal exactly as they see it. Nothing you tap in a pre"
-   }
-  ]
- },
- {
-  "v": 788,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (BUILDER AND DESIGN PORTALS)",
-    "t": "Portal links now show a Homestead card",
-    "d": "When you text or email a builder or design team their portal link, it shows our logo on blue with their company name, instead of a bare web address."
    }
   ]
  }

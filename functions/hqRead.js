@@ -156,15 +156,42 @@ function posOf(raw, ids) {
 }
 
 // ── invoices ───────────────────────────────────────────────────────────────
+// v823 (1107, Dec 29): HQ answers invoices as ONE object, { at, data: { hq, simpro: [...] } }: simpro[] is HQ's copy of
+// Simpro's invoices (balance, date_issued, due_date, gone_from_simpro, job_numbers, paid, simpro_id, status, total_ex,
+// total_inc, type) and hq its own (shape not seen yet: a list, or an object holding one). Both are read as rows, each
+// marked with where it came from; an invoice can name several jobs (job_numbers).
+function invoiceRows(raw) {
+  const body = raw && typeof raw === "object" && !Array.isArray(raw) && raw.data && typeof raw.data === "object" && !Array.isArray(raw.data) ? raw.data : raw;
+  if (body && typeof body === "object" && !Array.isArray(body) && (Array.isArray(body.simpro) || body.hq !== undefined)) {
+    const hqPart = Array.isArray(body.hq) ? body.hq : body.hq && typeof body.hq === "object" ? listOf(body.hq, ["invoices", "data", "items", "results"]).rows : [];
+    return { rows: [...(Array.isArray(body.simpro) ? body.simpro : []).map(r => ({ r, from: "simpro" })), ...hqPart.map(r => ({ r, from: "hq" }))],
+      wrapper: raw && raw.data === body ? "data.{hq,simpro}" : "{hq,simpro}", next: null, split: { simpro: Array.isArray(body.simpro) ? body.simpro.length : 0, hq: hqPart.length } };
+  }
+  const l = listOf(raw, ["invoices", "data", "items", "results"]);
+  return { rows: l.rows.map(r => ({ r, from: "" })), wrapper: l.wrapper, next: l.next, split: null };
+}
+function jobNosOf(r, ids) {
+  const many = pick(r, ["job_numbers", "jobNumbers", "jobs"]);
+  const out = Array.isArray(many) ? many.map(v => str(v && typeof v === "object" ? pick(v, ["job_number", "number", "id"]) : v)).filter(v => /^\d{1,8}$/.test(v)) : [];
+  const one = jobNoOf(r, ids);
+  return [...new Set(one ? [one, ...out] : out)];
+}
 function invoicesOf(raw, ids) {
-  const { rows, wrapper, next } = listOf(raw, ["invoices", "data", "items", "results"]);
-  const list = rows.map(r => r && typeof r === "object" ? {
-    id: str(pick(r, ["id"])), number: str(pick(r, ["number", "invoice_number", "reference", "simpro_invoice_id"])),
-    jobNo: jobNoOf(r, ids), jobId: jobIdOf(r), status: str(pick(r, ["status", "state", "stage"])), date: str(pick(r, ["date", "date_issued", "issued_at", "created_at"])).slice(0, 10),
-    total: num(pick(r, ["total", "total_ex_tax", "amount", "subtotal"])),
-    percent: num(pick(r, ["percent", "invoiced_percent", "percent_invoiced", "claimed_percent"])), percentEstimate: true,
-  } : null).filter(Boolean);
-  return { list, count: rows.length, wrapper, next, keys: keysOf(rows) };
+  const { rows, wrapper, next, split } = invoiceRows(raw);
+  const list = rows.map(({ r, from }) => {
+    if (!r || typeof r !== "object") return null;
+    const jobNos = jobNosOf(r, ids);
+    return {
+      id: str(pick(r, ["id", "simpro_id"])), number: str(pick(r, ["number", "invoice_number", "reference", "simpro_id", "simpro_invoice_id"])),
+      jobNo: jobNos[0] || "", jobNos, jobId: jobIdOf(r), from, type: str(pick(r, ["type"])).slice(0, 30),
+      status: str(pick(r, ["status", "state", "stage"])), date: str(pick(r, ["date_issued", "date", "issued_at", "created_at"])).slice(0, 10),
+      due: str(pick(r, ["due_date"])).slice(0, 10),
+      total: num(pick(r, ["total_ex", "total_ex_tax", "subtotal", "total", "amount"])), totalInc: num(pick(r, ["total_inc", "total_inc_tax"])),
+      paid: num(pick(r, ["paid"])), balance: num(pick(r, ["balance"])), goneFromSimpro: pick(r, ["gone_from_simpro"]) === true,
+      percent: num(pick(r, ["percent", "invoiced_percent", "percent_invoiced", "claimed_percent"])), percentEstimate: true,
+    };
+  }).filter(Boolean);
+  return { list, count: rows.length, wrapper, next, split, keys: keysOf(rows.map(x => x.r)) };
 }
 
 // ── schedule ───────────────────────────────────────────────────────────────
@@ -215,12 +242,9 @@ function compareCosts(simpro, hq) {
   left.forEach(h => rows.push({ name: h.name, section: h.section, simpro: null, hq: h, match: "hq-only", diffs: [] }));
   return rows;
 }
-const FIELDS = [["hrsEst", "Bid hours", 0.05], ["hrsUsed", "Hours used", 0.05], ["matEst", "Bid material", 0.5], ["matAct", "Material spent", 0.5], ["sell", "Sell", 0.5]];
+const FIELDS = [["hrsEst", "Bid hours"], ["hrsUsed", "Hours used"], ["matEst", "Bid material"], ["matAct", "Material spent"], ["sell", "Sell"], ["invoicedPct", "Invoiced %"]];
 function diffsOf(s, h) {
-  const out = [];
-  FIELDS.forEach(([k, label, tol]) => { if (h[k] != null && s[k] != null && Math.abs(Number(h[k]) - Number(s[k])) > tol) out.push(label); });
-  if (h.invoicedPct != null && s.invoicedPct != null && Math.abs(h.invoicedPct - s.invoicedPct) > 0.5) out.push("Invoiced %");
-  return out;
+  return FIELDS.filter(([k]) => gap(k, s[k], h[k])).map(([, label]) => label);
 }
 // POs matched by number (Simpro PO id), else listed alone.
 function comparePos(simproPos, hqPos) {
@@ -230,7 +254,7 @@ function comparePos(simproPos, hqPos) {
     const h = i >= 0 ? left.splice(i, 1)[0] : null;
     // v822: amounts too. Simpro's is before tax (Totals.ExTax); HQ's total / subtotal is taken as the same. A missing
     // side is never a difference.
-    const amountDiffers = !!h && s.total != null && h.total != null && Math.abs(Number(s.total) - Number(h.total)) > 0.5;
+    const amountDiffers = !!h && gap("matAct", s.total, h.total);
     return { number: String(s.id), simpro: s, hq: h, match: h ? "both" : "simpro-only", amountDiffers };
   });
   return rows.concat(left.map(h => ({ number: h.number || h.id, simpro: null, hq: h, match: "hq-only" })));
@@ -245,18 +269,22 @@ function simproTotals(ccs) {
     invoicedPct: ws > 0 ? w.reduce((t, c) => t + Number(c.sell) * Number(c.invoicedPct), 0) / ws : null };
 }
 const TOTAL_ROWS = [["hrsEst", "Bid hours"], ["hrsUsed", "Hours used"], ["matEst", "Bid material"], ["matAct", "Material spent"], ["sell", "Sell"], ["invoicedPct", "Invoiced %"]];
+// v823 (1107, Dec 29: "4 differ" where three were 0.1 hour or $1 apart): rounding-size gaps don't count. HQ rounds
+// hours to a tenth and dollars to the dollar, so a gap counts only past a quarter hour, $1.50 or half a percent.
+const TOL = { hrsEst: 0.25, hrsUsed: 0.25, matEst: 1.5, matAct: 1.5, sell: 1.5, invoicedPct: 0.5 };
+const gap = (k, s, h) => s != null && h != null && Math.abs(Number(s) - Number(h)) > (TOL[k] != null ? TOL[k] : 1.5);
 function compareTotals(simpro, hq) {
-  const tol = { hrsEst: 0.05, hrsUsed: 0.05, invoicedPct: 0.5 };
   return TOTAL_ROWS.map(([k, label]) => {
     const s = simpro ? simpro[k] : null, h = hq ? hq[k] : null;
-    const differs = s != null && h != null && Math.abs(Number(s) - Number(h)) > (tol[k] != null ? tol[k] : 0.5);
+    const differs = gap(k, s, h);
     return { key: k, label, simpro: s, hq: h, differs };
   });
 }
 // v821: what a list sent against what is kept for this job, so an empty table never hides rows HQ did send.
 function rowsForJob(list, jobNo) {
   const all = list || [];
-  return { kept: all.filter(x => x.jobNo === jobNo), sent: all.length, noJob: all.filter(x => !x.jobNo).length };
+  const on = (x) => x.jobNo === jobNo || (Array.isArray(x.jobNos) && x.jobNos.includes(jobNo));
+  return { kept: all.filter(on), sent: all.length, noJob: all.filter(x => !x.jobNo).length };
 }
 // Schedule rows for one job, matched by day + person name. v821: HQ may send a shift with no person we can read
 // (Kweller, Dec 29: two Dec 28 shifts, no name). Such a shift pairs with an unmatched Simpro shift on the same day
@@ -292,7 +320,7 @@ function staffNames(raw) {
   rows.forEach(s => {
     if (!s || typeof s !== "object") return;
     const nm = str(pick(s, ["name", "full_name", "fullName", "display_name", "displayName", "preferred_name"])) ||
-      [str(pick(s, ["first_name", "firstName", "first"])), str(pick(s, ["last_name", "lastName", "last"]))].filter(Boolean).join(" ");
+      [str(pick(s, ["given_name", "first_name", "firstName", "first"])), str(pick(s, ["family_name", "last_name", "lastName", "last"]))].filter(Boolean).join(" ");
     if (!nm) return;
     ["staff_id", "id", "staffId", "user_id", "employee_id", "simpro_id", "simpro_staff_id", "external_id"].forEach(k => { const v = str(pick(s, [k])); if (v && !m.has(v)) m.set(v, nm); });
   });

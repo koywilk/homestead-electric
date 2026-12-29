@@ -15,6 +15,10 @@ eq(staff.length, 3, "staff list read from a wrapped answer");
 eq(HQ.matchStaff({ name: "keegan  wilkinson" }, staff).id, "s1", "match by name");
 eq(HQ.matchStaff({ name: "Someone", email: "KEEGAN@x.com" }, staff).id, "s1", "match by email first");
 eq(HQ.matchStaff({ name: "Austin" }, staff), null, "a first name alone that fits two is not guessed");
+// v823: HQ's real staff rows (Dec 29): id, given_name, family_name, position, role, crew_lead_id; no name or email.
+const real = HQ.staffList({ at: "x", data: [{ id: "st_9", given_name: "Keegan", family_name: "Wilkinson", position: "Foreman", role: "field", crew_lead_id: null }, { id: "st_10", given_name: "Austin", family_name: "Schut" }] });
+eq(real.map(s => [s.id, s.name]), [["st_9", "Keegan Wilkinson"], ["st_10", "Austin Schut"]], "given_name + family_name read as the name");
+eq(HQ.matchStaff({ name: "Keegan Wilkinson" }, real).id, "st_9", "Keegan matches by name on HQ's real rows");
 
 const jobs = HQ.jobsMap([{ job_number: 1484, name: "Lot 1", cost_centers: [{ id: "hq-a", name: "Rough In", simpro_id: 901 }, { id: "hq-b", name: "Finish" }] },
   { job_number: "1500", cost_centers: [{ id: "hq-c", name: "Base Rough In" }, { id: "hq-d", name: "Base Rough In" }] }]);

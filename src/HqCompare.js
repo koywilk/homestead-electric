@@ -85,6 +85,7 @@ export function HqCompare({ identity, call, jobs = [] }) {
             {v.asked ? <div>#{v.asked} {v.hasJob ? "is in this list" : "is not in this list"}</div> : null}
             {(v.refused || []).length ? <div>Refused first: {v.refused.join(" · ")}</div> : null}
             {v.noJob ? <div>{v.noJob} rows name no job number we can read</div> : null}
+            {v.split ? <div>Sent as {v.split.simpro} Simpro invoices and {v.split.hq} of HQ's own</div> : null}
             {v.activities && Object.keys(v.activities).length ? <div>Rows with no job (activities): {Object.entries(v.activities).map(([a, n]) => `${a} ${n}`).join(", ")}</div> : null}
             {k === "staff" && v.ok ? <div>{v.found} of {v.shiftIds} staff ids on the schedule are in this list</div> : null}
           </div>
@@ -136,9 +137,11 @@ export function HqCompare({ identity, call, jobs = [] }) {
         </div>
         <div style={{ display: "grid", gap: 6 }}>
           <b style={{ fontSize: 14 }}>Invoices in HQ<span style={{ fontWeight: 400, fontSize: 12.5, color: K.dim }}>{status(d.hq.invoices)}</span></b>
-          {d.invoices.length ? <Table head={["Invoice", "Date", "Total", "Percent", "Status"]}>{d.invoices.map((r, i) => <tr key={i}>
-            <td style={td}>{r.number || r.id}</td><td style={td}>{r.date || "–"}</td><td style={td}>{money(r.total)}</td>
-            <td style={td}>{r.percent != null ? `${pct(r.percent)} (estimate)` : "–"}</td><td style={td}>{r.status || "–"}</td></tr>)}</Table>
+          {d.invoices.length ? <Table head={["Invoice", "From", "Date", "Before tax", "Paid", "Status"]}>{d.invoices.map((r, i) => <tr key={i}>
+            <td style={td}>{r.number || r.id}{r.type ? <div style={{ color: K.dim, fontSize: 12 }}>{r.type}</div> : null}</td>
+            <td style={td}>{r.from === "simpro" ? "Simpro's, in HQ" : r.from === "hq" ? "HQ's own" : "–"}{r.goneFromSimpro ? <div style={{ color: K.dim, fontSize: 12 }}>gone from Simpro</div> : null}</td>
+            <td style={td}>{r.date || "–"}</td><td style={td}>{money(r.total)}</td><td style={td}>{money(r.paid)}</td>
+            <td style={td}>{r.status || "–"}{r.percent != null ? <div style={{ color: K.dim, fontSize: 12 }}>{pct(r.percent)} (estimate)</div> : null}</td></tr>)}</Table>
             : <Why st={d.hq.invoices} what="invoices" none="HQ answered with no invoices for this job." />}
           <Fields st={d.hq.invoices} />
         </div>

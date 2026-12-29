@@ -35,7 +35,9 @@ function staffList(raw) {
   return listOf(raw, ["staff", "data", "items", "results"]).map(s => {
     if (!s || typeof s !== "object") return null;
     const id = str(s.staff_id || s.id || s.staffId);
-    const name = str(s.name || s.full_name || s.display_name || [s.first_name, s.last_name].filter(Boolean).join(" "));
+    // v823: HQ's real staff rows (Dec 29 read) are id, given_name, family_name, position, role, crew_lead_id; no
+    // name or email. Without given_name / family_name every HQ person read blank and no one could match.
+    const name = str(s.name || s.full_name || s.display_name || [s.given_name || s.first_name, s.family_name || s.last_name].filter(Boolean).join(" "));
     return id ? { id, name, email: str(s.email).toLowerCase() } : null;
   }).filter(Boolean);
 }
