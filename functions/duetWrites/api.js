@@ -246,7 +246,8 @@
 // team.edit), subcollections, bad ids / paths, non-JSON values, the confirm
 // words (doc.delete → the docId; gc_config/material_po, settings/appGate,
 // config/app → the docId on every op; team.edit → the person's name after the
-// edit). On jobs a doc.set whose top key a named tool owns (fieldPolicy.js)
+// edit; a new crew member or lead with no manager or admin rights takes a
+// preview and that preview's id instead). On jobs a doc.set whose top key a named tool owns (fieldPolicy.js)
 // refuses naming that tool; the id / cache keys stay denied; the rest of the
 // DENY list is reachable. Envelope by collection kind: jobs → jobWrite's;
 // needs / projects → stamp(); settings / plain → whichever stamp key the doc
@@ -1268,6 +1269,8 @@ async function anyDocWrite(io, requestId, action, args, ctx, finish, refused) {
   const isTeam = action === "team.edit";
   const ref = isTeam ? io.usersRef() : (action === "doc.create" && !docId ? null : io.anyRef(coll, docId));
   const val = (v) => (v && typeof v === "object" && v.__delete === true ? io.deleteField() : v);
+  const previewId = isTeam && args.confirmPreviewId != null ? String(args.confirmPreviewId) : "";
+  const prior = RID.test(previewId) ? await io.getAudit(previewId) : null;
   let out = null, prevHr = null, wroteHr = false;
   try {
     await io.runTx(async (tx) => {
@@ -1277,6 +1280,19 @@ async function anyDocWrite(io, requestId, action, args, ctx, finish, refused) {
       const auditBase = { coll, docId: p.docId || docId || null, confirmed: !!t.confirmWord, ...(t.path ? { path: t.path } : {}) };
       if (p.refused) { out = finish(p.status || 400, { ok: false, refused: p.refused }, { ok: false, why: p.refused, ...auditBase }); tx.set(io.auditRef(requestId), out.audit); return; }
       if (p.noop) { out = finish(200, { ok: true, requestId, action, noop: true, message: "Already that way — nothing to change.", ...(p.result || {}) }, { ok: true, noop: true, ...auditBase, fields: [] }); tx.set(io.auditRef(requestId), out.audit); return; }
+      if (p.preview) {
+        // A plain new person (no manager or admin rights): preview first, then the add with that preview's id. No typed name.
+        if (!previewId) {
+          const body = { ok: true, requestId, action, preview: true, wrote: false, previewId: requestId, person: p.preview.person, validForMinutes: AD.TEAM_PREVIEW_TTL_MS / 60e3,
+            message: "Preview only. Nothing was written. Show Koy the name, title and access. On his yes, send the same fields again with confirmPreviewId = this previewId; he doesn't type the name." };
+          out = finish(200, body, { ok: true, ...auditBase, read: true, fields: [], preview: { hash: p.preview.hash } });
+          tx.set(io.auditRef(requestId), out.audit);
+          return;
+        }
+        const why = !RID.test(previewId) ? "confirmPreviewId must be the previewId from this tool's own preview of the new person. Preview first, show Koy, then add. Nothing was written." : AD.teamPreviewMismatch(prior, p.preview.hash, ctx.nowIso);
+        if (why) { out = finish(RID.test(previewId) ? 409 : 400, { ok: false, refused: why }, { ok: false, why, ...auditBase }); tx.set(io.auditRef(requestId), out.audit); return; }
+        auditBase.confirmPreviewId = previewId;
+      }
       if (isTeam) {
         // saveUsers' envelope, so every open tab's stale-write guard (keyed on updated_at) sees a real team edit; the list is never shorter.
         tx.update(liveRef, { list: dropUndefined(p.list), updated_at: freshIso(live.updated_at), saved_by: SAVED_BY, device: "duet" });

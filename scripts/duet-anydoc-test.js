@@ -327,7 +327,7 @@ await ok("team.edit: patch Josh's title with confirm = his exact name → the li
   assert.match(planTeam({ userId: "u2", patch: { name: "" }, confirm: "" }, doc).refused, /name/);
   assert.match(planTeam({ userId: "u2", patch: { name: "Keegan" }, confirm: "Keegan" }, doc).refused, /already a team member named Keegan/);
 });
-await ok("team.edit: active:false on Koy (the caller) refuses; active:false on someone else is the remove; a removed key via {__delete:true}; add (no userId) appends with a u_<ms> id, length + 1, confirm = the new name; an add without a name / with a taken name / with an id refuses", () => {
+await ok("team.edit: active:false on Koy (the caller) refuses; active:false on someone else is the remove; a removed key via {__delete:true}; add (no userId) appends with a u_<ms> id, length + 1, no typed name for plain crew; an add without a name / with a taken name / with an id refuses", () => {
   const doc = DOCS()["settings/users"];
   assert.match(planTeam({ userId: "u1", patch: { active: false }, confirm: "Koy" }, doc).refused, /Koy's own record|yourself/);
   assert.match(planTeam({ userId: "u1", patch: { active: false, name: "K" }, confirm: "K" }, doc).refused, /Koy's own record|yourself/);
@@ -335,11 +335,10 @@ await ok("team.edit: active:false on Koy (the caller) refuses; active:false on s
   assert.strictEqual(off.list.length, USERS.length); assert.strictEqual(off.list[2].active, false); assert.strictEqual(off.result.deactivated, true);
   const del = planTeam({ userId: "u3", patch: { caps: { __delete: true } }, confirm: "Keegan" }, { ...doc, list: doc.list.map(u => (u.id === "u3" ? { ...u, caps: ["x"] } : u)) });
   assert.ok(!("caps" in del.list[2])); assert.deepStrictEqual(del.before.caps, ["x"]); assert.ok(!("caps" in del.after));
-  const add = planTeam({ patch: { name: "New Guy", title: "crew", access: "limited" }, confirm: "New Guy" }, doc);
+  const add = planTeam({ patch: { name: "New Guy", title: "crew", access: "limited" } }, doc);
   assert.strictEqual(add.list.length, USERS.length + 1); assert.strictEqual(add.userId, "u_" + Date.parse(NOW)); assert.strictEqual(add.name, "New Guy");
   assert.deepStrictEqual(add.list[USERS.length], { id: "u_" + Date.parse(NOW), name: "New Guy", title: "crew", access: "limited" });
   assert.strictEqual(add.before, null); assert.deepStrictEqual(add.after, add.list[USERS.length]); assert.strictEqual(add.result.added, true);
-  assert.strictEqual(planTeam({ patch: { name: "New Guy" } }, doc).refused, CONFIRM("New Guy"));
   assert.match(planTeam({ patch: { title: "crew" }, confirm: "x" }, doc).refused, /name/);
   assert.match(planTeam({ patch: { name: "keegan" }, confirm: "keegan" }, doc).refused, /already a team member named Keegan/);
   assert.match(planTeam({ patch: { name: "Abe" }, confirm: "Abe" }, doc).refused, /already a team member named Abe/, "a deactivated person's name is still taken — reactivate instead");
@@ -514,7 +513,8 @@ await ok("handle team.edit: ONE tx.update(settings/users, {list, updated_at, sav
   assert.strictEqual(a.coll, "settings"); assert.strictEqual(a.docId, "users"); assert.strictEqual(a.itemId, "u2"); assert.deepStrictEqual(a.fields, ["list"]);
   assert.deepStrictEqual(a.before, { id: "u2", name: "Josh Miller", title: "admin", access: "admin" }); assert.deepStrictEqual(a.after, { id: "u2", name: "Josh Miller", title: "office", access: "admin" });
   assert.ok(!JSON.stringify(a).includes("2222") && !JSON.stringify(a).includes("tokJosh") && !JSON.stringify(a).includes("1111"), "no PIN or token in the audit");
-  const add = await run(io5, "team.edit", { patch: { name: "New Guy", title: "crew", access: "limited" }, confirm: "New Guy" }, "ship12-team-0002");
+  await run(io5, "team.edit", { patch: { name: "New Guy", title: "crew", access: "limited" } }, "ship12-team-prev");
+  const add = await run(io5, "team.edit", { patch: { name: "New Guy", title: "crew", access: "limited" }, confirmPreviewId: "ship12-team-prev" }, "ship12-team-0002");
   assert.strictEqual(add.status, 200, JSON.stringify(add.body)); assert.strictEqual(upd(io5, "settings/users")[1].list.length, USERS.length + 1); assert.strictEqual(io5.store["duet_writes/ship12-team-0002"].before, null);
   const wrong = await run(io5, "team.edit", { userId: "u3", patch: { title: "lead" }, confirm: "keegan" }, "ship12-team-0003");
   assert.strictEqual(wrong.status, 400); assert.strictEqual(wrong.body.refused, CONFIRM("Keegan")); assert.strictEqual(io5.store["duet_writes/ship12-team-0003"].ok, false); assert.strictEqual(upd(io5, "settings/users").length, 2);
@@ -661,7 +661,9 @@ await ok("undo team.edit: the person's before fields go back through usersRef wi
   assert.strictEqual(io.store["settings/users"].list.length, USERS.length);
   assert.ok(!JSON.stringify(io.store["duet_writes/s12-undo-team"]).includes("2222"), "no PIN in the undo audit");
   assert.deepStrictEqual(io.log.filter(l => l[0] === "settingsRef" || l[0] === "anyRef"), [], "only usersRef");
-  const add = await run(io, "team.edit", { patch: { name: "New Guy", title: "crew" }, confirm: "New Guy" }, "s12-team-add");
+  await run(io, "team.edit", { patch: { name: "New Guy", title: "crew" } }, "s12-team-prev");
+  const up = await undoOf(io, "s12-team-prev"); assert.strictEqual(up.status, 400); assert.match(up.body.refused, /preview/, "a preview wrote nothing, so there is nothing to undo");
+  const add = await run(io, "team.edit", { patch: { name: "New Guy", title: "crew" }, confirmPreviewId: "s12-team-prev" }, "s12-team-add");
   const ua = await undoOf(io, "s12-team-add"); assert.strictEqual(ua.status, 200, JSON.stringify(ua.body));
   const ng = io.store["settings/users"].list.find(x => x.id === add.body.userId); assert.strictEqual(ng.active, false); assert.strictEqual(io.store["settings/users"].list.length, USERS.length + 1); assert.match(ua.body.closing, /active:false/);
   await run(io, "team.edit", { userId: "u3", patch: { title: "lead" }, confirm: "Keegan" }, "s12-team-chg");
@@ -675,6 +677,102 @@ await ok("checkTarget: a camel-case collection name (agentQueue, planIntakeState
   assert.ok(!AD.checkTarget("doc.set", { coll: "agentQueue", docId: "item_1", path: "status", value: "dismissed" }).refused);
   assert.ok(!AD.checkTarget("doc.set", { coll: "planIntakeState", docId: "config", path: "mode", value: "on" }).refused);
   assert.match(AD.checkTarget("doc.set", { coll: "agent-queue", docId: "item_1", path: "status", value: "x" }).refused, /coll/);
+});
+
+// ── 2026-12-28 (Koy: "Change it"): a plain new hire needs his yes on a preview, not the typed name ──
+const NEW_HIRE = { name: "New Guy", title: "crew", access: "limited", foremanId: "u3", phone: "801-555-0199" };
+const teamWrites = (io) => upd(io, "settings/users").length;
+await ok("team.edit add, plain crew, no approval: a preview (name, title, access, foreman) with a previewId; the roster is untouched; the audit says it was a read", async () => {
+  const io = fakeIo(); const was = clone(io.store["settings/users"]);
+  const r = await run(io, "team.edit", { patch: NEW_HIRE }, "team-prev-0001");
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  assert.strictEqual(r.body.preview, true); assert.strictEqual(r.body.wrote, false); assert.strictEqual(r.body.previewId, "team-prev-0001"); assert.strictEqual(r.body.validForMinutes, 15);
+  assert.deepStrictEqual(r.body.person, { name: "New Guy", title: "crew", access: "limited", foreman: "Keegan", phone: "801-555-0199" });
+  assert.ok(!("added" in r.body) && !("userId" in r.body), "nothing reads as done");
+  assert.strictEqual(teamWrites(io), 0); assert.deepStrictEqual(io.store["settings/users"], was);
+  const a = io.store["duet_writes/team-prev-0001"]; assert.strictEqual(a.ok, true); assert.strictEqual(a.read, true); assert.deepStrictEqual(a.fields, []);
+});
+await ok("team.edit add, plain crew: the word typed as confirm doesn't skip the preview", async () => {
+  const io = fakeIo();
+  const r = await run(io, "team.edit", { patch: NEW_HIRE, confirm: "New Guy" });
+  assert.strictEqual(r.body.preview, true); assert.strictEqual(teamWrites(io), 0);
+});
+await ok("team.edit add, plain crew, with the preview's id: added once, through saveUsers' envelope; the audit names the preview", async () => {
+  const io = fakeIo();
+  await run(io, "team.edit", { patch: NEW_HIRE }, "team-prev-0002");
+  const r = await run(io, "team.edit", { patch: NEW_HIRE, confirmPreviewId: "team-prev-0002" }, "team-add-0002");
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.strictEqual(r.body.added, true); assert.strictEqual(r.body.name, "New Guy"); assert.ok(!r.body.preview);
+  assert.strictEqual(teamWrites(io), 1); const list = io.store["settings/users"].list;
+  assert.strictEqual(list.length, USERS.length + 1); assert.deepStrictEqual(list[USERS.length], { id: r.body.userId, ...NEW_HIRE }); assert.deepStrictEqual(list.slice(0, USERS.length), USERS);
+  const a = io.store["duet_writes/team-add-0002"]; assert.strictEqual(a.confirmPreviewId, "team-prev-0002"); assert.strictEqual(a.before, null); assert.strictEqual(a.after.name, "New Guy");
+  const again = await run(io, "team.edit", { patch: NEW_HIRE, confirmPreviewId: "team-prev-0002" });
+  assert.strictEqual(again.status, 400); assert.match(again.body.refused, /already a team member named New Guy/); assert.strictEqual(teamWrites(io), 1, "the same preview never adds a second person");
+});
+await ok("team.edit add, plain crew: a wrong, stale or changed preview is refused and writes nothing", async () => {
+  const io = fakeIo();
+  await run(io, "team.edit", { patch: NEW_HIRE }, "team-prev-0003");
+  const bad = async (args, status, why) => { const r = await run(io, "team.edit", args); assert.strictEqual(r.status, status, JSON.stringify(r.body)); assert.match(r.body.refused, why); };
+  await bad({ patch: NEW_HIRE, confirmPreviewId: "no" }, 400, /previewId/);
+  await bad({ patch: NEW_HIRE, confirmPreviewId: "team-prev-none" }, 409, /preview/i);
+  await bad({ patch: { ...NEW_HIRE, access: "standard" }, confirmPreviewId: "team-prev-0003" }, 409, /changed since/);
+  await bad({ patch: { ...NEW_HIRE, name: "Other Guy" }, confirmPreviewId: "team-prev-0003" }, 409, /changed since/);
+  await run(io, "team.edit", { userId: "u3", patch: { title: "lead" }, confirm: "Keegan" }, "team-edit-0003");
+  await bad({ patch: NEW_HIRE, confirmPreviewId: "team-edit-0003" }, 409, /preview/i);
+  io.store["duet_writes/team-prev-0003"].at = new Date(Date.parse(NOW) - 16 * 60e3).toISOString();
+  await bad({ patch: NEW_HIRE, confirmPreviewId: "team-prev-0003" }, 409, /older than 15 minutes/);
+  assert.strictEqual(teamWrites(io), 1, "only the edit wrote");
+});
+const TYPED = [
+  ["admin access", { access: "admin" }], ["manager access", { access: "manager" }], ["an access level the app doesn't have", { access: "boss" }], ["Admin with a capital", { access: "Admin" }],
+  ["the admin title", { title: "admin" }], ["the foreman title", { title: "foreman", access: "standard" }], ["the jr. foreman title", { title: "jrforeman", access: "standard" }], ["a title the app doesn't have", { title: "office" }],
+  ["the old role field", { title: undefined, access: undefined, role: "admin" }], ["a hat", { caps: ["notify.broadcast"] }], ["a field the tool doesn't know", { superuser: true }],
+];
+await ok("team.edit add with manager / admin / unknown rights, no typed name: refused naming the word, no preview, nothing written, even with a plain crew preview's id; with the word it writes", async () => {
+  for (const [what, over] of TYPED) {
+    const io = fakeIo(); const patch = clone({ ...NEW_HIRE, ...over });
+    await run(io, "team.edit", { patch: NEW_HIRE }, "team-prev-0004");
+    for (const extra of [{}, { confirm: "new guy" }, { confirmPreviewId: "team-prev-0004" }]) {
+      const r = await run(io, "team.edit", { patch, ...extra });
+      assert.strictEqual(r.status, 400, what + " " + JSON.stringify(r.body)); assert.ok(r.body.refused.startsWith("Ask Koy to type `New Guy`"), what); assert.ok(!r.body.preview, what);
+    }
+    assert.strictEqual(teamWrites(io), 0, what);
+    const yes = await run(io, "team.edit", { patch, confirm: "New Guy" }); assert.strictEqual(yes.body.added, true, what); assert.strictEqual(teamWrites(io), 1, what);
+  }
+});
+await ok("team.edit add: crew and lead titles, standard / limited / contractor access, or none given, go by preview", () => {
+  const doc = DOCS()["settings/users"];
+  for (const title of ["crew", "lead", undefined]) for (const access of ["standard", "limited", "contractor", undefined]) {
+    const p = planTeam({ patch: clone({ name: "New Guy", title, access }) }, doc);
+    assert.ok(p.preview && !p.refused, `${title} / ${access}: ${p.refused}`); assert.strictEqual(p.preview.person.title, title || "crew"); assert.strictEqual(p.preview.person.access, access || "limited");
+  }
+});
+await ok("team.edit edit and turn-off without the typed name: refused, nothing written; a preview id doesn't stand in for it", async () => {
+  const io = fakeIo();
+  await run(io, "team.edit", { patch: NEW_HIRE }, "team-prev-0005");
+  for (const patch of [{ title: "lead" }, { phone: "801-555-0111" }, { active: false }]) for (const extra of [{}, { confirmPreviewId: "team-prev-0005" }]) {
+    const r = await run(io, "team.edit", { userId: "u3", patch, ...extra });
+    assert.strictEqual(r.status, 400); assert.strictEqual(r.body.refused, CONFIRM("Keegan"));
+  }
+  assert.strictEqual(teamWrites(io), 0);
+});
+await ok("team.edit add with a protected field (id, pin, device tokens, stand-in flag): refused before the roster is opened, preview id or not", async () => {
+  const io = fakeIo();
+  await run(io, "team.edit", { patch: NEW_HIRE }, "team-prev-0006");
+  const opens = () => io.log.filter(l => l[0] === "usersRef").length, was = opens();
+  for (const bad of [{ id: "u9" }, { pin: "1234" }, { fcmTokens: [] }, { fcmToken: "x" }, { _standIn: true }]) for (const extra of [{}, { confirmPreviewId: "team-prev-0006" }, { confirm: "New Guy" }]) {
+    const r = await run(io, "team.edit", { patch: { ...NEW_HIRE, ...bad }, ...extra });
+    assert.strictEqual(r.status, 400); assert.match(r.body.refused, new RegExp(Object.keys(bad)[0]));
+  }
+  assert.strictEqual(opens(), was); assert.strictEqual(teamWrites(io), 0);
+});
+await ok("team.edit add of a name already on the team: refused at the preview, in any case or spacing, deactivated people included; a name taken after the preview is refused at the add", async () => {
+  const io = fakeIo();
+  for (const name of ["Keegan", " keegan ", "JOSH MILLER", "Josh  Miller"]) { const r = await run(io, "team.edit", { patch: { ...NEW_HIRE, name } }); assert.strictEqual(r.status, 400, name); assert.match(r.body.refused, /already a team member named/); }
+  const off = await run(io, "team.edit", { patch: { ...NEW_HIRE, name: "Abe" } }); assert.match(off.body.refused, /deactivated/);
+  await run(io, "team.edit", { patch: NEW_HIRE }, "team-prev-0007");
+  io.store["settings/users"].list.push({ id: "u_app", name: "New Guy", title: "crew" });
+  const late = await run(io, "team.edit", { patch: NEW_HIRE, confirmPreviewId: "team-prev-0007" }); assert.strictEqual(late.status, 400); assert.match(late.body.refused, /already a team member named New Guy/);
+  assert.strictEqual(teamWrites(io), 0);
 });
 
 console.log(`\n${n} checks passed — duet-anydoc-test`);
