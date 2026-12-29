@@ -142,7 +142,7 @@ module.exports = function hqReadApi(deps) {
         const r = await safe(() => firstThatAnswers(R.LISTS[k], queriesFor(k, sample, from, to), (raw) => reader(raw, ids)));
         out[k] = r.ok ? { ok: true, rows: sum(r), pages: r.pages.length, more: r.more, wrapper: r.pages[0] ? r.pages[0].wrapper : "", top: r.top, keys: keysOfRes(r),
           query: r.query || "", refused: r.tried || [], noJob: flat(r, "list").filter(x => !x.jobNo).length,
-          activities: k === "schedule" ? R.activitiesOf(flat(r, "list")) : undefined, _list: k === "schedule" ? flat(r, "list") : undefined } : { ok: false, err: r.err, refused: r.tried || [] };
+          activities: k === "schedule" ? R.activitiesOf(flat(r, "list")) : undefined, split: r.pages[0] && r.pages[0].split ? r.pages[0].split : undefined, _list: k === "schedule" ? flat(r, "list") : undefined } : { ok: false, err: r.err, refused: r.tried || [] };
       }
       const st = await safe(staffRead);
       const shifts = out.schedule && out.schedule._list ? out.schedule._list : [];
@@ -185,7 +185,7 @@ module.exports = function hqReadApi(deps) {
     const st = (r, x, extra) => r.ok ? { ok: true, rows: x, more: !!r.more, query: r.query || "", keys: keysOfRes(r), ...extra } : { ok: false, err: r.err };
     return { ok: true, jobNo: no, from, to, at: new Date().toISOString(), simproPulledAt: simpro.pulledAt, simproStage: simpro.stage,
       hq: { costs: st(costs, g ? 1 : 0, { sent: sum(costs), ccs: hqCcs.length }), pos: st(pos, posR.kept.length, { sent: posR.sent, noJob: posR.noJob }),
-        invoices: st(inv, invR.kept.length, { sent: invR.sent, noJob: invR.noJob }),
+        invoices: st(inv, invR.kept.length, { sent: invR.sent, noJob: invR.noJob, split: inv.ok && inv.pages[0] ? inv.pages[0].split : null }),
         schedule: st(sch, schR.kept.length, { sent: schR.sent, noJob: schR.noJob, activities: R.activitiesOf(schAll), staff: staff && staff.ok ? { rows: staff.rows, keys: staff.keys, ...idsLanded(schR.kept, names), bySimproId: schR.kept.filter(x => x.namedBy === "simpro id").length } : { err: (staff && staff.err) || "HQ's staff list didn't answer." } }) },
       totals: R.compareTotals(simpro.totals, g ? g.total : null), hqStage: g && g.total ? g.total.stage : "",
       costs: hqCcs.length ? R.compareCosts(simpro.ccs, hqCcs) : simpro.ccs.map(s => ({ name: s.name, section: s.section, simpro: s, hq: null, match: "simpro", diffs: [] })),

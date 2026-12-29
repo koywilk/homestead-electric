@@ -103,4 +103,20 @@ const pa = R.comparePos([{ id: "7765", total: 878.28 }, { id: "7764", total: 293
   R.posOf({ at: "x", data: [{ number: "7765", job_number: 1107, subtotal: 878.28, total: 943.71 }, { number: "7764", job_number: 1107, subtotal: 300 }, { number: "7700", job_number: 1107, subtotal: 5 }] }).list);
 eq(pa.map(r => [r.number, r.amountDiffers]), [["7765", false], ["7764", true], ["7700", false]], "PO amounts: HQ's subtotal against Simpro's before-tax total; a missing side never differs");
 
+// v823, the live v822 read of 1107 (Dec 29): rounding gaps, invoices as { hq, simpro: [...] }, given / family names.
+const rt = R.compareTotals({ hrsEst: 888.3, hrsUsed: 1289, matEst: 20001, matAct: 43234, sell: 90001, invoicedPct: 46 }, { hrsEst: 888.2, hrsUsed: 1288.9, matEst: 20000, matAct: 44405, sell: 90000, invoicedPct: 46 });
+eq(rt.filter(t => t.differs).map(t => t.label), ["Material spent"], "0.1 hour and $1 gaps don't count; the $1,171 gap does");
+eq(R.diffsOf({ hrsEst: 10, sell: 100 }, { hrsEst: 10.1, sell: 101 }), [], "cost center rounding gaps don't count either");
+const invR = R.invoicesOf({ at: "x", data: { hq: [{ id: "h1", job_number: 1107, total_ex: 50 }], simpro: [
+  { simpro_id: 9001, job_numbers: [1107, 1200], date_issued: "2026-11-02", due_date: "2026-11-30", total_ex: 12000, total_inc: 12870, paid: 12000, balance: 0, status: "Paid", type: "Progress", gone_from_simpro: false },
+  { simpro_id: 9002, job_numbers: [1300], total_ex: 5 }] } });
+eq(invR.list.length, 3, "Simpro's invoices in HQ and HQ's own both read");
+eq(invR.split, { simpro: 2, hq: 1 }, "split counted");
+eq([invR.list[0].from, invR.list[0].number, invR.list[0].total, invR.list[0].jobNos], ["simpro", "9001", 12000, ["1107", "1200"]], "an invoice naming two jobs");
+eq(R.rowsForJob(invR.list, "1107").kept.map(x => x.number || x.id), ["9001", "h1"], "1107's invoices found through job_numbers");
+eq(R.rowsForJob(invR.list, "1200").kept.length, 1, "the same invoice counts for its other job");
+eq(R.invoicesOf({ at: "x", data: { hq: { invoices: [{ id: "h2", job_number: 1 }] }, simpro: [] } }).list[0].from, "hq", "HQ's own part as an object holding a list");
+eq(R.invoicesOf({ at: "x", data: [] }).list.length, 0, "a plain empty list still reads as empty");
+eq(R.staffNames({ at: "x", data: [{ id: "u1", given_name: "Keegan", family_name: "Wilkinson", role: "foreman" }] }).get("u1"), "Keegan Wilkinson", "given_name + family_name");
+
 console.log(`hq-read-test: ${n} checks passed`);
