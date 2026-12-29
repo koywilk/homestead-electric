@@ -53,4 +53,40 @@ ok(R.canSeeCosts({ id: "koy" }, acc) && R.canSeeCosts({ id: "u_j", access: "admi
 ok(!R.canSeeCosts({ id: "u_k", access: "manager" }, acc) && !R.canSeeCosts({ id: "u_c", access: "limited" }, acc) && !R.canSeeCosts({ id: "u_j", access: "admin", active: false }, acc), "never managers, crew or turned-off admins");
 eq(R.listOf({ data: [1], next: "https://x" }, ["data"]).next, "https://x", "next link read");
 
+// v821, the real shape from the first read (Dec 29): one job-costs row per job, nested actual / estimate.
+const real = R.jobCostsOf({ job_costs: [{ job_id: "hq-job-77", job_number: 1304, name: "Webb", site: "x", stage: "Invoiced", foreman: "K",
+  actual: { hours: 448.2, materials: "19,089" }, estimate: { cost: 1, hours: 395.3, labor: 2, margin: 0.3, materials: 12500 }, sell: 50000, invoiced: 50000, invoiced_pct: 100,
+  hours_over: 52.9, hours_used_pct: 113, materials_over: 1 }] });
+const wg = real.byJob.get("1304");
+eq(wg.ccs.length, 0, "a job row is not turned into a cost center");
+eq([wg.total.hrsEst, wg.total.hrsUsed, wg.total.matEst, wg.total.matAct, wg.total.sell, wg.total.invoicedPct], [395.3, 448.2, 12500, 19089, 50000, 100], "job totals read from actual / estimate");
+eq([wg.total.laborCost, wg.total.margin], [R.NOT_SENT, R.NOT_SENT], "labor cost and margin still never taken");
+ok(["estimate.cost", "estimate.labor", "estimate.margin"].every(k => real.dropped.includes(k)), "estimate.cost, estimate.labor and estimate.margin are not taken");
+eq(real.ids.get("hq-job-77"), "1304", "HQ job id → job number");
+eq(real.stages, { Invoiced: 1 }, "stages counted");
+// A row that names only HQ's job id finds its job through the job-costs rows.
+const invById = R.invoicesOf({ invoices: [{ id: "i1", job_id: "hq-job-77", total: 1000 }, { id: "i2", total: 5 }] }, real.ids);
+eq(invById.list.map(x => x.jobNo), ["1304", ""], "invoice by job id");
+eq(R.rowsForJob(invById.list, "1304"), { kept: [invById.list[0]], sent: 2, noJob: 1 }, "sent, kept and no-job counts so empty never hides rows");
+// Simpro job totals: sums, sell-weighted invoiced %; nothing to add stays null.
+const st = R.simproTotals([{ hrsEst: 100, hrsUsed: 80, matEst: 1000, matAct: 900, sell: 10000, invoicedPct: 100 }, { hrsEst: 50, hrsUsed: null, sell: 10000, invoicedPct: 0 }, { hrsEst: null, sell: null, invoicedPct: 50 }]);
+eq([st.hrsEst, st.hrsUsed, st.matEst, st.sell, st.invoicedPct], [150, 80, 1000, 20000, 50], "Simpro totals");
+eq(R.simproTotals([]).hrsEst, null, "no cost centers → null, never 0");
+const ct = R.compareTotals(st, { hrsEst: 150, hrsUsed: 98, matEst: 1000, matAct: null, sell: 20000, invoicedPct: 50 });
+eq(ct.filter(t => t.differs).map(t => t.label), ["Hours used"], "only real differences flagged; a missing side is never a difference");
+eq(R.compareTotals(st, null).every(t => t.hq === null && !t.differs), true, "no HQ row → blanks, no differences");
+// Schedule: HQ's shift with no name pairs by exact day + minutes, never takes a guessed name; a named one by name.
+const simS = [{ date: "2026-12-28", staffName: "Keegan Wilkinson", start: "06:43", end: "10:05" }, { date: "2026-12-28", staffName: "Austin Schut", start: "06:44", end: "10:03" }];
+const hqS = R.scheduleOf({ schedule: [{ date: "2026-12-28", job_number: 1107, starts_at: "06:43", ends_at: "10:05" }, { date: "2026-12-28", job_number: 1107, starts_at: "06:44", ends_at: "10:03" }] }).list;
+const byTime = R.compareSchedule(simS, hqS);
+eq(byTime.map(r => [r.staffName, r.match]), [["Austin Schut", "time"], ["Keegan Wilkinson", "time"]], "Kweller's two shifts pair by time");
+ok(byTime.every(r => !r.hq.staffName), "HQ's shift keeps no guessed name");
+eq(R.compareSchedule(simS, [{ date: "2026-12-28", staffName: "", start: "07:00", end: "10:05" }]).filter(r => r.match === "hq-only").length, 1, "different minutes stay one-sided");
+const names = R.staffNames({ staff: [{ staff_id: "s9", name: "Keegan Wilkinson" }, { id: "s10", first_name: "Austin", last_name: "Schut" }] });
+eq([names.get("s9"), names.get("s10")], ["Keegan Wilkinson", "Austin Schut"], "GET staff → names by id");
+eq(R.scheduleOf([{ date: "2026-12-28", staff: { id: "s9" }, job_number: 1107 }]).list[0].staffId, "s9", "nested staff id read");
+// HQ's own words on a refusal.
+eq(R.errText({ error: { message: "job_number is required" } }), "job_number is required", "400 message kept");
+eq(R.errText("x".repeat(400)).length, 158, "long answers trimmed");
+
 console.log(`hq-read-test: ${n} checks passed`);

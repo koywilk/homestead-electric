@@ -1,5 +1,31 @@
 [
  {
+  "v": 821,
+  "heads": [],
+  "items": [
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "HQ check compares job totals",
+    "d": "HQ sends one line per job, not cost centers, so Compare now shows bid hours, hours used, bid material, material spent, sell and invoiced % for the whole job, Simpro next to HQ. The cost center list un"
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "No more false \"none\"",
+    "d": "If HQ won't answer a list, the card shows HQ's reply. If HQ sent rows for other jobs only, it says how many."
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "Crew schedule pairs up",
+    "d": "A shift HQ sends without a name is matched to the Simpro shift with the same day and minutes, and the card says it was matched by time."
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "Nothing changes for the crew",
+    "d": "Foremen, leads and crew don't see this card."
+   }
+  ]
+ },
+ {
   "v": 820,
   "heads": [],
   "items": [
@@ -720,22 +746,6 @@
     "h": "OFFICE",
     "t": "Builders and design teams now see the redline walk date",
     "d": "When a job has a redline walk set in the Redline walk box, the date shows on the job's card and under \"Where it stands\" on their portal, like \"Redline walk: Thu, Dec 17\". It drops off once the date pa"
-   }
-  ]
- },
- {
-  "v": 785,
-  "heads": [
-   {
-    "h": "REMOVED OR CHANGED",
-    "first": "Nothing removed."
-   }
-  ],
-  "items": [
-   {
-    "h": "OFFICE",
-    "t": "Designer training has real pictures now",
-    "d": "Every step of the design portal part shows the real screen: the front page, Send us plans, a project opened, plans and files, messages and the team list. Names are blurred."
    }
   ]
  }
