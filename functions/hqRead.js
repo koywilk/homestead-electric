@@ -38,7 +38,10 @@ function pick(o, names) {
 // HQ's lists may come bare or wrapped; read either. → { rows, wrapper, next }
 function listOf(raw, keys) {
   if (Array.isArray(raw)) return { rows: raw, wrapper: "", next: null };
-  for (const k of keys) if (raw && Array.isArray(raw[k])) return { rows: raw[k], wrapper: k, next: pick(raw, ["next", "next_cursor", "nextCursor", "next_page", "pagination.next", "meta.next"]) || null };
+  const nextOf = () => pick(raw, ["next", "next_cursor", "nextCursor", "next_page", "pagination.next", "meta.next"]) || null;
+  for (const k of keys) if (raw && Array.isArray(raw[k])) return { rows: raw[k], wrapper: k, next: nextOf() };
+  // v822: one row sent bare under the wrapper ({ at, data: { ... } }) is a list of one, not nothing.
+  for (const k of keys) if (raw && raw[k] && typeof raw[k] === "object" && !Array.isArray(raw[k]) && Object.keys(raw[k]).length) return { rows: [raw[k]], wrapper: k, next: nextOf(), single: true };
   return { rows: [], wrapper: "", next: null };
 }
 // Field names seen across rows (two levels), for "what the first real read must confirm". Names only, no values.
@@ -145,7 +148,8 @@ function posOf(raw, ids) {
     id: str(pick(r, ["id"])), number: str(pick(r, ["number", "po_number", "reference", "simpro_po_id", "simpro_id"])),
     jobNo: jobNoOf(r, ids), jobId: jobIdOf(r), vendor: str(pick(r, ["vendor", "vendor_name", "supplier", "supplier_name", "vendor.name", "supplier.name"])),
     status: str(pick(r, ["status", "stage", "state"])), date: str(pick(r, ["date_issued", "issued_at", "date", "created_at"])).slice(0, 10),
-    total: num(pick(r, ["total", "total_ex_tax", "amount", "subtotal"])), costCenterId: str(pick(r, ["cost_center_id", "job_cost_center_id"])),
+    // v822: before tax first, to match Simpro's Totals.ExTax (the 1107 read showed HQ's subtotal).
+    total: num(pick(r, ["subtotal", "sub_total", "total_ex_tax", "total", "amount"])), costCenterId: str(pick(r, ["cost_center_id", "job_cost_center_id", "job_cost_centre_id"])),
     costCenterName: str(pick(r, ["cost_center_name", "cost_center.name"])),
   } : null).filter(Boolean);
   return { list, count: rows.length, wrapper, next, keys: keysOf(rows) };
@@ -172,7 +176,9 @@ function scheduleOf(raw, ids) {
     // through GET staff (staffNameOf in the API), or under one of these.
     staffId: str(pick(r, ["staff_id", "staff.id", "staffId", "employee_id", "employee.id", "user_id", "worker_id", "person_id"])),
     staffName: str(pick(r, ["staff_name", "staff.name", "staff.full_name", "staffName", "employee_name", "employee.name", "full_name", "worker_name", "person.name", "user.name"])),
-    jobNo: jobNoOf(r, ids), jobId: jobIdOf(r), costCenterId: str(pick(r, ["cost_center_id", "job_cost_center_id"])),
+    jobNo: jobNoOf(r, ids), jobId: jobIdOf(r), costCenterId: str(pick(r, ["job_cost_centre_id", "job_cost_center_id", "cost_center_id", "cost_centre_id"])),
+    // v822: HQ's schedule rows carry activity / source; a row with no job is an activity (shop, PTO ...), not a job day.
+    activity: str(pick(r, ["activity", "activity.name", "activity_name"])).slice(0, 60), source: str(pick(r, ["source"])).slice(0, 30),
     start: hhmmOf(pick(r, ["starts_at", "start_time", "start"])), end: hhmmOf(pick(r, ["ends_at", "end_time", "end"])),
   } : null).filter(Boolean);
   return { list, count: rows.length, wrapper, next, keys: keysOf(rows) };
@@ -222,7 +228,10 @@ function comparePos(simproPos, hqPos) {
   const rows = (simproPos || []).map(s => {
     const i = left.findIndex(h => h.number && String(h.number).replace(/\D/g, "") === String(s.id));
     const h = i >= 0 ? left.splice(i, 1)[0] : null;
-    return { number: String(s.id), simpro: s, hq: h, match: h ? "both" : "simpro-only" };
+    // v822: amounts too. Simpro's is before tax (Totals.ExTax); HQ's total / subtotal is taken as the same. A missing
+    // side is never a difference.
+    const amountDiffers = !!h && s.total != null && h.total != null && Math.abs(Number(s.total) - Number(h.total)) > 0.5;
+    return { number: String(s.id), simpro: s, hq: h, match: h ? "both" : "simpro-only", amountDiffers };
   });
   return rows.concat(left.map(h => ({ number: h.number || h.id, simpro: null, hq: h, match: "hq-only" })));
 }
@@ -268,12 +277,31 @@ function compareSchedule(simproRows, hqRows) {
   return rows.concat(left.map(h => ({ date: h.date, staffName: h.staffName, simpro: null, hq: h, match: "hq-only", diff: false })))
     .sort((a, b) => (a.date + a.staffName).localeCompare(b.date + b.staffName));
 }
+// v822: schedule rows with no job, counted by what they are (activity, else source), for the check.
+function activitiesOf(list) {
+  const out = {};
+  (list || []).filter(x => !x.jobNo).forEach(x => { const k = x.activity || (x.source ? `(${x.source})` : "(not named)"); out[k] = (out[k] || 0) + 1; });
+  return out;
+}
 // GET staff → Map(staff id → name), for naming HQ shifts that carry only an id.
 function staffNames(raw) {
   const { rows } = listOf(raw, ["staff", "data", "items", "results"]);
   const m = new Map();
-  rows.forEach(s => { if (!s || typeof s !== "object") return; const id = str(pick(s, ["staff_id", "id"])); const nm = str(pick(s, ["name", "full_name", "display_name"])) || [str(s.first_name), str(s.last_name)].filter(Boolean).join(" "); if (id && nm) m.set(id, nm); });
+  // v822 (1107, Dec 29: shifts carry staff_id, and none got a name): every id-like field of a staff row points at its
+  // name, so whichever one the schedule uses lands; the API reports how many shift ids it found here.
+  rows.forEach(s => {
+    if (!s || typeof s !== "object") return;
+    const nm = str(pick(s, ["name", "full_name", "fullName", "display_name", "displayName", "preferred_name"])) ||
+      [str(pick(s, ["first_name", "firstName", "first"])), str(pick(s, ["last_name", "lastName", "last"]))].filter(Boolean).join(" ");
+    if (!nm) return;
+    ["staff_id", "id", "staffId", "user_id", "employee_id", "simpro_id", "simpro_staff_id", "external_id"].forEach(k => { const v = str(pick(s, [k])); if (v && !m.has(v)) m.set(v, nm); });
+  });
   return m;
+}
+// What GET staff sent, names only (for the check): rows, field names, wrapper.
+function staffShape(raw) {
+  const { rows, wrapper } = listOf(raw, ["staff", "data", "items", "results"]);
+  return { rows: rows.length, wrapper, keys: keysOf(rows) };
 }
 // Simpro /schedules/ rows → the same shape, for one job.
 function simproScheduleFor(rows, jobNo) {
@@ -292,4 +320,4 @@ function simproScheduleFor(rows, jobNo) {
 const canSeeCosts = (user, accessOf) => !!user && user.active !== false && (user.id === "koy" || accessOf(user) === "admin");
 
 module.exports = { LISTS, NOT_SENT, num, pick, listOf, keysOf, topKeysOf, errText, jobNoOf, jobIdOf, NEVER, ccOf, jobTotalOf, jobCostsOf, posOf, invoicesOf, scheduleOf, hhmmOf,
-  simproCcs, simproTotals, compareTotals, rowsForJob, compareCosts, diffsOf, comparePos, compareSchedule, staffNames, simproScheduleFor, canSeeCosts };
+  simproCcs, simproTotals, compareTotals, rowsForJob, compareCosts, diffsOf, comparePos, compareSchedule, staffNames, staffShape, activitiesOf, simproScheduleFor, canSeeCosts };

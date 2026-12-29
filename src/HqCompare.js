@@ -21,7 +21,7 @@ const hrs = (v) => v == null ? "–" : `${Math.round(Number(v) * 10) / 10}`;
 const pct = (v) => v == null ? "–" : `${Math.round(Number(v))}%`;
 const MATCH = { both: "In both", "simpro-only": "Simpro only", "hq-only": "HQ only", time: "In both, by time", simpro: "" };
 const fmtOf = { hrsEst: hrs, hrsUsed: hrs, matEst: money, matAct: money, sell: money, invoicedPct: pct };
-const LIST_NAMES = { costs: "Job costs", pos: "Purchase orders", invoices: "Invoices", schedule: "Crew schedule" };
+const LIST_NAMES = { costs: "Job costs", pos: "Purchase orders", invoices: "Invoices", schedule: "Crew schedule", staff: "Staff (for names)" };
 
 export const canSeeHq = (identity, accessOf) => !!identity && (identity.id === "koy" || accessOf(identity) === "admin");
 
@@ -85,6 +85,8 @@ export function HqCompare({ identity, call, jobs = [] }) {
             {v.asked ? <div>#{v.asked} {v.hasJob ? "is in this list" : "is not in this list"}</div> : null}
             {(v.refused || []).length ? <div>Refused first: {v.refused.join(" · ")}</div> : null}
             {v.noJob ? <div>{v.noJob} rows name no job number we can read</div> : null}
+            {v.activities && Object.keys(v.activities).length ? <div>Rows with no job (activities): {Object.entries(v.activities).map(([a, n]) => `${a} ${n}`).join(", ")}</div> : null}
+            {k === "staff" && v.ok ? <div>{v.found} of {v.shiftIds} staff ids on the schedule are in this list</div> : null}
           </div>
         </details>)}
       </div> : null}
@@ -123,11 +125,11 @@ export function HqCompare({ identity, call, jobs = [] }) {
           <span style={{ fontSize: 12.5, color: K.dim }}>Finish plans still start from Simpro's invoiced %, never HQ's.</span>
         </div>
         <div style={{ display: "grid", gap: 6 }}>
-          <b style={{ fontSize: 14 }}>Purchase orders<span style={{ fontWeight: 400, fontSize: 12.5, color: K.dim }}>{status(d.hq.pos)}</span></b>
+          <b style={{ fontSize: 14 }}>Purchase orders{d.pos.some(r => r.amountDiffers) ? <span style={{ ...chip, marginLeft: 6 }}>{d.pos.filter(r => r.amountDiffers).length} amounts differ</span> : null}<span style={{ fontWeight: 400, fontSize: 12.5, color: K.dim }}>{status(d.hq.pos)}</span></b>
           {d.pos.length ? <Table head={["PO", "Vendor", "Simpro", "HQ", ""]}>{d.pos.map((r, i) => <tr key={i}>
             <td style={td}>{r.number}</td><td style={td}>{(r.simpro && r.simpro.vendor) || (r.hq && r.hq.vendor) || ""}</td>
-            <td style={td}>{r.simpro ? `${r.simpro.stage}${r.simpro.date ? ` · ${r.simpro.date}` : ""}` : "–"}</td>
-            <td style={td}>{r.hq ? `${r.hq.status || "–"}${r.hq.total != null ? ` · ${money(r.hq.total)}` : ""}` : "–"}</td>
+            <td style={td}>{r.simpro ? `${r.simpro.stage}${r.simpro.date ? ` · ${r.simpro.date}` : ""}${r.simpro.total != null ? ` · ${money(r.simpro.total)}` : ""}` : "–"}</td>
+            <td style={{ ...td, ...(r.amountDiffers ? { color: K.blue, fontWeight: 800 } : null) }}>{r.hq ? `${r.hq.status || "–"}${r.hq.total != null ? ` · ${money(r.hq.total)}` : ""}` : "–"}</td>
             <td style={{ ...td, color: K.dim }}>{MATCH[r.match]}</td></tr>)}</Table> : null}
           {!d.hq.pos.ok || !d.hq.pos.rows ? <Why st={d.hq.pos} what="POs" none={d.pos.length ? "HQ has none of this job's POs." : "No POs on this job in either."} /> : null}
           <Fields st={d.hq.pos} />
@@ -147,6 +149,7 @@ export function HqCompare({ identity, call, jobs = [] }) {
             <td style={td}>{r.simpro ? `${r.simpro.start}–${r.simpro.end}` : "–"}</td>
             <td style={{ ...td, ...(r.diff ? { color: K.blue, fontWeight: 800 } : null) }}>{r.hq ? `${r.hq.start || "?"}–${r.hq.end || "?"}` : "–"}</td>
             <td style={{ ...td, color: K.dim }}>{MATCH[r.match]}</td></tr>)}</Table> : null}
+          {d.hq.schedule.ok && d.hq.schedule.staff ? <span style={{ fontSize: 12.5, color: K.dim }}>{d.hq.schedule.staff.err ? `Couldn't read HQ's staff list for names: ${d.hq.schedule.staff.err}` : `Names from HQ's staff list (${d.hq.schedule.staff.rows} people): ${d.hq.schedule.staff.found} of ${d.hq.schedule.staff.shiftIds} staff ids on these shifts found${d.hq.schedule.staff.bySimproId ? `; ${d.hq.schedule.staff.bySimproId} named by their Simpro staff id` : ""}.`}</span> : null}
           {d.schedule.some(r => r.match === "time") ? <span style={{ fontSize: 12.5, color: K.dim }}>"By time": HQ sent the shift with no name we can read, so it's matched to the Simpro shift with the same day and minutes.</span> : null}
           {!d.hq.schedule.ok || !d.hq.schedule.rows ? <Why st={d.hq.schedule} what="crew schedule" none={d.schedule.length ? "HQ has nobody booked on this job in these days." : "Nobody booked on this job in these days in either."} /> : null}
           <Fields st={d.hq.schedule} />

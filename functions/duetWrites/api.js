@@ -2067,7 +2067,7 @@ module.exports = function makeDuetApi({ functions, db, FieldValue, FieldPath, ge
     try { return await handle(body, io, { okBy: "Koy (dashboard)" }); }
     catch (e) { if (e instanceof Refusal) return { status: e.status, body: { ok: false, refused: e.message } }; throw e; }
   };
-  return { duetApi, duetRead, duetBook, duetSplit, duetPlanPage, runAsKoy, io };
+  return { duetApi, duetRead, duetBook, duetSplit, duetPlanPage, runAsKoy, io, tokenOk, SECRET };   // v822: tokenOk + SECRET for duetHqRead (hqReadApi.js)
 };
 module.exports.handle = handle;
 module.exports.tokenOk = tokenOk;

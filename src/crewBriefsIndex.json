@@ -1,5 +1,36 @@
 [
  {
+  "v": 822,
+  "heads": [],
+  "items": [
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "HQ check finds the job again",
+    "d": "Compare was missing HQ's line for a job that \"Check HQ's lists\" showed. It now reads HQ's job list the same way and picks the job out."
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "Names on HQ's shifts",
+    "d": "HQ sends shifts with a staff number only. The card now looks the person up, and says how many it found."
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "Activities labelled",
+    "d": "Schedule rows with no job, like shop time, are counted as activities."
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "PO amounts",
+    "d": "Each PO shows Simpro's amount next to HQ's, and a different amount shows in blue."
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "Nothing changes for the crew",
+    "d": "Foremen, leads and crew don't see this card."
+   }
+  ]
+ },
+ {
   "v": 821,
   "heads": [],
   "items": [
@@ -730,22 +761,6 @@
     "h": "OFFICE (BUILDER AND DESIGN PORTALS)",
     "t": "Portal links now show a Homestead card",
     "d": "When you text or email a builder or design team their portal link, it shows our logo on blue with their company name, instead of a bare web address."
-   }
-  ]
- },
- {
-  "v": 786,
-  "heads": [
-   {
-    "h": "REMOVED OR CHANGED",
-    "first": "Nothing removed."
-   }
-  ],
-  "items": [
-   {
-    "h": "OFFICE",
-    "t": "Builders and design teams now see the redline walk date",
-    "d": "When a job has a redline walk set in the Redline walk box, the date shows on the job's card and under \"Where it stands\" on their portal, like \"Redline walk: Thu, Dec 17\". It drops off once the date pa"
    }
   ]
  }
