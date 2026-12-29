@@ -1,5 +1,31 @@
 [
  {
+  "v": 820,
+  "heads": [],
+  "items": [
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "HQ check on My Day",
+    "d": "Type a job number and tap Compare to see HQ's numbers next to Simpro's: each cost center's bid hours, hours used, bid material, material spent, sell and invoiced %. Anything that doesn't match shows i"
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "POs, invoices and the crew schedule",
+    "d": "for that job are listed under it, Simpro next to HQ."
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "Labor cost and margin say \"Not sent by HQ\"",
+    "d": "HQ's invoiced % is an estimate. Job Costs, Margin Watch and finish plans keep using Simpro."
+   },
+   {
+    "h": "OWNERS AND ADMINS ONLY",
+    "t": "Nothing changes for the crew",
+    "d": "Foremen, leads and crew don't see this card."
+   }
+  ]
+ },
+ {
   "v": 819,
   "heads": [],
   "items": [
@@ -710,27 +736,6 @@
     "h": "OFFICE",
     "t": "Designer training has real pictures now",
     "d": "Every step of the design portal part shows the real screen: the front page, Send us plans, a project opened, plans and files, messages and the team list. Names are blurred."
-   }
-  ]
- },
- {
-  "v": 784,
-  "heads": [
-   {
-    "h": "REMOVED OR CHANGED",
-    "first": "The builder training's old \"Send us files\" step is now part of Send us plans, and the file limit there now says 20 GB (it said 2 GB)."
-   }
-  ],
-  "items": [
-   {
-    "h": "OFFICE",
-    "t": "Builder training shows the new Send us plans box",
-    "d": "Step 3 now walks a builder through it: pick the job, drag files in or tap Choose files, Send. The front page picture is new too."
-   },
-   {
-    "h": "OFFICE",
-    "t": "Designer training redone to match the builder one",
-    "d": "Same link as before. Part 1 is the design portal (signing in once, Send us plans, Needs you, opening a project, messages, our emails, your team). Part 2 is the live plan link."
    }
   ]
  }

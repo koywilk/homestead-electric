@@ -491,6 +491,13 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
+    // v820: HQ's job costs, POs, invoices and schedule (hqRead callable) carry cost numbers, which stay with
+    // owners and admins (Koy's rule). The callable never saves them; this name is reserved and locked so that a
+    // future cache can't be opened by mistake. Same as the catch-all; spelled out so nobody opens it.
+    match /hqReads/{id} {
+      allow read, write: if false;
+    }
+
     // ── EVERYTHING ELSE ───────────────────────────────────────────────────────
     // Deny all access to any other collection by default.
     match /{document=**} {

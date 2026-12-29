@@ -11852,3 +11852,7 @@ const _hqSyncApi = require("./hqSyncApi.js")({ functions, db, requireAdmin, getU
 exports.hqAdmin = _hqSyncApi.hqAdmin;
 exports.hqOnClockDay = _hqSyncApi.hqOnClockDay;
 exports.hqSyncNightly = _hqSyncApi.hqSyncNightly;
+// v820: read HQ's job costs, POs, invoices and crew schedule next to Simpro's (Koy 2026-12-28). Read-only, owners and
+// admins only (server check), nothing saved; Simpro stays the source of truth. functions/hqRead.js, functions/hqReadApi.js.
+const _hqReadApi = require("./hqReadApi.js")({ functions, db, requireAdmin, gcAdminAccessOf, simproReqWithRetry });
+exports.hqRead = _hqReadApi.hqRead;
