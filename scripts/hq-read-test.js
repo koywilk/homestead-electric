@@ -89,4 +89,18 @@ eq(R.scheduleOf([{ date: "2026-12-28", staff: { id: "s9" }, job_number: 1107 }])
 eq(R.errText({ error: { message: "job_number is required" } }), "job_number is required", "400 message kept");
 eq(R.errText("x".repeat(400)).length, 158, "long answers trimmed");
 
+// v822, the live 1107 read (Dec 29): wrapper { at, data }, shifts with staff_id only, activity rows, PO amounts.
+eq(R.listOf({ at: "x", data: { job_number: 1107 } }, ["data"]).rows.length, 1, "one row sent bare under data is a list of one");
+eq(R.jobCostsOf({ at: "x", data: [{ job_id: "j", job_number: 1107, actual: { hours: 1 } }] }).byJob.has("1107"), true, "job costs under { at, data }");
+const st2 = R.staffNames({ at: "x", data: [{ id: "uuid-1", staff_id: "S-9", first_name: "Keegan", last_name: "Wilkinson" }, { id: "uuid-2", display_name: "Austin Schut" }] });
+eq([st2.get("uuid-1"), st2.get("S-9"), st2.get("uuid-2")], ["Keegan Wilkinson", "Keegan Wilkinson", "Austin Schut"], "every staff id field names the person");
+eq(R.staffShape({ at: "x", data: [{ id: "a", name: "A" }] }).rows, 1, "staff shape counted");
+const sch2 = R.scheduleOf({ at: "x", data: [{ day: "2026-12-28", staff_id: "S-9", job_number: 1107, job_cost_centre_id: "cc-1", starts_at: "06:43", ends_at: "10:05", activity: "Job", source: "simpro" },
+  { day: "2026-12-28", staff_id: "S-9", activity: "Shop", source: "simpro" }, { day: "2026-12-29", staff_id: "S-10" }] }).list;
+eq([sch2[0].date, sch2[0].costCenterId, sch2[0].activity], ["2026-12-28", "cc-1", "Job"], "day, British cost centre id and activity read");
+eq(R.activitiesOf(sch2), { Shop: 1, "(not named)": 1 }, "rows with no job counted by activity");
+const pa = R.comparePos([{ id: "7765", total: 878.28 }, { id: "7764", total: 293.26 }, { id: "7700", total: null }],
+  R.posOf({ at: "x", data: [{ number: "7765", job_number: 1107, subtotal: 878.28, total: 943.71 }, { number: "7764", job_number: 1107, subtotal: 300 }, { number: "7700", job_number: 1107, subtotal: 5 }] }).list);
+eq(pa.map(r => [r.number, r.amountDiffers]), [["7765", false], ["7764", true], ["7700", false]], "PO amounts: HQ's subtotal against Simpro's before-tax total; a missing side never differs");
+
 console.log(`hq-read-test: ${n} checks passed`);

@@ -11854,5 +11854,6 @@ exports.hqOnClockDay = _hqSyncApi.hqOnClockDay;
 exports.hqSyncNightly = _hqSyncApi.hqSyncNightly;
 // v820: read HQ's job costs, POs, invoices and crew schedule next to Simpro's (Koy 2026-12-28). Read-only, owners and
 // admins only (server check), nothing saved; Simpro stays the source of truth. functions/hqRead.js, functions/hqReadApi.js.
-const _hqReadApi = require("./hqReadApi.js")({ functions, db, requireAdmin, gcAdminAccessOf, simproReqWithRetry });
+const _hqReadApi = require("./hqReadApi.js")({ functions, db, requireAdmin, gcAdminAccessOf, simproReqWithRetry, tokenOk: _duet.tokenOk, duetSecret: _duet.SECRET });
 exports.hqRead = _hqReadApi.hqRead;
+exports.duetHqRead = _hqReadApi.duetHqRead;   // v822: the same HQ check for Claude Duet (read only, Duet's bearer token)
