@@ -3,6 +3,9 @@
 // everyone else on the server (live PIN), so the numbers never reach anyone else. Nothing is saved.
 // Josh, 2026-12-28: "HQ doesn't send actual labor cost or margin. Some of the invoiced percentages are still
 // estimates, so don't start finish plans from HQ's numbers yet." Simpro stays the source of truth.
+// v821 (first real read, Dec 29): HQ's job costs come one row per job, so HQ is compared as job totals and the cost
+// center lines are Simpro's own; a list HQ refuses shows HQ's answer, never "none"; a shift HQ sends with no name
+// pairs by its exact times and says so.
 import React, { useState } from "react";
 
 const K = { blue: "#2F5BD9", navy: "#14213D", ink: "#1B1F24", dim: "#5E6670", line: "#E1E4E9", soft: "#EAF0FC", slate: "#56657A", slateBg: "#E8ECF2", red: "#C62828" };
@@ -16,7 +19,8 @@ const td = { fontSize: 13, padding: "4px 6px", borderBottom: `1px solid ${K.line
 const money = (v) => v == null ? "–" : `$${Math.round(Number(v)).toLocaleString("en-US")}`;
 const hrs = (v) => v == null ? "–" : `${Math.round(Number(v) * 10) / 10}`;
 const pct = (v) => v == null ? "–" : `${Math.round(Number(v))}%`;
-const MATCH = { both: "In both", "simpro-only": "Simpro only", "hq-only": "HQ only" };
+const MATCH = { both: "In both", "simpro-only": "Simpro only", "hq-only": "HQ only", time: "In both, by time", simpro: "" };
+const fmtOf = { hrsEst: hrs, hrsUsed: hrs, matEst: money, matAct: money, sell: money, invoicedPct: pct };
 const LIST_NAMES = { costs: "Job costs", pos: "Purchase orders", invoices: "Invoices", schedule: "Crew schedule" };
 
 export const canSeeHq = (identity, accessOf) => !!identity && (identity.id === "koy" || accessOf(identity) === "admin");
@@ -27,7 +31,16 @@ function Pair({ s, h, fmt, differs }) {
 function Table({ head, children }) {
   return <div style={{ overflowX: "auto" }}><table style={{ borderCollapse: "collapse", width: "100%" }}><thead><tr>{head.map(h => <th key={h} style={th}>{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
 }
-const status = (st) => !st ? null : st.ok ? (st.more ? " (more pages HQ didn't send yet)" : "") : ` · HQ: ${st.err}`;
+const status = (st) => !st ? null : st.ok ? (st.more ? " (more pages HQ didn't send yet)" : "") : "";
+// v821: what's behind an empty table. A refusal is HQ's answer, not "none"; rows HQ sent for other jobs are counted.
+function Why({ st, what, none }) {
+  if (!st) return null;
+  if (!st.ok) return <div role="status" style={{ fontSize: 13, color: K.slate, fontWeight: 700 }}>Couldn't read HQ's {what}: {st.err}</div>;
+  if (st.rows) return null;
+  const extra = st.sent ? ` HQ sent ${st.sent} for other jobs${st.noJob ? `, ${st.noJob} with no job number we can read` : ""}.` : "";
+  return <span style={{ fontSize: 13, color: K.dim }}>{none}{extra}</span>;
+}
+const Fields = ({ st }) => st && st.ok && (st.keys || []).length ? <div style={{ fontSize: 12, color: K.dim }}>HQ fields: {st.keys.join(", ")}{st.query ? ` · asked with ${st.query}` : ""}</div> : null;
 
 export function HqCompare({ identity, call, jobs = [] }) {
   const [open, setOpen] = useState(false);
@@ -57,23 +70,45 @@ export function HqCompare({ identity, call, jobs = [] }) {
         <input list="hq-jobs" value={no} onChange={e => setNo(e.target.value.replace(/\D/g, "").slice(0, 8))} placeholder="Job number" inputMode="numeric" aria-label="Job number" style={{ ...inp, width: 140 }} />
         <datalist id="hq-jobs">{picks.map(j => <option key={j.id || j.simproNo} value={j.simproNo}>{j.name}</option>)}</datalist>
         <button type="button" style={btn(true)} disabled={!no || busy} onClick={() => run({ action: "job", jobNo: no }, setD)}>Compare</button>
-        <button type="button" style={btn(false)} disabled={busy} onClick={() => run({ action: "check" }, setCheck)}>Check HQ's lists</button>
+        <button type="button" style={btn(false)} disabled={busy} onClick={() => run({ action: "check", jobNo: no || undefined }, setCheck)}>Check HQ's lists</button>
       </div>
       {busy ? <span style={{ fontSize: 13.5, color: K.dim }}>Reading HQ and Simpro…</span> : null}
       {check ? <div style={{ display: "grid", gap: 4 }}>
-        <b style={{ fontSize: 14 }}>What HQ sends</b>
+        <b style={{ fontSize: 14 }}>What HQ sends{check.sample ? <span style={{ fontWeight: 400, fontSize: 12.5, color: K.dim }}> · lists that need a job were asked about #{check.sample}</span> : null}</b>
         {Object.entries(check.lists).map(([k, v]) => <details key={k} style={{ fontSize: 13 }}>
-          <summary style={{ cursor: "pointer", minHeight: 28 }}>{LIST_NAMES[k]}: {v.ok ? `${v.rows} rows${v.more ? ", more pages not read" : ""}` : v.err}</summary>
-          {v.ok ? <div style={{ color: K.dim, paddingLeft: 12 }}>Fields: {(v.keys || []).join(", ") || "none"}{(v.notTaken || []).length ? <div>Not taken from HQ: {v.notTaken.join(", ")}</div> : null}</div> : null}
+          <summary style={{ cursor: "pointer", minHeight: 28 }}>{LIST_NAMES[k]}: {v.ok ? `${v.rows} rows${v.pages > 1 ? ` on ${v.pages} pages` : ""}${v.more ? ", more pages not read" : ""}${v.query ? ` (asked with ${v.query})` : ""}` : `couldn't read: ${v.err}`}</summary>
+          <div style={{ color: K.dim, paddingLeft: 12 }}>
+            {v.ok ? <div>Fields: {(v.keys || []).join(", ") || "none"}</div> : null}
+            {v.ok && (v.top || []).length ? <div>Answer wrapper: {v.top.join(", ")}</div> : null}
+            {(v.notTaken || []).length ? <div>Not taken from HQ: {v.notTaken.join(", ")}</div> : null}
+            {v.stages ? <div>Stages: {Object.entries(v.stages).map(([s, n]) => `${s} ${n}`).join(", ")}</div> : null}
+            {v.asked ? <div>#{v.asked} {v.hasJob ? "is in this list" : "is not in this list"}</div> : null}
+            {(v.refused || []).length ? <div>Refused first: {v.refused.join(" · ")}</div> : null}
+            {v.noJob ? <div>{v.noJob} rows name no job number we can read</div> : null}
+          </div>
         </details>)}
       </div> : null}
       {d ? <div style={{ display: "grid", gap: 14 }}>
         <b style={{ fontSize: 15 }}>#{d.jobNo} {jobName(d.jobNo)}</b>
-        <div style={{ fontSize: 12.5, color: K.dim }}>Each cell reads Simpro / HQ. Blue = they don't match. Simpro's hours and material are from the last Job Costs pull{d.simproPulledAt ? ` (${new Date(d.simproPulledAt).toLocaleString("en-US", { timeZone: "America/Denver", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })})` : ""}.</div>
+        <div style={{ fontSize: 12.5, color: K.dim }}>Each cell reads Simpro / HQ. Blue = they don't match. Simpro's hours and material are from the last Job Costs pull{d.simproPulledAt ? ` (${new Date(d.simproPulledAt).toLocaleString("en-US", { timeZone: "America/Denver", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })})` : ""}{d.simproStage === "Invoiced" ? ", which reads invoiced jobs once a week" : ", which runs every night"}.</div>
         <div style={{ display: "grid", gap: 6 }}>
-          <b style={{ fontSize: 14 }}>Cost centers{diffN ? <span style={{ ...chip, marginLeft: 6 }}>{diffN} differ</span> : null}<span style={{ fontWeight: 400, fontSize: 12.5, color: K.dim }}>{status(d.hq.costs)}</span></b>
+          <b style={{ fontSize: 14 }}>Job totals{d.totals.some(t => t.differs) ? <span style={{ ...chip, marginLeft: 6 }}>{d.totals.filter(t => t.differs).length} differ</span> : null}<span style={{ fontWeight: 400, fontSize: 12.5, color: K.dim }}>{status(d.hq.costs)}</span></b>
           <div style={{ fontSize: 13 }}><b>Labor cost and margin:</b> Not sent by HQ. Job Costs keeps Simpro's.</div>
-          <Table head={["Cost center", "Bid hours", "Hours used", "Bid material", "Material spent", "Sell", "Invoiced %", ""]}>
+          {d.hq.costs.ok && d.hq.costs.rows ? <Table head={["", "Simpro", "HQ"]}>{d.totals.map(t => <tr key={t.key}>
+            <td style={td}>{t.label}</td><td style={td}>{fmtOf[t.key](t.simpro)}{t.key === "invoicedPct" && t.simpro != null ? <div style={{ color: K.dim, fontSize: 12 }}>From its cost centers, by sell</div> : null}</td>
+            <td style={{ ...td, ...(t.differs ? { color: K.blue, fontWeight: 800 } : null) }}>{fmtOf[t.key](t.hq)}{t.key === "invoicedPct" && t.hq != null ? <div style={{ color: K.dim, fontSize: 12, fontWeight: 400 }}>HQ's is an estimate</div> : null}</td></tr>)}</Table>
+            : <Why st={d.hq.costs} what="job costs" none={`HQ's job costs have no row for #${d.jobNo}.`} />}
+          <Fields st={d.hq.costs} />
+        </div>
+        <div style={{ display: "grid", gap: 6 }}>
+          <b style={{ fontSize: 14 }}>Cost centers{diffN ? <span style={{ ...chip, marginLeft: 6 }}>{diffN} differ</span> : null}</b>
+          {!d.ccsFromHq ? <span style={{ fontSize: 13, color: K.dim }}>Simpro's own. HQ sends job totals only, no cost centers.</span> : null}
+          {!d.ccsFromHq ? <Table head={["Cost center", "Bid hours", "Hours used", "Bid material", "Material spent", "Sell", "Invoiced %"]}>
+            {d.costs.map((r, i) => { const s = r.simpro || {}; return <tr key={i}>
+              <td style={td}>{r.name}{r.section ? <div style={{ color: K.dim, fontSize: 12 }}>{r.section}</div> : null}</td>
+              <td style={td}>{hrs(s.hrsEst)}</td><td style={td}>{hrs(s.hrsUsed)}</td><td style={td}>{money(s.matEst)}</td>
+              <td style={td}>{money(s.matAct)}</td><td style={td}>{money(s.sell)}</td><td style={td}>{pct(s.invoicedPct)}</td></tr>; })}
+          </Table> : <Table head={["Cost center", "Bid hours", "Hours used", "Bid material", "Material spent", "Sell", "Invoiced %", ""]}>
             {d.costs.map((r, i) => { const s = r.simpro || {}, h = r.hq || {}, df = (x) => r.diffs.includes(x); return <tr key={i}>
               <td style={td}>{r.name}{r.section ? <div style={{ color: K.dim, fontSize: 12 }}>{r.section}</div> : null}</td>
               <td style={td}><Pair s={s.hrsEst} h={h.hrsEst} fmt={hrs} differs={df("Bid hours")} /></td>
@@ -84,7 +119,7 @@ export function HqCompare({ identity, call, jobs = [] }) {
               <td style={td}><Pair s={s.invoicedPct} h={h.invoicedPct} fmt={pct} differs={df("Invoiced %")} />{r.hq && h.invoicedPct != null ? <div style={{ color: K.dim, fontSize: 12 }}>HQ's is an estimate</div> : null}</td>
               <td style={{ ...td, color: K.dim, whiteSpace: "nowrap" }}>{MATCH[r.match]}</td>
             </tr>; })}
-          </Table>
+          </Table>}
           <span style={{ fontSize: 12.5, color: K.dim }}>Finish plans still start from Simpro's invoiced %, never HQ's.</span>
         </div>
         <div style={{ display: "grid", gap: 6 }}>
@@ -93,21 +128,28 @@ export function HqCompare({ identity, call, jobs = [] }) {
             <td style={td}>{r.number}</td><td style={td}>{(r.simpro && r.simpro.vendor) || (r.hq && r.hq.vendor) || ""}</td>
             <td style={td}>{r.simpro ? `${r.simpro.stage}${r.simpro.date ? ` · ${r.simpro.date}` : ""}` : "–"}</td>
             <td style={td}>{r.hq ? `${r.hq.status || "–"}${r.hq.total != null ? ` · ${money(r.hq.total)}` : ""}` : "–"}</td>
-            <td style={{ ...td, color: K.dim }}>{MATCH[r.match]}</td></tr>)}</Table> : <span style={{ fontSize: 13, color: K.dim }}>No POs on this job in either.</span>}
+            <td style={{ ...td, color: K.dim }}>{MATCH[r.match]}</td></tr>)}</Table> : null}
+          {!d.hq.pos.ok || !d.hq.pos.rows ? <Why st={d.hq.pos} what="POs" none={d.pos.length ? "HQ has none of this job's POs." : "No POs on this job in either."} /> : null}
+          <Fields st={d.hq.pos} />
         </div>
         <div style={{ display: "grid", gap: 6 }}>
           <b style={{ fontSize: 14 }}>Invoices in HQ<span style={{ fontWeight: 400, fontSize: 12.5, color: K.dim }}>{status(d.hq.invoices)}</span></b>
           {d.invoices.length ? <Table head={["Invoice", "Date", "Total", "Percent", "Status"]}>{d.invoices.map((r, i) => <tr key={i}>
             <td style={td}>{r.number || r.id}</td><td style={td}>{r.date || "–"}</td><td style={td}>{money(r.total)}</td>
-            <td style={td}>{r.percent != null ? `${pct(r.percent)} (estimate)` : "–"}</td><td style={td}>{r.status || "–"}</td></tr>)}</Table> : <span style={{ fontSize: 13, color: K.dim }}>None in HQ for this job.</span>}
+            <td style={td}>{r.percent != null ? `${pct(r.percent)} (estimate)` : "–"}</td><td style={td}>{r.status || "–"}</td></tr>)}</Table>
+            : <Why st={d.hq.invoices} what="invoices" none="HQ answered with no invoices for this job." />}
+          <Fields st={d.hq.invoices} />
         </div>
         <div style={{ display: "grid", gap: 6 }}>
           <b style={{ fontSize: 14 }}>Crew schedule, {d.from} to {d.to}<span style={{ fontWeight: 400, fontSize: 12.5, color: K.dim }}>{status(d.hq.schedule)}</span></b>
           {d.schedule.length ? <Table head={["Day", "Who", "Simpro", "HQ", ""]}>{d.schedule.map((r, i) => <tr key={i}>
-            <td style={td}>{r.date}</td><td style={td}>{r.staffName || "–"}</td>
+            <td style={td}>{r.date}</td><td style={td}>{r.staffName || "Name not sent by HQ"}</td>
             <td style={td}>{r.simpro ? `${r.simpro.start}–${r.simpro.end}` : "–"}</td>
             <td style={{ ...td, ...(r.diff ? { color: K.blue, fontWeight: 800 } : null) }}>{r.hq ? `${r.hq.start || "?"}–${r.hq.end || "?"}` : "–"}</td>
-            <td style={{ ...td, color: K.dim }}>{MATCH[r.match]}</td></tr>)}</Table> : <span style={{ fontSize: 13, color: K.dim }}>Nobody booked on this job in these days in either.</span>}
+            <td style={{ ...td, color: K.dim }}>{MATCH[r.match]}</td></tr>)}</Table> : null}
+          {d.schedule.some(r => r.match === "time") ? <span style={{ fontSize: 12.5, color: K.dim }}>"By time": HQ sent the shift with no name we can read, so it's matched to the Simpro shift with the same day and minutes.</span> : null}
+          {!d.hq.schedule.ok || !d.hq.schedule.rows ? <Why st={d.hq.schedule} what="crew schedule" none={d.schedule.length ? "HQ has nobody booked on this job in these days." : "Nobody booked on this job in these days in either."} /> : null}
+          <Fields st={d.hq.schedule} />
         </div>
       </div> : null}
     </div> : null}
