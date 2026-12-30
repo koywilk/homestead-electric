@@ -199,7 +199,8 @@ await ok("office.js: the announcement payload is the composer's (App.js Bell →
   assert.deepStrictEqual(OF.broadcastPeople(USERS).map(u => u.name), ["Abe", "Colby", "Josh Miller", "Keegan", "Koy"], "active, named, not a contractor, sorted");
   assert.deepStrictEqual(OF.PLAN_CATEGORIES, Object.keys(MAIL.CATEGORIES));
   const decideSrc = extractFn(watcher, "async function decide(ctx, item, d) {");
-  assert.deepStrictEqual([...decideSrc.matchAll(/d\.action (?:===|!==) "([a-z_]+)"/g)].map(x => x[1]).sort(), [...OF.PLAN_ACTIONS].sort());
+  // v825: wrong_job is the Routine's alone (it only asks Koy; Duet answers it with file or dismiss).
+  assert.deepStrictEqual([...new Set([...decideSrc.matchAll(/d\.action (?:===|!==) "([a-z_]+)"/g)].map(x => x[1]))].sort(), [...OF.PLAN_ACTIONS, "wrong_job"].sort());
   const bu = extractFn(app, "function blankUpcoming() {");
   const keys = [...bu.matchAll(/(\w+):/g)].map(x => x[1]);
   assert.deepStrictEqual(Object.keys(OF.blankUpcoming(() => "x")), keys, "blankUpcoming's keys in order");

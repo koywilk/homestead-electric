@@ -15,7 +15,7 @@ const { planDocPull } = require("../functions/docPull.js");
 const PARENT = "PARENT";
 const eq = (a, b, m) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b), m);
 
-function world({ ccJobs = {}, appQuoteFolder = null, seedFiles = [], mail = [], groups = {}, unconverted = false, chat = { spaces: [], messages: {}, media: {} }, chatSignIn = null, watch = null, hq = ["2299", "2978"] } = {}) {
+function world({ ccJobs = {}, appQuoteFolder = null, seedFiles = [], mail = [], groups = {}, unconverted = false, chat = { spaces: [], messages: {}, media: {} }, chatSignIn = null, watch = null, hq = ["2299", "2978"], sp = null } = {}) {
   // ── Firestore ──
   const store = new Map();               // "coll/id" → object
   const writes = [];
@@ -41,7 +41,7 @@ function world({ ccJobs = {}, appQuoteFolder = null, seedFiles = [], mail = [], 
     limit() { return this; },
     async get() {
       const docs = [...store.keys()].filter(k => k.startsWith(`${coll}/`)).map(k => k.slice(coll.length + 1))
-        .filter(id => filters.every(([f, op, v]) => { const val = f.split(".").reduce((o, x) => o && o[x], get(`${coll}/${id}`)); return op === "in" ? v.includes(val) : val === v; }))
+        .filter(id => filters.every(([f, op, v]) => { const val = f.split(".").reduce((o, x) => o && o[x], get(`${coll}/${id}`)); return op === "in" ? v.includes(val) : op === ">=" ? val !== undefined && val >= v : val === v; }))
         .map(id => ({ id, ref: docRef(coll, id), data: () => get(`${coll}/${id}`) }));
       return { docs };
     },
@@ -65,9 +65,15 @@ function world({ ccJobs = {}, appQuoteFolder = null, seedFiles = [], mail = [], 
   if (appQuoteFolder) files.set(appQuoteFolder, { id: appQuoteFolder, name: "Tolbert Residence", mimeType: "application/vnd.google-apps.folder", parents: [PARENT] });
   for (const f of seedFiles) files.set(f.id, { mimeType: "application/pdf", ...f });
   const drive = { files: {
-    async list({ q }) { const pid = q.match(/'([^']+)' in parents/)[1]; return { data: { files: [...files.values()].filter(f => f.parents.includes(pid)) } }; },
+    async list({ q }) {
+      const since = q.match(/createdTime > '([^']+)'/);       // "every new PDF in the drive", not one folder
+      if (since) return { data: { files: [...files.values()].filter(f => /\.pdf$/i.test(f.name) && f.createdTime > since[1]) } };
+      const pid = q.match(/'([^']+)' in parents/)[1]; return { data: { files: [...files.values()].filter(f => f.parents.includes(pid)) } }; },
     async create({ requestBody }) { const id = `F${String(nextId++).padStart(12, "0")}`; /* Drive-length ids: the real id check wants 10+ */ files.set(id, { id, name: requestBody.name, mimeType: requestBody.mimeType, parents: requestBody.parents }); driveLog.push(["create", requestBody.name]); return { data: { id } }; },
-    async get({ fileId, alt }) { const f = files.get(fileId); if (!f) throw new Error("404"); if (alt === "media") return { data: f.content || Buffer.alloc(0) }; const { content, ...meta } = f; return { data: meta }; },
+    async get({ fileId, alt }, opt) { const f = files.get(fileId); if (!f) throw new Error("404");
+      const rg = opt && opt.headers && String(opt.headers.Range || "").match(/bytes=(\d+)-(\d+)/);
+      if (alt === "media" && rg) return { data: f.content.subarray(Number(rg[1]), Number(rg[2]) + 1) };
+      if (alt === "media") return { data: f.content || Buffer.alloc(0) }; const { content, ...meta } = f; return { data: meta }; },
     async update({ fileId, requestBody, addParents, removeParents }) {
       const f = files.get(fileId);
       if (requestBody && requestBody.name) f.name = requestBody.name;
@@ -100,6 +106,14 @@ function world({ ccJobs = {}, appQuoteFolder = null, seedFiles = [], mail = [], 
     assert.strictEqual(method, "GET", "Simpro is read-only");
     const p = path.split("?")[0];
     const ok = (data) => ({ ok: true, status: 200, data });
+    // sp: made-up quotes for the matching scenarios { open: [...], byId: { 2609: {...} } }
+    if (sp) {
+      if (p === "/quotes/" && /IsClosed=false/.test(path)) return ok(sp.open || []);
+      const qm = p.match(/^\/quotes\/(\d+)$/);
+      if (qm && (sp.byId || {})[qm[1]]) return ok(sp.byId[qm[1]]);
+      const sm = p.match(/^\/sites\/(\d+)$/);
+      if (sm) return ok({ ID: Number(sm[1]), Address: (sp.sites || {})[sm[1]] || null });
+    }
     // Simpro watch (2026-12-07): watched jobs / quotes, list call with columns.
     if (watch) {
       if (p === "/quotes/" && !unconverted) return ok([{ ID: 2299, Name: "Tolbert Residence - Wasatch County", Stage: "Complete", DateIssued: "2025-11-21", IsClosed: true, JobNo: 1407, LinkedJobID: null }, ...(watch.openQuotes || [])]);
@@ -746,5 +760,217 @@ const outsideAllowed = (w) => w.writes.filter(x => !/^(planIntakeState|agentQueu
   eq(w3.get("planIntakeState/quote_2978").hqOnly, true, "remembered for next time");
 }
 
-console.log("planintake-sim: dry / live / idempotent / conflict / import-link / adopt / sign-in-alert / layout / hand-filed / from-here-on / email+routine-api / phase-4 delivery / residential-only / quote-folder-name / texted-plans / chat-plans / simpro-watch / paused / hq-folders scenarios passed");
+// 20 ── Old quotes, stuck plans, portal uploads, wrong job (Koy 2026-12-30). Made-up jobs.
+{
+  const FOLDER = "application/vnd.google-apps.folder";
+  const ago = (d) => new Date(Date.now() - d * 86400e3).toISOString();
+  const TOKEN = "d".repeat(64);
+  const api = (w) => async (method, path, { body: b = {}, query = {} } = {}) => {
+    process.env.PLAN_ROUTINE_TOKEN = TOKEN;
+    const res = { code: 200, h: {}, status(x) { this.code = x; return this; }, json(o) { this.body = o; return this; }, set(k, v) { this.h[k] = v; return this; }, send(x) { this.body = x; return this; } };
+    await w.pi.planRoutineApi({ method, path, query, body: b, get: (h) => (h.toLowerCase() === "authorization" ? `Bearer ${TOKEN}` : "") }, res);
+    return res;
+  };
+  const again = async (w, x = {}) => { w.store.set("planIntakeState/config", { ...w.get("planIntakeState/config"), runLockAt: "", ...x }); return w.pi._runOnce(); };
+  const stale = (w) => w.store.set("planIntakeState/candidates", { ...w.get("planIntakeState/candidates"), at: ago(2) });
+  const kids = (w, id) => [...w.files.values()].filter(f => f.parents.includes(id));
+  const inPath = (w, id) => { const out = []; for (let c = w.files.get(id); c; c = w.files.get(c.parents[0])) out.push(c.name); return out.reverse().join(" / "); };
+  const live = { walksSince: "2099-01-01T00:00:00Z" };
+  const inbox = { id: "INBOX0000000", name: "_Plan Inbox", mimeType: FOLDER, parents: [PARENT] };
+  const stuck = (id, filename, x = {}) => ({ type: "email_pdf", status: "unmatched", mode: "live", from: "gc@builder.com", subject: "", filename, inboxFileId: id, md5: `md5-${id}`, threadId: "", date: ago(80).slice(0, 10), createdAt: ago(80), decidedAt: ago(75), decision: { action: "unmatched", bestGuess: "none", reason: "no such job" }, ...x });
+  const pdfIn = (id, name, parent, x = {}) => ({ id, name, parents: [parent], md5Checksum: `md5-${id}`, size: "9", createdTime: ago(80), content: Buffer.from(`%PDF-${id}`), ...x });
+
+  // 20a: a ten-month-old open quote is in the list; closed and change-order quotes are not
+  {
+    const w = world({ hq: [], sp: { open: [
+      { ID: 9001, Name: "Lee Residence - Alpine", Site: { ID: 1, Name: "Lee Residence" }, DateIssued: ago(300).slice(0, 10), IsClosed: false, Stage: "Approved", LinkedJobID: null },
+      { ID: 9002, Name: "CO 4 - Outlets", Site: { ID: 2, Name: "Other House" }, DateIssued: ago(5).slice(0, 10), IsClosed: false, Stage: "Approved", LinkedJobID: 77 },
+    ], sites: { 1: { Address: "12 Made Up Lane", City: "Alpine" } } } });
+    w.setMode("live", live);
+    await w.pi._runOnce();
+    eq(w.get("planIntakeState/candidates").quotes.map(q => [q.number, q.address]), [["9001", "12 Made Up Lane, Alpine"]], "a 300-day-old open quote is a candidate; a change order isn't");
+  }
+
+  // 20b: 80-day-old plan, all three old looks spent, three-letter name. The job appears → one look, once.
+  {
+    const w = world({ hq: [], sp: { open: [] }, seedFiles: [inbox, pdfIn("LEEPDF000001", "Lee Final Set.pdf", "INBOX0000000"), pdfIn("ZZZPDF000001", "Unknown Set.pdf", "INBOX0000000")] });
+    w.setMode("live", live);
+    w.store.set("agentQueue/email_lee", stuck("LEEPDF000001", "Lee Final Set.pdf", { relatedReopenCount: 3 }));
+    w.store.set("agentQueue/email_zzz", stuck("ZZZPDF000001", "Unknown Set 2026.pdf"));
+    await w.pi._runOnce();
+    eq(w.get("agentQueue/email_lee").status, "unmatched", "no such job yet: still waiting");
+    w.store.set("jobs/j1", { data: { name: "Lee Residence - Alpine", simproNo: "8001", driveFolderId: "" }, updated_at: "x" });
+    w.store.set("jobs/j2", { data: { name: "Temp Power Pedestal - 1/1/2026", simproNo: "8002", driveFolderId: "" }, updated_at: "x" });
+    stale(w);
+    await again(w);
+    const it = w.get("agentQueue/email_lee");
+    eq([it.status, it.leadsTried, it.leadLooks], ["open", ["#8001"], 1], "reopened for its own job, whatever its age or spent looks");
+    assert(/#8001 Lee Residence/.test(it.reopenWhy), `says why (${it.reopenWhy})`);
+    eq(w.get("agentQueue/email_zzz").status, "unmatched", "a year in a name reopens nothing");
+    const work = (await api(w)("GET", "/work")).body.items.find(x => x.id === "email_lee");
+    eq(work.leads.map(l => l.key), ["#8001"], "/work hands the Routine the lead");
+    await api(w)("POST", "/decide", { body: { item: "email_lee", action: "unmatched", bestGuess: "#8001", reason: "title block says a different Lee" } });
+    stale(w);
+    await again(w);
+    eq(w.get("agentQueue/email_lee").status, "unmatched", "the same lead never brings it back twice");
+  }
+
+  // 20c: right quote, no folder. The decision is kept and carried out when HQ makes the folder.
+  {
+    const q = { ID: 9001, Name: "Lee Residence", Site: { ID: 1, Name: "Lee Residence" }, IsClosed: false, Stage: "Approved", JobNo: null };
+    const mk = () => { const w = world({ hq: ["2978"], sp: { open: [q], byId: { 9001: q } }, seedFiles: [inbox, pdfIn("LEEPDF000001", "Lee Final Set.pdf", "INBOX0000000")] }); w.setMode("live", live);
+      w.store.set("agentQueue/email_lee", stuck("LEEPDF000001", "Lee Final Set.pdf", { status: "open" })); return w; };
+    const w = mk();
+    const r = await api(w)("POST", "/decide", { body: { item: "email_lee", action: "file", kind: "quote", number: "9001", category: "cabinet", rev: "2" } });
+    eq([r.code, r.body.status, r.body.waitingFor.number], [200, "unmatched", "9001"], "no folder is not a refusal any more: it waits");
+    const f = w.get("agentFindings/unmatched_email_lee");
+    assert(/goes to Quote #9001\. It files itself/.test(f.summary) && f.type === "folder_waiting", "the card says where it is going, and doesn't ask him anything");
+    await w.pi._runOnce();
+    eq([w.get("agentQueue/email_lee").status, w.get("agentQueue/email_lee").relatedReopenCount || 0], ["unmatched", 0], "still no folder: still waiting, no looks spent");
+    w.files.set("HQQUOTE900100", { id: "HQQUOTE900100", name: "Quote #9001 - Lee Residence", mimeType: FOLDER, parents: ["HQQUOTES0000"] });
+    await again(w);
+    eq(w.get("agentQueue/email_lee").status, "done", "filed on the first run the folder is there");
+    eq(inPath(w, "LEEPDF000001").split(" / ").slice(-4, -1), ["Quote #9001 - Lee Residence", "MOST UPDATED", "CABINET PLANS"], "into the category that was decided");
+    assert(/^Q9001 – Rev 2 – /.test(w.files.get("LEEPDF000001").name), "with the rev that was decided");
+    assert(w.get("agentFindings/unmatched_email_lee").resolved, "the card row closes");
+    // Signed while it waited: it goes on the job, under the job's number.
+    const w2 = mk();
+    await api(w2)("POST", "/decide", { body: { item: "email_lee", action: "file", kind: "quote", number: "9001", category: "plans" } });
+    w2.files.set("LEEFOLDER001", { id: "LEEFOLDER001", name: "#8001 - Lee Residence", mimeType: FOLDER, parents: [PARENT] });
+    w2.store.set("jobs/j1", { data: { name: "Lee Residence", simproNo: "8001", driveFolderId: "LEEFOLDER001" }, updated_at: "x" });
+    w2.store.set("planIntakeState/quote_9001", { ...w2.get("planIntakeState/quote_9001"), jobNo: "8001" });
+    await again(w2);
+    eq(inPath(w2, "LEEPDF000001").split(" / ").slice(-3, -1), ["#8001 - Lee Residence", "MOST UPDATED"], "a quote that became a job: the plan lands on the job");
+    assert(/^#8001 – /.test(w2.files.get("LEEPDF000001").name), "named for the job");
+    eq(w2.get("agentQueue/email_lee").waitingFor, null, "nothing left waiting");
+  }
+
+  // 20d: already filed by hand, two ways: the same bytes are in the job folder; the queued file itself was dragged there.
+  {
+    const w = world({ hq: [], sp: { open: [], byId: {} }, ccJobs: { j1: { name: "Lee Residence", simproNo: "8001", driveFolderId: "LEEFOLDER001" } }, seedFiles: [inbox,
+      { id: "LEEFOLDER001", name: "#8001 - Lee Residence", mimeType: FOLDER, parents: [PARENT] }, { id: "LEECUR000001", name: "MOST UPDATED", mimeType: FOLDER, parents: ["LEEFOLDER001"] }, { id: "LEESIM000001", name: "SIMPRO", mimeType: FOLDER, parents: ["LEEFOLDER001"] },
+      pdfIn("LEEPDF000001", "Lee Final Set.pdf", "INBOX0000000"), { ...pdfIn("HANDCOPY0001", "Q9001 – Lee Final Set.pdf", "LEECUR000001"), md5Checksum: "md5-LEEPDF000001" },
+      pdfIn("LEEPDF000002", "Lee Cabinets.pdf", "INBOX0000000"), { ...pdfIn("SIMCOPY00001", "Lee Cabinets.pdf", "LEESIM000001"), md5Checksum: "md5-LEEPDF000002" },
+      pdfIn("LEEPDF000003", "Lee Suite.pdf", "LEECUR000001")] });
+    w.setMode("live", live);
+    w.store.set("agentQueue/email_1", stuck("LEEPDF000001", "Lee Final Set.pdf", { status: "open" }));
+    w.store.set("agentQueue/email_2", stuck("LEEPDF000002", "Lee Cabinets.pdf", { status: "open" }));
+    w.store.set("agentQueue/email_3", stuck("LEEPDF000003", "Lee Suite.pdf"));
+    w.store.set("agentFindings/unmatched_email_3", { type: "unmatched_plan", item: "email_3" });
+    const a = await api(w)("POST", "/decide", { body: { item: "email_1", action: "file", kind: "job", number: "8001", category: "plans" } });
+    eq([a.body.status, a.body.note], ["done", "already in #8001 / MOST UPDATED"], "same file already there: cleared, no second copy");
+    eq(kids(w, "LEECUR000001").filter(f => f.md5Checksum === "md5-LEEPDF000001").length, 1, "one copy in MOST UPDATED");
+    eq(w.files.get(w.files.get("LEEPDF000001").parents[0]).name, "Dismissed", "the inbox copy is shelved, not deleted");
+    const b = await api(w)("POST", "/decide", { body: { item: "email_2", action: "file", kind: "job", number: "8001", category: "cabinet" } });
+    eq([b.body.status, /CABINET PLANS/.test(inPath(w, "LEEPDF000002"))], ["done", true], "a copy only in the Simpro mirror doesn't count: it is still filed");
+    await w.pi._runOnce();
+    eq([w.get("agentQueue/email_3").status, /MOST UPDATED/.test(w.get("agentQueue/email_3").decision.note)], ["done", true], "a queued file someone dragged onto the job clears itself");
+    assert(w.get("agentFindings/unmatched_email_3").resolved, "and its card row closes");
+  }
+
+  // 20e: a quote number in the subject, after the quote became a job
+  {
+    const w = world({ hq: [], sp: { open: [], byId: { 9001: { ID: 9001, Name: "Lee Residence", JobNo: 8001 } } }, ccJobs: { j1: { name: "Tuhaye Lot 99", simproNo: "8001", driveFolderId: "" } }, seedFiles: [inbox, pdfIn("SPEC00000001", "TRIM-431.pdf", "INBOX0000000")] });
+    w.setMode("live", live);
+    w.store.set("agentQueue/email_s", stuck("SPEC00000001", "TRIM-431.pdf", { subject: "Re: Quote 9001 – Homestead Electric" }));
+    await w.pi._runOnce();
+    eq(w.get("planIntakeState/candidates").converted, { 9001: "8001" }, "looked up once and kept");
+    assert(/Quote #9001 became #8001/.test(w.get("agentQueue/email_s").reopenWhy), "the old quote number leads to the job");
+  }
+
+  // 20f: portal uploads. The upload stays where it is; the Routine's answer adds a copy the appliance pull can see.
+  {
+    const seed = [inbox, { id: "MILFOLDER001", name: "#8010 - Moss Residence", mimeType: FOLDER, parents: [PARENT] }, { id: "MILUP0000001", name: "Design uploads", mimeType: FOLDER, parents: ["MILFOLDER001"] },
+      { id: "ROSEFOLDER01", name: "#8020 - Finch Residence", mimeType: FOLDER, parents: [PARENT] },
+      pdfIn("UPAPPL000001", "Moss Appliance Package.pdf", "MILUP0000001"), pdfIn("UPROSE000001", "FINCH - CD 01.pdf", "MILUP0000001"), pdfIn("UPHUGE000001", "delete me.pdf", "MILUP0000001", { size: String(2 * 1024 ** 3) })];
+    const w = world({ hq: [], sp: { open: [], byId: {} }, seedFiles: seed, ccJobs: { m: { name: "Moss Residence", simproNo: "8010", driveFolderId: "MILFOLDER001" }, r: { name: "Finch Residence", simproNo: "8020", driveFolderId: "ROSEFOLDER01" } } });
+    const f = (driveId, name) => ({ name, driveId, status: "design_uploads", folderId: "MILUP0000001" });
+    w.store.set("gc_requests/r1", { type: "upload", jobId: "m", simproNo: "8010", jobName: "Moss Residence", audience: "designer", gcLabel: "Made Up Interiors", by: "Dana", text: "appliances are final", createdAt: ago(10), driveSyncAt: ago(10),
+      driveSync: [f("UPAPPL000001", "Moss Appliance Package.pdf"), f("UPROSE000001", "FINCH - CD 01.pdf"), f("UPHUGE000001", "delete me.pdf"), f("UPJPG0000001", "photo.jpg"), { name: "x.pdf", status: "failed" }] });
+    w.store.set("gc_requests/r2", { type: "thread", jobId: "m", driveSyncAt: ago(1) });
+    w.setMode("live", live);
+    const c = await w.pi._runOnce();
+    eq(c.portal, { queued: 2, skipped: 1 }, "two PDFs queued; the huge one, the photo and the failed one left alone");
+    eq(kids(w, "MILUP0000001").length, 3, "every upload is still in Design uploads");
+    const work = (await api(w)("GET", "/work")).body.items.filter(x => x.type === "portal_pdf");
+    eq(work.map(x => [x.id, x.kind, x.number, x.from]).sort(), [["portal_UPAPPL000001", "job", "8010", "Made Up Interiors, Dana (design portal)"], ["portal_UPROSE000001", "job", "8010", "Made Up Interiors, Dana (design portal)"]], "tied to the job they were sent on");
+    eq((await api(w)("POST", "/decide", { body: { item: "portal_UPAPPL000001", action: "file", kind: "job", number: "8020", category: "appliance" } })).code, 422, "the Routine can't put it on another job");
+    const ok = await api(w)("POST", "/decide", { body: { item: "portal_UPAPPL000001", action: "file", kind: "job", number: "8010", category: "appliance", reason: "appliance package" } });
+    eq(ok.body.status, "done", "categorized");
+    const copy = [...w.files.values()].find(x => x.id !== "UPAPPL000001" && x.md5Checksum === "md5-UPAPPL000001");
+    eq(inPath(w, copy.id).split(" / ").slice(-4, -1), ["#8010 - Moss Residence", "MOST UPDATED", "APPLIANCE SPECS"], "a copy where the appliance pull reads");
+    eq(w.files.get("UPAPPL000001").parents, ["MILUP0000001"], "the designer's own upload didn't move");
+
+    const wj = await api(w)("POST", "/decide", { body: { item: "portal_UPROSE000001", action: "wrong_job", bestGuess: "#8020", category: "plans", reason: "title block: Finch Residence" } });
+    eq(wj.body.status, "unmatched", "waits on a person");
+    const row = w.get("agentFindings/wrongjob_portal_UPROSE000001");
+    eq([row.type, row.bestGuess, row.onNumber, row.canFile], ["wrong_job", "#8020", "8010", true], "one row that names both jobs");
+    eq(w.files.get("UPROSE000001").parents, ["MILUP0000001"], "nothing moved");
+    await again(w); await again(w);
+    eq(w.docs("agentQueue").filter(x => x.type === "portal_pdf").length, 2, "later runs queue nothing twice");
+    eq(w.get("agentQueue/portal_UPROSE000001").status, "unmatched", "and never bring it back by themselves");
+    // Koy taps Move it
+    const mv = await w.pi.planFileByHand({ item: "portal_UPROSE000001", kind: "job", number: "8020", category: "plans", by: "Koy", pin: "1234" });
+    assert(/^#8020 – /.test(mv.name), "named for the right job");
+    eq(inPath(w, "UPROSE000001").split(" / ").slice(-3, -1), ["#8020 - Finch Residence", "MOST UPDATED"], "moved (same file) onto the right job");
+    assert(w.get("agentFindings/wrongjob_portal_UPROSE000001").resolved, "the row closes");
+    assert(w.docs("agentFindings").some(x => x.type === "plans_filed" && /^Moved "FINCH - CD 01.pdf" from #8010 Moss Residence into #8020/.test(x.summary)), "logged as a move, from and to");
+    eq(w.driveLog.filter(x => x[0] === "delete").length, 0, "nothing deleted");
+    // Leave it: nothing moves, the row closes
+    w.store.set("agentQueue/portal_UPX", { type: "portal_pdf", kind: "job", number: "8010", jobName: "Moss Residence", status: "unmatched", filename: "x.pdf", driveFileId: "UPHUGE000001" });
+    w.store.set("agentFindings/wrongjob_portal_UPX", { type: "wrong_job", item: "portal_UPX" });
+    await w.pi.planDismissByHand({ item: "portal_UPX", by: "Koy", pin: "1234" });
+    eq([w.get("agentQueue/portal_UPX").status, w.files.get("UPHUGE000001").parents, w.get("agentFindings/wrongjob_portal_UPX").resolved], ["dismissed", ["MILUP0000001"], true], "Leave it: stays put, row closes");
+  }
+  // 20g: sent before the job had a folder → waits, then gets its copy
+  {
+    const w = world({ hq: [], sp: { open: [], byId: {} }, seedFiles: [inbox, { id: "UPTOP0000001", name: "_GC uploads", mimeType: FOLDER, parents: [PARENT] }, pdfIn("UPCAB0000001", "#8010 Moss - Cabinets.pdf", "UPTOP0000001")], ccJobs: { m: { name: "Moss Residence", simproNo: "8010", driveFolderId: "" } } });
+    w.store.set("gc_requests/r1", { type: "upload", jobId: "m", simproNo: "8010", jobName: "Moss Residence", audience: "", createdAt: ago(1), driveSyncAt: ago(1), driveSync: [{ name: "Cabinets.pdf", driveId: "UPCAB0000001", status: "gc_uploads_nojob" }] });
+    w.setMode("live", live);
+    await w.pi._runOnce();
+    const r = await api(w)("POST", "/decide", { body: { item: "portal_UPCAB0000001", action: "file", kind: "job", number: "8010", category: "cabinet" } });
+    eq([r.body.status, w.docs("agentFindings").filter(x => /portal_/.test(x.id)).length], ["unmatched", 0], "waits quietly: nothing for Koy to do");
+    w.files.set("MILFOLDER001", { id: "MILFOLDER001", name: "#8010 - Moss Residence", mimeType: FOLDER, parents: [PARENT] });
+    w.store.set("jobs/m", { data: { name: "Moss Residence", simproNo: "8010", driveFolderId: "MILFOLDER001" }, updated_at: "x" });
+    await again(w);
+    eq(w.get("agentQueue/portal_UPCAB0000001").status, "done", "copied once the job has a folder");
+  }
+  // 20h: a plan dropped straight into the wrong job's folder is sent to the Routine, and only that one
+  {
+    const w = world({ hq: [], sp: { open: [], byId: {} }, ccJobs: { m: { name: "Moss Residence", simproNo: "8010", driveFolderId: "MILFOLDER001" }, r: { name: "Finch Residence", simproNo: "8020", driveFolderId: "ROSEFOLDER01" } },
+      seedFiles: [{ id: "MILFOLDER001", name: "#8010 - Moss Residence", mimeType: FOLDER, parents: [PARENT] }, { id: "MILCUR000001", name: "MOST UPDATED", mimeType: FOLDER, parents: ["MILFOLDER001"] }, { id: "ROSEFOLDER01", name: "#8020 - Finch Residence", mimeType: FOLDER, parents: [PARENT] }] });
+    w.setMode("live", live);
+    await w.pi._runOnce();
+    assert(w.get("planIntakeState/config").placedCursor, "starts from today, not from old files");
+    const now = new Date().toISOString();
+    for (const [id, name] of [["PLACED000001", "Finch Lighting Rev 2.pdf"], ["PLACED000002", "Moss Lighting.pdf"], ["PLACED000003", "Lighting Schedule.pdf"], ["PLACED000004", "Moss and Finch shared drive.pdf"]]) w.files.set(id, pdfIn(id, name, "MILCUR000001", { createdTime: now }));
+    const c = await again(w, { placedCursor: ago(1) });
+    eq([c.placed.looked, c.placed.queued], [4, 1], "four new PDFs, one names another house");
+    const it = w.get("agentQueue/placed_PLACED000001");
+    eq([it.number, it.leads[0].key], ["8010", "#8020"], "queued with both jobs");
+    eq((await api(w)("POST", "/decide", { body: { item: "placed_PLACED000001", action: "file", kind: "job", number: "8020", category: "plans" } })).code, 422, "the Routine can't move it");
+    eq((await api(w)("POST", "/decide", { body: { item: "placed_PLACED000001", action: "dismiss", reason: "title block says Moss" } })).body.status, "dismissed", "a false alarm ends there");
+    eq([w.files.get("PLACED000001").parents, w.docs("agentFindings").filter(x => x.type === "wrong_job").length], [["MILCUR000001"], 0], "untouched, and Koy never hears of it");
+  }
+  // 20i: big plan sets are read in pieces
+  {
+    const big = Buffer.alloc(20 * 1024 * 1024 + 5, 7);
+    const w = world({ hq: [], sp: { open: [] }, seedFiles: [inbox, pdfIn("BIGPDF000001", "Big Set.pdf", "INBOX0000000", { content: big, size: String(big.length) })] });
+    w.setMode("live", live);
+    w.store.set("agentQueue/email_b", stuck("BIGPDF000001", "Big Set.pdf", { status: "open" }));
+    const got = [];
+    for (let at = 0, total = 1; at < total;) { const r = await api(w)("GET", "/file", { query: { item: "email_b", start: String(at) } }); total = Number(r.h["X-Total-Bytes"]); got.push(r.body); at += r.body.length; }
+    eq([got.length, Buffer.concat(got).equals(big)], [3, true], "20 MB arrives whole in three pieces");
+  }
+  // 20j: paused Simpro copying stays paused, and the two new checks have their own off switches
+  {
+    const w = world({ hq: [], sp: { open: [] } });
+    w.store.set("planIntakeState/config", { mode: "live", ...live, portalIntake: "off", wrongJobCheck: "off" });
+    w.store.set("gc_requests/r1", { type: "upload", jobId: "m", simproNo: "8010", driveSyncAt: ago(1), driveSync: [{ name: "a.pdf", driveId: "NOPE", status: "gc_uploads" }] });
+    const c = await w.pi._runOnce();
+    eq([c.portal, c.placed, w.docs("agentQueue").length, w.driveLog], [undefined, undefined, 0, []], "both off: nothing queued, nothing copied");
+  }
+}
+
+console.log("planintake-sim: dry / live / idempotent / conflict / import-link / adopt / sign-in-alert / layout / hand-filed / from-here-on / email+routine-api / phase-4 delivery / residential-only / quote-folder-name / texted-plans / chat-plans / simpro-watch / paused / hq-folders / old-quotes / stuck-plans / waits-for-folder / already-filed / portal-uploads / wrong-job / big-files scenarios passed");
 })().catch((e) => { console.error(e); process.exit(1); });

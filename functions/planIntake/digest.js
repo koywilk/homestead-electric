@@ -3,10 +3,10 @@
 "use strict";
 
 // Findings that need Koy, worst first. (co_candidate arrives with Phase 6.)
-const NEEDS_YOU = ["co_candidate", "folder_conflict", "unmatched_plan", "walk_unmatched", "watcher_error"];
+const NEEDS_YOU = ["co_candidate", "folder_conflict", "unmatched_plan", "wrong_job", "walk_unmatched", "watcher_error"];
 const LABEL = {
-  co_candidate: "Possible CO", folder_conflict: "Two folders", unmatched_plan: "Plan not filed", walk_unmatched: "Walk not matched",
-  watcher_error: "Plan intake error", plans_filed: "Plans filed", folder_created: "Quote folder found", folder_waiting: "Waiting on HQ folder", folder_adopted: "Folder linked",
+  co_candidate: "Possible CO", folder_conflict: "Two folders", unmatched_plan: "Plan not filed", wrong_job: "Wrong job?", walk_unmatched: "Walk not matched",
+  watcher_error: "Plan intake error", plans_filed: "Plans filed", folder_created: "Quote folder found", folder_waiting: "Waiting on a folder", folder_adopted: "Folder linked",
   folder_renamed: "Renamed on conversion", folder_linked: "Folder linked", walk_existing_job: "Walk on a job", quote_merged: "Quote folded into a job",
   quote_closed: "Quote closed",
 };

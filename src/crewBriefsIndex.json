@@ -1,5 +1,31 @@
 [
  {
+  "v": 825,
+  "heads": [],
+  "items": [
+   {
+    "h": "OFFICE",
+    "t": "Plans find old quotes",
+    "d": "A plan for a quote from last spring now files on that quote, and on the job if the quote was signed. If there's no Drive folder yet, the plan says \"Waiting on a folder\" and files itself once there is "
+   },
+   {
+    "h": "OFFICE",
+    "t": "Builder and designer uploads get sorted",
+    "d": "Their files still land on the job like before. Now the plans, cabinets, appliances and specs also get copied into the job's MOST UPDATED folder."
+   },
+   {
+    "h": "OFFICE",
+    "t": "Wrong job?",
+    "d": "If a plan is sitting on one job and its title block names another, it shows on the dashboard under Plan Intake with both jobs."
+   },
+   {
+    "h": "FIXES",
+    "t": "The File it form guesses the type",
+    "d": "It starts on Appliance, Cabinet or Specs when the file name says so, not always Plans."
+   }
+  ]
+ },
+ {
   "v": 824,
   "heads": [],
   "items": [
@@ -760,22 +786,6 @@
     "h": "OFFICE (CONTRACTORS TAB AND PORTALS)",
     "t": "Builder logos on the link card",
     "d": "Every logo shows in see-through white next to our longhorn."
-   }
-  ]
- },
- {
-  "v": 790,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (BUILDER AND DESIGN PORTALS)",
-    "t": "Builder logos on the portal link card now match ours",
-    "d": "When you text or email a portal link, the builder's or designer's logo shows in see-through white next to our longhorn."
-   },
-   {
-    "h": "OFFICE (BUILDER AND DESIGN PORTALS)",
-    "t": "Design portals show just their logo next to ours",
-    "d": "Their name no longer sits beside the logo at the top. A team with no logo still shows its name."
    }
   ]
  }

@@ -51199,13 +51199,26 @@ function CoordinatorWorklist({ allJobs = [], users = [], identity, book = "all",
 // folded with counts (Koy's standing rule). The only writes: "seen" stamps
 // (rules allow seen/seenAt/seenBy and nothing else) and "File it", which goes
 // through the planFileByHand callable (name + PIN, server re-checks the hat).
-const PLAN_NEEDS = ["co_candidate", "folder_conflict", "unmatched_plan", "walk_unmatched", "watcher_error"];
+const PLAN_NEEDS = ["co_candidate", "folder_conflict", "unmatched_plan", "wrong_job", "walk_unmatched", "watcher_error"];
 const PLAN_LABEL = {
-  co_candidate: "Possible CO", folder_conflict: "Two folders", unmatched_plan: "Not sure where", walk_unmatched: "Walk not matched",
-  watcher_error: "Error", plans_filed: "Filed", folder_created: "Folder found", folder_waiting: "Waiting on HQ folder", folder_adopted: "Folder linked", folder_renamed: "Renamed",
+  co_candidate: "Possible CO", folder_conflict: "Two folders", unmatched_plan: "Not sure where", wrong_job: "Wrong job?", walk_unmatched: "Walk not matched",
+  watcher_error: "Error", plans_filed: "Filed", folder_created: "Folder found", folder_waiting: "Waiting on a folder", folder_adopted: "Folder linked", folder_renamed: "Renamed",
   folder_linked: "Folder linked", walk_existing_job: "Walk on job", quote_merged: "Folded into job", quote_closed: "Quote closed",
 };
 const PLAN_CATS = [["plans", "Plans"], ["cabinet", "Cabinet"], ["appliance", "Appliance"], ["design", "Design"], ["specs", "Specs"], ["redlines", "Redlines"]];
+// v825: a plan someone can file or move from the card, and what its name says it is. The form used
+// to start on "Plans" every time, which is how the Cox appliance order got filed as plans.
+// The server sends its own guess on new rows (planIntake/match.js guessCategory: keep the two alike).
+const PLAN_FILEABLE = ["unmatched_plan", "wrong_job"];
+const planCatGuess = (name) => {
+  const s = String(name || "").replace(/[_-]+/g, " ");
+  if (/\bred\s*lines?\b|\bmark\s*ups?\b/i.test(s)) return "redlines";
+  if (/\bapplianc|^PL\d{5}\b|\bwolf\b|sub\s*zero|\bmiele\b|\bthermador\b|mountain\s*land/i.test(s)) return "appliance";
+  if (/\bcabinet|\bmill\s*work|\bcasework|\bmwc\b/i.test(s)) return "cabinet";
+  if (/\bspecs?\b|spec\s*sheet|cut\s*sheet|data\s*sheet|\bfixture|\bschedule\b/i.test(s)) return "specs";
+  if (/\bdesign|\bfinish(es)?\b|\binterior|\bselections?\b/i.test(s)) return "design";
+  return "plans";
+};
 const planNum = (n) => { const s = String(n || ""); return !s ? "No number" : /^Q/i.test(s) ? `Quote #${s.slice(1)}` : `#${s.replace(/^#/, "")}`; };
 const planAgo = (iso) => { const t = Date.parse(iso || ""); if (!t) return ""; const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `${Math.max(1, m)}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
 
@@ -51310,18 +51323,25 @@ const inspItemsNotOnTrip = (items, rt, linkKey) => {
   return (items || []).filter(x => x && !x.done && norm(x.text) && !ids.has(x.id) && !texts.has(norm(x.text)));
 };
 
-function PlanFileForm({ f, identity, onDone }) {
+function PlanFileForm({ f, identity, onDone, onLeave }) {
+  const move = f.type === "wrong_job";
   const guess = String(f.bestGuess || f.number || "");
   const [kind, setKind] = useState(/^Q/i.test(guess) ? "quote" : "job");
   const [num, setNum] = useState(guess.replace(/\D/g, ""));
-  const [cat, setCat] = useState("plans");
+  const [cat, setCat] = useState(PLAN_CATS.some(([k]) => k === f.category) ? f.category : planCatGuess(f.filename));
   const [busy, setBusy] = useState(false);
+  const leave = async () => {
+    setBusy(true);
+    try { await gcAdminCallable("planDismissByHand", identity)({ item: f.item, reason: `${(identity && identity.name) || "office"} said it belongs where it is` }); toast.success("Left where it is"); onLeave && onLeave(); }
+    catch (e) { toast.error(e?.message || "Couldn't clear it"); }
+    finally { setBusy(false); }
+  };
   const file = async () => {
     if (!/^\d{3,6}$/.test(num)) { toast.error("Enter the job or quote number"); return; }
     setBusy(true);
     try {
       const r = await gcAdminCallable("planFileByHand", identity)({ item: f.item, kind, number: num, category: cat });
-      toast.success(`Filed as ${r?.data?.name || "planned"}`);
+      toast.success(r?.data?.waiting ? "Set. It files itself as soon as that folder exists" : `${move ? "Moved" : "Filed"} as ${r?.data?.name || "planned"}`);
       onDone && onDone();
     } catch (e) { toast.error(e?.message || "Couldn't file it"); }
     finally { setBusy(false); }
@@ -51338,8 +51358,11 @@ function PlanFileForm({ f, identity, onDone }) {
       </select>
       <button onClick={file} disabled={busy}
         style={{ fontSize: 13, fontWeight: 600, padding: "6px 12px", borderRadius: 6, border: "none", background: C.accent, color: "#fff", cursor: busy ? "default" : "pointer", opacity: busy ? 0.6 : 1, fontFamily: "inherit" }}>
-        {busy ? "Filing…" : "File it"}
+        {move ? (busy ? "Working…" : "Move it") : (busy ? "Filing…" : "File it")}
       </button>
+      {move && <button onClick={leave} disabled={busy}
+        style={{ fontSize: 13, fontWeight: 600, padding: "6px 12px", borderRadius: 6, border: `1px solid ${C.border}`, background: C.card, color: C.text, cursor: busy ? "default" : "pointer", opacity: busy ? 0.6 : 1, fontFamily: "inherit" }}>
+        Leave it</button>}
     </div>
   );
 }
@@ -51366,7 +51389,7 @@ function PlansCard({ identity, users = [] }) {
   // resolved; a later filing leaves a filed_<item> finding) — not when someone taps Seen.
   const rowIds = new Set(rows.map(r => r.id));
   const planDone = (f) => !!f.resolved || (!!f.item && rowIds.has(`filed_${f.item}`));
-  const visible = rows.filter(f => showSeen || !f.seen || (f.type === "unmatched_plan" && !planDone(f)));
+  const visible = rows.filter(f => showSeen || !f.seen || (PLAN_FILEABLE.includes(f.type) && !planDone(f)));
   const needs = visible.filter(f => PLAN_NEEDS.includes(f.type));
   const groups = [];
   const byNum = new Map();
@@ -51396,7 +51419,7 @@ function PlansCard({ identity, users = [] }) {
           {(f.links || []).map((l, i) => <a key={i} href={l.url} target="_blank" rel="noreferrer" style={link}>{l.label}</a>)}
           {!f.seen && <button onClick={() => markSeen([f.id])} style={{ ...link, background: "none", border: "none", padding: 0, cursor: "pointer", color: C.dim, fontFamily: "inherit" }}>Seen</button>}
         </div>
-        {need && f.type === "unmatched_plan" && f.canFile && !planDone(f) && <PlanFileForm f={f} identity={identity}/>}
+        {need && PLAN_FILEABLE.includes(f.type) && f.canFile && !planDone(f) && <PlanFileForm f={f} identity={identity}/>}
       </div>
     </div>
   );
@@ -53156,15 +53179,15 @@ function odPlanModel(findings, now) {
   const all = (findings || []).map(f => ({ ...f, _at: odDate(f.createdAt) }));
   const ids = new Set(all.map(f => f.id));
   const resolved = (f) => !!f.resolved
-    || (f.type === "unmatched_plan" && !!f.item && ids.has(`filed_${f.item}`))
+    || (PLAN_FILEABLE.includes(f.type) && !!f.item && ids.has(`filed_${f.item}`))
     || (f.type === "walk_unmatched" && ids.has(String(f.id || "").replace(/^walk_unmatched_/, "walk_job_")));
   const cutoff = now.getTime() - 14*OD_DAY;
   const fl = all.filter(f => f._at && f._at.getTime() >= cutoff);
-  const isWaiting = (f) => PLAN_NEEDS.includes(f.type) && (["unmatched_plan", "walk_unmatched"].includes(f.type) ? !resolved(f) : !f.seen);
+  const stays = (f) => f.type === "walk_unmatched" || PLAN_FILEABLE.includes(f.type);
+  const isWaiting = (f) => PLAN_NEEDS.includes(f.type) && (stays(f) ? !resolved(f) : !f.seen);
   // v626: a plan or walk nobody has filed keeps waiting however old it is (it used to drop off the
   // count after 14 days, so "oldest N d" could never pass 14). The kinds that only wait to be seen
   // keep the 14-day window, so an old unread note does not come back.
-  const stays = (f) => ["unmatched_plan", "walk_unmatched"].includes(f.type);
   const waiting = all.filter(f => f._at && (stays(f) || f._at.getTime() >= cutoff) && isWaiting(f)).sort((a, b) => a._at - b._at);
   const byNo = {};
   waiting.forEach(f => [f.bestGuess, f.altGuess, f.number].forEach(v => { const n = String(v || "").replace(/^#/, "").trim(); if (/^\d+$/.test(n)) (byNo[n] = byNo[n] || []).includes(f) || byNo[n].push(f); }));
@@ -61493,10 +61516,10 @@ function OfficeDash({ jobs, allJobs = null, users = [], needs = [], upcoming = [
             <div><small>Best guess</small><b>{f.bestGuess ? planNum(f.bestGuess) : "—"}</b></div>
             <div><small>Or</small><b>{f.altGuess ? `${planNum(f.altGuess)}${f.altWhy ? " · " + f.altWhy : ""}` : "—"}</b></div>
           </div>}
-          {waiting && f.type === "unmatched_plan" && f.canFile && f.item && (<>
-            <div className="od-sh">File it</div>
-            <PlanFileForm f={f} identity={identity} onDone={() => setSheet(null)}/>
-            <button type="button" className="od-more" disabled={planBusy} onClick={notOurs}>{planBusy ? "Dismissing…" : "Not ours — dismiss it"}</button>
+          {waiting && PLAN_FILEABLE.includes(f.type) && f.canFile && f.item && (<>
+            <div className="od-sh">{f.type === "wrong_job" ? "Where it belongs" : "File it"}</div>
+            <PlanFileForm f={f} identity={identity} onDone={() => setSheet(null)} onLeave={() => setSheet(null)}/>
+            {f.type === "wrong_job" ? null : <button type="button" className="od-more" disabled={planBusy} onClick={notOurs}>{planBusy ? "Dismissing…" : "Not ours — dismiss it"}</button>}
           </>)}
           <div className="od-sh">Open</div>
           <Rows rows={[

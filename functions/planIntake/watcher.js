@@ -21,6 +21,8 @@ const W = require("./walks.js");
 const { cleanName } = require("../docPull.js");
 const MAIL = require("./mail.js");
 const REVIEW = require("./review.js");
+const MATCH = require("./match.js");
+const GCP = require("../gcPortal.js");       // pure helpers: what a portal upload is, a quote's portal id
 
 const STATE = "planIntakeState", QUEUE = "agentQueue", FINDINGS = "agentFindings";
 const QUOTES_FOLDER = "_Quotes";
@@ -39,6 +41,8 @@ const RUN_BUDGET_MS = 470 * 1000;           // function ceiling is 540 s
 const RETRY_MS = 6 * 3600 * 1000;           // a walk with no quote yet is re-checked every 6 h
 const FILES_CHECK_MS = 2 * 3600 * 1000;     // each tracked folder re-checks Simpro every 2 h
 const LOCK_MS = 10 * 60 * 1000;
+const CAND_RULES = 2;                       // bump when refreshCandidates changes what it lists
+const noFolder = (msg, code) => Object.assign(new Error(msg), { code, noFolder: true });
 // Workspace won't share Koy's calendar details with an outside service account
 // (only free/busy — checked 2026-10-03), so the watcher reads it as Koy: a
 // read-only Calendar sign-in made once with scripts/plan-intake-google-auth.js,
@@ -120,8 +124,8 @@ module.exports = function makePlanIntake(deps) {
       ? `${by} filed "${String(filed.filename || "").slice(0, 60)}" to ${label} by hand; this may be the same project` : ""
   ));
   async function enqueue(mode, id, item) {
-    try { await db.collection(QUEUE).doc(`${prefixOf(mode)}${id}`).create({ ...item, status: "open", mode, createdAt: nowIso() }); }
-    catch (e) { if (e.code !== 6) log.warn("planIntake: queue write failed", { id, error: e.message }); }
+    try { await db.collection(QUEUE).doc(`${prefixOf(mode)}${id}`).create({ ...item, status: "open", mode, createdAt: nowIso() }); return true; }
+    catch (e) { if (e.code !== 6) log.warn("planIntake: queue write failed", { id, error: e.message }); return false; }
   }
   // App records by Simpro number. simproNo is a string in practice; accept a number too.
   async function ccJobsBy(field, value) {
@@ -1233,14 +1237,15 @@ module.exports = function makePlanIntake(deps) {
   async function refreshCandidates(ctx, counts) {
     const ref = db.collection(STATE).doc("candidates");
     const prev = (await ref.get()).data() || {};
-    if (prev.at && prev.resiOnly && Date.now() - Date.parse(prev.at) < 20 * 3600 * 1000) return;
+    // rules: the list is rebuilt once when the way it is built changes.
+    if (prev.at && prev.resiOnly && prev.rules === CAND_RULES && Date.now() - Date.parse(prev.at) < 20 * 3600 * 1000) return;
     if (ctx.deadline() < 240 * 1000) return;
     const snap = await db.collection("jobs").get();
     const jobs = [], appQuotes = [];
     for (const d of snap.docs) {
       const j = d.data().data || {};
       if (j.deleted || j.archived || j.division === "commercial") continue;   // residential only
-      const row = { name: String(j.name || ""), address: String(j.address || ""), gc: String(j.gc || ""), hasFolder: !!String(j.driveFolderId || "").trim() };
+      const row = { name: String(j.name || ""), address: String(j.address || ""), gc: String(j.gc || ""), hasFolder: !!String(j.driveFolderId || "").trim(), folderId: folderIdOf(j.driveFolderId) || "" };
       if (j.type === "quote") { if (/^\d+$/.test(String(j.simproQuoteNo || ""))) appQuotes.push({ number: String(j.simproQuoteNo), ...row }); }
       else if (/^\d+$/.test(String(j.simproNo || "").trim())) jobs.push({ number: String(j.simproNo).trim(), ...row });
     }
@@ -1248,12 +1253,14 @@ module.exports = function makePlanIntake(deps) {
     const groups = { ...(prev.groups || {}) };              // quote # → Business Group, kept between runs
     const commList = deps.commercialGroups ? await deps.commercialGroups() : ["commercial", "multi family"];
     const quotes = [];
-    const cutoff = new Date(Date.now() - 180 * 86400e3).toISOString().slice(0, 10);
-    for (let page = 1; page <= 3; page++) {
-      const rows = await sget(`/quotes/?pageSize=250&page=${page}&orderby=-ID&columns=ID,Name,Site,DateIssued,IsClosed,Stage,LinkedJobID`);
+    // Every open quote, however old (Koy 2026-12-30). There was a 180-day cutoff here: Quote #2609
+    // Cox was ten months old when it was signed. Asking Simpro for open quotes only is one page
+    // where the old read was up to three.
+    for (let page = 1; page <= 4; page++) {
+      const rows = await sget(`/quotes/?IsClosed=false&pageSize=250&page=${page}&orderby=-ID&columns=ID,Name,Site,DateIssued,IsClosed,Stage,LinkedJobID`);
       if (!Array.isArray(rows) || !rows.length) break;
       for (const q of rows) {
-        if (String(q.DateIssued || "") < cutoff || q.IsClosed || q.Stage === "Archived" || q.LinkedJobID) continue;
+        if (q.IsClosed || q.Stage === "Archived" || q.LinkedJobID) continue;
         const sid = q.Site && q.Site.ID;
         if (sid && siteAddr[sid] === undefined && ctx.deadline() > 120 * 1000) {
           const s = await sget(`/sites/${sid}`).catch(() => null);
@@ -1263,9 +1270,10 @@ module.exports = function makePlanIntake(deps) {
         if (groups[q.ID] && commList.includes(String(groups[q.ID]).toLowerCase())) continue;   // residential only
         quotes.push({ number: String(q.ID), name: String(q.Name || ""), site: (q.Site && q.Site.Name) || "", address: siteAddr[sid] || "", issued: q.DateIssued });
       }
-      if (String(rows[rows.length - 1].DateIssued || "") < cutoff) break;
+      if (rows.length < 250) break;
     }
-    await ref.set({ at: nowIso(), resiOnly: true, jobs, appQuotes, quotes, siteAddr, groups });
+    const converted = await convertedQuotes(ctx, prev.converted || {}, new Set([...quotes, ...appQuotes].map(q => q.number)));
+    await ref.set({ at: nowIso(), resiOnly: true, rules: CAND_RULES, jobs, appQuotes, quotes, siteAddr, groups, converted });
     counts.candidates = { jobs: jobs.length, quotes: quotes.length };
     // v542: anything new since yesterday's list → unmatched plans get another look.
     if (prev.at) {
@@ -1273,6 +1281,184 @@ module.exports = function makePlanIntake(deps) {
       const fresh = [...jobs.map(x => ({ ...x, key: "#" + x.number })), ...quotes.map(x => ({ ...x, key: "Q" + x.number })), ...appQuotes.map(x => ({ ...x, key: "Q" + x.number }))].filter(c => !had.has(c.key));
       if (fresh.length && ctx.cfg.mode !== "dry") counts.reopened = await reopenUnmatched(ctx.cfg.mode, "new in the candidate list", fresh);
     }
+    await recheckStuck(ctx, counts, { jobs, appQuotes, quotes, converted });
+  }
+
+  // Quote numbers people still write after the quote became a job ("Re: Quote 2370 – Tuhaye
+  // Lot 10"). One small Simpro read per number, once; the answer is kept.
+  async function convertedQuotes(ctx, known, open) {
+    const out = { ...known };
+    const items = (await db.collection(QUEUE).where("status", "in", ["open", "unmatched"]).get()).docs.map(d => d.data() || {});
+    const nums = new Set(items.flatMap(it => [...MATCH.quoteNumbersIn(it), ...(it.waitingFor && it.waitingFor.kind === "quote" ? [String(it.waitingFor.number)] : [])]));
+    for (const n of nums) {
+      if (out[n] || open.has(n)) continue;
+      if (ctx.deadline() < 100 * 1000) break;
+      const q = await sget(`/quotes/${encodeURIComponent(n)}?columns=ID,Name,JobNo`).catch(() => null);
+      if (q && q.JobNo) out[n] = String(q.JobNo);
+    }
+    return out;
+  }
+
+  // Once a day, right after the list is rebuilt: every plan still waiting gets one more look
+  // for each lead it hasn't had one for, however old the plan is.
+  async function recheckStuck(ctx, counts, cand) {
+    const { cfg, drive } = ctx;
+    if (cfg.mode === "dry") return;
+    const p = prefixOf(cfg.mode);
+    const inbox = ctx.inboxId || (await findOrMakeFolder(drive, homeParent(cfg), INBOX_FOLDER, { create: false })).id;
+    const snap = await db.collection(QUEUE).where("status", "==", "unmatched").get();
+    const c = counts.stuck = { looked: 0, reopened: 0, movedByHand: 0 };
+    for (const d of snap.docs) {
+      if (p ? !d.id.startsWith(p) : /^(dry|test)_/.test(d.id)) continue;
+      if (ctx.deadline() < 90 * 1000) break;
+      const it = { id: d.id, ...(d.data() || {}) };
+      if (it.type !== "email_pdf" || !it.inboxFileId) continue;
+      c.looked++;
+      try {
+        // Someone already dragged it out of _Plan Inbox: it is done, wherever they put it.
+        const f = (await drive.files.get({ fileId: it.inboxFileId, fields: "id,parents,trashed", supportsAllDrives: true })).data;
+        if (inbox && !f.trashed && (f.parents || []).length && !f.parents.includes(inbox)) {
+          const at = (await folderPath(drive, f.parents[0], homeParent(cfg))).names;
+          const gone = at[0] === "Dismissed";
+          await d.ref.update({ status: gone ? "dismissed" : "done", waitingFor: null, decision: { action: gone ? "dismiss" : "file", by: "hand", note: `moved by hand to ${at.slice(0, 3).reverse().join(" / ")}`, at: nowIso() }, decidedAt: nowIso() });
+          await resolveFinding(cfg.mode, `unmatched_${d.id}`, "moved by hand", "plan intake");
+          c.movedByHand++; continue;
+        }
+        const leads = MATCH.leadsFor(it, cand, { threadTo: await threadNumbers(it, p) });
+        const news = MATCH.newLeads(it, leads);
+        if (!news.length) continue;
+        await d.ref.update({ status: "open", reopenedAt: nowIso(), reopenWhy: `worth another look: ${news.slice(0, 3).map(l => `${l.key} ${l.name} (${l.why})`).join("; ")}`.slice(0, 300),
+          leadsTried: [...new Set([...(it.leadsTried || []), ...news.map(l => l.key)])], leadLooks: (it.leadLooks || 0) + 1 });
+        c.reopened++;
+      } catch (e) { log.warn("planIntake: stuck plan recheck failed", { item: d.id, error: e.message }); }
+    }
+  }
+  // Where other files from the same email thread were filed.
+  async function threadNumbers(it, p) {
+    if (!it.threadId) return [];
+    const docs = (await db.collection(QUEUE).where("threadId", "==", String(it.threadId)).get()).docs;
+    return [...new Set(docs.filter(x => x.id !== it.id && (p ? x.id.startsWith(p) : !/^(dry|test)_/.test(x.id))).map(x => x.data() || {})
+      .filter(x => x.status === "done" && x.decision && x.decision.action === "file" && x.decision.number)
+      .map(x => `${(x.decision.kind === "quote" || /^Q/.test(String(x.decision.note || ""))) ? "Q" : "#"}${String(x.decision.number).replace(/\D/g, "")}`))];
+  }
+  // A folder's name and the names above it, nearest first, up to (not including) the jobs parent.
+  async function folderPath(drive, id, stopAt, cache = {}) {
+    const names = [], ids = [];
+    for (let cur = id, i = 0; cur && cur !== stopAt && i < 8; i++) {
+      if (!cache[cur]) cache[cur] = (await drive.files.get({ fileId: cur, fields: "id,name,parents", supportsAllDrives: true })).data;
+      names.push(String(cache[cur].name || "").trim()); ids.push(cur);
+      cur = (cache[cur].parents || [])[0];
+    }
+    return { names, ids };
+  }
+
+  // ── A plan with a home but no folder yet ────────────────────────────────
+  // The Routine (or Koy) said where it goes; only the Drive folder was missing. The decision is
+  // kept and carried out the first run the folder is there, on the job if the quote was signed
+  // meanwhile. No retries are used up and nobody has to decide it again.
+  async function fileWaiting(ctx, counts) {
+    const { cfg } = ctx;
+    if (cfg.mode === "dry") return;
+    const p = prefixOf(cfg.mode);
+    const snap = await db.collection(QUEUE).where("status", "==", "unmatched").get();
+    for (const d of snap.docs) {
+      const it = { id: d.id, ...(d.data() || {}) };
+      if (!it.waitingFor || (p ? !d.id.startsWith(p) : /^(dry|test)_/.test(d.id))) continue;
+      if (ctx.deadline() < 120 * 1000) break;
+      const w = it.waitingFor;
+      try {
+        // Is there a folder now? Firestore only; Simpro isn't asked again just to wait.
+        const st = w.kind === "quote" ? (await db.collection(STATE).doc(`${p}quote_${w.number}`).get()).data() || {} : {};
+        const home = (await folderFor_ro(cfg, w.kind, w.number)) || (st.jobNo ? await folderFor_ro(cfg, "job", st.jobNo) : "");
+        if (!home) continue;
+        const out = await decide(ctx, it, { action: "file", ...w, replaces: [] });
+        if (out.waitingFor) continue;                      // still no folder
+        await d.ref.update({ status: out.status, waitingFor: null, decision: { action: "file", ...w, note: out.note, at: nowIso() }, decidedAt: nowIso() });
+        counts.filedAfterWait = (counts.filedAfterWait || 0) + 1;
+      } catch (e) { log.warn("planIntake: waiting plan failed", { item: d.id, error: e.message }); }
+    }
+  }
+
+  // ── Builder and designer uploads (Koy 2026-12-30: "have intake watch portal uploads too") ──
+  // The upload itself is untouched: it still lands straight on the job, in "GC uploads" or
+  // "Design uploads". Each PDF is also queued here, tied to the job it was sent on, so the Routine
+  // can say what it is. An appliance package or cabinet set then gets a copy in the job's
+  // MOST UPDATED folder, where the nightly appliance pull reads. Nothing waits on a person.
+  const PORTAL_LOOKBACK_DAYS = 30;                          // the first run also picks up what is already there
+  const PORTAL_MAX_BYTES = 400 * 1024 * 1024;               // past this the Routine can't open it; it stays where it landed
+  async function processPortal(ctx, counts) {
+    const { cfg, drive } = ctx;
+    if (cfg.mode !== "live" || cfg.portalIntake === "off") return;
+    const started = Date.now();
+    const since = cfg.portalCursor || new Date(started - PORTAL_LOOKBACK_DAYS * 86400e3).toISOString();
+    const c = counts.portal = { queued: 0, skipped: 0 };
+    let cut = false;
+    for (const d of (await db.collection("gc_requests").where("driveSyncAt", ">=", since).get()).docs) {
+      const r = d.data() || {};
+      if (r.type !== "upload" || !Array.isArray(r.driveSync)) continue;
+      const isQuote = GCP.isQuoteMirrorId(r.jobId);
+      let number = String((isQuote ? GCP.quoteNoKey(r.jobId) : r.simproNo) || "").replace(/\D/g, "");
+      if (!number && !isQuote && r.jobId) number = String((((await db.collection("jobs").doc(String(r.jobId)).get()).data() || {}).data || {}).simproNo || "").replace(/\D/g, "");
+      for (const f of r.driveSync) {
+        if (!f || !f.driveId || !GCP.isPdfName(f.name) || !/_uploads(_nojob)?$/.test(String(f.status || ""))) continue;
+        if (ctx.deadline() < 120 * 1000) { cut = true; break; }
+        const id = `portal_${f.driveId}`;
+        if ((await db.collection(QUEUE).doc(id).get()).exists) continue;
+        const meta = await drive.files.get({ fileId: f.driveId, fields: "id,name,size,md5Checksum,trashed", supportsAllDrives: true }).then(x => x.data).catch(() => null);
+        if (!number || !meta || meta.trashed || Number(meta.size) > PORTAL_MAX_BYTES) { c.skipped++; continue; }
+        const who = [String(r.gcLabel || "").trim(), String(r.by || "").trim()].filter(Boolean).join(", ").slice(0, 80) || "portal";
+        const made = await enqueue(cfg.mode, id, {
+          type: "portal_pdf", via: r.audience === "designer" ? "design" : "gc", kind: isQuote ? "quote" : "job", number, jobName: String(r.jobName || "").slice(0, 80),
+          from: `${who} (${r.audience === "designer" ? "design portal" : "builder portal"})`, subject: `${isQuote ? "Quote #" : "#"}${number} ${String(r.jobName || "")} · sent on the portal`.slice(0, 200),
+          body: String(r.text || "").slice(0, 1500), date: String(r.createdAt || nowIso()).slice(0, 10), filename: String(f.name || meta.name).slice(0, 200), source: "portal",
+          md5: meta.md5Checksum || "", bytes: Number(meta.size) || 0, driveFileId: f.driveId,
+        });
+        if (made) c.queued++;
+      }
+      if (cut) break;
+    }
+    // An hour of overlap: a request's Drive copy can finish while this runs. Ids make repeats harmless.
+    if (!cut) await db.collection(STATE).doc("config").set({ portalCursor: new Date(started - 3600e3).toISOString() }, { merge: true });
+  }
+
+  // ── A plan sitting on the wrong job ─────────────────────────────────────
+  // Any new PDF inside a job's folder, however it got there. When its name points at another job
+  // and at nothing on its own ("ROSE - CD 01.pdf" on Miller), the Routine opens it. Only if the
+  // title block agrees does Koy see it, with the job it belongs to. Nothing is moved here, ever.
+  async function processPlaced(ctx, counts) {
+    const { cfg, drive } = ctx;
+    if (cfg.mode !== "live" || cfg.wrongJobCheck === "off") return;
+    const started = Date.now();
+    const cfgRef = db.collection(STATE).doc("config");
+    if (!cfg.placedCursor) { await cfgRef.set({ placedCursor: new Date(started).toISOString() }, { merge: true }); return; }   // from here on
+    if (started - Date.parse(cfg.placedCursor) < 3 * 3600e3 || ctx.deadline() < 150 * 1000) return;
+    const cand = (await db.collection(STATE).doc("candidates").get()).data() || {};
+    const own = new Map();
+    for (const j of cand.jobs || []) if (j.folderId) own.set(j.folderId, `#${j.number}`);
+    if (!own.size) return;
+    const home = homeParent(cfg);
+    const driveId = (await drive.files.get({ fileId: home, fields: "driveId", supportsAllDrives: true })).data.driveId || "";
+    const cache = {}, c = counts.placed = { looked: 0, queued: 0 };
+    let pageToken;
+    do {
+      const r = await drive.files.list({ q: `mimeType='application/pdf' and trashed=false and createdTime > '${cfg.placedCursor}'`, pageToken, pageSize: 200, orderBy: "createdTime",
+        fields: "nextPageToken,files(id,name,parents,md5Checksum,size,createdTime)", supportsAllDrives: true, includeItemsFromAllDrives: true, ...(driveId ? { corpora: "drive", driveId } : {}) });
+      for (const f of r.data.files || []) {
+        if (ctx.deadline() < 100 * 1000) return;                 // the cursor stays: next run starts over from here
+        const path = await folderPath(drive, (f.parents || [])[0], home, cache).catch(() => null);
+        if (!path || path.names.some(n => n === INBOX_FOLDER || /^_?(gc|design) uploads$/i.test(n))) continue;   // the inbox and the portal have their own path
+        const at = path.ids.map(id => own.get(id)).find(Boolean);
+        if (!at) continue;
+        c.looked++;
+        const other = MATCH.wrongPlace(f.name, at, cand);
+        if (!other || Number(f.size) > PORTAL_MAX_BYTES) continue;
+        const me = (cand.jobs || []).find(j => `#${j.number}` === at) || {};
+        if (await enqueue(cfg.mode, `placed_${f.id}`, { type: "placed_pdf", kind: "job", number: at.slice(1), jobName: me.name || "", filename: f.name, driveFileId: f.id, md5: f.md5Checksum || "", bytes: Number(f.size) || 0,
+          date: String(f.createdTime || "").slice(0, 10), from: "", subject: "", body: "", folder: path.names.slice().reverse().join(" / "), leads: [{ key: other.key, name: other.name, why: other.why }] })) c.queued++;
+      }
+      pageToken = r.data.nextPageToken;
+    } while (pageToken);
+    await cfgRef.set({ placedCursor: new Date(started - 3600e3).toISOString() }, { merge: true });
   }
 
   // ══ Weekly review (Koy 2026-10-30) ══════════════════════════════════════
@@ -1329,7 +1515,7 @@ module.exports = function makePlanIntake(deps) {
       reason: String((it.decision || {}).reason || "").slice(0, 200), bestGuess: (it.decision || {}).bestGuess || guesses[it.id] || "" });
     return { today: date, partial, score, past, moved,
       corrections: items.filter(x => x.decision && x.decision.by && recent(x)).map(it => ({ ...row(it), by: it.decision.by, action: it.decision.action, number: it.decision.number || "", category: it.decision.category || "" })),
-      waiting: items.filter(x => x.status === "unmatched").map(it => ({ ...row(it), relatedLooks: it.relatedReopenCount || 0, lastLookWhy: it.reopenWhy || "" })),
+      waiting: items.filter(x => x.status === "unmatched").map(it => ({ ...row(it), waitingFor: it.waitingFor ? `${it.waitingFor.kind} ${it.waitingFor.number}` : "", relatedLooks: it.relatedReopenCount || 0, lastLookWhy: it.reopenWhy || "" })),
       decided: items.filter(x => x.status === "dismissed" && !(x.decision || {}).by && Date.parse(x.decidedAt || "") >= since && x.inboxFileId).map(it => ({ ...row(it), opened: !!it.fileFetchedAt })) };
   }
 
@@ -1340,6 +1526,7 @@ module.exports = function makePlanIntake(deps) {
   // only ever moves a queued file out of _Plan Inbox into a plan folder.
   const ROUTINE_SECRET = "PLAN_ROUTINE_TOKEN";
   const CATS = Object.keys(MAIL.CATEGORIES);
+  const FILE_PIECE = 8 * 1024 * 1024;
   function tokenOk(req) {
     const want = String(process.env[ROUTINE_SECRET] || "");
     const got = String(req.get("authorization") || "").replace(/^Bearer\s+/i, "");
@@ -1360,17 +1547,21 @@ module.exports = function makePlanIntake(deps) {
       if (js.length !== 1) throw Object.assign(new Error(js.length ? `${js.length} app jobs carry #${number}` : `no app job #${number}`), { code: 422 });
       if (await isCommercial("job", number, js[0])) throw notResi(`job #${number}`);
       const id = folderIdOf(js[0].driveFolderId);
-      if (!id) throw Object.assign(new Error(`job #${number} has no Drive folder yet`), { code: 422 });
-      return { folderId: id, jobId: js[0].id };
+      if (!id) throw noFolder(`job #${number} has no Drive folder yet`, 422);
+      return { folderId: id, jobId: js[0].id, kind: "job", number: String(number) };
     }
     if (await isCommercial("quote", number)) throw notResi(`quote #${number}`);
     const st = (await db.collection(STATE).doc(`${prefixOf(ctx.cfg.mode)}quote_${number}`).get()).data();
-    if (st && st.folderId) return { folderId: st.folderId };
-    const q = await sget(`/quotes/${encodeURIComponent(number)}?columns=ID,Name,Site`).catch(() => null);
+    // Signed since: the plan belongs to the job now, with the job's number in its name.
+    const asJob = async (no) => ((await ccJobsBy("simproNo", String(no))).length === 1 ? folderFor(ctx, "job", String(no)) : null);
+    if (st && st.jobNo) { const j = await asJob(st.jobNo).catch(e => { if (e.noFolder && st.folderId) return null; throw e; }); if (j) return j; }
+    if (st && st.folderId) return { folderId: st.folderId, kind: "quote", number: String(number) };
+    const q = await sget(`/quotes/${encodeURIComponent(number)}?columns=ID,Name,Site,JobNo`).catch(() => null);
     if (!q || !q.ID) throw Object.assign(new Error(`no Simpro quote ${number}`), { code: 422 });
+    if (q.JobNo) { const j = await asJob(q.JobNo); if (j) return j; }
     const made = await ensureQuoteFolder(ctx, number, { quoteName: q.Name || "", siteName: (q.Site && q.Site.Name) || "", source: "email" });
-    if (!made.folderId && ctx.cfg.mode !== "dry") throw Object.assign(new Error(`HQ's folder for quote #${number} isn't in ${QUOTES_FOLDER} yet; try again later`), { code: 409 });
-    return { folderId: made.folderId };
+    if (!made.folderId && ctx.cfg.mode !== "dry") throw Object.assign(new Error(`HQ's folder for quote #${number} isn't in ${QUOTES_FOLDER} yet; try again later`), { code: 409, noFolder: true });
+    return { folderId: made.folderId, kind: "quote", number: String(number) };
   }
   // ── MOST UPDATED listing + archive (Koy 2026-12-07: "if it goes to most
   // updated it archives the old version if its the same plan") ─────────────
@@ -1399,6 +1590,36 @@ module.exports = function makePlanIntake(deps) {
       } else files.push({ id: it.id, name: it.name, folder: "", folderId: curId, md5: it.md5Checksum || "", modified: it.modifiedTime || it.createdTime || "" });
     }
     return { curId, files: files.slice(0, 200) };
+  }
+  // Is this exact file already in the job's folder? The Simpro mirror and the portal's upload
+  // folders don't count: a plan there still belongs in MOST UPDATED.
+  async function alreadyIn(drive, folderId, md5) {
+    if (!md5 || !folderId) return null;
+    const queue = [{ id: folderId, path: [] }];
+    for (let n = 0; queue.length && n < 60; n++) {
+      const at = queue.shift();
+      const kids = await listChildren(drive, at.id);
+      const hit = kids.find(f => f.mimeType !== FOLDER_MIME && f.md5Checksum === md5);
+      if (hit) return { id: hit.id, name: hit.name, where: at.path.join(" / ") || "the top of the folder" };
+      if (at.path.length < 3) for (const k of kids) if (k.mimeType === FOLDER_MIME && !/^(simpro|(gc|design) uploads)$/i.test(String(k.name || "").trim())) queue.push({ id: k.id, path: [...at.path, String(k.name || "").trim()] });
+    }
+    return null;
+  }
+  // A PDF that needs no filing leaves _Plan Inbox for its Dismissed folder. Never deleted.
+  async function shelve(ctx, item) {
+    if (!item.inboxFileId) return;
+    try {
+      const { drive } = ctx, inbox = await inboxId(ctx);
+      const f = (await drive.files.get({ fileId: item.inboxFileId, fields: "id,parents", supportsAllDrives: true })).data;
+      if (!(f.parents || []).includes(inbox)) return;
+      const dis = (await findOrMakeFolder(drive, inbox, "Dismissed", { create: true })).id;
+      await drive.files.update({ fileId: item.inboxFileId, addParents: dis, removeParents: inbox, fields: "id", supportsAllDrives: true });
+    } catch (e) { log.warn("planIntake: dismiss move failed", { item: item.id, error: e.message }); }
+  }
+  // An existing finding keeps its place on the card; only its words are brought up to date.
+  async function refinding(mode, id, f) {
+    await finding(mode, id, f);
+    try { await db.collection(FINDINGS).doc(`${prefixOf(mode)}${id}`).update({ type: f.type, number: String(f.number || ""), summary: f.summary, resolved: false, ...(f.extra || {}) }); } catch (e) { /* just made */ }
   }
   // Where a job's or quote's plan folder is, without making anything.
   async function folderFor_ro(cfg, kind, number, item) {
@@ -1448,20 +1669,26 @@ module.exports = function makePlanIntake(deps) {
   async function decide(ctx, item, d) {
     const { cfg, drive } = ctx;
     const live = cfg.mode !== "dry";
-    if (d.action === "dismiss") {
-      // Out of sight, not gone: dismissed PDFs move to _Plan Inbox/Dismissed.
-      if (live && item.inboxFileId) {
-        try {
-          const inbox = await inboxId(ctx);
-          const f = (await drive.files.get({ fileId: item.inboxFileId, fields: "id,parents", supportsAllDrives: true })).data;
-          if ((f.parents || []).includes(inbox)) {
-            const dis = (await findOrMakeFolder(drive, inbox, "Dismissed", { create: true })).id;
-            await drive.files.update({ fileId: item.inboxFileId, addParents: dis, removeParents: inbox, fields: "id", supportsAllDrives: true });
-          }
-        } catch (e) { log.warn("planIntake: dismiss move failed", { item: item.id, error: e.message }); }
-      }
+    const onJob = item.type === "portal_pdf" || item.type === "placed_pdf";   // already inside a job's folder
+    if (d.action === "dismiss" || (onJob && d.action === "unmatched")) {
+      // Out of sight, not gone: dismissed PDFs move to _Plan Inbox/Dismissed. A file that is
+      // already on a job just stays there.
+      if (live && !onJob) await shelve(ctx, item);
       await resolveFinding(cfg.mode, `unmatched_${item.id}`, "dismissed", d.by);
-      return { status: "dismissed", note: String(d.reason || "").slice(0, 200) };
+      await resolveFinding(cfg.mode, `wrongjob_${item.id}`, "left where it is", d.by);
+      return { status: "dismissed", note: `${onJob ? "left where it is: " : ""}${String(d.reason || "").slice(0, 200)}` };
+    }
+    if (d.action === "wrong_job") {
+      // Says so; moves nothing. Koy moves it from the card, or leaves it.
+      if (!onJob) throw Object.assign(new Error("wrong_job is for a file that is already on a job"), { code: 422 });
+      const best = String(d.bestGuess || d.number || "").trim();
+      if (!/\d{3,6}/.test(best)) throw Object.assign(new Error("wrong_job needs bestGuess: the job it belongs to"), { code: 422 });
+      const here = `${item.kind === "quote" ? "Quote #" : "#"}${item.number}`;
+      await refinding(cfg.mode, `wrongjob_${item.id}`, { number: best, type: "wrong_job",
+        extra: { item: item.id, bestGuess: best, canFile: true, filename: item.filename || "", from: item.from || "", onNumber: String(item.number || ""), category: CATS.includes(d.category) ? d.category : MATCH.guessCategory(item.filename) },
+        summary: `"${item.filename}" is in ${here} ${item.jobName || ""}`.trim() + ` but looks like it belongs to ${best}${d.reason ? ` (${String(d.reason).slice(0, 180)})` : ""}`,
+        links: [{ label: "File", url: `https://drive.google.com/file/d/${item.driveFileId}/view` }] });
+      return { status: "unmatched", note: `on the wrong job? best guess ${best}` };
     }
     if (d.action === "unmatched") {
       // v542: the job or quote this sender's files went to most often, when it isn't
@@ -1474,7 +1701,7 @@ module.exports = function makePlanIntake(deps) {
         if (top) { altGuess = top[0]; altWhy = `${top[1]} earlier file${top[1] === 1 ? "" : "s"} from this sender`; }
       } catch (e) { /* history is a hint; never block the finding */ }
       await finding(cfg.mode, `unmatched_${item.id}`, { number: String(d.bestGuess || ""), type: "unmatched_plan",
-        extra: { item: item.id, bestGuess: String(d.bestGuess || ""), altGuess, altWhy, canFile: !!item.inboxFileId, filename: item.filename || "", from: item.from || "" },
+        extra: { item: item.id, bestGuess: String(d.bestGuess || ""), altGuess, altWhy, canFile: !!item.inboxFileId, filename: item.filename || "", from: item.from || "", category: CATS.includes(d.category) ? d.category : MATCH.guessCategory(item.filename) },
         summary: `Plan not matched: ${item.filename || item.link || "link"} from ${item.from}${d.bestGuess ? ` — best guess ${d.bestGuess}` : ""}${d.reason ? ` (${String(d.reason).slice(0, 120)})` : ""}`,
         links: [...(item.inboxFileId ? [{ label: "File", url: `https://drive.google.com/file/d/${item.inboxFileId}/view` }] : []), ...(item.gmailLink ? [{ label: "Email", url: item.gmailLink }] : [])] });
       return { status: "unmatched", note: String(d.reason || "").slice(0, 200) };
@@ -1497,17 +1724,37 @@ module.exports = function makePlanIntake(deps) {
     }
     if (d.action !== "file") throw Object.assign(new Error(`unknown action ${d.action}`), { code: 422 });
     const fromSimpro = item.type === "simpro_pdf";
-    if (fromSimpro ? !item.mirrorFileId : (item.type !== "email_pdf" || !item.inboxFileId)) throw Object.assign(new Error("only a fetched email PDF or a Simpro PDF can be filed"), { code: 422 });
-    const kind = d.kind === "quote" ? "quote" : "job";
-    const number = String(d.number || "").replace(/\D/g, "");
+    if (onJob ? !item.driveFileId : fromSimpro ? !item.mirrorFileId : (item.type !== "email_pdf" || !item.inboxFileId)) throw Object.assign(new Error("only a fetched email PDF, a portal PDF or a Simpro PDF can be filed"), { code: 422 });
+    let kind = d.kind === "quote" ? "quote" : "job";
+    let number = String(d.number || "").replace(/\D/g, "");
     if (!number) throw Object.assign(new Error("number required"), { code: 422 });
     // A Simpro file belongs to the job / quote it sits on in Simpro — never another.
     if (fromSimpro && (kind !== item.kind || number !== String(item.number))) throw Object.assign(new Error(`this file is on ${item.kind} #${item.number} in Simpro; it can only be filed there`), { code: 422 });
+    // A file already on a job is copied into that job's MOST UPDATED. Only a person moves it to another.
+    const byHand = !!d.by;
+    if (onJob && !byHand && (item.type === "placed_pdf" || kind !== item.kind || number !== String(item.number)))
+      throw Object.assign(new Error(`this file is on ${item.kind} #${item.number}; if it belongs to another job decide wrong_job, otherwise dismiss`), { code: 422 });
     const cat = String(d.category || "").toLowerCase();
     if (!CATS.includes(cat)) throw Object.assign(new Error(`category must be one of ${CATS.join(", ")}`), { code: 422 });
-    const name = MAIL.filedName({ number, kind, rev: d.rev, date: d.date || item.date, original: item.filename });
-    if (!live) return { status: "decided_dry", note: `would file as ${name}` };
-    const folderId = fromSimpro ? item.folderId : (await folderFor(ctx, kind, number)).folderId;
+    const nameFor = () => MAIL.filedName({ number, kind, rev: d.rev, date: d.date || item.date, original: item.filename });
+    if (!live) return { status: "decided_dry", note: `would file as ${nameFor()}` };
+    let folderId = item.folderId;
+    const moving = onJob && (kind !== item.kind || number !== String(item.number));
+    if (!fromSimpro) {
+      try { const t = await folderFor(ctx, kind, number); folderId = t.folderId; kind = t.kind; number = t.number; }
+      catch (e) {
+        if (!e.noFolder) throw e;
+        // Decided; only the folder is missing. Keep the decision and wait (fileWaiting).
+        const lab = `${kind === "quote" ? "Quote #" : "#"}${number}`;
+        if (!item.waitingFor && !(onJob && !moving)) await refinding(cfg.mode, onJob ? `wrongjob_${item.id}` : `unmatched_${item.id}`, { number: `${kind === "quote" ? "Q" : "#"}${number}`, type: "folder_waiting",
+          extra: { item: item.id, bestGuess: `${kind === "quote" ? "Q" : "#"}${number}`, filename: item.filename || "", from: item.from || "", category: cat },
+          summary: `"${item.filename}" goes to ${lab}. It files itself as soon as that ${kind === "quote" ? "quote" : "job"} has a Drive folder`,
+          links: item.inboxFileId ? [{ label: "File", url: `https://drive.google.com/file/d/${item.inboxFileId}/view` }] : [] });
+        return { status: "unmatched", note: `waiting for ${lab}'s Drive folder`,
+          waitingFor: { kind, number, category: cat, rev: d.rev || "", date: d.date || "", reason: String(d.reason || "").slice(0, 200), by: d.by || "", since: (item.waitingFor && item.waitingFor.since) || nowIso() } };
+      }
+    }
+    const name = nameFor();
     const cur = await currentFolder(drive, folderId, true);
     if (!cur) throw Object.assign(new Error("no MOST UPDATED folder"), { code: 500 });
     const listing = await currentListing(drive, folderId);
@@ -1518,6 +1765,15 @@ module.exports = function makePlanIntake(deps) {
         summary: `"${item.filename}" from Simpro is already in ${label} / MOST UPDATED — nothing to do` });
       return { status: "done", note: "already in MOST UPDATED" };
     }
+    // Someone filed the same file by hand already: say where, don't add a second copy.
+    const dup = fromSimpro ? null : await alreadyIn(drive, folderId, item.md5);
+    if (dup) {
+      await shelve(ctx, item);
+      await finding(cfg.mode, `filed_${item.id}`, { number: kind === "quote" ? `Q${number}` : number, type: "plans_filed", summary: `"${item.filename}" is already in ${label} / ${dup.where} as "${dup.name}". Nothing to add` });
+      await resolveFinding(cfg.mode, `unmatched_${item.id}`, "already there", d.by || "plan intake");
+      await resolveFinding(cfg.mode, `wrongjob_${item.id}`, "already there", d.by || "plan intake");
+      return { status: "done", note: `already in ${label} / ${dup.where}` };
+    }
     const kids = (await listChildren(drive, cur)).filter(f => f.mimeType === FOLDER_MIME).map(f => f.name);
     const cf = MAIL.categoryFolder(cat, kids);
     const targetId = cf.name ? (await findOrMakeFolder(drive, cur, cf.name, { create: true })).id : cur;
@@ -1525,6 +1781,14 @@ module.exports = function makePlanIntake(deps) {
     if (fromSimpro) {
       // The Simpro mirror keeps its copy (an exact mirror); MOST UPDATED gets its own.
       fileId = (await drive.files.copy({ fileId: item.mirrorFileId, requestBody: { name, parents: [targetId] }, fields: "id", supportsAllDrives: true })).data.id;
+    } else if (onJob && !moving) {
+      // The upload stays in GC uploads / Design uploads; MOST UPDATED gets its own copy.
+      fileId = (await drive.files.copy({ fileId: item.driveFileId, requestBody: { name, parents: [targetId] }, fields: "id", supportsAllDrives: true })).data.id;
+    } else if (onJob) {
+      const f = (await drive.files.get({ fileId: item.driveFileId, fields: "id,parents,trashed", supportsAllDrives: true })).data;
+      if (f.trashed) throw Object.assign(new Error("that file is in the trash"), { code: 409 });
+      await drive.files.update({ fileId: item.driveFileId, addParents: targetId, removeParents: (f.parents || []).join(","), requestBody: { name }, fields: "id", supportsAllDrives: true });
+      fileId = item.driveFileId;
     } else {
       const f = (await drive.files.get({ fileId: item.inboxFileId, fields: "id,parents", supportsAllDrives: true })).data;
       const inbox = await inboxId(ctx);
@@ -1538,9 +1802,10 @@ module.exports = function makePlanIntake(deps) {
     const archNote = arch.moved.length ? ` · moved the older version to ARCHIVE: ${arch.moved.slice(0, 3).join(", ")}${arch.moved.length > 3 ? ` +${arch.moved.length - 3} more` : ""}` : "";
     const archFail = arch.failed.length ? ` · couldn't move ${arch.failed.join(", ")} to ARCHIVE — move it by hand` : "";
     await finding(cfg.mode, `filed_${item.id}`, { number: kind === "quote" ? `Q${number}` : number, type: "plans_filed",
-      summary: `Filed "${item.filename}" from ${fromSimpro ? "Simpro" : item.from} into ${label} / MOST UPDATED${cf.name ? ` / ${cf.name}` : ""} as "${name}"${archNote}${archFail}${d.reason ? ` — ${String(d.reason).slice(0, 120)}` : ""}`,
+      summary: `${moving ? "Moved" : "Filed"} "${item.filename}" from ${fromSimpro ? "Simpro" : moving ? `${item.kind === "quote" ? "Quote #" : "#"}${item.number} ${item.jobName || ""}`.trim() : item.from} into ${label} / MOST UPDATED${cf.name ? ` / ${cf.name}` : ""} as "${name}"${archNote}${archFail}${d.reason ? ` — ${String(d.reason).slice(0, 120)}` : ""}`,
       links: [{ label: "Folder", url: folderUrl(targetId) }, ...(arch.archiveId && arch.moved.length ? [{ label: "Archive", url: folderUrl(arch.archiveId) }] : []), ...(item.gmailLink ? [{ label: "Email", url: item.gmailLink }] : [])] });
     await resolveFinding(cfg.mode, `unmatched_${item.id}`, "filed", d.by || "the Routine");
+    await resolveFinding(cfg.mode, `wrongjob_${item.id}`, "moved", d.by || "the Routine");
     return { status: "done", note: name, archived: arch.moved };
   }
 
@@ -1554,7 +1819,13 @@ module.exports = function makePlanIntake(deps) {
     const started = Date.now();
     const ctx = { cfg, drive, auth, deadline: () => budgetMs - (Date.now() - started) };
     const out = await decide(ctx, item, body || {});
-    await iref.update({ status: out.status, decision: { ...(body || {}), note: out.note, at: nowIso() }, decidedAt: nowIso() });
+    // Leads it was decided against are spent: only a new one brings it back (recheckStuck).
+    let tried = {};
+    if (out.status === "unmatched" && item.type === "email_pdf") {
+      const cand = (await db.collection(STATE).doc("candidates").get()).data() || {};
+      tried = { leadsTried: [...new Set([...(item.leadsTried || []), ...MATCH.leadsFor(item, cand).filter(l => l.how !== "guess").map(l => l.key)])] };
+    }
+    await iref.update({ status: out.status, decision: { ...(body || {}), note: out.note, at: nowIso() }, waitingFor: out.waitingFor || null, ...tried, decidedAt: nowIso() });
     return out;
   }
   // duetApi's door into the queue: the same mode-prefix rule, the same reads,
@@ -1593,11 +1864,16 @@ module.exports = function makePlanIntake(deps) {
           const cand = (await db.collection(STATE).doc("candidates").get()).data() || {};
           // Simpro PDFs come with what their folder's MOST UPDATED holds now.
           const { drive } = driveFullClient();
-          for (const it of items.filter(x => x.type === "simpro_pdf")) {
-            try { it.current = (await currentListing(drive, it.folderId)).files.map(f => ({ id: f.id, name: f.name, folder: f.folder, modified: f.modified })); }
+          // Where the names, numbers and addresses point: the first places to look, not the answer.
+          for (const it of items.filter(x => x.type === "email_pdf")) {
+            const leads = MATCH.leadsFor(it, cand, { threadTo: await threadNumbers(it, p).catch(() => []) });
+            it.leads = leads.map(l => ({ key: l.key, name: l.name, why: l.why, hasFolder: l.hasFolder, ...(l.side ? { side: l.side } : {}) }));
+          }
+          for (const it of items.filter(x => x.type === "simpro_pdf" || x.type === "portal_pdf")) {
+            try { it.current = (await currentListing(drive, it.type === "portal_pdf" ? await folderFor_ro(cfg, it.kind, it.number) : it.folderId)).files.map(f => ({ id: f.id, name: f.name, folder: f.folder, modified: f.modified })); }
             catch (e) { it.current = []; it.currentError = String(e.message).slice(0, 120); }
           }
-          res.json({ mode: cfg.mode, today: today(), categories: CATS, items, candidates: { at: cand.at, jobs: cand.jobs || [], appQuotes: cand.appQuotes || [], quotes: cand.quotes || [] } });
+          res.json({ mode: cfg.mode, today: today(), categories: CATS, items, candidates: { at: cand.at, converted: cand.converted || {}, jobs: (cand.jobs || []).map(({ folderId, ...j }) => j), appQuotes: cand.appQuotes || [], quotes: cand.quotes || [] } });
           return;
         }
         // What a job's / quote's MOST UPDATED holds (for an emailed plan's archive check),
@@ -1625,9 +1901,21 @@ module.exports = function makePlanIntake(deps) {
         const item = { id: itemId, ...((await iref.get()).data() || {}) };
         if (!item.type) { res.status(404).json({ error: "no such item" }); return; }
         if (req.method === "GET" && route === "/file") {
-          const fid = item.type === "simpro_pdf" ? item.mirrorFileId : item.inboxFileId;
+          const fid = item.type === "simpro_pdf" ? item.mirrorFileId : item.driveFileId || item.inboxFileId;
           if (!fid) { res.status(404).json({ error: "this item has no fetched file", link: item.link || "" }); return; }
           const { drive } = driveFullClient();
+          // One answer holds about 10 MB, and plan sets run past that (145 White Pine is 49 MB), so
+          // api.mjs asks for pieces. Without start it answers whole, as before.
+          if (req.query && req.query.start !== undefined) {
+            const total = Number((await drive.files.get({ fileId: fid, fields: "size", supportsAllDrives: true })).data.size) || 0;
+            const start = Math.max(0, parseInt(req.query.start, 10) || 0);
+            if (!total || start >= total) { res.status(416).json({ error: "past the end of the file", total }); return; }
+            const end = Math.min(total, start + FILE_PIECE) - 1;
+            const part = await drive.files.get({ fileId: fid, alt: "media", supportsAllDrives: true }, { responseType: "arraybuffer", headers: { Range: `bytes=${start}-${end}` } });
+            if (start === 0) await iref.update({ fileFetchedAt: nowIso() }).catch(() => {});
+            res.set("Content-Type", "application/octet-stream").set("X-Total-Bytes", String(total)).send(Buffer.from(part.data));
+            return;
+          }
           const r = await drive.files.get({ fileId: fid, alt: "media", supportsAllDrives: true }, { responseType: "arraybuffer" });
           await iref.update({ fileFetchedAt: nowIso() }).catch(() => {});   // the weekly score counts decisions made without opening the PDF
           res.set("Content-Type", "application/pdf").send(Buffer.from(r.data));
@@ -1696,7 +1984,7 @@ module.exports = function makePlanIntake(deps) {
       if (!itemId || /^(dry|test)_/.test(itemId)) throw new functions.https.HttpsError("not-found", "No such plan.");
       const iref = db.collection(QUEUE).doc(itemId);
       const item = { id: itemId, ...((await iref.get()).data() || {}) };
-      if (item.type !== "email_pdf") throw new functions.https.HttpsError("not-found", "No such plan.");
+      if (!["email_pdf", "portal_pdf", "placed_pdf"].includes(item.type)) throw new functions.https.HttpsError("not-found", "No such plan.");
       if (!["open", "unmatched"].includes(item.status)) throw new functions.https.HttpsError("failed-precondition", `This plan is already ${item.status}.`);
       const { drive, auth } = driveFullClient();
       const started = Date.now();
@@ -1707,8 +1995,9 @@ module.exports = function makePlanIntake(deps) {
       } catch (e) {
         throw new functions.https.HttpsError(e.code === 409 ? "failed-precondition" : e.code === 422 ? "invalid-argument" : "internal", String(e.message || e));
       }
-      await iref.update({ status: out.status, decision: { action: "file", number: String(data.number || ""), category: String(data.category || ""), by: user.name, note: out.note, at: nowIso() }, decidedAt: nowIso() });
-      await db.collection(FINDINGS).doc(`unmatched_${itemId}`).set({ seen: true, seenAt: nowIso(), seenBy: user.name }, { merge: true }).catch(() => {});
+      await iref.update({ status: out.status, decision: { action: "file", kind: data.kind === "quote" ? "quote" : "job", number: String(data.number || ""), category: String(data.category || ""), by: user.name, note: out.note, at: nowIso() }, waitingFor: out.waitingFor || null, decidedAt: nowIso() });
+      if (out.waitingFor) return { ok: true, name: out.note, waiting: true };
+      await db.collection(FINDINGS).doc(`${item.type === "email_pdf" ? "unmatched" : "wrongjob"}_${itemId}`).set({ seen: true, seenAt: nowIso(), seenBy: user.name }, { merge: true }).catch(() => {});
       await reopenSiblings(cfg.mode, item, `${data.kind === "quote" ? "Q" : "#"}${String(data.number || "").replace(/\D/g, "")}`, user.name);
       return { ok: true, name: out.note };
     });
@@ -1728,14 +2017,14 @@ module.exports = function makePlanIntake(deps) {
       if (!itemId || /^(dry|test)_/.test(itemId)) throw new functions.https.HttpsError("not-found", "No such plan.");
       const iref = db.collection(QUEUE).doc(itemId);
       const item = { id: itemId, ...((await iref.get()).data() || {}) };
-      if (item.type !== "email_pdf") throw new functions.https.HttpsError("not-found", "No such plan.");
+      if (!["email_pdf", "portal_pdf", "placed_pdf"].includes(item.type)) throw new functions.https.HttpsError("not-found", "No such plan.");
       if (!["open", "unmatched"].includes(item.status)) throw new functions.https.HttpsError("failed-precondition", `This plan is already ${item.status}.`);
       const { drive, auth } = driveFullClient();
       const started = Date.now();
       const ctx = { cfg, drive, auth, deadline: () => 100 * 1000 - (Date.now() - started) };
       const reason = String((data && data.reason) || `dismissed by ${user.name}`).slice(0, 200);
       const out = await decide(ctx, item, { action: "dismiss", reason, by: user.name });
-      await iref.update({ status: out.status, decision: { action: "dismiss", by: user.name, note: out.note, at: nowIso() }, decidedAt: nowIso() });
+      await iref.update({ status: out.status, decision: { action: "dismiss", by: user.name, note: out.note, at: nowIso() }, waitingFor: null, decidedAt: nowIso() });
       return { ok: true };
     });
 
@@ -1762,6 +2051,7 @@ module.exports = function makePlanIntake(deps) {
       await processMail(ctx, counts).catch(e => { if (e.simproUnreachable) noteSimproDown(counts, e); else counts.errors.push(`mail: ${e.message}`.slice(0, 200)); });
       await processChat(ctx, counts).catch(e => { if (e.simproUnreachable) noteSimproDown(counts, e); else counts.errors.push(`chat: ${e.message}`.slice(0, 200)); });
       await processDrops(ctx, counts).catch(e => { if (e.simproUnreachable) noteSimproDown(counts, e); else counts.errors.push(`drops: ${e.message}`.slice(0, 200)); });
+      await processPortal(ctx, counts).catch(e => counts.errors.push(`portal uploads: ${e.message}`.slice(0, 200)));
       const p = prefixOf(cfg.mode);
       const snap = await db.collection(STATE).where("type", "==", "quote").get();
       const tracked = snap.docs.filter(d => d.id.startsWith(`${p}quote_`))
@@ -1772,6 +2062,8 @@ module.exports = function makePlanIntake(deps) {
         .filter(d => d.id.startsWith(`${p}quote_`)).map(d => ({ ref: d.ref, st: d.data() }));
       await processFiles(ctx, fresh.filter(t => t.st.tracking !== false), counts);
       await refreshCandidates(ctx, counts).catch(e => { if (e.simproUnreachable) noteSimproDown(counts, e); else counts.errors.push(`candidates: ${e.message}`.slice(0, 200)); });
+      await fileWaiting(ctx, counts).catch(e => { if (e.simproUnreachable) noteSimproDown(counts, e); else counts.errors.push(`waiting plans: ${e.message}`.slice(0, 200)); });
+      await processPlaced(ctx, counts).catch(e => counts.errors.push(`wrong job check: ${e.message}`.slice(0, 200)));
       await processWatch(ctx, counts).catch(e => { if (e.simproUnreachable) noteSimproDown(counts, e); else counts.errors.push(`simpro watch: ${e.message}`.slice(0, 200)); });
     } catch (e) {
       counts.errors.push(String(e.message || e).slice(0, 200));

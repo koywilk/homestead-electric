@@ -16,14 +16,15 @@ const BASE = process.env.PLAN_API_BASE || "https://us-central1-homestead-electri
 const auth = process.env.PLAN_ROUTINE_TOKEN ? ["-H", `Authorization: Bearer ${process.env.PLAN_ROUTINE_TOKEN}`] : [];
 const fail = (m) => { console.error(m); process.exit(1); };
 
-// Returns { status, body } — body is a Buffer (the PDF for /file).
+// Returns { status, total, body } — body is a Buffer (the PDF for /file, or one piece of it).
 function call(path, { method = "GET", json } = {}) {
   const args = ["-sS", "-X", method, "-H", "Content-Type: application/json", ...auth,
-    "--max-time", "280", "-w", "\n%{http_code}", "-o", "-", `${BASE}${path}`];
+    "--max-time", "280", "-w", "\n%{http_code} %header{x-total-bytes}", "-o", "-", `${BASE}${path}`];
   if (json !== undefined) args.push("--data-binary", "@-");
   const out = execFileSync("curl", args, { input: json === undefined ? undefined : JSON.stringify(json), maxBuffer: 300 * 1024 * 1024 });
   const nl = out.lastIndexOf(10);
-  return { status: Number(out.subarray(nl + 1).toString()), body: out.subarray(0, nl) };
+  const [status, total] = out.subarray(nl + 1).toString().split(" ");
+  return { status: Number(status), total: Number(total) || 0, body: out.subarray(0, nl) };
 }
 
 const [cmd, a, b] = process.argv.slice(2);
@@ -33,11 +34,17 @@ if (cmd === "work") {
   process.stdout.write(JSON.stringify(JSON.parse(r.body.toString()), null, 1));
 } else if (cmd === "file") {
   if (!a || !b) fail("usage: file <item> <out.pdf>");
-  const r = call(`/file?item=${encodeURIComponent(a)}`);
-  if (r.status !== 200) fail(`file ${r.status}: ${r.body.toString().slice(0, 300)}`);
-  const { writeFileSync } = await import("node:fs");
-  writeFileSync(b, r.body);
-  console.log(`saved ${b} (${r.body.length} bytes)`);
+  // One answer holds about 10 MB, so a plan set comes in pieces and is put back together here.
+  const { writeFileSync, appendFileSync } = await import("node:fs");
+  let at = 0, total = 1;
+  while (at < total) {
+    const r = call(`/file?item=${encodeURIComponent(a)}&start=${at}`);
+    if (r.status !== 200 || !r.body.length) fail(`file ${r.status} at byte ${at}: ${r.body.toString().slice(0, 300)}`);
+    (at ? appendFileSync : writeFileSync)(b, r.body);
+    at += r.body.length;
+    total = r.total || at;               // no total = the whole file came in one answer
+  }
+  console.log(`saved ${b} (${at} bytes)`);
 } else if (cmd === "decide") {
   let body; try { body = JSON.parse(a || ""); } catch { fail("decide needs one JSON argument"); }
   const r = call("/decide", { method: "POST", json: body });
