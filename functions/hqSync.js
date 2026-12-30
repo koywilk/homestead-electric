@@ -14,9 +14,20 @@ const CT = require("./clockTest.js");
 
 const HQ_BASE = "https://homestead-platform.vercel.app/api/sync/v1/";
 const MODES = ["off", "test", "on"];   // off: nothing goes; test: the office sends one person-day by hand; on: sends on its own
+// v826: the only people whose hours may go to HQ, fixed in code (Koy 2026-12-30: "Keegan will be the only one
+// using it because nobody else knows about it yet"; Josh wants nobody else on yet). The tester list and the HQ
+// match are office settings; this list isn't, so adding someone takes a code change and a deploy.
+const HQ_SENDERS = ["u_1773780761778"];   // Keegan Wilkinson
+const canSend = (uid) => HQ_SENDERS.includes(String(uid || ""));
+// v826: On sends by itself for ONE day only, Jan 5, 2027 (Denver), the test day (Josh: one person, one day, checked
+// before anyone else is turned on). A fix or delete on that day later still goes; no other day goes on its own.
+// The office can still Preview + Send a day by hand.
+const AUTO_DAY = "2027-01-05";
+const autoDayOk = (day) => day === AUTO_DAY;
 const BATCH = 500;                       // Josh: up to 500 entries a call
-// Test mode: the day is already in Simpro (the tester clocks in there too), so HQ must not send it on.
-const TEST_NOTE = "TEST, already in Simpro, don't send on: ";
+// Every note starts "TEST: " (Test and On) so HQ's office can tell a test day. v826 (Koy 2026-12-30: Josh wants the
+// tester "to not clock in on Simpro ... just to test it through HQ"), so the note says nothing about Simpro.
+const TEST_NOTE = "TEST: ";
 const HELD_ACTIVITY = "Shop, Store run, Training and Meeting have no job number, so they wait until Josh says where they go.";
 
 const modeOf = (cfg) => { const m = cfg && cfg.hq && cfg.hq.mode; return MODES.includes(m) ? m : "off"; };
@@ -191,5 +202,5 @@ function markOf(hq) {
   return "Sent";
 }
 
-module.exports = { HQ_BASE, MODES, BATCH, HELD_ACTIVITY, TEST_NOTE, modeOf, staffMapOf, staffList, matchStaff, jobsMap, matchCc, piecesOf, extId,
+module.exports = { HQ_SENDERS, canSend, AUTO_DAY, autoDayOk, HQ_BASE, MODES, BATCH, HELD_ACTIVITY, TEST_NOTE, modeOf, staffMapOf, staffList, matchStaff, jobsMap, matchCc, piecesOf, extId,
   planDay, hashOf, blocksKey, readResults, hqAfter, markOf };

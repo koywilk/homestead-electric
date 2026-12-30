@@ -1,5 +1,16 @@
 [
  {
+  "v": 826,
+  "heads": [],
+  "items": [
+   {
+    "h": "FIXES",
+    "t": "Clock in test card",
+    "d": "The top of the card now says \"Ask the office if you clock in Simpro too\". Your office tells you which app to clock in on during the test."
+   }
+  ]
+ },
+ {
   "v": 824,
   "heads": [],
   "items": [
@@ -760,22 +771,6 @@
     "h": "OFFICE (CONTRACTORS TAB AND PORTALS)",
     "t": "Builder logos on the link card",
     "d": "Every logo shows in see-through white next to our longhorn."
-   }
-  ]
- },
- {
-  "v": 790,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (BUILDER AND DESIGN PORTALS)",
-    "t": "Builder logos on the portal link card now match ours",
-    "d": "When you text or email a portal link, the builder's or designer's logo shows in see-through white next to our longhorn."
-   },
-   {
-    "h": "OFFICE (BUILDER AND DESIGN PORTALS)",
-    "t": "Design portals show just their logo next to ours",
-    "d": "Their name no longer sits beside the logo at the top. A team with no logo still shows its name."
    }
   ]
  }

@@ -65,10 +65,15 @@ eq(HQ.markOf(hq), "Locked", "office mark");
 const failed = HQ.readResults({ results: [{ external_id: "x", ok: false, error: "Unknown job" }] }, ["x", "y"], true);
 ok(!failed.get("x").ok && !failed.get("x").locked && !failed.get("y").ok, "a failure and a missing answer both read as not sent");
 const tplan = HQ.planDay(doc, { uid: "u_k", staffId: "s1", jobs, prevSent: [], notePrefix: HQ.TEST_NOTE });
-ok(tplan.entries.every(e => e.notes.startsWith("TEST, already in Simpro")), "test sends say the day is already in Simpro");
+ok(tplan.entries.every(e => e.notes.startsWith("TEST: ")), "test sends start the note with TEST:");
+ok(tplan.entries.every(e => !/simpro/i.test(e.notes)), "test notes say nothing about Simpro");
 const rm = HQ.planDay(doc, { uid: "u_k", staffId: "s1", jobs: new Map(), prevSent: ["a", "b"], removeAll: true });
 eq([rm.entries.length, rm.deletes.map(d => d.external_id)], [0, ["a", "b"]], "remove takes back everything sent for the day");
 eq(HQ.modeOf({ hq: { mode: "test" } }), "test", "mode read");
 eq(HQ.modeOf(null), "off", "off by default");
 
+// v826: Keegan only, fixed in code; On sends by itself for Jan 5, 2027 only.
+eq(HQ.HQ_SENDERS, ["u_1773780761778"], "only Keegan is on the senders list");
+ok(HQ.canSend("u_1773780761778") && !HQ.canSend("u_someone") && !HQ.canSend("") && !HQ.canSend(null), "anyone else can't send");
+ok(HQ.autoDayOk("2027-01-05") && !HQ.autoDayOk("2027-01-06") && !HQ.autoDayOk("2027-01-04") && !HQ.autoDayOk("2026-12-28") && !HQ.autoDayOk("") && !HQ.autoDayOk(null), "auto sends cover Jan 5, 2027 only");
 console.log(`hq-sync-test: ${n} checks passed`);

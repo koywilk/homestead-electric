@@ -225,7 +225,7 @@ export function ClockInMyDay({ identity, call, jobs = [], readTesters, title = "
   const head = (
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginBottom: 10 }}>
       <b style={{ fontSize: 16 }}>Clock in <span style={{ ...chip, background: K.slateBg, color: K.slate, marginLeft: 4 }}>Test</span></b>
-      <span style={{ fontSize: 12.5, color: K.dim }}>Keep clocking in Simpro too</span>
+      <span style={{ fontSize: 12.5, color: K.dim }}>Ask the office if you clock in Simpro too</span>
     </div>
   );
   if (!st) return <section style={card}>{head}<div style={{ color: err ? K.red : K.dim, fontSize: 14 }}>{err || "Loading…"}</div></section>;
@@ -649,7 +649,7 @@ function HqPanel({ identity, call, people = [], onSent }) {
           onClick={() => run({ action: "remove", person: uid, day }, (x) => { setSent(x.hq); setPrev(null); if (onSent) onSent(); })}>Remove from HQ</button> : null; })()}
       </div>
       {s.mode === "off" ? <span style={{ fontSize: 12.5, color: K.dim }}>Switch to Test to send.</span>
-        : s.mode === "test" ? <span style={{ fontSize: 12.5, color: K.dim }}>Test days are already in Simpro, so each entry's note starts "TEST, already in Simpro". Tell Josh the day, so HQ's office checks it and doesn't send it on to Simpro. Remove from HQ takes the day back out after.</span> : null}
+        : s.mode === "test" ? <span style={{ fontSize: 12.5, color: K.dim }}>In Test you send one day by hand, and each entry's note starts "TEST:". Tell Josh the day. Remove from HQ takes the day back out, until HQ sends it on to Simpro.</span> : null}
       {prev ? <div style={{ fontSize: 13.5, display: "grid", gap: 2 }}>
         <b>{prev.lines.length} {prev.lines.length === 1 ? "entry" : "entries"} would go{prev.deletes ? `, ${prev.deletes} removed` : ""}</b>
         {prev.lines.map(l => <div key={l.id}>{l.label} · {hhmm12(l.starts_at)}–{hhmm12(l.ends_at)} · {hm(l.minutes)}</div>)}

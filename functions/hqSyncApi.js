@@ -48,9 +48,10 @@ module.exports = function hqSyncApi(deps) {
 
   // Plan and (unless preview) send one person-day. Writes the result onto the day doc's `hq` field.
   async function sendDay(uid, day, { by, preview, jobs, removeAll }) {
+    if (!HQ.canSend(uid)) return { ok: false, err: "Only Keegan's hours can go to HQ for now." };   // v826 hard limit
     const conf = await cfg();
-    // Test mode: every note says the day is already in Simpro, so HQ's office doesn't send it on (it would count twice).
-    const notePrefix = HQ.modeOf(conf) === "on" ? "" : HQ.TEST_NOTE;
+    // v826: every note starts "TEST: " in Test and On (the one test day), with no claim about Simpro.
+    const notePrefix = HQ.TEST_NOTE;
     const staffId = String(HQ.staffMapOf(conf)[uid] || "");
     const s = await dayRef(uid, day).get();
     if (!s.exists) return { ok: false, err: "No clock-in that day." };
@@ -91,6 +92,7 @@ module.exports = function hqSyncApi(deps) {
     if (action === "setStaff") {
       const uid = String(data.person || ""), staffId = String(data.staffId || "").slice(0, 80);
       if (!CT.okUid(uid)) throw fail("invalid-argument", "Bad person.");
+      if (!HQ.canSend(uid)) return { ok: false, err: "Only Keegan's hours can go to HQ for now." };   // v826
       await cfgRef().set({ hq: { staff: { [uid]: staffId } } }, { merge: true });
     }
     if (action === "preview" || action === "send" || action === "remove") {
@@ -132,6 +134,7 @@ module.exports = function hqSyncApi(deps) {
     if (HQ.blocksKey(before) === HQ.blocksKey(after)) return null;   // only the hq field (or clock on/off) moved
     const conf = await cfg();
     if (HQ.modeOf(conf) !== "on" || !CT.isTester(conf, after.uid)) return null;
+    if (!HQ.canSend(after.uid) || !HQ.autoDayOk(after.day)) return null;   // v826: Keegan only, Jan 5, 2027 only
     try { await sendDay(after.uid, after.day, { by: "Auto" }); }
     catch (e) { functions.logger.warn("[hq] auto send failed", { uid: after.uid, day: after.day, err: e.message }); }
     return null;
@@ -144,14 +147,15 @@ module.exports = function hqSyncApi(deps) {
     let jobs;
     try { jobs = await hqJobs(); } catch (e) { functions.logger.warn("[hq] nightly: jobs", e.message); return null; }
     const today = CT.denverDay(new Date());
-    for (const uid of CT.testersOf(conf)) {
+    for (const uid of CT.testersOf(conf).filter(HQ.canSend)) {   // v826: Keegan only
       for (let i = 0; i < 14; i++) {
         const day = CT.addDays(today, -i);
+        if (!HQ.autoDayOk(day)) continue;   // v826: Jan 5, 2027 only
         const s = await dayRef(uid, day).get();
         if (!s.exists) continue;
         const doc = s.data();
         const hqRec = doc.hq || null;
-        const plan = HQ.planDay(doc, { uid, staffId: String(HQ.staffMapOf(conf)[uid] || ""), jobs, prevSent: (hqRec && hqRec.sent) || [] });
+        const plan = HQ.planDay(doc, { uid, staffId: String(HQ.staffMapOf(conf)[uid] || ""), jobs, prevSent: (hqRec && hqRec.sent) || [], notePrefix: HQ.TEST_NOTE });
         if (hqRec && hqRec.hash === HQ.hashOf(plan) && !hqRec.failed) continue;
         if (!hqRec && !plan.entries.length && !plan.held.length) continue;
         try { await sendDay(uid, day, { by: "Nightly", jobs }); } catch (e) { functions.logger.warn("[hq] nightly send", { uid, day, err: e.message }); }
