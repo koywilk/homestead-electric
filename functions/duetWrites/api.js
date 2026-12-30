@@ -302,7 +302,7 @@ const THREAD_ACTIONS = ["question.reply"];
 const CREW_ACTIONS = ["crew.assign", "crew.unassign", "crew.setLead"];
 const TIMEOFF_ACTIONS = ["timeOff.decide"];
 const MATERIAL_PO_ACTIONS = ["material.previewPo", "material.sendPo"];   // ship 8: preview = read + audit; sendPo = the real sender, then ONE jobWrite()
-const JOB_SETUP_ACTIONS = ["job.createFromSimpro", "job.setInfo", "job.setSection", "job.archive", "project.create", "project.patch", "project.createBuilding", "project.join"];   // ship 9: jobSetup() — its own transaction (extra reads: candidates, projects, siblings, Simpro-# conflicts; tx.create for the creates)
+const JOB_SETUP_ACTIONS = ["job.createFromSimpro", "job.setInfo", "job.convertQuote", "job.setSection", "job.archive", "project.create", "project.patch", "project.createBuilding", "project.join"];   // ship 9: jobSetup() — its own transaction (extra reads: candidates, projects, siblings, Simpro-# conflicts; tx.create for the creates)
 const OFFICE_ACTIONS = ["broadcast.send", "autoTask.promote", "planIntake.decide", "upcoming.add", "upcoming.edit", "crewTeams.set", "crewRoster.set"];   // ship 10: office() — the app's own sendBroadcastAs / decideById in-process, a needs create-or-patch, three settings lists
 const UNDO_ACTIONS = ["undo.apply"];   // ship 11: undoApply() — an earlier duet_writes doc replayed from its `before` through the same writers
 const AC = require("./activity.js");
@@ -879,16 +879,32 @@ async function materialPo(io, requestId, action, args, ctx, finish, refused) {
 // (the whole blank doc is in the job itself).
 async function jobSetup(io, requestId, action, args, ctx, finish, refused) {
   const jobId = String(args.jobId || "");
-  const needsJob = ["job.setInfo", "job.setSection", "job.archive", "project.create", "project.join"].includes(action);
+  const needsJob = ["job.setInfo", "job.convertQuote", "job.setSection", "job.archive", "project.create", "project.join"].includes(action);
   if (needsJob && !JOB_ID.test(jobId)) return refused(400, "jobId must be the job's Command Center id (10–15 digits).", { coll: "jobs" });
   const projectId = String(args.projectId || "");
   const needsProject = ["project.patch", "project.createBuilding", "project.join"].includes(action);
   if (needsProject && !JSU.PROJECT_ID.test(projectId)) return refused(400, "projectId must be the project's id (prj_…) from cc_list_projects.", { coll: "projects" });
   const simproArg = action === "job.createFromSimpro" ? String(args.simproId == null ? "" : args.simproId).replace(/^#/, "").trim()
+    : action === "job.convertQuote" ? String(args.simproNo == null ? "" : args.simproNo).replace(/^#/, "").trim()
     : action === "job.setInfo" && args.field === "simproNo" ? String(args.value == null ? "" : args.value).replace(/^#/, "").trim()
     : action === "project.patch" && args.simproNo !== undefined ? String(args.simproNo == null ? "" : args.simproNo).replace(/^#/, "").trim()
     : action === "project.createBuilding" && args.shareSimpro !== true ? String(args.ownSimproNo == null ? "" : args.ownSimproNo).replace(/^#/, "").trim() : "";
   if (action === "job.createFromSimpro" && !JSU.SIMPRO_ID.test(simproArg)) return refused(400, "simproId must be the Simpro job number of a candidate in the Simpro inbox (cc_list_simpro_candidates).", { coll: "jobs" });
+  // job.convertQuote is two calls: without confirmPreviewId it reads the job in Simpro (outside the transaction) and
+  // answers a preview; with it, the save goes ahead only on that preview, under 15 minutes old, nothing changed since.
+  const convertId = action === "job.convertQuote" && args.confirmPreviewId != null ? String(args.confirmPreviewId) : "";
+  let simproJob = null, convertPrior = null;
+  if (action === "job.convertQuote") {
+    if (!JSU.SIMPRO_ID.test(simproArg)) return refused(400, "simproNo must be the Simpro JOB number the quote became (digits), not the quote number. Nothing was written.", { coll: "jobs", docId: jobId });
+    if (args.confirmPreviewId != null) {
+      if (!RID.test(convertId)) return refused(400, "confirmPreviewId must be the previewId from this tool's own preview. Preview first, show Koy, then convert. Nothing was written.", { coll: "jobs", docId: jobId });
+      convertPrior = await io.getAudit(convertId);
+    } else {
+      try { simproJob = await io.simproJob(simproArg); }
+      catch (e) { return refused(502, `Couldn't look up job #${simproArg} in Simpro just now, so there is nothing to show Koy. Try again in a minute. Nothing was written.`, { coll: "jobs", docId: jobId }); }
+      if (!simproJob) return refused(404, `Simpro has no job #${simproArg}. Check the number: it has to be the JOB number, not the quote number. Nothing was written.`, { coll: "jobs", docId: jobId });
+    }
+  }
   const jobPatch = (tx, raw, fields) => {
     const upd = { ...stamp(requestId, freshIso(raw.updated_at)), lastActivityAt: io.serverTimestamp(), merged: false };
     Object.keys(fields).forEach(k => { upd["data." + k] = fields[k]; });
@@ -923,6 +939,32 @@ async function jobSetup(io, requestId, action, args, ctx, finish, refused) {
           const result = { ok: true, requestId, action, jobId: p.docId, jobName: p.job.name, simproNo: p.job.simproNo, kind: p.kind, division: p.division, customer: p.job.customer || "", address: p.job.address || "", foreman: p.job.foreman, tempPed: !!p.job.tempPed, quickJob: !!p.job.quickJob, wasIgnored: p.wasIgnored || undefined, candidatesLeft: p.candidatesAfter.length,
             follows: ["The job opens on the Job Board as Unassigned — set foreman / lead (cc_set_job_people) to make it live.", "The Simpro inbox no longer lists it (the candidates list was rewritten without it).", "ensureJobDriveFolder only LINKS a Drive folder someone already made with this name; it creates none — the Drive folder (and, on a commercial job, the Simpro plans pull) is the app's Create Drive folder button.", "The app's Simpro auto-pull fills blank address / GC / contacts when the job is next opened on a phone.", "cc_search_jobs finds it by name only after FieldInk's ccjobs/index refreshes (seconds after the app next publishes) — use this jobId directly meanwhile."], pushTo: [] };
           out = finish(200, dropUndefined(result), { ok: true, coll: "jobs", docId: p.docId, newDoc: true, fields: Object.keys(p.job), before: null, after: p.fields, docs: ["jobs/" + p.docId, "settings/simproCandidates.candidates"], candidateRemoved: simproArg });
+          tx.set(io.auditRef(requestId), out.audit);
+          return;
+        }
+        case "job.convertQuote": {
+          const p = JSU.planConvertQuote({ simproNo: simproArg }, c);
+          if (p.refused) return fail(missing() ? 404 : 400, p.refused);
+          const common = { requestId, action, jobId, jobName: job.data.name || "" };
+          if (p.noop) return noop(common, p);
+          const follows = ["The card leaves the Quotes list and shows on the Job Board. Its stage, crew, notes, plans and dates stay as they are.",
+            "Admins and managers who have that alert on get the app's \"Quote Converted to Job\" push.",
+            "A Drive folder with the same name gets linked if there is exactly one; none is made.",
+            "It now counts as a job everywhere: the builder's portal, invoicing, and the morning stage copy to Simpro."];
+          if (!convertId) {
+            const chk = JSU.convertChecks(job.data, simproJob);
+            const body = { ok: true, ...common, preview: true, wrote: false, previewId: requestId, card: { name: job.data.name || "", quoteNo: p.result.quoteNo, isNow: "quote", becomes: "job" },
+              simproJob: { number: simproJob.id, name: simproJob.name, customer: simproJob.customer, stage: simproJob.stage, fromQuote: simproJob.fromQuote || undefined },
+              matchesQuote: chk.matchesQuote, warnings: chk.warnings, follows, validForMinutes: JSU.CONVERT_PREVIEW_TTL_MS / 60e3,
+              message: "Preview only. Nothing was written. Show Koy the card, the job number WITH Simpro's job name, and every warning. On his yes, send the same card and number again with confirmPreviewId = this previewId." };
+            out = finish(200, body, { ok: true, ...auditBase, read: true, fields: [], preview: { key: p.key } });
+            tx.set(io.auditRef(requestId), out.audit);
+            return;
+          }
+          const why = JSU.convertPreviewMismatch(convertPrior, p.key, ctx.nowIso);
+          if (why) return fail(409, why, { confirmPreviewId: convertId });
+          jobPatch(tx, raw, p.fields);
+          out = finish(200, dropUndefined({ ok: true, ...common, ...p.result, follows, pushTo: ["admins", "managers"] }), { ok: true, coll: "jobs", docId: jobId, fields: Object.keys(p.fields), before: p.before, after: p.after, confirmPreviewId: convertId });
           tx.set(io.auditRef(requestId), out.audit);
           return;
         }
@@ -1756,6 +1798,16 @@ function firestoreIo({ functions, db, FieldValue, FieldPath, getUsers, TZ, stora
       if (!s.exists) return null;
       const l = s.data() || {};
       return { status: T(l.status), poNo: T(l.poNo), mode: T(l.mode), emailOk: !!l.emailOk, emailedTo: Array.isArray(l.emailedTo) ? l.emailedTo : [] };
+    },
+    // job.convertQuote's look-up: ONE GET, trimmed to who the job is and which quote it came from (no dollars). null = no such job.
+    simproJob: async (no) => {
+      if (!md.simproReqWithRetry) throw new Error("Simpro reads are not wired into duetApi (materialDeps).");
+      const r = await md.simproReqWithRetry("GET", `/jobs/${encodeURIComponent(no)}?columns=ID,Name,Stage,Customer,ConvertedFrom`, null, { maxAttempts: 3 });
+      if (r && r.status === 404) return null;
+      const j = r && r.ok && r.data && typeof r.data === "object" ? r.data : null;
+      if (!j || !j.ID) throw new Error(`Simpro answered ${r ? r.status : "nothing"}`);
+      const cu = j.Customer || {}, cf = j.ConvertedFrom || {};
+      return { id: String(j.ID), name: T(j.Name).slice(0, 160), stage: T(j.Stage).slice(0, 40), customer: T(cu.CompanyName || [cu.GivenName, cu.FamilyName].filter(Boolean).join(" ")).slice(0, 160), fromQuote: cf.ID && /^quote$/i.test(T(cf.Type)) ? String(cf.ID) : "" };
     },
     accessOf: (u) => (md.accessOf ? md.accessOf(u) : (u && u.access) || "limited"),
     // Live only: the supplier's email on its Simpro vendor record (one GET, the sender's own lookup).

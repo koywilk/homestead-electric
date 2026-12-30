@@ -150,6 +150,8 @@ function planSetInfo(args, ctx) {
   if (field === "simproNo") {
     const n = T(raw).replace(/^#/, "").trim().slice(0, 20);
     if (n && !/^\d+$/.test(n)) return refuse("simproNo must be the Simpro job number (digits), or \"\" to clear it.");
+    // Dec 29 2026: 1493 went on the Whitaker Farms 27 quote card and it stayed a quote. The app shows no job # box on a quote card, only Convert to Job.
+    if (n && d.type === "quote") return refuse(`${d.name || "That card"} is still a quote, so a job number alone would leave it one. Use cc_convert_quote, the app's Convert to Job button: it puts the number on and turns the card into the job. Nothing was written.`);
     if (String(d.simproNo || "").replace(/^#/, "").trim() === n) return { noop: true, result: { field, simproNo: n } };
     if (n) { const clash = JS.simproNoConflict((ctx.conflicts || []).filter(j => j && j.id !== job.id), n, d.projectGroupId || undefined); if (clash) return refuse(`Simpro #${n} already belongs to ${clash.name || "a live job"} (${clash.id || "?"}). Nothing was written.`); }
     return result({ simproNo: n }, { simproNo: d.simproNo === undefined ? null : d.simproNo }, { from: d.simproNo || "", to: n, note: n ? "The Simpro auto-pull fills blank address / GC / contacts from Simpro when the job is next opened in the app." : undefined });
@@ -194,6 +196,57 @@ function planSetInfo(args, ctx) {
   for (const f of MIRROR) { const nv = cur[f] === undefined ? "" : cur[f]; const ov = d[f] === undefined ? "" : d[f]; if (String(nv) !== String(ov)) { fields[f] = nv; before[f] = d[f] === undefined ? null : d[f]; } }
   if (!Object.keys(fields).length) return { noop: true, result: { field, [field]: k } };
   return result(fields, before, { to: k, taps, mirrored: Object.keys(fields).filter(f => f !== field) });
+}
+
+// ── 2b. job.convertQuote ──────────────────────────────────────────────────────
+// The quote card's Convert to Job button (App.js onConvertQuote): the app asks
+// for the Simpro job # and saves EXACTLY two fields, {type:"", simproNo}. The
+// 15-minute quote card sync (index.js, quote-cards-convert) saves the same two
+// when Simpro says a quote became a job. scripts/duet-jobsetup-test.js pins both
+// to CONVERT_FIELDS, so the build stops if either ever saves something else.
+// The app's button takes any number as typed. Here: digits only, never a number
+// another live card carries, and the Simpro job it names is shown to Koy first.
+const CONVERT_FIELDS = ["type", "simproNo"];
+const CONVERT_PREVIEW_TTL_MS = 15 * 60 * 1000;
+const noOf = (v) => String(v == null ? "" : v).replace(/^#/, "").trim();
+// args: { simproNo }   ctx: { job, conflicts (live jobs carrying that Simpro #) }
+function planConvertQuote(args, ctx) {
+  const job = ctx.job;
+  const n = noOf(args && args.simproNo);
+  if (!SIMPRO_ID.test(n)) return refuse("simproNo must be the Simpro JOB number the quote became (digits), not the quote number. Nothing was written.");
+  if (!job || !job.data) return refuse("That card doesn't exist in Command Center (or has no data). Nothing was written.");
+  const d = job.data;
+  const name = d.name || "That card";
+  if (d.archived || d.archivedAt || d.deleted) return refuse(`${name} is archived. Bring it back first (cc_archive_job with archived:false). Nothing was written.`);
+  if (d.type !== "quote") {
+    if (noOf(d.simproNo) === n) return { noop: true, result: { simproNo: n, message: `${name} is already the job card for #${n}. Nothing to change.` } };
+    return refuse(`${name} is already a job card${noOf(d.simproNo) ? ` (#${noOf(d.simproNo)})` : " with no job number"}, not a quote. If its number is wrong, change it with cc_set_job_info simproNo. Nothing was written.`);
+  }
+  const clash = JS.simproNoConflict((ctx.conflicts || []).filter(j => j && j.id !== job.id), n, d.projectGroupId || undefined);
+  if (clash) return refuse(`Simpro #${n} is already on another card: ${clash.name || "a live job"} (${clash.id || "?"}). Converting this one would put the job on the board twice. Nothing was written.`);
+  const fields = { type: "", simproNo: n };
+  return { fields, before: { type: "quote", simproNo: d.simproNo === undefined ? null : d.simproNo }, after: { ...fields },
+    // What the preview showed: if any of it changed since, Koy sees a fresh one.
+    key: JSON.stringify([job.id, n, d.name || "", noOf(d.simproNo), noOf(d.simproQuoteNo)]),
+    result: { simproNo: n, quoteNo: noOf(d.simproQuoteNo) || undefined, from: "quote", to: "job" } };
+}
+// Simpro's job beside the card, and anything that looks like a wrong number.
+// sj: { id, name, customer, stage, fromQuote }. Never a refusal: a quote can be redone under a new number.
+function convertChecks(data, sj) {
+  const norm = (s) => String(s || "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+  const d = data || {}, q = noOf(d.simproQuoteNo), warnings = [];
+  if (sj.fromQuote && q && sj.fromQuote !== q) warnings.push(`Simpro says job #${sj.id} came from quote ${sj.fromQuote}, but this card is quote ${q}.`);
+  if (!sj.fromQuote) warnings.push(`Simpro doesn't show job #${sj.id} as made from a quote.`);
+  if (norm(d.name) !== norm(sj.name)) warnings.push(`The names don't match: the card is "${d.name || ""}", Simpro's job is "${sj.name}".`);
+  return { matchesQuote: !!(sj.fromQuote && q && sj.fromQuote === q), warnings };
+}
+// "" = the save may go ahead on this preview; else why not.
+function convertPreviewMismatch(prior, key, nowIso) {
+  if (!prior || prior.action !== "job.convertQuote" || prior.ok !== true || prior.read !== true || !prior.preview) return "That confirmPreviewId isn't a preview of this tool. Preview first and show Koy. Nothing was written.";
+  const age = Date.parse(nowIso) - Date.parse(prior.at || "");
+  if (!(age >= 0 && age <= CONVERT_PREVIEW_TTL_MS)) return `That preview is older than ${CONVERT_PREVIEW_TTL_MS / 60e3} minutes. Preview again and show Koy the fresh one. Nothing was written.`;
+  if (prior.preview.key !== key) return "The card or the job number changed since that preview. Preview again and show Koy the fresh one. Nothing was written.";
+  return "";
 }
 
 // ── 3. job.setSection ─────────────────────────────────────────────────────────
@@ -365,5 +418,5 @@ function planJoinProject(args, ctx) {
   return { fields, before, after: { ...fields }, result: { projectId: p.id, projectName: p.name, sharesSimpro: shares, note: shares ? `It carries the project's shared Simpro #${p.simproNo} — pick its Simpro folder for plans from the app's Project section.` : `It becomes a building of ${p.name} and keeps its own name, Simpro #${d.simproNo || "(none)"}, plans and everything on it. Nothing moves.` } };
 }
 
-module.exports = { SIMPRO_ID, PROJECT_ID, IMPORT_KINDS, DIVISIONS, INFO_FIELDS, INFO_TEXT, OPEN_CO, idMinter, live, openWork,
+module.exports = { CONVERT_FIELDS, CONVERT_PREVIEW_TTL_MS, planConvertQuote, convertChecks, convertPreviewMismatch, SIMPRO_ID, PROJECT_ID, IMPORT_KINDS, DIVISIONS, INFO_FIELDS, INFO_TEXT, OPEN_CO, idMinter, live, openWork,
   planCreateFromSimpro, planSetInfo, planSetSection, planArchive, planCreateProject, planPatchProject, planCreateBuilding, planJoinProject };

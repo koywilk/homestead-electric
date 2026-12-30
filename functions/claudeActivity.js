@@ -40,7 +40,7 @@ const ACTION_LABEL = {
   "photo.add": "Added a photo",
   "crew.assign": "Put someone on the crew planner", "crew.unassign": "Took someone off the crew planner", "crew.setLead": "Set a crew lead",
   "timeOff.decide": "Decided a time-off request",
-  "job.createFromSimpro": "Brought a job in from Simpro", "job.setInfo": "Edited Job Info", "job.setSection": "Edited a job section", "job.archive": "Archived a job",
+  "job.createFromSimpro": "Brought a job in from Simpro", "job.setInfo": "Edited Job Info", "job.convertQuote": "Turned a quote into a job", "job.setSection": "Edited a job section", "job.archive": "Archived a job",
   "project.create": "Made a project", "project.patch": "Edited a project", "project.createBuilding": "Added a building", "project.join": "Joined a job to a project",
   "broadcast.send": "Sent an announcement", "autoTask.promote": "Promoted an auto task", "planIntake.decide": "Filed a plan",
   "upcoming.add": "Added an upcoming job", "upcoming.edit": "Edited an upcoming job", "crewTeams.set": "Set crew teams", "crewRoster.set": "Set the crew roster",

@@ -50,7 +50,7 @@ const FLAG_ACTIONS = [
   "crew.assign", "crew.unassign", "crew.setLead", "timeOff.decide", "autoTask.promote", "planIntake.decide",
 ];
 // Named so a reader sees the rule, and so a later edit to FLAG_ACTIONS can't slip one in.
-const NEVER_ACTIONS = ["phase.setStage", "phase.setStatus", "qc.setStatus", "job.setField", "job.archive", "material.sendPo", "material.previewPo",
+const NEVER_ACTIONS = ["phase.setStage", "phase.setStatus", "qc.setStatus", "job.setField", "job.archive", "job.convertQuote", "material.sendPo", "material.previewPo",
   "broadcast.send", "question.reply", "photo.add", "undo.apply", "note.archive", "note.delete", "punch.void", "punch.restore"];
 const STATUS = ["open", "answered", "done", "dismissed", "applied", "failed", "handled", "tasked", "toSchedule"];
 const CLOSED = new Set(["answered", "done", "dismissed", "applied", "handled"]);

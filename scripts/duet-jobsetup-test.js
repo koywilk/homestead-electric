@@ -74,8 +74,9 @@ const jobOf = (docs, id) => ({ id, data: docs["jobs/" + id].data });
 const liveJobs = (docs) => Object.keys(docs).filter(k => k.startsWith("jobs/")).map(k => ({ id: k.slice(5), ...docs[k].data }));
 const J = (id = FORTH, extra) => { const d = DOCS(); return ctx({ job: { id, data: { ...d["jobs/" + id].data, ...(extra || {}) } }, conflicts: liveJobs(d), candidates: CANDS(), projects: [PROJECT()], project: PROJECT(), siblings: liveJobs(d) }); };
 
+const SIMPRO = { 1493: { id: "1493", name: "A quote", customer: "Branch Homes", stage: "Pending", fromQuote: "2443" }, 1494: { id: "1494", name: "Someone Else 12", customer: "Other GC", stage: "Progress", fromQuote: "2500" }, 1440: { id: "1440", name: "Clean", customer: "Acme", stage: "Progress", fromQuote: "" } };
 // ── fake io: api.js's transaction + the three queries over ONE store ─────────
-function fakeIo({ docs = DOCS(), recent = 0 } = {}) {
+function fakeIo({ docs = DOCS(), recent = 0, simpro = SIMPRO } = {}) {
   const log = [];
   const store = clone(docs);
   const ref = (coll, id) => ({ coll, id, path: coll + "/" + id });
@@ -90,7 +91,7 @@ function fakeIo({ docs = DOCS(), recent = 0 } = {}) {
   };
   const jobs = () => Object.keys(store).filter(k => k.startsWith("jobs/")).map(k => ({ id: k.slice(5), ...store[k].data }));
   const io = {
-    log, store, nowIso: () => NOW, todayYmd: () => TODAY, rand: () => "abcde", tz: TZ,
+    log, store, nowIso: () => io.now || NOW, simproJob: async (no) => { log.push(["simpro", no]); if (simpro === "down") throw new Error("Simpro answered 503"); return simpro[no] || null; }, todayYmd: () => TODAY, rand: () => "abcde", tz: TZ,
     getAudit: async (id) => store["duet_writes/" + id] || null, countRecent: async () => recent, getJob: async () => null, getUsers: async () => USERS, openNeeds: async () => [],
     runTx: async (fn) => fn(tx), needRef: (id) => ref("needs", id), jobRef: (id) => ref("jobs", id), hrRef: (id) => ref("homeowner_requests", id), auditRef: (id) => ref("duet_writes", id),
     settingsRef: (id) => { if (!api.settingsDocAllowed(id)) throw new api.Refusal(400, "settings/" + id + " is not a document Duet may touch."); return ref("settings", id); },
@@ -311,6 +312,96 @@ await ok("handle job.setInfo: ONE jobs/<id> update with the dotted field + the 6
   onlyAllowed(io);
 });
 
+// ── 3b. job.convertQuote (the quote card's Convert to Job button) ───────────
+const QDOCS = (extra) => { const d = DOCS(); Object.assign(d["jobs/" + QUOTE].data, { simproQuoteNo: "2443", foreman: "Unassigned", ...(extra || {}) }); return d; };
+await ok("Convert to Job: the app's own onConvertQuote (run from App.js) and the 15-minute quote card sync save exactly the fields this tool saves", () => {
+  const app = fs.readFileSync(path.join(root, "src", "App.js"), "utf8");
+  const start = app.indexOf("onConvertQuote={(q)=>{"), end = app.indexOf("\n            }}", start);
+  assert.ok(start > 0 && end > start && end - start < 600, "the handler is where it was");
+  const saved = [];
+  // eslint-disable-next-line no-new-func
+  const run = new Function("setAllJobs", "saveJob", "setSelected", "return (q)=>{" + app.slice(start + "onConvertQuote={(q)=>{".length, end) + "}");
+  run(() => {}, (job, patch) => saved.push([job, patch]), () => {})({ ...QDOCS()["jobs/" + QUOTE].data, simproNo: "1493" });   // the prompt puts the typed number on q first
+  assert.strictEqual(saved.length, 1, "one save");
+  const p = JSU.planConvertQuote({ simproNo: "#1493" }, ctx({ job: jobOf(QDOCS(), QUOTE), conflicts: [] }));
+  assert.deepStrictEqual(fields(p), saved[0][1], "same patch as the button"); assert.deepStrictEqual(Object.keys(p.fields), JSU.CONVERT_FIELDS);
+  const idx = fs.readFileSync(path.join(root, "functions", "index.js"), "utf8");
+  const line = idx.split("\n").find(l => l.includes('stamp("quote-cards-convert")')); assert.ok(line, "the sync's convert write");
+  assert.deepStrictEqual([...line.matchAll(/"data\.([A-Za-z]+)":/g)].map(m => m[1]).filter(k => k !== "convertedFromQuoteAt"), JSU.CONVERT_FIELDS, "the sync writes the same two (plus its own time mark)");
+});
+await ok("handle job.convertQuote: preview reads Simpro and writes nothing on the card; the yes (that previewId) writes ONLY type + simproNo; every other field on the card and every other doc is byte-identical; undo puts the quote back", async () => {
+  const docs = QDOCS(), io = fakeIo({ docs });
+  const pv = await call(io, "job.convertQuote", { jobId: QUOTE, simproNo: "#1493" });
+  assert.strictEqual(pv.status, 200, JSON.stringify(pv.body)); assert.strictEqual(pv.body.preview, true); assert.strictEqual(pv.body.wrote, false);
+  assert.deepStrictEqual(pv.body.simproJob, { number: "1493", name: "A quote", customer: "Branch Homes", stage: "Pending", fromQuote: "2443" }); assert.strictEqual(pv.body.matchesQuote, true); assert.deepStrictEqual(pv.body.warnings, []);
+  assert.deepStrictEqual(pv.body.card, { name: "A quote", quoteNo: "2443", isNow: "quote", becomes: "job" });
+  assert.strictEqual(writes(io, "update").length, 0); assert.deepStrictEqual(io.store["jobs/" + QUOTE], docs["jobs/" + QUOTE], "the preview changed nothing");
+  const au0 = auditOf(io, rid); assert.strictEqual(au0.read, true); assert.deepStrictEqual(au0.fields, []);
+  const yes = await call(io, "job.convertQuote", { jobId: QUOTE, simproNo: "1493", confirmPreviewId: pv.body.previewId });
+  assert.strictEqual(yes.status, 200, JSON.stringify(yes.body)); assert.deepStrictEqual(yes.body.pushTo, ["admins", "managers"]);
+  assert.strictEqual(io.log.filter(l => l[0] === "simpro").length, 1, "Simpro is only read for the preview");
+  const upd = oneUpdate(io, "jobs/" + QUOTE); checkStamp(upd); assert.deepStrictEqual(dataKeys(upd), ["simproNo", "type"]); assert.strictEqual(upd["data.type"], ""); assert.strictEqual(upd["data.simproNo"], "1493");
+  for (const k of Object.keys(docs["jobs/" + QUOTE].data)) if (!["type", "simproNo"].includes(k)) assert.deepStrictEqual(io.store["jobs/" + QUOTE].data[k], docs["jobs/" + QUOTE].data[k], k + " untouched (no stage, status, people or quote # change)");
+  for (const k of Object.keys(docs)) if (k !== "jobs/" + QUOTE) assert.deepStrictEqual(io.store[k], docs[k], k + " untouched");
+  const convRid = RID(rid), au = auditOf(io, rid); assert.deepStrictEqual(au.before, { type: "quote", simproNo: "" }); assert.deepStrictEqual(au.after, { type: "", simproNo: "1493" }); assert.strictEqual(au.confirmPreviewId, pv.body.previewId);
+  // twice: a second yes on the same preview, or a fresh ask, changes nothing
+  const again = await call(io, "job.convertQuote", { jobId: QUOTE, simproNo: "1493", confirmPreviewId: pv.body.previewId }); assert.strictEqual(again.status, 200); assert.strictEqual(again.body.noop, true);
+  const fresh = await call(io, "job.convertQuote", { jobId: QUOTE, simproNo: "1493" }); assert.strictEqual(fresh.body.noop, true); assert.ok(/already the job card for #1493/.test(fresh.body.message));
+  const other = await call(io, "job.convertQuote", { jobId: QUOTE, simproNo: "1494" }); assert.strictEqual(other.status, 400); assert.ok(/already a job card \(#1493\)/.test(other.body.refused));
+  assert.strictEqual(writes(io, "update", "jobs/" + QUOTE).length, 1, "still one write");
+  const undo = await call(io, "undo.apply", { requestId: convRid }); assert.strictEqual(undo.status, 200, JSON.stringify(undo.body));
+  assert.deepStrictEqual(io.store["jobs/" + QUOTE].data, docs["jobs/" + QUOTE].data, "the card is exactly the quote it was"); assert.ok(undo.body.notes.some(x => /15-minute check/.test(x)));
+  onlyAllowed(io);
+});
+await ok("handle job.convertQuote: the Dec 29 card (job # already on it, still a quote) converts; undo leaves the number", async () => {
+  const docs = QDOCS({ simproNo: "1493" }), io = fakeIo({ docs });
+  const pv = await call(io, "job.convertQuote", { jobId: QUOTE, simproNo: "1493" }); assert.strictEqual(pv.status, 200, JSON.stringify(pv.body));
+  const y = await call(io, "job.convertQuote", { jobId: QUOTE, simproNo: "1493", confirmPreviewId: pv.body.previewId }); assert.strictEqual(y.status, 200, JSON.stringify(y.body));
+  assert.strictEqual(io.store["jobs/" + QUOTE].data.type, "");
+  await call(io, "undo.apply", { requestId: RID(rid) }); assert.deepStrictEqual(io.store["jobs/" + QUOTE].data, docs["jobs/" + QUOTE].data);
+});
+await ok("handle job.convertQuote: a wrong number is caught — not a number, not in Simpro, already on another card, or a different house (warned) — and nothing is written", async () => {
+  const io = fakeIo({ docs: QDOCS() });
+  const bad = await call(io, "job.convertQuote", { jobId: QUOTE, simproNo: "Q-12" }); assert.strictEqual(bad.status, 400);
+  const none = await call(io, "job.convertQuote", { jobId: QUOTE, simproNo: "9999" }); assert.strictEqual(none.status, 404); assert.ok(/Simpro has no job #9999/.test(none.body.refused));
+  const taken = await call(io, "job.convertQuote", { jobId: QUOTE, simproNo: "1440" }); assert.strictEqual(taken.status, 400); assert.ok(/already on another card: Clean/.test(taken.body.refused));
+  const wrong = await call(io, "job.convertQuote", { jobId: QUOTE, simproNo: "1494" }); assert.strictEqual(wrong.status, 200); assert.strictEqual(wrong.body.matchesQuote, false); assert.strictEqual(wrong.body.warnings.length, 2);
+  assert.ok(/came from quote 2500, but this card is quote 2443/.test(wrong.body.warnings[0])); assert.ok(/names don't match/.test(wrong.body.warnings[1]));
+  const job = await call(io, "job.convertQuote", { jobId: CLEAN, simproNo: "1493" }); assert.strictEqual(job.status, 400); assert.ok(/already a job card/.test(job.body.refused));
+  const gone = await call(io, "job.convertQuote", { jobId: "1700000000999", simproNo: "1493" }); assert.strictEqual(gone.status, 404);
+  const arch = fakeIo({ docs: QDOCS({ archived: true }) }); const a = await call(arch, "job.convertQuote", { jobId: QUOTE, simproNo: "1493" }); assert.ok(/is archived/.test(a.body.refused));
+  const down = fakeIo({ docs: QDOCS(), simpro: "down" }); const d = await call(down, "job.convertQuote", { jobId: QUOTE, simproNo: "1493" }); assert.strictEqual(d.status, 502);
+  for (const x of [io, arch, down]) assert.strictEqual(writes(x, "update").length, 0);
+});
+await ok("handle job.convertQuote: no save without a good preview — made-up id, another action's id, another number's preview, an old one, a card or a clash that changed since", async () => {
+  const io = fakeIo({ docs: QDOCS() });
+  const pv = (await call(io, "job.convertQuote", { jobId: QUOTE, simproNo: "1493" })).body.previewId;
+  const pv94 = (await call(io, "job.convertQuote", { jobId: QUOTE, simproNo: "1494" })).body.previewId;
+  await call(io, "job.setInfo", { jobId: FORTH, field: "gc", value: "Zed" }); const otherId = RID(rid);
+  const go = (id, no = "1493") => call(io, "job.convertQuote", { jobId: QUOTE, simproNo: no, confirmPreviewId: id });
+  assert.strictEqual((await go("")).status, 400); assert.strictEqual((await go("made-up-preview-id")).status, 409); assert.strictEqual((await go(otherId)).status, 409);
+  assert.strictEqual((await go(pv94)).status, 409, "the preview was for 1494"); assert.strictEqual((await go(pv, "1494")).status, 409);
+  io.now = new Date(NOW_MS + 16 * 60e3).toISOString(); assert.ok(/older than 15 minutes/.test((await go(pv)).body.refused)); io.now = null;
+  io.store["jobs/" + QUOTE].data.name = "Renamed"; assert.ok(/changed since that preview/.test((await go(pv)).body.refused)); io.store["jobs/" + QUOTE].data.name = "A quote";
+  io.store["jobs/" + CLEAN].data.simproNo = "1493"; assert.ok(/already on another card: Clean/.test((await go(pv)).body.refused)); io.store["jobs/" + CLEAN].data.simproNo = "1440";
+  assert.strictEqual(writes(io, "update", "jobs/" + QUOTE).length, 0);
+  assert.strictEqual((await go(pv)).status, 200, "and the good one still goes through");
+});
+await ok("job.setInfo refuses a job number on a card that is still a quote (Dec 29: 1493 Whitaker Farms 27) and names the right tool; clearing one, and the quote number, still work", () => {
+  const q = (extra) => ctx({ job: jobOf(QDOCS(extra), QUOTE), conflicts: [] });
+  assert.ok(/still a quote/.test(JSU.planSetInfo({ field: "simproNo", value: "1493" }, q()).refused) && /cc_convert_quote/.test(JSU.planSetInfo({ field: "simproNo", value: "1493" }, q()).refused));
+  assert.deepStrictEqual(fields(JSU.planSetInfo({ field: "simproNo", value: "" }, q({ simproNo: "1493" }))), { simproNo: "" });
+  assert.deepStrictEqual(fields(JSU.planSetInfo({ field: "simproQuoteNo", value: "2444" }, q())), { simproQuoteNo: "2444" });
+});
+await ok("firestoreIo.simproJob: one GET, no dollars or addresses come back, 404 is 'no such job', anything else throws", async () => {
+  const calls = []; let ans = { ok: true, status: 200, data: { ID: 1493, Name: "Whitaker Farms 27", Stage: "Pending", Customer: { ID: 1, CompanyName: "Builder", Address: "x" }, ConvertedFrom: { ID: 2443, Type: "Quote", Date: "2026-12-29" }, Total: { IncTax: 5 } } };
+  const real = api.firestoreIo({ db: {}, FieldValue: {}, getUsers: async () => [], TZ, materialDeps: { simproReqWithRetry: async (...a) => { calls.push(a); return ans; } } });
+  assert.deepStrictEqual(await real.simproJob("1493"), { id: "1493", name: "Whitaker Farms 27", stage: "Pending", customer: "Builder", fromQuote: "2443" });
+  assert.strictEqual(calls.length, 1); assert.strictEqual(calls[0][0], "GET"); assert.strictEqual(calls[0][1], "/jobs/1493?columns=ID,Name,Stage,Customer,ConvertedFrom");
+  ans = { ok: false, status: 404, data: {} }; assert.strictEqual(await real.simproJob("9"), null);
+  ans = { ok: false, status: 503, data: "" }; await assert.rejects(() => real.simproJob("9"));
+});
+
 // ── 4. job.setSection ───────────────────────────────────────────────────────
 await ok("planSetSection: hiddenSections spread + the legacy flag (top-level for panelized / tapeLight, ONE dotted panelizedLighting key for keypads / techLighting); commercial keys only on commercial jobs; techLighting Lutron-only; noop reads the legacy flag; unknown key lists this job's sections", () => {
   let p = JSU.planSetSection({ key: "generator", hidden: true }, J());
@@ -487,7 +578,7 @@ await ok("planJoinProject + handle project.join: the four-field patch; same divi
 
 // ── 7. api.js wiring ────────────────────────────────────────────────────────
 await ok("api.js: the eight ship-9 actions are routed by jobSetup(), not jobWrite(); BUILD 608; SETTINGS_DOCS gains ONLY simproCandidates.candidates (settings/users still refused); the door's two tx.delete are the only ones and exactly five .delete(; replay of a requestId answers the same without a second create", async () => {
-  assert.deepStrictEqual(api.JOB_SETUP_ACTIONS, ["job.createFromSimpro", "job.setInfo", "job.setSection", "job.archive", "project.create", "project.patch", "project.createBuilding", "project.join"]);
+  assert.deepStrictEqual(api.JOB_SETUP_ACTIONS, ["job.createFromSimpro", "job.setInfo", "job.convertQuote", "job.setSection", "job.archive", "project.create", "project.patch", "project.createBuilding", "project.join"]);
   for (const a of api.JOB_SETUP_ACTIONS) assert.ok(api.ACTIONS.includes(a) && !api.JOB_WRITE_ACTIONS.includes(a));
   assert.ok(api.BUILD >= 608);   // ship 10 bumped it to 609
   assert.deepStrictEqual(api.SETTINGS_DOCS, { timeOffRequests: ["list"], crewPTO: ["list"], crewTeams: ["teams"], simproCandidates: ["candidates"], crewRoster: ["names"], upcoming_jobs: ["items", "updated_at"] });   // ship 10: crewTeams now written (teams), crewRoster.names, upcoming_jobs.items (+ the pipeline's updated_at)

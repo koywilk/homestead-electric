@@ -315,6 +315,7 @@ function planUndo(audit, cls, live, ctx) {
     }
     if (diffs.length) return changedSince(diffs);
     if (!Object.keys(fields).length) return refuse("Nothing to put back. Nothing was written.");
+    if (a.action === "job.convertQuote") notes.push("The card is a quote again. If Simpro still shows its quote as turned into a job, the app's own 15-minute check makes it a job card again.");
     return out([jobPatch(fields)], Object.keys(fields), before, after, { result: { pushTo: [] } });
   }
 
