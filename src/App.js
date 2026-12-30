@@ -1896,6 +1896,21 @@ function ccRoomsAutoPatch(job, ccDoc, legacyShowing, mkId, offLevels) {
   if (seenChanged) patch.ccRoomsAuto = { ...seenIn, ...seen };
   return { patch, added };
 }
+// v824: a room taken off a level by hand - removed, or renamed - joins the same memory (job.ccRoomsAuto) even when FieldInk
+// never put it there, e.g. rooms added by hand before FieldInk's list arrived: otherwise the first list to arrive would
+// bring the removed room, or the old name, back. Standard levels only. -> the next ccRoomsAuto, or null when nothing left.
+function ccRoomsGonePatch(job, prevTree, nextTree) {
+  if (!nextTree || typeof nextTree !== "object" || Array.isArray(nextTree)) return null;
+  const seenIn = job && job.ccRoomsAuto && typeof job.ccRoomsAuto === "object" && !Array.isArray(job.ccRoomsAuto) ? job.ccRoomsAuto : {};
+  let next = null;
+  for (const fk of CC_ROOM_FLOORS) {
+    const still = ccRoomNamesOnFloor(nextTree, fk);
+    const had = Array.isArray(seenIn[fk]) ? seenIn[fk] : [];
+    const gone = [...ccRoomNamesOnFloor(prevTree, fk)].filter(k => !still.has(k) && !had.includes(k));
+    if (gone.length) next = { ...(next || seenIn), [fk]: [...had, ...gone] };
+  }
+  return next;
+}
 // ── end ccrooms OFFICE derivations ──────────────────────────────────────────
 
 // Hide / unhide FieldInk room offers: writes ONLY rooms.<key>.office on
@@ -34260,6 +34275,9 @@ function JobDetail({job: rawJob, onUpdate, onClose, foremenList, leadsList, canC
     // usable previous tree. See fanOutAddedRooms.
     const legacyQcShowing = !!(prev.qcPunch && punchOpen(prev.qcPunch) > 0);
     const patch = fanOutAddedRooms({ roughPunch: prev.roughPunch, finishPunch: prev.finishPunch, qcPunch: prev.qcPunch }, phase, nextPunch, legacyQcShowing);
+    // v824: a room removed or renamed by hand is remembered, so FieldInk's room list never brings it back.
+    const goneRooms = ccRoomsGonePatch(prev, prevPunch, nextPunch);
+    if (goneRooms) patch.ccRoomsAuto = goneRooms;
     if (flipTo.size > 0) {
       let who = "", when = "";
       try {
@@ -71454,9 +71472,10 @@ Source of truth for every feature in the app, organized by area. The in-app App 
 
 **Status legend:** 'shipped' · 'in-flight' · 'planned'
 
-**Last manifest update:** 2026-12-29 · App SW version: v823
+**Last manifest update:** 2026-12-30 · App SW version: v824
 ---
 
+- **FieldInk rooms: a room you remove or rename never comes back, even when it was added by hand first** · 'built 2026-12-30' · 'SW v824' · 'ccRoomsGonePatch' · 'ccRoomsAuto' · 'functions/duetWrites/punch.js' · Koy, 2026-12-29 (#1494 Cox Residence - Holladay, #1493 Whitaker Farms 27): *"look at why the rooms arent going over correct either. i named the sheets."* The cause is FieldInk's (v874: picking a sheet's floor after the rooms went out never sent them again). Here: with rooms arriving later than before, a room taken off Rough or Finish by hand (removed or renamed, in the app or by 'cc_remove_punch_rooms') now joins the per-floor memory 'job.ccRoomsAuto', so FieldInk's first list can't bring it back. Before, only names FieldInk had already offered were remembered. Nothing is ever removed by itself. 'scripts/ccrooms-test.js' runs both jobs' cases.
 - **HQ check reads HQ's invoices and HQ people's names; rounding gaps don't count** · 'built 2026-12-29' · 'SW v823' · 'functions/hqRead.js' · 'functions/hqReadApi.js' · 'functions/hqSync.js' · 'hqRead' · 'duetHqRead' · 'hqAdmin' · 'src/HqCompare.js' · From the live v822 read of #1107 Kweller (Dec 29). **Invoices:** HQ answers one object, '{ at, data: { hq, simpro: [...] } }': 'simpro[]' is HQ's copy of Simpro's invoices ('simpro_id', 'job_numbers', 'date_issued', 'due_date', 'total_ex', 'total_inc', 'paid', 'balance', 'status', 'type', 'gone_from_simpro'), 'hq' its own (a list, or an object holding one). Both are read as rows marked "Simpro's, in HQ" / "HQ's own", matched to the job through 'job_numbers' (one invoice can name several jobs); before, the whole answer counted as one row with no job and the card said none. **Rounding:** a gap counts as a difference only past a quarter hour, $1.50 or half a percent (job totals, cost centers, PO amounts); 0.1 hour or $1 apart no longer shows as "differ". **HQ staff names:** HQ's staff rows are 'id', 'given_name', 'family_name', 'position', 'role', 'crew_lead_id' (no name or email), so every HQ person read blank: the clock-in HQ panel couldn't match Keegan and its Pick list showed empty names. 'given_name' + 'family_name' are now the name ('hqSync.staffList', 'hqRead.staffNames'). **Not fixed:** HQ's schedule 'staff_id' is neither a GET staff 'id' nor a Simpro staff id, so shifts still pair by time; question for Josh. Tests 'scripts/hq-read-test.js' (56), 'scripts/hq-sync-test.js' (29). Guide 'myday.html'. **Deploy:** hosting + 'Deploy-functions: hqRead,duetHqRead,hqAdmin'. **Why it won't lose data:** read-only against HQ and Simpro; hqAdmin's write paths unchanged; HQ sending stays as set.
 - **HQ check fixes from the live 1107 read, and the same check for Claude Duet** · 'built 2026-12-29' · 'SW v822' · 'functions/hqRead.js' · 'functions/hqReadApi.js' · 'hqRead' · 'duetHqRead' · 'src/HqCompare.js' · From the live read of #1107 Kweller (Dec 29). **Job costs:** "Check HQ's lists" found #1107 but Compare said HQ had no row: Compare asked 'job-costs?job_number=1107', which HQ answers with nothing, while the check reads the list whole. Compare now reads job costs whole too (one page, every job) and picks the job by 'job_number'; a single row sent bare under 'data' also counts. **Names on shifts:** HQ's schedule rows carry 'staff_id' and no name; every id field of a GET staff row ('id', 'staff_id', ...) now names the person, then Simpro's own staff id from Simpro's schedule for the same days (HQ's rows say 'source' simpro); never a guess from times. The card says how many shift ids were found in HQ's staff list, and **Check HQ's lists** shows the staff list's size and fields. **Activities:** schedule rows with no job are counted by 'activity' (else 'source') and labelled as activities. **POs:** Simpro's amount before tax ('Totals.ExTax') next to HQ's subtotal, a different amount in blue. Also reads 'day', 'job_cost_centre_id'. **Claude Duet:** 'duetHqRead' (Duet's bearer token, the same check as 'duetApi') runs the same read, 'hq.check' / 'hq.job' only, GETs only, nothing saved; 'HQ_SYNC_KEY' never in an answer or log; the connector's 'cc_hq_check' (v0.64.0) gives it only to a live admin on its READERS list. Test 'scripts/hq-read-test.js' (46 checks). Guide 'myday.html'. **Deploy:** hosting + 'Deploy-functions: hqRead,duetHqRead', then connector v0.64.0. **Why it won't lose data:** read-only against HQ and Simpro; nothing saved.
 - **HQ check matches what HQ really sends (owners and admins)** · 'built 2026-12-29' · 'SW v821' · 'functions/hqRead.js' · 'functions/hqReadApi.js' · 'hqRead' · 'src/HqCompare.js' · Koy's first real reads, 2026-12-29 (#1304 Webb, #1107 Kweller). **What changed:** HQ's job costs come one row per job ('actual.hours', 'actual.materials', 'estimate.hours', 'estimate.materials', 'sell', 'invoiced_pct', 'job_id', 'job_number', 'stage' ...), no cost centers, so the card now shows **Job totals** Simpro / HQ (bid hours, hours used, bid material, material spent, sell, invoiced %; Simpro's are its cost centers summed, its invoiced % weighted by sell) and the cost center table is **Simpro's own**. 'estimate.cost', 'estimate.labor' and 'estimate.margin' are never taken; labor cost and margin still read "Not sent by HQ". **Lists:** plain GET purchase-orders, invoices and schedule answered 400, so a list that refuses is asked again with 'job_number=' (and 'from='/'to=' for the schedule) and the card says which query worked; a refusal shows HQ's own answer, **never "none"**; an empty list says how many rows HQ sent for other jobs and how many name no job we can read. A PO, invoice or shift that names only HQ's 'job_id' finds its job through the job-costs rows. **Crew schedule:** a shift with only a staff id is named through GET staff; a shift with no person pairs with the Simpro shift of the same day and minutes as "In both, by time" and never takes a guessed name. **Check HQ's lists** also shows the answer's wrapper keys (paging), the job-costs stages and whether the typed job is in the list. Each section lists HQ's field names. The Job Costs date note says invoiced jobs are re-read weekly. Test 'scripts/hq-read-test.js' (39 checks). Guide 'myday.html'. **Deploy:** hosting + 'Deploy-functions: hqRead'. **Why it won't lose data:** still read-only against HQ and Simpro; nothing saved.

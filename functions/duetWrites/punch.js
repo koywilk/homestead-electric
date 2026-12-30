@@ -581,7 +581,12 @@ function planRemoveRooms(args, ctx) {
   const gone = new Set(removed.map(r => String(r.id)));
   const nextFloor = { ...floor, rooms: floor.rooms.filter(r => !(isObj(r) && gone.has(String(r.id)))) };
   const next = rebuildTree(prev, floorKey, nextFloor);
-  return { fields: { [key]: next }, before: { [key]: { floor: floorKey, rooms: removed } }, after: { [key]: { floor: floorKey, roomsRemoved: removed.map(r => ({ id: r.id, name: r.name })) } },
+  // v824: remembered like a removal in the app (ccRoomsGonePatch), so FieldInk's room list never brings it back.
+  const seenIn = isObj(data.ccRoomsAuto) ? data.ccRoomsAuto : {}, had = Array.isArray(seenIn[floorKey]) ? seenIn[floorKey] : [];
+  const still = new Set(nextFloor.rooms.map(r => ccRoomNameKey(r && r.name)));
+  const goneKeys = [...new Set(removed.map(r => ccRoomNameKey(r.name)))].filter(k => k && !still.has(k) && !had.includes(k));
+  return { fields: { [key]: next, ...(goneKeys.length ? { ccRoomsAuto: { ...seenIn, [floorKey]: [...had, ...goneKeys] } } : {}) },
+    before: { [key]: { floor: floorKey, rooms: removed } }, after: { [key]: { floor: floorKey, roomsRemoved: removed.map(r => ({ id: r.id, name: r.name })) } },
     result: { phase: a.phase, floor: floorKey, floorLabel: label, removed: removed.map(r => ({ id: r.id, name: r.name })), skippedNotEmpty: notEmpty, notFound, pushTo: [] } };
 }
 

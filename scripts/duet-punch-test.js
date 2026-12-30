@@ -682,7 +682,8 @@ await ok("removeRooms: EMPTY rooms leave ONE phase's floor; a room with items is
   const r = await call(io, "punch.removeRooms", { phase: "finish", floor: "upper", roomIds: ["f_junk", "f_junk2", "f_full", "nope"] });
   assert.strictEqual(r.status, 200, JSON.stringify(r.body));
   const upd = jobUpdate(io);
-  assert.deepStrictEqual(dataKeys(upd), ["data.finishPunch"], "only the finish tree is written");
+  assert.deepStrictEqual([...dataKeys(upd)].sort(), ["data.ccRoomsAuto", "data.finishPunch"], "only the finish tree and the room memory are written");
+  assert.deepStrictEqual(upd["data.ccRoomsAuto"], { upper: ["qty 1", "room 10"] }, "v824: a removed room is remembered, so FieldInk's list never brings it back");
   assert.deepStrictEqual(upd["data.finishPunch"].upper.rooms.map(x => x.id), ["f_bath", "f_full"], "the two junk rooms are gone; the room with an item and the untouched room stay");
   assert.deepStrictEqual(r.body.skippedNotEmpty.map(x => x.name), ["Bedroom"]);
   assert.deepStrictEqual(upd["data.finishPunch"].upper.hotcheck, [PH1]); assert.deepStrictEqual(upd["data.finishPunch"].main, FINISH().main);

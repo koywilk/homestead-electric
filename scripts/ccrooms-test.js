@@ -18,8 +18,8 @@ const nf = src.match(/\nfunction normFloor\(v\) \{[\s\S]*?\n\}\n/);
 if (!nf) { console.error("ccrooms-test: normFloor not found in src/App.js"); process.exit(1); }
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(nf[0] + src.slice(a, b) + "\n" + ["CC_ROOM_FLOORS","ccRoomNameKey","ccRoomsDocId","ccRoomOffers","ccRoomsNoFloorCount","ccRoomNamesOnFloor","ccRoomTargetKeys","ccRoomAddCounts","ccRoomOffersPending","ccRoomPendingNames","adoptRooms","ccRoomsAdoptPatch","fanOutAddedRooms","ccRoomsOfficePayload","ccRoomsAutoPatch"].map(n => `this.${n} = ${n};`).join(" "), ctx);
-const { CC_ROOM_FLOORS, ccRoomNameKey, ccRoomsDocId, ccRoomOffers, ccRoomsNoFloorCount, ccRoomTargetKeys, ccRoomAddCounts, ccRoomOffersPending, ccRoomPendingNames, adoptRooms, ccRoomsAdoptPatch, fanOutAddedRooms, ccRoomsOfficePayload, ccRoomsAutoPatch } = ctx;
+vm.runInContext(nf[0] + src.slice(a, b) + "\n" + ["CC_ROOM_FLOORS","ccRoomNameKey","ccRoomsDocId","ccRoomOffers","ccRoomsNoFloorCount","ccRoomNamesOnFloor","ccRoomTargetKeys","ccRoomAddCounts","ccRoomOffersPending","ccRoomPendingNames","adoptRooms","ccRoomsAdoptPatch","fanOutAddedRooms","ccRoomsOfficePayload","ccRoomsAutoPatch","ccRoomsGonePatch"].map(n => `this.${n} = ${n};`).join(" "), ctx);
+const { CC_ROOM_FLOORS, ccRoomNameKey, ccRoomsDocId, ccRoomOffers, ccRoomsNoFloorCount, ccRoomTargetKeys, ccRoomAddCounts, ccRoomOffersPending, ccRoomPendingNames, adoptRooms, ccRoomsAdoptPatch, fanOutAddedRooms, ccRoomsOfficePayload, ccRoomsAutoPatch, ccRoomsGonePatch } = ctx;
 
 let fails = 0, n = 0;
 const eq = (name, got, want) => {
@@ -236,6 +236,40 @@ ok("payload never names a field-owned key", !JSON.stringify(ccRoomsOfficePayload
   const main = ccRoomOffers(DOC, "main").filter(o => o.checked).map(o => o.name).sort();
   eq("v736 sheet: a load-only name is still offered ticked for a tap", main, ["Clothes steamer", "Ice maker in garage", "Kitchen"]);
   eq("v736 auto: a doc from an older FieldInk (no zoned) adds nothing by itself", ccRoomsAutoPatch(job0, { rooms: { a: rec("Den", "main", "zone") } }, false, mk("w"), []).added, {});
+}
+
+// ── v824: floors set after the rooms went out (1494 Cox, 1493 Whitaker), and rooms added by hand first ──
+{
+  const rec = (name, floor, extra = {}) => ({ name, floor, basis: "zone", loads: 0, page: 1, zoned: true, ...extra });
+  const mk = (p) => { let i = 0; return () => p + (++i); };
+  const names = (j, key, fk) => (((j[key] || {})[fk] || {}).rooms || []).map(r => r.name);
+  const empty = () => ({ upper: [], main: [], basement: [] });
+  const job0 = { roughPunch: empty(), finishPunch: empty() };
+  const bare = { rooms: { a: rec("Kitchen", null), c: rec("Bath 1", null), d: rec("Gym", null) } };
+  const full = { rooms: { a: rec("Kitchen", null, { removedAt: 5 }), a2: rec("Kitchen", "main"), c: rec("Bath 1", null, { removedAt: 5 }), c2: rec("Bath 1", "upper"), d2: rec("Gym", "basement") } };
+  eq("Cox: rooms sent before any floor add nothing and leave no memory", ccRoomsAutoPatch(job0, bare, false, mk("a"), []), { patch: {}, added: {} });
+  eq("Cox: the same rooms with floors all land", ccRoomsAutoPatch(job0, full, false, mk("b"), []).added, { upper: ["Bath 1"], main: ["Kitchen"], basement: ["Gym"] });
+  const w1 = { ...job0, ...ccRoomsAutoPatch(job0, { rooms: { a: rec("Kitchen", "main"), c: rec("Bath 1", null), d: rec("Gym", null) } }, false, mk("c"), []).patch };
+  eq("Whitaker: main first, then upper and basement follow with no second main", ccRoomsAutoPatch(w1, full, false, mk("d"), []).added, { upper: ["Bath 1"], basement: ["Gym"] });
+
+  // the missing rooms added by hand first (cc_add_punch_rooms writes no memory)
+  const hand = { roughPunch: adoptRooms(empty(), "main", ["Kitchen", "Pantry"], mk("h")), finishPunch: adoptRooms(empty(), "main", ["Kitchen", "Pantry"], mk("i")) };
+  const doc = { rooms: { a: rec("Kitchen", "main"), b: rec("Pantry", "main") } };
+  eq("by hand first: FieldInk's list adds no second copy", ccRoomsAutoPatch(hand, doc, false, mk("e"), []).added, {});
+  const drop = (j, key, name) => ({ ...j[key], main: { ...j[key].main, rooms: j[key].main.rooms.filter(r => r.name !== name) } });
+  const nextRough = drop(hand, "roughPunch", "Pantry");
+  const gone = ccRoomsGonePatch(hand, hand.roughPunch, nextRough);
+  eq("a room removed by hand is remembered", gone, { main: ["pantry"] });
+  const after = { ...hand, roughPunch: nextRough, ccRoomsAuto: gone };
+  const back = { ...after, ...ccRoomsAutoPatch(after, doc, false, mk("f"), []).patch };
+  eq("by hand first, one removed: it stays off Rough and stays on Finish", [names(back, "roughPunch", "main"), names(back, "finishPunch", "main")], [["Kitchen"], ["Kitchen", "Pantry"]]);
+  const renamed = { ...hand.roughPunch, main: { ...hand.roughPunch.main, rooms: hand.roughPunch.main.rooms.map(r => r.name === "Pantry" ? { ...r, name: "Butler" } : r) } };
+  eq("a renamed room's old name is remembered too", ccRoomsGonePatch(hand, hand.roughPunch, renamed), { main: ["pantry"] });
+  eq("a check-off, a new room or a case change remembers nothing", [ccRoomsGonePatch(hand, hand.roughPunch, hand.roughPunch), ccRoomsGonePatch(hand, hand.roughPunch, adoptRooms(hand.roughPunch, "main", ["Den"], mk("g"))), ccRoomsGonePatch(hand, hand.roughPunch, { ...hand.roughPunch, main: { ...hand.roughPunch.main, rooms: hand.roughPunch.main.rooms.map(r => ({ ...r, name: r.name.toUpperCase() })) } })], [null, null, null]);
+  eq("the other levels' memory is kept; a name already there isn't listed twice", [ccRoomsGonePatch({ ...hand, ccRoomsAuto: { upper: ["bath 1"], main: ["kitchen"] } }, hand.roughPunch, nextRough), ccRoomsGonePatch({ ...hand, ccRoomsAuto: { main: ["pantry"] } }, hand.roughPunch, nextRough)], [{ upper: ["bath 1"], main: ["kitchen", "pantry"] }, null]);
+  eq("a tree it can't read remembers nothing", [ccRoomsGonePatch(hand, hand.roughPunch, null), ccRoomsGonePatch(hand, hand.roughPunch, [])], [null, null]);
+  const h = src.slice(src.indexOf("const handlePhasePunchChange = (phase, nextPunch) => {")).slice(0, 5000);
+  ok("the punch list's one change handler saves the memory in the same patch", /const goneRooms = ccRoomsGonePatch\(prev, prevPunch, nextPunch\);\s+if \(goneRooms\) patch\.ccRoomsAuto = goneRooms;/.test(h));
 }
 
 if (fails) { console.error(`ccrooms-test: ${fails} of ${n} checks FAILED`); process.exit(1); }

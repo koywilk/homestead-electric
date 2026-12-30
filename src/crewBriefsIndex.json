@@ -1,5 +1,16 @@
 [
  {
+  "v": 824,
+  "heads": [],
+  "items": [
+   {
+    "h": "FIXES",
+    "t": "Rooms you take off stay off",
+    "d": "Remove or rename a room on the Rough or Finish punch list and FieldInk's room list won't bring it back, even if someone typed the room in by hand first."
+   }
+  ]
+ },
+ {
   "v": 823,
   "heads": [],
   "items": [
@@ -765,17 +776,6 @@
     "h": "OFFICE (BUILDER AND DESIGN PORTALS)",
     "t": "Design portals show just their logo next to ours",
     "d": "Their name no longer sits beside the logo at the top. A team with no logo still shows its name."
-   }
-  ]
- },
- {
-  "v": 789,
-  "heads": [],
-  "items": [
-   {
-    "h": "OFFICE (CONTRACTORS TAB)",
-    "t": "Preview a builder's or designer's portal",
-    "d": "Every company on the Contractors tab has a Preview button. It shows the card their link makes in a text, with our logo next to theirs, and their portal exactly as they see it. Nothing you tap in a pre"
    }
   ]
  }
