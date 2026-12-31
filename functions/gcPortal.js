@@ -54,7 +54,8 @@ function stripHtml(s) {
 // hiddenPlanShares added (SW v406); v4 = punch lists added (SW v407);
 // v5 = completedAt added, changeOrders {count,done,approved,awaiting,open},
 // qc items lose fixedBy, updatedAt = the job envelope's real last save (v737).
-const PROJECTION_VERSION = 14;   // v14 (SW v792): daily updates (rough + finish) and the punch items closed each day, builder portal only (`daily`).
+const PROJECTION_VERSION = 15;   // v15 (SW v827): same shape; bumped so every portal rebuilds once and unsigned quote cards leave the job list.
+// was: 14;   // v14 (SW v792): daily updates (rough + finish) and the punch items closed each day, builder portal only (`daily`).
 // was: 13;   // v13 (SW v786): the job's redline walk date (redlineWalk, "YYYY-MM-DD" or "").   // v12 (SW v777): design team portals get the builder's whole job view.   // v11 (SW v771): plan files carry `at` (date added) and the office can hide one (portalHidden).
 // was: 10;   // v10 (SW v757): design-team portals (audience "designer": slim view, their questions, asks "to: designer"); builder asks skip "to: designer".
 // was: 9;   // v9 (SW v749): asks (what we asked the builder for). // v8 (SW v746): rough/finish inspectionTarget (the 4-way and final dates). // v7 (SW v740): added floors read their real name (punch.extras label), never the raw key. // v6 (SW v739): foreman {name, phone}
@@ -404,13 +405,26 @@ function matterportView(job) {
 // gc_config/customerMap), the customer id decides — the free-text `gc` name no
 // longer matters. A job with no known customer id (no Simpro number, not yet
 // looked up) and a link with no customer ids both fall back to the name match.
-// Order: exclude wins → include → customer id → name.
+// Order: exclude wins → include → (a quote card stops here) → customer id → name.
+// v827 (Koy 2026-12-30: "i yncheckes a quote on the whitakeer farms live link butr it
+// still shows on their side"): since v804 every open Simpro quote has its own card in
+// `jobs` (type "quote", no Simpro job number), and the name match put those cards on
+// the builder's page as jobs at Rough 0%, next to (or instead of) the quote's own
+// "Coming up" row. An unsigned quote shows ONLY under Coming up (v794); its card is a
+// job there only when the office linked that card by hand, and hiding either one, the
+// quote (q<N>) or the card (its id), hides both.
 function jobBelongsToLink(jobId, job, link, custId) {
   if (!job || !link) return false;
   const exc = Array.isArray(link.jobIdsExclude) ? link.jobIdsExclude : [];
   if (exc.indexOf(jobId) !== -1) return false;
+  const quote = isQuoteCard(job);
+  if (quote) {
+    const qid = quoteCardMirrorId(job);
+    if (qid && exc.indexOf(qid) !== -1) return false;
+  }
   const inc = Array.isArray(link.jobIdsInclude) ? link.jobIdsInclude : [];
   if (inc.indexOf(jobId) !== -1) return true;
+  if (quote) return false;
   const ids = Array.isArray(link.simproCustomerIds) ? link.simproCustomerIds.map(String).filter(Boolean) : [];
   const cid = custId == null ? "" : String(custId).trim();
   if (ids.length && cid) return ids.indexOf(cid) !== -1;
@@ -641,6 +655,38 @@ function portalOpensView(d) {
   return { opens: Number(x.opens) || 0, firstAt: String(x.firstAt || ""), lastAt: String(x.lastAt || ""), devices };
 }
 
+// v827: a quote card = a `jobs` record that is still a Simpro quote (v804).
+function isQuoteCard(job) { return !!job && String(job.type || "").toLowerCase() === "quote"; }
+// The portal id ("q<N>") of the quote a card stands for, "" when it carries no number
+// or isn't a quote (a signed card keeps its simproQuoteNo, so type decides).
+function quoteCardMirrorId(job) { return isQuoteCard(job) ? quoteMirrorId(job.simproQuoteNo) : ""; }
+// v827: a link that hides a quote's CARD hides the quote too. exclude = the link's list,
+// cardsById = { cardId: job data } for the ids on it that aren't q<N>.
+// → { exclude: the list plus those quotes' ids, hiddenBy: { q<N>: [cardId] } }.
+function expandQuoteHides(exclude, cardsById) {
+  const list = (Array.isArray(exclude) ? exclude : []).map(String).filter(Boolean);
+  const out = new Set(list), hiddenBy = {};
+  list.forEach((id) => {
+    const qid = quoteCardMirrorId(cardsById && cardsById[id]);
+    if (!qid) return;
+    out.add(qid);
+    (hiddenBy[qid] = hiddenBy[qid] || []).push(id);
+  });
+  return { exclude: [...out], hiddenBy };
+}
+// v827: a quote was signed and its card is now the job card (same record, same id). A
+// hide put on it while it was a quote was about the quote, so it must not silently hide
+// the job: the card's id comes off the list and the quote's own id stays in its place.
+// → the new list, or null when nothing changes.
+function hidesAfterSigned(exclude, cardId, quoteNo) {
+  const list = (Array.isArray(exclude) ? exclude : []).map(String).filter(Boolean);
+  const id = String(cardId == null ? "" : cardId);
+  if (!id || list.indexOf(id) === -1) return null;
+  const next = list.filter((x) => x !== id);
+  const qid = quoteMirrorId(quoteNo);
+  if (qid && next.indexOf(qid) === -1) next.push(qid);
+  return next;
+}
 function isQuoteMirrorId(id) { return /^q\d{1,9}$/.test(String(id == null ? "" : id)); }
 function quoteCustomerOf(q) {
   const c = q && q.Customer && typeof q.Customer === "object" ? q.Customer : {};
@@ -1579,6 +1625,7 @@ module.exports = {
   customerNameMatchesGc,   // v744
   autoCustomerIdsFor,      // v744
   oldestCompanyLink,       // v745
+  isQuoteCard, quoteCardMirrorId, expandQuoteHides, hidesAfterSigned,   // v827
   quoteNoKey, quoteMirrorId, isQuoteMirrorId, quoteCustomerOf, quoteIsPending, quoteBelongsToLink, quoteMatchesLinkIgnoringHide, projectQuoteForPortal, quotesFromPages,   // v794
   inspectionRequestFrom,   // v746
   asksView, safeUploadName, isPdfName, uploadRefusal, UPLOAD_MAX_BYTES, UPLOAD_MAX_GB,   // v749, v768

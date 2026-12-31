@@ -1294,6 +1294,7 @@ async function undoApply(io, requestId, action, args, ctx, finish, refused) {
     tx.set(io.auditRef(requestId), out.audit);
     tx.update(io.auditRef(target), { undoneBy: requestId, undoneAt: ctx.nowIso });   // the ONLY write ever made to an existing audit doc
   });
+  await refreshPortalAfter(io, out);
   return { status: out.status, body: out.body };
 }
 
@@ -1304,6 +1305,24 @@ async function undoApply(io, requestId, action, args, ctx, finish, refused) {
 // Audit extra: {coll, docId, fields:[path], path, itemId, index, before, after,
 // confirmed}. A hard delete keeps the WHOLE doc under `before` (undo's
 // material); a create is marked newDoc.
+// v827: what a builder sees on a contractor portal is a saved copy. A door write (or its
+// undo) that changes who or what a gc_links doc covers rebuilds that copy, the way the
+// Contractors tab's Save does, or a job or quote hidden here keeps showing. The change is
+// already saved: a rebuild that fails says so in the answer and undoes nothing.
+const GC_LINK_COVER = ["jobIdsInclude", "jobIdsExclude", "simproCustomerIds", "gc", "gcKey", "audience", "label", "contacts"];
+async function refreshPortalAfter(io, out) {
+  const a = (out && out.audit) || {};
+  if (a.ok !== true || a.noop || a.read || a.coll !== "gc_links" || !a.docId || typeof io.gcRefreshPortal !== "function") return;
+  if (!(Array.isArray(a.fields) ? a.fields : []).some((f) => GC_LINK_COVER.includes(String(f || "").split(".")[0]))) return;
+  try {
+    const r = await io.gcRefreshPortal(a.docId);
+    out.body.portalRefreshed = !(r && r.skipped);
+  } catch (e) {
+    out.body.portalRefreshed = false;
+    out.body.portalNote = "The link is saved, but the page the builder sees did not rebuild. Tap Refresh portal on this link in the Contractors tab.";
+  }
+}
+
 async function anyDocWrite(io, requestId, action, args, ctx, finish, refused) {
   const t = AD.checkTarget(action, args);
   if (t.refused) return refused(t.status || 400, t.refused, { coll: typeof args.coll === "string" ? String(args.coll).slice(0, 40) : null, docId: args.docId == null ? null : String(args.docId).slice(0, 128) });
@@ -1373,6 +1392,7 @@ async function anyDocWrite(io, requestId, action, args, ctx, finish, refused) {
     try { snapped = await io.snapshotHrVersion(docId, prevHr, "duet", ctx.nowIso); } catch (e) { snapped = false; }
     out.body.versionSnapshot = snapped;
   }
+  await refreshPortalAfter(io, out);
   return { status: out.status, body: out.body };
 }
 
@@ -1875,6 +1895,7 @@ function firestoreIo({ functions, db, FieldValue, FieldPath, getUsers, TZ, stora
     readLink: async (token) => { const s = await db.collection("gc_links").doc(String(token)).get(); return s.exists ? s.data() : null; },
     gcUpdateLink: async (data) => { if (typeof gd.updateLink !== "function") throw new Error("Portal edits are not wired into duetApi (gcDeps.updateLink)."); return gd.updateLink(data); },
     gcSendTestMail: async (data) => { if (typeof gd.sendTestMail !== "function") throw new Error("Test digests are not wired into duetApi (gcDeps.sendTestMail)."); return gd.sendTestMail(data); },
+    ...(typeof gd.refreshPortal === "function" ? { gcRefreshPortal: (token) => gd.refreshPortal(String(token)) } : {}),   // v827
     gcMailState: async () => { if (typeof gd.mailState !== "function") throw new Error("The email state is not wired into duetApi (gcDeps.mailState)."); const m = await gd.mailState(); return { soakTo: String((m && m.soakTo) || ""), hasKey: !!(m && m.hasKey) }; },
     gcCustomerNames: async () => (typeof gd.customerNames === "function" ? (await gd.customerNames()) || {} : {}),
     gcMake: () => { const G = require("../gcPortal.js"); return { token: G.makeToken, slug: G.makeSlug, contactId: G.makeContactId }; },

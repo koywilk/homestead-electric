@@ -775,5 +775,39 @@ await ok("team.edit add of a name already on the team: refused at the preview, i
   assert.strictEqual(teamWrites(io), 0);
 });
 
+// ── v827: a portal link changed through the door rebuilds the builder's page ──
+// Koy 2026-12-30: "Still shows": the hide was saved on Branca Homes' link and the page never changed.
+await ok("doc.set on a portal link's hide list rebuilds the page once, after the write, and says so; the undo rebuilds it again", async () => {
+  const LINK = "aaaa1111bbbb2222cccc", at = "gc_links/" + LINK;
+  const io = fakeIo({ docs: { ...DOCS(), [at]: { token: LINK, gcKey: "branca homes", portalId: "P1", label: "Branca Homes", accentColor: "#2E477D", jobIdsExclude: ["1776980624572", "q3519"], updatedAt: "2026-12-30T23:54:05.628Z" } } });
+  const seen = [];
+  io.gcRefreshPortal = async (token) => { seen.push([token, clone(io.store[at].jobIdsExclude)]); return { jobCount: 2, quoteCount: 0 }; };
+  const r = await run(io, "doc.set", { coll: "gc_links", docId: LINK, path: "jobIdsExclude", value: ["1776980624572", "q3519", "1797617708221"] }, "v827-hide-0001");
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.strictEqual(r.body.portalRefreshed, true);
+  assert.deepStrictEqual(seen, [[LINK, ["1776980624572", "q3519", "1797617708221"]]], "once, with the new list already saved");
+  const u = await undoOf(io, "v827-hide-0001", "v827-undo-0001");
+  assert.strictEqual(u.status, 200, JSON.stringify(u.body)); assert.strictEqual(u.body.portalRefreshed, true);
+  assert.deepStrictEqual(seen[1], [LINK, ["1776980624572", "q3519"]]);
+  // What doesn't change who or what the link covers, a no-op, a refusal and other collections don't rebuild.
+  await run(io, "doc.set", { coll: "gc_links", docId: LINK, path: "accentColor", value: "#1E3A8A" });
+  await run(io, "doc.set", { coll: "gc_links", docId: LINK, path: "jobIdsExclude", value: ["1776980624572", "q3519"] });
+  await run(io, "doc.set", { coll: "gc_links", docId: "nope12345", path: "jobIdsExclude", value: [] });
+  await run(io, "doc.set", { coll: "jobs", docId: FORTH, path: "flagNote", value: "x" });
+  assert.strictEqual(seen.length, 2);
+});
+await ok("a rebuild that fails keeps the saved change and says to tap Refresh portal; with no rebuild wired in, the write is as before", async () => {
+  const LINK = "aaaa1111bbbb2222cccc", at = "gc_links/" + LINK, docs = () => ({ ...DOCS(), [at]: { token: LINK, jobIdsExclude: [], updatedAt: "2026-12-30T23:54:05.628Z" } });
+  const io = fakeIo({ docs: docs() });
+  io.gcRefreshPortal = async () => { throw new Error("customer map unavailable"); };
+  const r = await run(io, "doc.set", { coll: "gc_links", docId: LINK, path: "jobIdsExclude", value: ["q3519"] });
+  assert.strictEqual(r.status, 200); assert.strictEqual(r.body.ok, true); assert.strictEqual(r.body.portalRefreshed, false); assert.match(r.body.portalNote, /Refresh portal/);
+  assert.deepStrictEqual(io.store[at].jobIdsExclude, ["q3519"]);
+  const plain = fakeIo({ docs: docs() });
+  const p = await run(plain, "doc.set", { coll: "gc_links", docId: LINK, path: "jobIdsExclude", value: ["q3519"] });
+  assert.strictEqual(p.status, 200); assert.ok(!("portalRefreshed" in p.body));
+  const idx = require("fs").readFileSync(path.join(root, "functions", "index.js"), "utf8");
+  assert.match(idx, /refreshPortal: \(token\) => gcRefreshPortalFor\(token\)/, "wired into the live duetApi");
+});
+
 console.log(`\n${n} checks passed — duet-anydoc-test`);
 })().catch(e => { console.error("FAIL duet-anydoc-test:", e && e.stack || e); process.exit(1); });

@@ -1674,12 +1674,18 @@ exports.onJobUpdate = functions.firestore
       // named "for") and asks "to: designer" — gate on that view too.
       const dzAfter  = gcViewAfter  ? gcPortal.projectJobForPortal(jobId, after,  { updatedAt: _rawA.updated_at, audience: "designer", designerNames: null }) : null;
       const dzBefore = gcViewBefore ? gcPortal.projectJobForPortal(jobId, before, { updatedAt: _rawB.updated_at, audience: "designer", designerNames: null }) : null;
-      const gcChanged = gcBeforeKey !== gcAfterKey ||
+      // v827: a quote card that was just signed (type cleared) becomes a job on the
+      // portal, and a card whose quote number changes can move in or out of a hide.
+      const gcSigned = gcPortal.isQuoteCard(before) && !gcPortal.isQuoteCard(after);
+      const gcChanged = gcBeforeKey !== gcAfterKey || gcSigned ||
+        gcPortal.isQuoteCard(before) !== gcPortal.isQuoteCard(after) ||
+        gcPortal.quoteCardMirrorId(before) !== gcPortal.quoteCardMirrorId(after) ||
         gcPortal.simproNoKey(before.simproNo) !== gcPortal.simproNoKey(after.simproNo) ||
         gcPortal.publishHashOf(gcViewAfter || {}) !== gcPortal.publishHashOf(gcViewBefore || {}) ||
         gcPortal.publishHashOf(dzAfter || {}) !== gcPortal.publishHashOf(dzBefore || {});
       if (gcChanged) {
         tasks.push((async () => {
+          if (gcSigned) await gcReleaseSignedHides(jobId, before.simproQuoteNo);   // before membership is read below
           // v737: the job's Simpro customer id (cached map) — customer-matched
           // links decide membership by it.
           const custMap = await gcLoadCustomerMap();
@@ -6914,6 +6920,41 @@ async function gcPortalGcMembership(gcKey) {
   return { gcKey, portalId, jobIdsInclude: [...inc], jobIdsExclude: [...exc], simproCustomerIds: [...cust] };
 }
 
+// v827: a quote card was signed and is now the job card (same record). Any link that
+// hid the CARD hid the quote, not the job: its id comes off the link's hide list and
+// the quote's id (q<N>) takes its place, so the signed job shows on the portal. Only
+// jobIdsExclude is written, in one transaction per link. A failure is logged and never
+// stops the mirror update.
+async function gcReleaseSignedHides(jobId, quoteNo) {
+  let n = 0;
+  try {
+    const ls = await db.collection("gc_links").where("jobIdsExclude", "array-contains", String(jobId)).get();
+    for (const d of ls.docs) {
+      await db.runTransaction(async (tx) => {   // eslint-disable-line no-await-in-loop
+        const s = await tx.get(d.ref);
+        const next = s.exists ? gcPortal.hidesAfterSigned((s.data() || {}).jobIdsExclude, jobId, quoteNo) : null;
+        if (next) { tx.update(d.ref, { jobIdsExclude: next, updatedAt: new Date().toISOString() }); n++; }
+      });
+    }
+    if (n) functions.logger.info("[gcQuotes] signed: hide on the quote's card let go", { jobId, quoteNo: String(quoteNo || ""), links: n });
+  } catch (e) { functions.logger.warn("[gcQuotes] signed: hide not let go (non-fatal)", { jobId, message: e.message }); }
+  return n;
+}
+// v827: the quote-sync view of a builder's membership. Hiding a quote's card hides the
+// quote: the ids on the hide list that are cards are looked up (two fields each, the
+// list is short) and their quotes join it. → { m, hiddenBy }.
+async function gcWithQuoteHides(m) {
+  const ids = (Array.isArray(m.jobIdsExclude) ? m.jobIdsExclude : []).map(String).filter((id) => id && id.indexOf("/") === -1 && !gcPortal.isQuoteMirrorId(id));
+  if (!ids.length) return { m, hiddenBy: {} };
+  const cards = {};
+  for (let i = 0; i < ids.length; i += 100) {
+    const docs = await db.getAll(...ids.slice(i, i + 100).map((id) => db.collection("jobs").doc(id)), { fieldMask: ["data.type", "data.simproQuoteNo"] });   // eslint-disable-line no-await-in-loop
+    docs.forEach((d) => { if (d.exists) cards[d.id] = (d.data() || {}).data || {}; });
+  }
+  const x = gcPortal.expandQuoteHides(m.jobIdsExclude, cards);
+  return { m: { ...m, jobIdsExclude: x.exclude }, hiddenBy: x.hiddenBy };
+}
+
 // Which GCs' active portals a job belongs to — the mirror's own membership rule
 // (gcPortal.jobBelongsToLink over GC-level union membership): candidates are
 // the name-matched GC, links force-including the job, and links listing the
@@ -7083,7 +7124,7 @@ async function gcPortalSyncSuperViews(gcKey) {
 // v744: the fields portal membership reads (gcPortal.jobBelongsToLink + the
 // customer lookup) — a small read shared across rebuilds, never whole job docs.
 function gcLightJobsSnap() {
-  return db.collection("jobs").select("data.gc", "data.simproNo", "data.archived", "data.deleted", "data.archivedAt", "data.type", "data.name").get();
+  return db.collection("jobs").select("data.gc", "data.simproNo", "data.archived", "data.deleted", "data.archivedAt", "data.type", "data.simproQuoteNo", "data.name").get();   // simproQuoteNo: v827, a hidden quote hides its card
 }
 
 async function gcPortalRebuildMirror(link, jobsSnap) {
@@ -7209,15 +7250,16 @@ async function gcSyncPortalQuotes(gcKeys) {
   const seen = {};   // quoteNo -> { name, portalIds: [] }
   let portals = 0, shown = 0;
   for (const k of keys) {
-    const m = await gcPortalGcMembership(k);   // eslint-disable-line no-await-in-loop
-    if (!m || !m.portalId || m.audience === "designer") continue;
+    const m0 = await gcPortalGcMembership(k);   // eslint-disable-line no-await-in-loop
+    if (!m0 || !m0.portalId || m0.audience === "designer") continue;
+    const { m, hiddenBy } = await gcWithQuoteHides(m0);   // eslint-disable-line no-await-in-loop -- v827: a hidden card hides its quote
     const want = {}, index = [];
     pending.forEach((q) => {
       if (!gcPortal.quoteMatchesLinkIgnoringHide(q, m)) return;
       const v = gcPortal.projectQuoteForPortal(q);
       if (!v) return;
       const hidden = !gcPortal.quoteBelongsToLink(q, m);
-      index.push({ id: v.id, quoteNo: v.quoteNo, name: v.name, address: v.address, hidden });
+      index.push({ id: v.id, quoteNo: v.quoteNo, name: v.name, address: v.address, hidden, ...(hiddenBy[v.id] ? { hiddenBy: hiddenBy[v.id] } : {}) });
       if (hidden) return;
       want[v.id] = v;
       const e = seen[v.quoteNo] || (seen[v.quoteNo] = { name: v.name, portalIds: [] });
@@ -8116,6 +8158,20 @@ async function gcUpdateLinkCore(data) {
     await gcSyncPortalQuotesSafe([snap.data().gcKey]);   // v794: a quote hidden or shown again
   }
   return { ok: true, welcome };
+}
+
+// v827 (Koy 2026-12-30: "Still shows"): a link changed outside the Contractors tab's own
+// Save (Claude's cc_write_doc, or an undo of it) saved the hide but left the builder's
+// page as it was, because only Save and Refresh portal rebuilt it. duetApi calls this
+// after such a change (gcDeps.refreshPortal): the same rebuild + quote sync as Refresh
+// portal. → { jobCount, quoteCount } or { skipped }.
+async function gcRefreshPortalFor(token) {
+  const snap = await db.collection("gc_links").doc(String(token)).get();
+  const l = snap.exists ? (snap.data() || {}) : null;
+  if (!l || l.revoked === true || l.kind === "super" || !l.gcKey || !l.portalId) return { skipped: true };
+  const jobCount = await gcPortalRebuildMirror(l);
+  const quotes = await gcSyncPortalQuotesSafe([l.gcKey]);
+  return { jobCount, quoteCount: quotes ? quotes.shown : null };
 }
 
 // v756: which portal tip today (one a day, same for every builder that day).
@@ -10086,7 +10142,7 @@ const _duet = require("./duetWrites/api.js")({ functions, db, FieldValue: admin.
   // gcSendTestMailCore, one function each, two callers), the test-mode state ONLY from
   // gc_config/mail (never the key: hasKey is a yes/no), and customer names from the
   // customer map (no Simpro call).
-  gcDeps: { updateLink: (d) => gcUpdateLinkCore(d), sendTestMail: (d) => gcSendTestMailCore(d),
+  gcDeps: { updateLink: (d) => gcUpdateLinkCore(d), sendTestMail: (d) => gcSendTestMailCore(d), refreshPortal: (token) => gcRefreshPortalFor(token),   // refreshPortal: v827
     mailState: async () => { const c = await gcLoadMailConfig(); return { soakTo: String(c.soakTo || ""), hasKey: !!c.key }; },
     customerNames: async () => { const by = (await gcLoadCustomerMap(true)) || {}; const out = {}; Object.values(by).forEach((v) => { if (v && v.id && !out[String(v.id)]) out[String(v.id)] = String(v.name || ""); }); return out; } } });
 exports.duetApi = _duet.duetApi;

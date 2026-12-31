@@ -189,7 +189,7 @@ t("plans: only label/kind/url/at cross (v771 at)", Object.keys(v.plans[1]).sort(
 t("plans: empty when the job has none", projectJobForPortal("x", { ...FIXTURE, planLink: "", planFiles: [] }).plans.length === 0);
 t("plans: http folder link dropped, missing fields safe", plansView({ planLink: "http://drive.google.com/x" }).length === 0 && plansView({}).length === 0);
 t("projection shape is stamped: PROJECTION_VERSION must be bumped when the top-level keys change",
-  PROJECTION_VERSION === 14 && Object.keys(v).sort().join(",") === "address,asks,changeOrders,completedAt,daily,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,redlineWalk,returnTrips,rough,simproNo,tempPed,updatedAt",
+  PROJECTION_VERSION === 15 && Object.keys(v).sort().join(",") === "address,asks,changeOrders,completedAt,daily,finish,foreman,hiddenPlanShares,id,matterport,name,plans,punch,qc,questions,quickJob,quickJobStatus,redlineWalk,returnTrips,rough,simproNo,tempPed,updatedAt",
   "keys=" + Object.keys(v).sort().join(",") + " version=" + PROJECTION_VERSION);
 t("hiddenPlanShares: string ids only, capped", (() => { const r = projectJobForPortal("x", { ...FIXTURE, hiddenPlanShares: ["s1", 7, null, "s2"] }).hiddenPlanShares; return r.length === 2 && r[0] === "s1" && projectJobForPortal("x", FIXTURE).hiddenPlanShares.length === 0; })());
 console.log("punch lists (v407):");
@@ -878,6 +878,64 @@ console.log("design-team portals (v757):");
   t("quote: a page that didn't come back means no list (never a partial one)", G.quotesFromPages([[Q], null]) === null && G.quotesFromPages([[Q], []]).length === 1);
   const ib = G.gcInboxDocFrom("r1", { jobId: "q2443", jobName: "Whitaker Farms 27", quoteNo: "2443", type: "upload" });
   t("quote: the crew copy carries the quote number (digits only)", ib.quoteNo === "2443" && G.gcInboxDocFrom("r2", { quoteNo: "<x>" }).quoteNo === "");
+}
+
+// v827: hiding a quote hides its quote card and the other way round (Koy 2026-12-30: 3519
+// Whitaker Farms Original Base/Pool House, unticked on Branca Homes' link, still showed as a job).
+{
+  console.log("hidden quotes and their cards (v827):");
+  const G = require("../functions/gcPortal.js");
+  const CARD_ID = "1797617708221";
+  const CARD = { id: CARD_ID, type: "quote", simproQuoteNo: "3519", simproNo: "", name: "Whitaker Farms Original Base/Pool House", gc: "Branca Homes", customer: "Branca Homes", roughStage: "0%", finishStage: "0%" };
+  const LINK = { gcKey: "branca homes", portalId: "P1", jobIdsInclude: [], jobIdsExclude: [], simproCustomerIds: ["464"] };
+  const Q = { ID: 3519, Name: CARD.name, Status: { ID: 77, Name: "Quote: Follow Up" }, IsClosed: false, Customer: { ID: 464, CompanyName: "Branca Homes" }, Site: { Name: "Whitaker" }, JobNo: null };
+  const asLink = (exclude, over) => ({ ...LINK, jobIdsExclude: exclude, ...(over || {}) });
+  // What the page gets, the way the server builds it: the jobs list and the Coming up list.
+  const page = (exclude, card) => {
+    const m = asLink(G.expandQuoteHides(exclude, { [CARD_ID]: card || CARD }).exclude);
+    return { job: G.jobBelongsToLink(CARD_ID, card || CARD, asLink(exclude), ""), quote: G.quoteBelongsToLink(Q, m) };
+  };
+  t("hiding the quote (q3519) hides its card: the exact Branca link of 4:54 PM", G.jobBelongsToLink(CARD_ID, CARD, asLink(["1776980624572", "q3519"]), "") === false);
+  t("hiding the card hides the quote", page([CARD_ID]).quote === false && page([CARD_ID]).job === false);
+  t("both on the list (the Branca link since 4:56 PM) hides both", (() => { const p = page(["1776980624572", "q3519", CARD_ID]); return !p.job && !p.quote; })());
+  t("not hidden: the quote shows once, under Coming up, and its card is never a job", (() => { const p = page([]); return p.quote === true && p.job === false; })());
+  t("a card with no quote number doesn't show as a job either", G.jobBelongsToLink("c1", { type: "quote", gc: "Branca Homes" }, asLink([]), "") === false);
+  t("same rule with no Simpro customers on the link (matched by name)", G.jobBelongsToLink(CARD_ID, CARD, asLink([], { simproCustomerIds: [] }), "") === false);
+  t("a card the office linked by hand still shows, until its quote is hidden", G.jobBelongsToLink(CARD_ID, CARD, asLink([], { jobIdsInclude: [CARD_ID] }), "") === true &&
+    G.jobBelongsToLink(CARD_ID, CARD, asLink(["q3519"], { jobIdsInclude: [CARD_ID] }), "") === false);
+  t("hiding one quote leaves the builder's jobs and other quotes alone", G.jobBelongsToLink("1797353110905", { gc: "Branca Homes", simproNo: "1493", simproQuoteNo: "2443" }, asLink(["q3519", CARD_ID]), "464") === true &&
+    G.quoteBelongsToLink({ ...Q, ID: 2443 }, asLink(["q3519"])) === true);
+  // Signed: the same record becomes the job card (type cleared, Simpro job number set, quote number kept).
+  const SIGNED = { ...CARD, type: "", simproNo: "1500" };
+  t("signed: the old hide on the quote doesn't hide the job", G.jobBelongsToLink(CARD_ID, SIGNED, asLink(["1776980624572", "q3519"]), "464") === true);
+  const after = G.hidesAfterSigned(["1776980624572", "q3519", CARD_ID], CARD_ID, "3519");
+  t("signed: a hide on the card is let go, the quote's hide and the others stay", JSON.stringify(after) === JSON.stringify(["1776980624572", "q3519"]) && G.jobBelongsToLink(CARD_ID, SIGNED, asLink(after), "464") === true);
+  t("signed: a card hidden on its own leaves its quote's id behind", JSON.stringify(G.hidesAfterSigned([CARD_ID], CARD_ID, "#3519")) === '["q3519"]');
+  t("signed: nothing to change → null (no write)", G.hidesAfterSigned(["q3519"], CARD_ID, "3519") === null && G.hidesAfterSigned(null, CARD_ID, "3519") === null);
+  t("a signed job hidden on purpose stays hidden", G.jobBelongsToLink(CARD_ID, SIGNED, asLink([CARD_ID]), "464") === false);
+  const x = G.expandQuoteHides(["1776980624572", CARD_ID], { "1776980624572": { simproNo: "1283", simproQuoteNo: "2443" }, [CARD_ID]: CARD });
+  t("only quote cards add a quote to the list (a hidden job's old quote number doesn't)", JSON.stringify(x) === JSON.stringify({ exclude: ["1776980624572", CARD_ID, "q3519"], hiddenBy: { q3519: [CARD_ID] } }), JSON.stringify(x));
+  // Other lists on the same check: shared design links and the instant emails' membership.
+  t("shared design links: a builder never counts as sharing a job through a quote card", G.partnerLinksFor(CARD_ID, CARD, { gcKey: "design:copperhaus", audience: "designer" }, [{ ...LINK, token: "b" }], "").length === 0);
+
+  const fs = require("fs"), path = require("path");
+  const idx = fs.readFileSync(path.join(__dirname, "..", "functions", "index.js"), "utf8");
+  t("server: the quote sync and its list of hidden quotes use the cards on the hide list", /const \{ m, hiddenBy \} = await gcWithQuoteHides\(m0\)/.test(idx) && /hidden, \.\.\.\(hiddenBy\[v\.id\]/.test(idx));
+  t("server: signing lets the card's hide go BEFORE the portal copy is worked out", (() => {
+    const a = idx.indexOf("if (gcSigned) await gcReleaseSignedHides(jobId, before.simproQuoteNo)"), b = idx.indexOf("[gcPortalGcMembership(gcBeforeKey), gcPortalGcMembership(gcAfterKey)]");
+    return a > 0 && b > a && /gcBeforeKey !== gcAfterKey \|\| gcSigned/.test(idx);
+  })());
+  t("server: the light jobs read carries the quote number", /"data\.type", "data\.simproQuoteNo", "data\.name"\)\.get\(\)/.test(idx));
+
+  // The edit form's one tick per quote, run from the live source.
+  const app = fs.readFileSync(path.join(__dirname, "..", "src", "App.js"), "utf8");
+  const at = app.indexOf("const _gcQuoteHideIds = "), end = app.indexOf("// v781: the Contractors tab's last answers", at);
+  // eslint-disable-next-line no-new-func
+  const U = new Function(app.slice(at, end) + "\nreturn { isHidden: _gcQuoteIsHidden, toggle: _gcToggleQuoteHide };")();
+  const row = { id: "q3519", hiddenBy: [CARD_ID] };
+  t("form: a quote hidden through its card reads as unticked, and ticking it clears both", U.isHidden(row, new Set([CARD_ID])) && [...U.toggle(row, new Set(["x", "q3519", CARD_ID]))].join() === "x");
+  t("form: unticking adds the quote's own id only; an older row without hiddenBy works", [...U.toggle(row, new Set(["x"]))].join() === "x,q3519" && [...U.toggle({ id: "q1" }, new Set())].join() === "q1");
+  t("form: the tick on screen uses it", /checked=\{!_gcQuoteIsHidden\(q, editDraft\.jobIdsExclude\)\}/.test(app));
 }
 
 // v794: the home screen icon is Homestead + their logo when the link has one.
