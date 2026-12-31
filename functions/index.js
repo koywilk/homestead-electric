@@ -7172,6 +7172,10 @@ async function gcPortalRebuildMirror(link, jobsSnap) {
   const ops = [];
   existing.docs.forEach((d) => { if (!wanted[d.id]) ops.push({ ref: d.ref, op: "delete" }); });
   Object.keys(wanted).forEach((id) => ops.push({ ref: pref.collection("jobs").doc(id), op: "set", data: wanted[id] }));
+  // v827: quotes saved before "name only" also hold their number and site. Cleaned here
+  // too, before the version stamp, so a portal isn't left with old ones if Simpro is down.
+  const savedQuotes = await pref.collection("quotes").get();
+  savedQuotes.docs.forEach((d) => { const q = gcPortal.slimSavedQuote(d.data()); if (q) ops.push({ ref: d.ref, op: "set", data: q }); });
   await gcPortalCommitChunked(ops);
   await pref.set({ gcKey: m.gcKey || link.gcKey, audience: m.audience || "", updatedAt: new Date().toISOString(), projectionVersion: gcPortal.PROJECTION_VERSION }, { merge: true });
   return Object.keys(wanted).length;
@@ -7184,8 +7188,8 @@ async function gcPortalRebuildMirror(link, jobsSnap) {
 // quote in Simpro. Is there a way to add those so they could still see those
 // and add to those?"
 // Each builder portal gets gc_portal/{portalId}/quotes/q<N>: the builder's
-// pending quotes (gcPortal.quoteIsPending + quoteBelongsToLink), name, quote
-// number and site only, never a price. Own collection, so a job rebuild, the
+// pending quotes (gcPortal.quoteIsPending + quoteBelongsToLink), the job name
+// only (v827: no quote number, no site, never a price). Own collection, so a job rebuild, the
 // digests and every email leave them alone. Simpro is READ only.
 // Files a builder sends to a quote file an "upload" request like any job's
 // (jobId "q<N>", quoteNo), land in Drive in the quote's plan-intake folder
@@ -7222,7 +7226,7 @@ async function gcQuoteDriveFolder(quoteNo) {
 }
 // Every open Simpro quote (read-only). null when any page fails: a partial
 // list would take quotes off portals that are still pending.
-const GC_QUOTE_COLUMNS = "ID,Name,Status,IsClosed,Customer,Site,JobNo,DateIssued";
+const GC_QUOTE_COLUMNS = "ID,Name,Status,IsClosed,Customer,Site,JobNo";
 async function gcReadOpenQuotes() {
   const pages = [];
   for (let page = 1; page <= 8; page++) {
@@ -7256,13 +7260,13 @@ async function gcSyncPortalQuotes(gcKeys) {
     const want = {}, index = [];
     pending.forEach((q) => {
       if (!gcPortal.quoteMatchesLinkIgnoringHide(q, m)) return;
-      const v = gcPortal.projectQuoteForPortal(q);
-      if (!v) return;
+      const v = gcPortal.projectQuoteForPortal(q), row = gcPortal.quoteOfficeRow(q);   // v827: the builder's copy is the name only; the office's list keeps the number
+      if (!v || !row) return;
       const hidden = !gcPortal.quoteBelongsToLink(q, m);
-      index.push({ id: v.id, quoteNo: v.quoteNo, name: v.name, address: v.address, hidden, ...(hiddenBy[v.id] ? { hiddenBy: hiddenBy[v.id] } : {}) });
+      index.push({ ...row, hidden, ...(hiddenBy[v.id] ? { hiddenBy: hiddenBy[v.id] } : {}) });
       if (hidden) return;
       want[v.id] = v;
-      const e = seen[v.quoteNo] || (seen[v.quoteNo] = { name: v.name, portalIds: [] });
+      const e = seen[row.quoteNo] || (seen[row.quoteNo] = { name: row.name, portalIds: [] });
       e.portalIds.push(m.portalId);
     });
     const pref = db.collection("gc_portal").doc(m.portalId);
@@ -8781,7 +8785,7 @@ exports.gcPortalSubmit = functions.https.onCall(async (data) => {
     token, portalId: link.portalId, gcKey: link.gcKey, gcLabel: clip(link.label, 80),
     type, jobId, jobName: clip(mirror.name, 80),
     simproNo: clip(mirror.simproNo, 20),   // v737: crew copy shows the job by number AND name
-    ...(onQuote ? { quoteNo: clip(mirror.quoteNo, 12) } : {}),   // v794: a quote that isn't signed yet
+    ...(onQuote ? { quoteNo: gcPortal.quoteNoKey(jobId) } : {}),   // v794: a quote that isn't signed yet
     by: clip(data.by, 60),
     byEmail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email || "")) ? clip(data.email, 120).toLowerCase() : "",   // v757: who sent it (design portal)
     audience: isDesignLink ? "designer" : "",   // v757

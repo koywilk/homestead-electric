@@ -20,6 +20,11 @@
    },
    {
     "h": "FIXED (OFFICE, BUILDER PORTALS)",
+    "t": "Unsigned quotes show the name only",
+    "d": "Builders see the job name, Not signed yet and Send us plans. The quote number and address are gone from their page. You still see the number in the Contractors tab."
+   },
+   {
+    "h": "FIXED (OFFICE, BUILDER PORTALS)",
     "t": "Signed quotes show on their own",
     "d": "When a hidden quote is signed, its job shows on the builder's page. Untick the job on their link if you want it off."
    }

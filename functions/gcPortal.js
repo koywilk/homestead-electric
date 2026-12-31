@@ -552,7 +552,7 @@ function autoCustomerIdsFor(matchedJobs, bySimproNo, gcKey) {
 // never in .../jobs, so job rebuilds, digests and emails never touch it.
 // Pending = open in Simpro, not made into a job yet, not a change order quote,
 // not one of our own (customer Homestead Electric). Never a price: the
-// projection below copies the name, the quote number and the site name only.
+// projection below copies the name only (v827; it held the number and site too).
 const QUOTE_ARCHIVE = 72, QUOTE_CONVERT = 74, QUOTE_CHANGE_ORDER = 395;
 const QUOTE_OWN_CUSTOMER_IDS = ["3"];   // Simpro customer 3 = Homestead Electric (internal quotes)
 function quoteNoKey(v) {
@@ -729,21 +729,39 @@ function quoteBelongsToLink(q, m) {
 function quoteMatchesLinkIgnoringHide(q, m) {
   return quoteBelongsToLink(q, { ...(m || {}), jobIdsExclude: [] });
 }
-// The portal's copy of a pending quote. Allowlist: no price, no status words
-// from Simpro, no salesperson, no customer contact.
+const quoteText = (v) => stripHtml(String(v == null ? "" : v)).replace(/\s+/g, " ").trim();
+// The portal's copy of a pending quote: the job name and nothing else (v827, Koy
+// 2026-12-30: "maybe leave them but dont have any info in them", then "name only").
+// Allowlist: no quote number, site, address, date, price, status, salesperson or
+// contact. The builder's browser can read this doc, so leaving a field off the screen
+// isn't enough. The id stays q<N>: uploads, hides and signing all go by it. No name in
+// Simpro → a plain label, never the number or the site.
+const QUOTE_NO_NAME = "Job without a name yet";
 function projectQuoteForPortal(q) {
   const no = quoteNoKey(q && q.ID);
   if (!no) return null;
-  const site = stripHtml(String((q.Site && q.Site.Name) || "")).replace(/\s+/g, " ").trim().slice(0, 120);
-  const name = stripHtml(String(q.Name || "")).replace(/\s+/g, " ").trim().slice(0, 80) || site.slice(0, 80) || ("Quote #" + no);
-  return {
-    id: "q" + no,
-    kind: "quote",
-    quoteNo: no,
-    name,
-    address: site && site.toLowerCase() !== name.toLowerCase() ? site : "",
-    issued: ymdOf(q.DateIssued),
-  };
+  return { id: "q" + no, kind: "quote", name: quoteText(q.Name).slice(0, 80) || QUOTE_NO_NAME };
+}
+// The OFFICE's row for the same quote (gc_quote_index, server-only → the Contractors
+// tab): keeps the number and the site.
+function quoteOfficeRow(q) {
+  const no = quoteNoKey(q && q.ID);
+  if (!no) return null;
+  const site = quoteText(q.Site && q.Site.Name).slice(0, 120);
+  const name = quoteText(q.Name).slice(0, 80) || site.slice(0, 80) || ("Quote #" + no);
+  return { id: "q" + no, quoteNo: no, name, address: site && site.toLowerCase() !== name.toLowerCase() ? site : "" };
+}
+// A portal quote saved before v827 also holds quoteNo, address and issued, and its name
+// can be "Quote #N". → the doc to save in its place, or null when it is already clean.
+// Lets a portal rebuild clean them without waiting for Simpro (the next quote sync
+// rewrites them from Simpro anyway).
+function slimSavedQuote(doc) {
+  const d = doc && typeof doc === "object" ? doc : {};
+  if (!isQuoteMirrorId(d.id)) return null;
+  const raw = quoteText(d.name).slice(0, 80);
+  const next = { id: String(d.id), kind: "quote", name: !raw || /^quote\s*#?\s*\d+$/i.test(raw) ? QUOTE_NO_NAME : raw };
+  const same = Object.keys(d).length === 3 && d.kind === next.kind && d.name === next.name;
+  return same ? null : next;
 }
 // The open-quotes read is good enough to act on only when every page came back.
 function quotesFromPages(pages) {
@@ -1626,7 +1644,7 @@ module.exports = {
   autoCustomerIdsFor,      // v744
   oldestCompanyLink,       // v745
   isQuoteCard, quoteCardMirrorId, expandQuoteHides, hidesAfterSigned,   // v827
-  quoteNoKey, quoteMirrorId, isQuoteMirrorId, quoteCustomerOf, quoteIsPending, quoteBelongsToLink, quoteMatchesLinkIgnoringHide, projectQuoteForPortal, quotesFromPages,   // v794
+  quoteNoKey, quoteMirrorId, isQuoteMirrorId, quoteCustomerOf, quoteIsPending, quoteBelongsToLink, quoteMatchesLinkIgnoringHide, projectQuoteForPortal, quoteOfficeRow, slimSavedQuote, quotesFromPages,   // v794
   inspectionRequestFrom,   // v746
   asksView, safeUploadName, isPdfName, uploadRefusal, UPLOAD_MAX_BYTES, UPLOAD_MAX_GB,   // v749, v768
   requestEcho, markupRequestFrom,   // v749

@@ -183,13 +183,16 @@ t("a paused card (a job open on top) takes no dropped file", () => {
   t("quotes: Send us plans lists each quote, marked not signed, with no job number", () => {
     const r = rows([{ id: "q2443", kind: "quote", quoteNo: "2443", name: "Whitaker Farms 27" }, { id: "q1", kind: "quote", quoteNo: "1", name: "S", sample: true }, { id: "x", name: "not a quote" }, null]);
     assert.deepStrictEqual(r, [{ id: "q2443", name: "Whitaker Farms 27 (not signed yet)", simproNo: "" }]);
+    // v827: name only, also when a phone still holds an old copy with a number and no name
+    assert.deepStrictEqual(rows([{ id: "q7", kind: "quote", quoteNo: "7", address: "Cove 4" }]), [{ id: "q7", name: "Job without a name yet (not signed yet)", simproNo: "" }]);
     const all = _gcSendPlansJobs([{ id: "1", name: "Becker", simproNo: "1331" }].concat(r), done, true);
     assert.deepStrictEqual(all.list.map(x => x.label), ["#1331 Becker", "Whitaker Farms 27 (not signed yet)"]);
   });
   const coming = body("GCComingUp");
   t("quotes: the Coming up section sends through the same GCUploadBox (type upload)", () => {
     assert.ok(/<GCUploadBox P=\{P\} link=\{link\} jobId=\{q\.id\}/.test(coming));
-    assert.ok(/Not signed yet/.test(coming) && /Quote #/.test(coming));
+    assert.ok(/Not signed yet/.test(coming) && /label="Send us plans"/.test(coming));
+    assert.ok(!/quoteNo|address|issued|Quote #/.test(coming), "v827: no quote number, address or date on the row");
     assert.ok(!/total|price|\$/i.test(coming.replace(/\$\{/g, "")), "no price wording on the quote cards");
   });
   t("quotes: builder home reads gc_portal/{id}/quotes, company links only, and shows Coming up", () => {
